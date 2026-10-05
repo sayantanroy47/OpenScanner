@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenScanner – Adjust edges</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glass:rgba(255,255,255,.06);--glass2:rgba(255,255,255,.11);--glass3:rgba(12,18,22,.62);--rim:rgba(255,255,255,.12);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--accent2:#99F6E4;--soft:rgba(45,212,191,.15);--onsoft:#8AF0E1;--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--page:#F4F2EC;--pageline:#D3CFC6;--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
+.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glass:rgba(255,255,255,.56);--glass2:rgba(255,255,255,.8);--glass3:rgba(255,255,255,.7);--rim:rgba(255,255,255,.9);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--accent2:#0A5A53;--soft:rgba(14,124,114,.12);--onsoft:#0B5A53;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--page:#FFFFFF;--pageline:#DCD9D2;--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
+.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
+.bar{background:var(--glass3);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.grad{background:var(--tglass);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--trim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.45),inset 0 -6px 14px rgba(4,60,55,.16),0 10px 26px rgba(45,212,191,.28)}
+.beam{position:relative;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 60%,#2DD4BF 75%,#99F6E4 88%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 7s linear infinite;pointer-events:none}
+.enter{animation:osRise .7s cubic-bezier(.2,.8,.2,1) both}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.95)}
+.handle{transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s cubic-bezier(.2,.8,.2,1)}
+.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
+@keyframes osBeam{to{--a:360deg}}
+@keyframes osFloat{from{transform:translateY(0)}to{transform:translateY(24px)}}
+@keyframes osRise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes osDrift1{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(70px,50px) scale(1.2)}}
+@keyframes osDrift2{0%,100%{transform:translate(0,0) scale(1.1)}50%{transform:translate(-60px,70px) scale(.9)}}
+@keyframes osDash{to{stroke-dashoffset:-1200}}
+@keyframes osHalo{0%,100%{box-shadow:0 0 0 0 rgba(45,212,191,.55)}50%{box-shadow:0 0 0 8px rgba(45,212,191,0)}}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <defs>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
+        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
+        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
+      </filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
+        <feColorMatrix type="saturate" values="0"></feColorMatrix>
+      </filter>
+    </defs>
+    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
+    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
+  </svg>
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+
+  <div class="enter" style="position: relative; height: 76px; box-sizing: border-box; padding: 16px 12px 0; display: flex; align-items: center; justify-content: space-between">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <a href="Camera.dc.html" aria-label="Back to camera" class="glass press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      </a>
+      <div style="display: flex; flex-direction: column">
+        <span class="disp" style="font-size: 17px; font-weight: 600">Adjust edges</span>
+        <span style="font-size: 12px; color: var(--ink3)">Page 1 of 3</span>
+      </div>
+    </div>
+    <button type="button" onClick="{{ setAuto }}" class="glass press" style="height: 38px; padding: 0 14px; border-radius: 19px; font-size: 13px; font-weight: 700; color: var(--accent)">Reset</button>
+  </div>
+
+  <div class="glass enter" style="animation-delay: .06s; position: absolute; left: 12px; top: 84px; width: 366px; height: 500px; box-sizing: border-box; border-radius: 26px; overflow: hidden; padding: 0">
+    <div style="position: absolute; left: 8px; top: 10px; width: 350px; height: 480px; border-radius: 18px; background: #3A322C; overflow: hidden">
+      <div style="position: absolute; left: -30px; top: 340px; width: 420px; height: 200px; background: #332B26"></div>
+      <div style="position: absolute; left: 50px; top: 70px; width: 250px; height: 330px; box-sizing: border-box; transform: rotate(-4deg); background: #EEEBE4; box-shadow: 0 10px 30px rgba(0,0,0,.45); padding: 26px 22px; display: flex; flex-direction: column; gap: 7px">
+        <div style="width: 96px; height: 10px; border-radius: 3px; background: #0E7C72; opacity: 0.6"></div>
+        <div style="width: 120px; height: 5px; border-radius: 3px; background: #C9C4BA"></div>
+        <div style="width: 90px; height: 5px; border-radius: 3px; background: #C9C4BA"></div>
+        <div style="margin-top: 12px; height: 60px; border-radius: 4px; background: #E2E6E3"></div>
+        <div style="margin-top: 6px; width: 190px; height: 5px; border-radius: 3px; background: #C9C4BA"></div>
+        <div style="width: 170px; height: 5px; border-radius: 3px; background: #C9C4BA"></div>
+        <div style="width: 182px; height: 5px; border-radius: 3px; background: #C9C4BA"></div>
+        <div style="margin-top: auto; align-self: flex-end; width: 70px; height: 12px; border-radius: 3px; background: #4A4A50; opacity: 0.7"></div>
+      </div>
+    </div>
+
+    <svg width="366" height="500" viewBox="0 0 366 500" style="position: absolute; inset: 0" aria-hidden="true">
+      <defs>
+        <linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2DD4BF"></stop><stop offset="1" stop-color="#99F6E4"></stop></linearGradient>
+      </defs>
+      <path d="{{ dimPath }}" fill="rgba(5,7,9,0.55)" fill-rule="evenodd"></path>
+      <polygon points="{{ quadPoints }}" fill="none" stroke="url(#cg)" stroke-width="2.5" stroke-linejoin="round"></polygon>
+      <polygon points="{{ quadPoints }}" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="90 1110" style="animation: osDash 4s linear infinite"></polygon>
+    </svg>
+
+    <sc-for list="{{ edges }}" as="e" hint-placeholder-count="4">
+      <span class="handle" style="position: absolute; left: {{ e.left }}px; top: {{ e.top }}px; width: 34px; height: 10px; border-radius: 5px; background: #FFFFFF; box-shadow: 0 0 0 2px #2DD4BF, 0 2px 8px rgba(0,0,0,.4); transform: rotate({{ e.angle }}deg); pointer-events: none"></span>
+    </sc-for>
+
+    <sc-for list="{{ corners }}" as="c" hint-placeholder-count="4">
+      <button type="button" onClick="{{ c.pick }}" aria-label="{{ c.label }}" aria-pressed="{{ c.pressed }}" class="handle" style="position: absolute; left: {{ c.left }}px; top: {{ c.top }}px; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center">
+        <span style="width: {{ c.size }}px; height: {{ c.size }}px; box-sizing: border-box; border-radius: 50%; background: #FFFFFF; border: 3px solid {{ c.ring }}; animation: {{ c.halo }}; display: block"></span>
+      </button>
+    </sc-for>
+
+    <div style="position: absolute; left: {{ loupeLeft }}px; top: 14px; width: 104px; height: 104px; border-radius: 52px; padding: 3px; box-sizing: border-box; background: #2DD4BF; box-shadow: 0 10px 26px rgba(0,0,0,.45); transition: left .45s cubic-bezier(.2,.8,.2,1)">
+      <div style="position: relative; width: 98px; height: 98px; border-radius: 49px; overflow: hidden; background: #3A322C">
+        <div style="position: absolute; left: 0; top: 0; width: 366px; height: 500px; transform-origin: 0 0; transform: {{ loupeTransform }}">
+          <div style="position: absolute; left: 8px; top: 10px; width: 350px; height: 480px; background: #3A322C; overflow: hidden">
+            <div style="position: absolute; left: 50px; top: 70px; width: 250px; height: 330px; transform: rotate(-4deg); background: #EEEBE4"></div>
+          </div>
+          <svg width="366" height="500" viewBox="0 0 366 500" style="position: absolute; inset: 0" aria-hidden="true">
+            <polygon points="{{ quadPoints }}" fill="none" stroke="#2DD4BF" stroke-width="1.2"></polygon>
+          </svg>
+        </div>
+        <div style="position: absolute; left: 48px; top: 35px; width: 1.5px; height: 28px; background: #FFFFFF"></div>
+        <div style="position: absolute; top: 48px; left: 35px; height: 1.5px; width: 28px; background: #FFFFFF"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="enter" style="animation-delay: .12s; position: absolute; left: 16px; right: 16px; top: 596px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+    <button type="button" onClick="{{ setAuto }}" aria-pressed="{{ autoPressed }}" class="press" style="height: 58px; border: 0; border-radius: 16px; background: none; color: {{ autoFg }}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path></svg>
+      Detected
+    </button>
+    <button type="button" onClick="{{ setFull }}" aria-pressed="{{ fullPressed }}" class="press" style="height: 58px; border: 0; border-radius: 16px; background: none; color: {{ fullFg }}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+      Full photo
+    </button>
+    <button type="button" class="press" style="height: 58px; border: 0; border-radius: 16px; background: none; color: var(--ink2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 4v5h-5"></path></svg>
+      Rotate
+    </button>
+    <a href="Camera.dc.html" class="press" style="height: 58px; border: 0; border-radius: 16px; background: none; color: var(--ink2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600; text-decoration: none">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+      Retake
+    </a>
+  </div>
+
+  <div class="bar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 110px; box-sizing: border-box; padding: 12px 16px 26px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line)">
+    <div style="display: flex; gap: 8px; flex: 1">
+      <button type="button" aria-label="Page 1, selected" class="press" style="width: 46px; height: 60px; box-sizing: border-box; padding: 6px 5px; border-radius: 9px; border: 0; background: #FFFFFF; box-shadow: 0 0 0 2px #2DD4BF, 0 0 16px rgba(45,212,191,.5); display: flex; flex-direction: column; gap: 3px">
+        <span style="display: block; width: 20px; height: 4px; border-radius: 2px; background: #0E7C72; opacity: .6"></span>
+        <span style="display: block; width: 28px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+        <span style="display: block; width: 24px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+      </button>
+      <button type="button" aria-label="Page 2" class="press" style="width: 46px; height: 60px; box-sizing: border-box; padding: 6px 5px; border-radius: 9px; border: 0; background: #F4F2EC; opacity: .8; display: flex; flex-direction: column; gap: 3px">
+        <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+        <span style="display: block; width: 26px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+      </button>
+      <button type="button" aria-label="Page 3" class="press" style="width: 46px; height: 60px; box-sizing: border-box; padding: 6px 5px; border-radius: 9px; border: 0; background: #F4F2EC; opacity: .8; display: flex; flex-direction: column; gap: 3px">
+        <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+        <span style="display: block; width: 18px; height: 3px; border-radius: 2px; background: #DAD6CD"></span>
+      </button>
+    </div>
+    <a href="Filters.dc.html" class="grad beam press" style="height: 54px; padding: 0 24px; border-radius: 27px; display: flex; align-items: center; gap: 6px; font-family: 'Sora', 'Plus Jakarta Sans', sans-serif; font-size: 16px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 26px rgba(14,124,114,.35)">
+      Next
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+    </a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  glyphField(w, h, n, seed) {
+    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
+    const cw = 150, chh = 170, size = 120;
+    const rows = Math.ceil((h + 80) / chh);
+    const cols = Math.ceil((w + 80) / cw);
+    const out = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        out.push({
+          c: chars[(row * 7 + col * 5 + seed) % chars.length],
+          x: col * cw - 40 + (row % 2 ? cw / 2 : 0),
+          y: row * chh - 20,
+          cw: cw, s: size, w: 500, o: 1, r: 0
+        });
+      }
+    }
+    return out;
+  }
+  constructor(props) {
+    super(props);
+    this.state = { full: false, active: 0 };
+  }
+  renderVals() {
+    const s = this.state;
+    const detected = [[47, 89], [296, 72], [319, 401], [70, 418]];
+    const full = [[8, 10], [358, 10], [358, 490], [8, 490]];
+    const q = s.full ? full : detected;
+    const names = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+    const ringCols = ['#2DD4BF', '#2DD4BF', '#2DD4BF', '#2DD4BF'];
+    const corners = q.map((p, i) => ({
+      left: p[0] - 22,
+      top: p[1] - 22,
+      size: i === s.active ? 30 : 22,
+      ring: ringCols[i],
+      halo: i === s.active ? 'osHalo 1.8s ease-out infinite' : 'none',
+      label: 'Adjust ' + names[i] + ' corner',
+      pressed: i === s.active ? 'true' : 'false',
+      pick: () => this.setState({ active: i })
+    }));
+    const edges = q.map((p, i) => {
+      const n = q[(i + 1) % 4];
+      const mx = (p[0] + n[0]) / 2;
+      const my = (p[1] + n[1]) / 2;
+      const angle = Math.atan2(n[1] - p[1], n[0] - p[0]) * 180 / Math.PI;
+      return { left: mx - 17, top: my - 5, angle: angle.toFixed(1) };
+    });
+    const pts = q.map((p) => p[0] + ',' + p[1]).join(' ');
+    const dimPath = 'M0 0H366V500H0Z M' + q.map((p) => p[0] + ' ' + p[1]).join(' L') + ' Z';
+    const a = q[s.active];
+    const z = 2.6;
+    const loupeTransform = 'translate(' + (49 - a[0] * z) + 'px,' + (49 - a[1] * z) + 'px) scale(' + z + ')';
+    const loupeLeft = a[0] < 183 ? 248 : 14;
+    const on = 'var(--sel)';
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'os light' : 'os',
+      corners, edges,
+      quadPoints: pts,
+      dimPath,
+      loupeTransform,
+      loupeLeft,
+      setAuto: () => this.setState({ full: false }),
+      setFull: () => this.setState({ full: true }),
+      autoPressed: s.full ? 'false' : 'true',
+      fullPressed: s.full ? 'true' : 'false',
+      autoBg: s.full ? 'var(--glass)' : on,
+      autoFg: s.full ? 'var(--ink2)' : 'var(--accent)',
+      fullBg: s.full ? on : 'var(--glass)',
+      fullFg: s.full ? 'var(--accent)' : 'var(--ink2)'
+    };
+  }
+}
+</script>
+</body>
+</html>

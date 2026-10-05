@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenScanner – Document (light)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glass:rgba(255,255,255,.06);--glass2:rgba(255,255,255,.11);--glass3:rgba(12,18,22,.62);--rim:rgba(255,255,255,.12);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--accent2:#99F6E4;--soft:rgba(45,212,191,.15);--onsoft:#8AF0E1;--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--page:#F4F2EC;--pageline:#D3CFC6;--snack:rgba(241,245,244,.92);--onsnack:#0E1A1D;--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
+.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glass:rgba(255,255,255,.56);--glass2:rgba(255,255,255,.8);--glass3:rgba(255,255,255,.7);--rim:rgba(255,255,255,.9);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--accent2:#0A5A53;--soft:rgba(14,124,114,.12);--onsoft:#0B5A53;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--page:#FFFFFF;--pageline:#DCD9D2;--snack:rgba(14,26,29,.9);--onsnack:#F1F5F4;--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
+.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
+.bar{background:var(--glass3);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.grad{background:var(--tglass);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--trim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.45),inset 0 -6px 14px rgba(4,60,55,.16),0 10px 26px rgba(45,212,191,.28)}
+.beam{position:relative;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 60%,#2DD4BF 75%,#99F6E4 88%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 7s linear infinite;pointer-events:none}
+.enter{animation:osRise .7s cubic-bezier(.2,.8,.2,1) both}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.95)}
+.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
+.shimmer{background:linear-gradient(90deg,rgba(45,212,191,.12) 0%,rgba(153,246,228,.42) 50%,rgba(45,212,191,.12) 100%);background-size:200% 100%;animation:osShimmer 1.4s linear infinite}
+@keyframes osBeam{to{--a:360deg}}
+@keyframes osFloat{from{transform:translateY(0)}to{transform:translateY(24px)}}
+@keyframes osRise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes osDrift1{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(70px,50px) scale(1.2)}}
+@keyframes osDrift2{0%,100%{transform:translate(0,0) scale(1.1)}50%{transform:translate(-60px,70px) scale(.9)}}
+@keyframes osShimmer{to{background-position:-200% 0}}
+@keyframes osCountdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@keyframes osScanline{0%{top:0}100%{top:100%}}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <defs>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
+        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
+        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
+      </filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
+        <feColorMatrix type="saturate" values="0"></feColorMatrix>
+      </filter>
+    </defs>
+    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
+    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
+  </svg>
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+
+  <div class="enter" style="position: relative; height: 68px; box-sizing: border-box; padding: 16px 12px 0; display: flex; align-items: center; justify-content: space-between">
+    <a href="MainLight.dc.html" aria-label="Back to documents" class="glass press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+    </a>
+    <button type="button" aria-label="More options" class="glass press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink2)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="12" cy="19" r="1.8"></circle></svg>
+    </button>
+  </div>
+
+  <div style="position: relative; padding: 10px 20px 0; display: flex; flex-direction: column; gap: 12px">
+    <div class="enter" style="animation-delay: .05s; display: flex; align-items: flex-start; gap: 8px">
+      <h1 class="disp" style="margin: 0; flex: 1; font-size: 24px; line-height: 31px; font-weight: 700; letter-spacing: -0.4px">Electricity bill – Sep 2026</h1>
+      <button type="button" aria-label="Rename" class="press" style="width: 40px; height: 40px; margin-top: -4px; border: 0; border-radius: 20px; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink3)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 6l3 3"></path></svg>
+      </button>
+    </div>
+
+    <div class="enter" style="animation-delay: .1s; display: flex; flex-wrap: wrap; gap: 6px">
+      <button type="button" class="press" style="height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--rim); border-radius: 16px; background: var(--sel); color: var(--ink); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg>
+        Bill
+      </button>
+      <span class="glass" style="height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; color: var(--ink2); display: flex; align-items: center">Folder: Bills</span>
+      <sc-if value="{{ ocrDone }}" hint-placeholder-val="{{ true }}">
+        <span class="glass" style="height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; color: var(--ink2); display: flex; align-items: center; gap: 6px">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+          Searchable text
+        </span>
+      </sc-if>
+      <sc-if value="{{ ocrBusy }}" hint-placeholder-val="{{ false }}">
+        <span class="shimmer" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--rim); font-size: 13px; color: var(--ink); display: flex; align-items: center">Reading text…</span>
+      </sc-if>
+    </div>
+
+    <span class="enter" style="animation-delay: .14s; font-size: 13px; color: var(--ink3)">Named and filed automatically · 3 pages · 1.9 MB</span>
+  </div>
+
+  <div style="position: relative; padding: 18px 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+    <a href="ViewerLight.dc.html" class="glass enter press" style="animation-delay: .18s; border-radius: 18px; padding: 8px; display: flex; flex-direction: column; gap: 6px; text-decoration: none">
+      <div style="position: relative; height: 194px; box-sizing: border-box; border-radius: 10px; background: var(--page); padding: 14px 12px; display: flex; flex-direction: column; gap: 5px; color: #2B2B30; overflow: hidden">
+        <span style="font-size: 9px; font-weight: 700; color: #0E7C72">City Power &amp; Water</span>
+        <div style="margin-top: 6px; height: 34px; border-radius: 3px; background: #E5F1EF; display: flex; align-items: center; padding: 0 6px; font-size: 12px; font-weight: 700">$84.20</div>
+        <div style="margin-top: 4px; width: 110px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 120px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 100px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="margin-top: 6px; width: 122px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+      </div>
+      <span style="font-size: 12px; color: var(--ink3); text-align: center">1</span>
+    </a>
+    <a href="ViewerLight.dc.html" class="glass enter press" style="animation-delay: .24s; border-radius: 18px; padding: 8px; display: flex; flex-direction: column; gap: 6px; text-decoration: none">
+      <div style="height: 194px; box-sizing: border-box; border-radius: 10px; background: var(--page); padding: 14px 12px; display: flex; flex-direction: column; gap: 5px">
+        <div style="width: 64px; height: 5px; border-radius: 3px; background: #3A3A40; opacity: .6"></div>
+        <div style="margin-top: 4px; width: 124px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 118px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 124px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 84px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="margin-top: 6px; width: 124px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 110px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+      </div>
+      <span style="font-size: 12px; color: var(--ink3); text-align: center">2</span>
+    </a>
+    <a href="ViewerLight.dc.html" class="glass enter press" style="animation-delay: .3s; border-radius: 18px; padding: 8px; display: flex; flex-direction: column; gap: 6px; text-decoration: none">
+      <div style="position: relative; height: 194px; box-sizing: border-box; border-radius: 10px; background: var(--page); padding: 14px 12px; display: flex; flex-direction: column; gap: 5px; overflow: hidden">
+        <div style="width: 124px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 112px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 120px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <div style="width: 56px; height: 3px; border-radius: 2px; background: var(--pageline)"></div>
+        <sc-if value="{{ ocrBusy }}" hint-placeholder-val="{{ false }}">
+          <div style="position: absolute; left: 0; right: 0; height: 26px; margin-top: -26px; background: linear-gradient(180deg, rgba(45,212,191,0), rgba(45,212,191,.35) 70%, rgba(153,246,228,.75)); animation: osScanline 1.2s linear infinite"></div>
+        </sc-if>
+      </div>
+      <span style="font-size: 12px; color: var(--ink3); text-align: center">3</span>
+    </a>
+    <a href="Camera.dc.html" class="enter press" style="animation-delay: .36s; border-radius: 18px; border: 1.5px dashed var(--rim); background: var(--glass); color: var(--ink2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 13px; font-weight: 600; text-decoration: none">
+      <span class="grad" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(14,124,114,.4)">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      </span>
+      Add pages
+    </a>
+  </div>
+
+  <sc-if value="{{ showSnack }}" hint-placeholder-val="{{ true }}">
+    <div role="status" style="position: absolute; left: 16px; right: 16px; bottom: 114px; height: 54px; box-sizing: border-box; padding: 0 6px 0 16px; border-radius: 16px; background: var(--snack); color: var(--onsnack); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); display: flex; align-items: center; justify-content: space-between; font-size: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.3); overflow: hidden; animation: osRise .45s cubic-bezier(.2,.8,.2,1)">
+      <span style="display: flex; align-items: center; gap: 10px">
+        <span class="grad" style="width: 22px; height: 22px; border-radius: 11px; display: flex; align-items: center; justify-content: center">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+        </span>
+        Saved to Bills
+      </span>
+      <button type="button" onClick="{{ undo }}" class="press" style="height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: none; color: inherit; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px">Undo</button>
+      <span style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, #2DD4BF, #99F6E4); transform-origin: left; animation: osCountdown 6s linear forwards"></span>
+    </div>
+  </sc-if>
+
+  <div class="bar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 100px; box-sizing: border-box; padding: 10px 12px 26px; display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line)">
+    <a href="ShareLight.dc.html" class="grad beam press" style="height: 54px; padding: 0 22px; border-radius: 27px; display: flex; align-items: center; gap: 8px; font-family: 'Sora', 'Plus Jakarta Sans', sans-serif; font-size: 16px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 26px rgba(14,124,114,.35)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5"></circle><circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"></path></svg>
+      Share
+    </a>
+    <a href="ViewerLight.dc.html" class="press" style="flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--ink2); text-decoration: none">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 6l3 3"></path></svg>
+      Annotate
+    </a>
+    <a href="CropLight.dc.html" class="press" style="flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--ink2); text-decoration: none">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"></path><path d="M2 6h14a2 2 0 0 1 2 2v14"></path></svg>
+      Edit
+    </a>
+    <button type="button" class="press" style="flex: 1; height: 56px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--ink2)">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M9 12h6M9 16h4"></path></svg>
+      Text
+    </button>
+    <button type="button" class="press" style="flex: 1; height: 56px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--ink2)">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
+      Save
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  glyphField(w, h, n, seed) {
+    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
+    const cw = 150, chh = 170, size = 120;
+    const rows = Math.ceil((h + 80) / chh);
+    const cols = Math.ceil((w + 80) / cw);
+    const out = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        out.push({
+          c: chars[(row * 7 + col * 5 + seed) % chars.length],
+          x: col * cw - 40 + (row % 2 ? cw / 2 : 0),
+          y: row * chh - 20,
+          cw: cw, s: size, w: 500, o: 1, r: 0
+        });
+      }
+    }
+    return out;
+  }
+  constructor(props) {
+    super(props);
+    this.state = { snack: true, ocr: false };
+  }
+  componentDidMount() {
+    this.ocrTimer = setTimeout(() => this.setState({ ocr: true }), 2600);
+    this.snackTimer = setTimeout(() => this.setState({ snack: false }), 6000);
+  }
+  componentWillUnmount() {
+    clearTimeout(this.ocrTimer);
+    clearTimeout(this.snackTimer);
+  }
+  renderVals() {
+    return {
+      themeClass: (this.props.theme ?? 'light') === 'light' ? 'os light' : 'os',
+      showSnack: this.state.snack,
+      ocrDone: this.state.ocr,
+      ocrBusy: !this.state.ocr,
+      undo: () => this.setState({ snack: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

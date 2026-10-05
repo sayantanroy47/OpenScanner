@@ -1,0 +1,265 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-10-06T09:00:00Z"
+  },
+  "title": "OpenScanner Prototype",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Home · dark · paper",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Camera.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Camera (always dark)",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Crop.dc.html": {
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Crop · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Filters.dc.html": {
+      "x": 1410,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Enhance · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Document.dc.html": {
+      "x": 1880,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Document · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Share.dc.html": {
+      "x": 2350,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Share · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "MainLight.dc.html": {
+      "x": 0,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Home · light · paper",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "CropLight.dc.html": {
+      "x": 940,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Crop · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "FiltersLight.dc.html": {
+      "x": 1410,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Enhance · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "DocumentLight.dc.html": {
+      "x": 1880,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Document · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "ShareLight.dc.html": {
+      "x": 2350,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Share · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Search.dc.html": {
+      "x": 0,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Search · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Tools.dc.html": {
+      "x": 470,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Tools · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Viewer.dc.html": {
+      "x": 940,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Viewer + annotate · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "Privacy.dc.html": {
+      "x": 1410,
+      "y": 2600,
+      "w": 390,
+      "h": 844,
+      "title": "Privacy · dark",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "SearchLight.dc.html": {
+      "x": 0,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Search · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "ToolsLight.dc.html": {
+      "x": 470,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Tools · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "ViewerLight.dc.html": {
+      "x": 940,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Viewer + annotate · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "PrivacyLight.dc.html": {
+      "x": 1410,
+      "y": 3900,
+      "w": 390,
+      "h": 844,
+      "title": "Privacy · light",
+      "is_interactive": true,
+      "radius": 44
+    },
+    "DesignSystem.dc.html": {
+      "x": 0,
+      "y": 5200,
+      "w": 1440,
+      "h": 3400,
+      "title": "Design system"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Camera.dc.html",
+    "Crop.dc.html",
+    "Filters.dc.html",
+    "Document.dc.html",
+    "Share.dc.html",
+    "MainLight.dc.html",
+    "CropLight.dc.html",
+    "FiltersLight.dc.html",
+    "DocumentLight.dc.html",
+    "ShareLight.dc.html",
+    "Search.dc.html",
+    "Tools.dc.html",
+    "Viewer.dc.html",
+    "Privacy.dc.html",
+    "SearchLight.dc.html",
+    "ToolsLight.dc.html",
+    "ViewerLight.dc.html",
+    "PrivacyLight.dc.html",
+    "DesignSystem.dc.html"
+  ],
+  "notes": {
+    "flow": {
+      "x": 0,
+      "y": -300,
+      "text": "Core flow · dark",
+      "kind": "title1",
+      "maxW": 2740,
+      "w": 240
+    },
+    "flowlight": {
+      "x": 0,
+      "y": 1000,
+      "text": "Core flow · light",
+      "kind": "title1",
+      "maxW": 2740,
+      "w": 240
+    },
+    "cameranote": {
+      "x": 470,
+      "y": 1300,
+      "w": 300,
+      "text": "The camera stays dark in both themes, like every camera app.",
+      "fill": "teal"
+    },
+    "more": {
+      "x": 0,
+      "y": 2300,
+      "text": "More screens · dark",
+      "kind": "title1",
+      "maxW": 1800,
+      "w": 240
+    },
+    "morelight": {
+      "x": 0,
+      "y": 3600,
+      "text": "More screens · light",
+      "kind": "title1",
+      "maxW": 1800,
+      "w": 240
+    },
+    "ds": {
+      "x": 0,
+      "y": 4900,
+      "text": "Design system: glass on letters",
+      "kind": "title1",
+      "maxW": 1440,
+      "w": 240
+    }
+  },
+  "designSystems": [],
+  "attachments": {}
+}

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenScanner – Search</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glass:rgba(255,255,255,.06);--glass2:rgba(255,255,255,.11);--rim:rgba(255,255,255,.12);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--accent2:#99F6E4;--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--page:#F4F2EC;--pageline:#D3CFC6;--mark:rgba(45,212,191,.28);--onmark:#FFFFFF;--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
+.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glass:rgba(255,255,255,.56);--glass2:rgba(255,255,255,.8);--rim:rgba(255,255,255,.9);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--accent2:#0A5A53;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--page:#FFFFFF;--pageline:#DCD9D2;--mark:rgba(14,124,114,.16);--onmark:#0B4F49;--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
+.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
+.beam{position:relative;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 55%,#2DD4BF 72%,#99F6E4 86%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 5s linear infinite;pointer-events:none}
+.enter{animation:osRise .7s cubic-bezier(.2,.8,.2,1) both}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.97)}
+.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+mark{background:var(--mark);color:var(--onmark);border-radius:4px;padding:0 3px;box-shadow:0 0 12px rgba(45,212,191,.3)}
+.tool{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0 6px;border:0;background:none;color:var(--ink2);font-size:11.5px;font-weight:600;text-decoration:none;text-align:center;line-height:14px;border-radius:16px;animation:osPop .5s cubic-bezier(.2,.9,.25,1.2) both}
+.tool svg{color:var(--accent)}
+.dock{-webkit-mask:radial-gradient(circle 48px at 182px 37px,transparent 47px,#000 48px);mask:radial-gradient(circle 48px at 182px 37px,transparent 47px,#000 48px)}
+@keyframes osPop{from{opacity:0;transform:translateY(14px) scale(.7)}to{opacity:1;transform:none}}
+@keyframes osOrb{0%,100%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(4,60,55,.25),0 10px 26px rgba(45,212,191,.35)}50%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(4,60,55,.25),0 12px 40px rgba(45,212,191,.62)}}
+@keyframes osBeam{to{--a:360deg}}
+@keyframes osFloat{from{transform:translateY(0)}to{transform:translateY(24px)}}
+@keyframes osRise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes osDrift1{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(70px,50px) scale(1.2)}}
+@keyframes osDrift2{0%,100%{transform:translate(0,0) scale(1.1)}50%{transform:translate(-60px,70px) scale(.9)}}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit}
+input::placeholder{color:var(--ink3)}
+a{color:inherit}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <defs>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
+        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
+        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
+      </filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
+        <feColorMatrix type="saturate" values="0"></feColorMatrix>
+      </filter>
+    </defs>
+    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
+    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
+  </svg>
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+
+  <div class="enter" style="position: relative; padding: 20px 16px 0 12px; display: flex; align-items: center; gap: 10px">
+    <a href="Main.dc.html" aria-label="Back" class="glass press" style="flex: 0 0 auto; width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+    </a>
+    <label for="q" class="sr">Search documents and text</label>
+    <div class="glass beam" style="flex: 1; height: 50px; box-sizing: border-box; padding: 0 10px 0 14px; border-radius: 16px; display: flex; align-items: center; gap: 8px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+      <input id="q" type="search" value="{{ query }}" onChange="{{ onQuery }}" placeholder="Search documents and text" style="flex: 1; min-width: 0; height: 40px; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 16px">
+    </div>
+  </div>
+
+  <div class="enter" style="animation-delay: .06s; position: relative; padding: 14px 16px 0; display: flex; gap: 8px; overflow: hidden">
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="5">
+      <button type="button" aria-pressed="{{ c.pressed }}" onClick="{{ c.pick }}" class="glass press" style="flex: 0 0 auto; height: 34px; padding: 0 14px; border-radius: 17px; background: {{ c.bg }}; color: {{ c.fg }}; font-size: 13px; font-weight: 600; transition: background .3s">{{ c.label }}</button>
+    </sc-for>
+  </div>
+
+  <div style="position: relative; padding: 18px 16px 0; display: flex; flex-direction: column; gap: 16px">
+    <section class="enter" style="animation-delay: .1s; display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">In titles · 1</h2>
+      <a href="Document.dc.html" class="glass press" style="padding: 12px; border-radius: 18px; display: flex; gap: 12px; text-decoration: none">
+        <div style="flex: 0 0 auto; width: 44px; height: 56px; box-sizing: border-box; border-radius: 7px; background: var(--page); padding: 6px 5px; display: flex; flex-direction: column; gap: 3px">
+          <span style="display: block; width: 22px; height: 4px; border-radius: 2px; background: #3A3A40; opacity: .6"></span>
+          <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+          <span style="display: block; width: 26px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+          <span style="font-size: 15px; font-weight: 600">Washing machine <mark>warranty</mark></span>
+          <span style="font-size: 12px; color: var(--ink3)">Home · 2 pages · Mar 2026</span>
+        </div>
+      </a>
+    </section>
+
+    <section class="enter" style="animation-delay: .16s; display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">In text · 2</h2>
+      <a href="Viewer.dc.html" class="glass press" style="padding: 12px; border-radius: 18px; display: flex; gap: 12px; text-decoration: none">
+        <div style="flex: 0 0 auto; width: 44px; height: 56px; box-sizing: border-box; border-radius: 7px; background: var(--page); padding: 6px 5px; display: flex; flex-direction: column; gap: 3px">
+          <span style="display: block; width: 26px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+          <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+          <span style="display: block; width: 18px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+          <span style="font-size: 15px; font-weight: 600">Receipt – Electronics store</span>
+          <span style="font-size: 13px; line-height: 20px; color: var(--ink2)">…includes a 2-year <mark>warranty</mark> on all appliances bought…</span>
+          <span style="font-size: 12px; color: var(--ink3)">Bills · page 1</span>
+        </div>
+      </a>
+      <a href="Viewer.dc.html" class="glass press" style="padding: 12px; border-radius: 18px; display: flex; gap: 12px; text-decoration: none">
+        <div style="flex: 0 0 auto; width: 44px; height: 56px; box-sizing: border-box; border-radius: 7px; background: var(--page); padding: 6px 5px; display: flex; flex-direction: column; gap: 3px">
+          <span style="display: block; width: 20px; height: 4px; border-radius: 2px; background: #3A3A40; opacity: .6"></span>
+          <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+          <span style="display: block; width: 28px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+          <span style="font-size: 15px; font-weight: 600">Lease agreement</span>
+          <span style="font-size: 13px; line-height: 20px; color: var(--ink2)">…the landlord's <mark>warranty</mark> that the unit is fit to live in…</span>
+          <span style="font-size: 12px; color: var(--ink3)">Home · page 4</span>
+        </div>
+      </a>
+    </section>
+
+    <section class="enter" style="animation-delay: .22s; display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">In tags · 1</h2>
+      <a href="Document.dc.html" class="glass press" style="padding: 12px; border-radius: 18px; display: flex; gap: 12px; align-items: center; text-decoration: none">
+        <div style="flex: 0 0 auto; width: 44px; height: 56px; box-sizing: border-box; border-radius: 7px; background: var(--page); padding: 6px 5px; display: flex; flex-direction: column; gap: 3px">
+          <span style="display: block; width: 24px; height: 4px; border-radius: 2px; background: #0E7C72; opacity: .6"></span>
+          <span style="display: block; width: 30px; height: 3px; border-radius: 2px; background: var(--pageline)"></span>
+        </div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0">
+          <span style="font-size: 15px; font-weight: 600">Laptop invoice</span>
+          <span style="font-size: 12px; color: var(--ink3)">Work · 1 page</span>
+        </div>
+        <span style="height: 28px; padding: 0 11px; border-radius: 14px; border: 1px solid var(--rim); background: var(--sel); font-size: 12px; font-weight: 700; display: flex; align-items: center">#warranty</span>
+      </a>
+    </section>
+  </div>
+
+  <p class="enter" style="animation-delay: .3s; position: absolute; left: 24px; right: 24px; bottom: 112px; margin: 0; display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; color: var(--ink3); text-align: center">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+    Search runs on this phone and finds text inside photos too
+  </p>
+
+  <button type="button" aria-label="Close tools" tabindex="{{ scrimTab }}" onClick="{{ close }}" style="position: absolute; inset: 0; border: 0; padding: 0; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: {{ scrimOpacity }}; pointer-events: {{ drawerPointer }}; transition: opacity .45s ease"></button>
+
+  <div class="glass" role="dialog" aria-label="Tools" aria-hidden="{{ drawerHidden }}" style="position: absolute; left: 12px; right: 12px; bottom: 140px; height: 520px; box-sizing: border-box; padding: 18px 16px 20px; border-radius: 32px; clip-path: {{ reveal }}; transition: clip-path .65s cubic-bezier(.3,.8,.2,1); pointer-events: {{ drawerPointer }}; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px">
+      <span class="disp" style="font-size: 21px; font-weight: 700">Tools</span>
+      <button type="button" onClick="{{ close }}" aria-label="Close" class="press" style="width: 36px; height: 36px; border: 0; border-radius: 18px; background: none; color: var(--ink3); display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+    <sc-if value="{{ open }}" hint-placeholder-val="{{ false }}">
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Scan</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .12s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v4h4"></path></svg>Document</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .15s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="8.5" cy="11" r="2"></circle><path d="M5.5 16c.7-1.3 1.8-2 3-2s2.3.7 3 2M14 10h4M14 13h4"></path></svg>ID card</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .18s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg>Receipt</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .21s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5z"></path><path d="M12 6v14"></path></svg>Book</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .24s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"></rect><path d="M8 20l2-4M16 20l-2-4"></path></svg>Whiteboard</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .27s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"></rect><rect x="14" y="4" width="6" height="6" rx="1"></rect><rect x="4" y="14" width="6" height="6" rx="1"></rect><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"></path></svg>QR code</a>
+          <button type="button" class="tool press" style="animation-delay: .3s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><circle cx="9" cy="9" r="1.5"></circle><path d="M20 15l-5-5L5 20"></path></svg>Import</button>
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .33s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M12 10v6M9 13l3 3 3-3"></path></svg>Open PDF</a>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Organize &amp; convert</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <button type="button" class="tool press" style="animation-delay: .2s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="10" rx="1.5"></rect><rect x="13" y="10" width="8" height="10" rx="1.5"></rect></svg>Merge</button>
+          <button type="button" class="tool press" style="animation-delay: .23s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"></path><rect x="3" y="6" width="6" height="12" rx="1"></rect><rect x="15" y="6" width="6" height="12" rx="1"></rect></svg>Split</button>
+          <button type="button" class="tool press" style="animation-delay: .26s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"></path></svg>Compress</button>
+          <a href="Share.dc.html" class="tool press" style="animation-delay: .29s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"></path><path d="M12 18l4-5"></path></svg>Fit size</a>
+          <button type="button" class="tool press" style="animation-delay: .32s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><circle cx="9" cy="9" r="1.5"></circle><path d="M20 15l-5-5L5 20"></path></svg>To PDF</button>
+          <button type="button" class="tool press" style="animation-delay: .35s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M9 17l2-3 2 2 2-3"></path></svg>To images</button>
+          <button type="button" class="tool press" style="animation-delay: .38s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>To text</button>
+          <button type="button" class="tool press" style="animation-delay: .41s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M7 8h10M7 14h10"></path></svg>Long image</button>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Edit &amp; secure</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .28s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 6l3 3"></path></svg>Annotate</a>
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .31s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-9 6-9s0 9 2 9 3-5 4-5 1 3 3 3"></path><path d="M3 21h18"></path></svg>Sign</a>
+          <button type="button" class="tool press" style="animation-delay: .34s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Password</button>
+          <button type="button" class="tool press" style="animation-delay: .37s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 7.5-2"></path></svg>Unlock</button>
+        </div>
+      </section>
+    </sc-if>
+  </div>
+
+  <div class="glass dock" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 76px; border-radius: 30px"></div>
+  <div aria-hidden="true" style="position: absolute; left: 12px; bottom: 16px; width: 366px; height: 76px; border-radius: 30px; overflow: hidden; pointer-events: none">
+    <span style="position: absolute; left: 134px; top: -11px; width: 96px; height: 96px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rim); box-shadow: inset 0 0 10px rgba(45,212,191,.18); display: block"></span>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 76px; padding: 0 8px; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr 96px 1fr 1fr; align-items: center">
+    <a href="Main.dc.html" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--ink3)">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: none"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>
+      <span style="font-size: 11px; font-weight: 500">Home</span>
+      <span style="width: 4px; height: 4px; display: block"></span>
+    </a>
+    <a href="Search.dc.html" aria-current="page" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: {{ homeColor }}">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: {{ homeGlow }}"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+      <span style="font-size: 11px; font-weight: 700">Files</span>
+      <span style="width: 4px; height: 4px; border-radius: 2px; background: {{ homeDot }}; box-shadow: 0 0 8px {{ homeDot }}; display: block"></span>
+    </a>
+    <span aria-hidden="true"></span>
+    <button type="button" onClick="{{ toggle }}" aria-expanded="{{ expanded }}" aria-label="Tools" class="press" style="border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; color: {{ toolsColor }}; transition: color .3s">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: rotate({{ toolsRotate }}deg); transition: transform .5s cubic-bezier(.3,.8,.2,1); filter: {{ toolsGlow }}"><circle cx="6" cy="6" r="2.2"></circle><circle cx="12" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="6" cy="12" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="18" cy="12" r="2.2"></circle><circle cx="6" cy="18" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle><circle cx="18" cy="18" r="2.2"></circle></svg>
+      <span style="font-size: 11px; font-weight: {{ toolsWeight }}">Tools</span>
+      <span style="width: 4px; height: 4px; border-radius: 2px; background: {{ toolsDot }}; box-shadow: 0 0 8px {{ toolsDot }}; display: block"></span>
+    </button>
+    <a href="Privacy.dc.html" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--ink3)">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"></path></svg>
+      <span style="font-size: 11px; font-weight: 500">You</span>
+      <span style="width: 4px; height: 4px; display: block"></span>
+    </a>
+  </nav>
+
+  <a href="Camera.dc.html" aria-label="Scan" class="beam press" style="position: absolute; left: 154px; bottom: 15px; width: 80px; height: 80px; border-radius: 40px; background: var(--orb); -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%); border: 1px solid rgba(204,251,241,.75); color: var(--orbink); display: flex; align-items: center; justify-content: center; animation: osOrb 4s ease-in-out infinite">
+    <span aria-hidden="true" style="position: absolute; left: 14px; top: 9px; width: 34px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.75), rgba(255,255,255,0)); transform: rotate(-20deg)"></span>
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: relative"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 12h8"></path></svg>
+  </a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  dockVals() {
+    const open = this.state.open;
+    const glow = 'drop-shadow(0 0 8px rgba(45,212,191,.55))';
+    return {
+      open,
+      toggle: () => this.setState({ open: !open }),
+      close: () => this.setState({ open: false }),
+      expanded: open ? 'true' : 'false',
+      drawerHidden: open ? 'false' : 'true',
+      reveal: open ? 'circle(760px at 72% 117%)' : 'circle(0px at 72% 117%)',
+      drawerPointer: open ? 'auto' : 'none',
+      scrimOpacity: open ? 1 : 0,
+      scrimTab: open ? 0 : -1,
+      homeColor: open ? 'var(--ink3)' : 'var(--accent)',
+      homeGlow: open ? 'none' : glow,
+      homeDot: open ? 'transparent' : 'var(--accent)',
+      toolsColor: open ? 'var(--accent)' : 'var(--ink3)',
+      toolsGlow: open ? glow : 'none',
+      toolsRotate: open ? 90 : 0,
+      toolsWeight: open ? 700 : 500,
+      toolsDot: open ? 'var(--accent)' : 'transparent'
+    };
+  }
+  glyphField(w, h, n, seed) {
+    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
+    const cw = 150, chh = 170, size = 120;
+    const rows = Math.ceil((h + 80) / chh);
+    const cols = Math.ceil((w + 80) / cw);
+    const out = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        out.push({
+          c: chars[(row * 7 + col * 5 + seed) % chars.length],
+          x: col * cw - 40 + (row % 2 ? cw / 2 : 0),
+          y: row * chh - 20,
+          cw: cw, s: size, w: 500, o: 1, r: 0
+        });
+      }
+    }
+    return out;
+  }
+  constructor(props) {
+    super(props);
+    this.state = { open: false, query: 'warranty', chip: 0 };
+  }
+  renderVals() {
+    const s = this.state;
+    const labels = ['All', 'Bills', 'IDs', 'Receipts', 'This year'];
+    const chips = labels.map((label, i) => ({
+      label,
+      pressed: i === s.chip ? 'true' : 'false',
+      bg: i === s.chip ? 'var(--sel)' : 'var(--glass)',
+      fg: i === s.chip ? 'var(--ink)' : 'var(--ink2)',
+      pick: () => this.setState({ chip: i })
+    }));
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'os light' : 'os', ...this.dockVals(),
+      chips,
+      query: s.query,
+      onQuery: (e) => this.setState({ query: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>

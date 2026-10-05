@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenScanner – Privacy</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--glass:rgba(255,255,255,.07);--glass2:rgba(255,255,255,.12);--glass3:rgba(14,18,22,.66);--rim:rgba(255,255,255,.13);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
+.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--glass:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.8);--glass3:rgba(255,255,255,.72);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
+.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
+.bar{background:var(--glass3);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.grad{background:var(--tglass);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--trim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.45),inset 0 -6px 14px rgba(4,60,55,.16),0 10px 26px rgba(45,212,191,.28)}
+.beam{position:relative;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 60%,#2DD4BF 76%,#99F6E4 90%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 9s linear infinite;pointer-events:none}
+.enter{animation:osRise .7s cubic-bezier(.2,.8,.2,1) both}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.96)}
+.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
+.tool{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0 6px;border:0;background:none;color:var(--ink2);font-size:11.5px;font-weight:600;text-decoration:none;text-align:center;line-height:14px;border-radius:16px;animation:osPop .5s cubic-bezier(.2,.9,.25,1.2) both}
+.tool svg{color:var(--accent)}
+.dock{-webkit-mask:radial-gradient(circle 48px at 182px 37px,transparent 47px,#000 48px);mask:radial-gradient(circle 48px at 182px 37px,transparent 47px,#000 48px)}
+@keyframes osPop{from{opacity:0;transform:translateY(14px) scale(.7)}to{opacity:1;transform:none}}
+@keyframes osOrb{0%,100%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(4,60,55,.25),0 10px 26px rgba(45,212,191,.35)}50%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(4,60,55,.25),0 12px 40px rgba(45,212,191,.62)}}
+@keyframes osBeam{to{--a:360deg}}
+@keyframes osFloat{from{transform:translateY(0)}to{transform:translateY(24px)}}
+@keyframes osRise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes osPing{0%{transform:scale(1);opacity:.6}100%{transform:scale(2.4);opacity:0}}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <defs>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
+        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
+        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
+      </filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
+        <feColorMatrix type="saturate" values="0"></feColorMatrix>
+      </filter>
+    </defs>
+    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
+    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
+  </svg>
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+
+  <div class="enter" style="position: relative; height: 68px; box-sizing: border-box; padding: 16px 12px 0; display: flex; align-items: center; gap: 12px">
+    <a href="Main.dc.html" aria-label="Back" class="glass press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+    </a>
+    <h1 class="disp" style="margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.3px">Privacy &amp; security</h1>
+  </div>
+
+  <div style="position: relative; padding: 12px 16px 0; display: flex; flex-direction: column; gap: 14px">
+    <div class="glass beam enter" style="animation-delay: .05s; padding: 16px; border-radius: 22px; display: flex; gap: 14px; align-items: flex-start">
+      <div class="grad" style="position: relative; flex: 0 0 auto; width: 46px; height: 46px; border-radius: 23px; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(14,124,114,.35)">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span class="disp" style="font-size: 16px; font-weight: 700">Nothing leaves without you</span>
+        <span style="font-size: 13px; line-height: 19px; color: var(--ink2)">Scanning, OCR and sorting happen on this phone. Every time data leaves it, it's listed below.</span>
+      </div>
+    </div>
+
+    <div class="glass enter" style="animation-delay: .1s; border-radius: 22px; padding: 0 16px">
+      <div style="height: 58px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line)">
+        <div style="display: flex; flex-direction: column">
+          <span style="font-size: 15px; font-weight: 600">App lock</span>
+          <span style="font-size: 12px; color: var(--ink3)">Fingerprint or PIN</span>
+        </div>
+        <button type="button" role="switch" aria-checked="{{ lockOn }}" aria-label="App lock" onClick="{{ toggleLock }}" style="width: 52px; height: 32px; border-radius: 16px; border: 0; padding: 0; background: {{ lockBg }}; position: relative; transition: background .3s">
+          <span style="position: absolute; top: 4px; left: {{ lockKnob }}px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 6px rgba(0,0,0,.3); display: block; transition: left .3s cubic-bezier(.2,.8,.2,1)"></span>
+        </button>
+      </div>
+      <div style="height: 58px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line)">
+        <div style="display: flex; flex-direction: column">
+          <span style="font-size: 15px; font-weight: 600">Block screenshots</span>
+          <span style="font-size: 12px; color: var(--ink3)">Also hides previews in recent apps</span>
+        </div>
+        <button type="button" role="switch" aria-checked="{{ shotOn }}" aria-label="Block screenshots" onClick="{{ toggleShot }}" style="width: 52px; height: 32px; border-radius: 16px; border: 0; padding: 0; background: {{ shotBg }}; position: relative; transition: background .3s">
+          <span style="position: absolute; top: 4px; left: {{ shotKnob }}px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; box-shadow: 0 2px 6px rgba(0,0,0,.3); display: block; transition: left .3s cubic-bezier(.2,.8,.2,1)"></span>
+        </button>
+      </div>
+      <button type="button" class="press" style="width: 100%; height: 58px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); text-align: left">
+        <span style="display: flex; flex-direction: column">
+          <span style="font-size: 15px; font-weight: 600">Auto-export folder</span>
+          <span style="font-size: 12px; color: var(--ink3)">Documents/Scans · after every save</span>
+        </span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ink3)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </button>
+      <div style="height: 58px; display: flex; align-items: center; justify-content: space-between">
+        <div style="display: flex; flex-direction: column">
+          <span style="font-size: 15px; font-weight: 600">Keep scans out of Gallery</span>
+          <span style="font-size: 12px; color: var(--ink3)">Photo backup apps can't see them</span>
+        </div>
+        <span style="display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--accent)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+          Always
+        </span>
+      </div>
+    </div>
+
+    <section class="enter" style="animation-delay: .15s; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px">
+        <h2 class="disp" style="margin: 0; font-size: 16px; font-weight: 600">What left this device</h2>
+        <span style="font-size: 12px; color: var(--ink3)">Last 30 days</span>
+      </div>
+      <div class="glass" style="border-radius: 22px; padding: 0 16px">
+        <div style="height: 64px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line)">
+          <div style="flex: 0 0 auto; width: 30px; height: 38px; display: flex; align-items: center; justify-content: center; color: var(--accent)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"></path><path d="M12 16v-5M10 13l2-2 2 2"></path></svg>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Uploaded to Google Drive</span>
+            <span style="font-size: 12px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Electricity bill – Sep 2026.pdf · Today 09:42</span>
+          </div>
+          <span style="font-size: 12px; font-weight: 700; color: var(--ink2); font-variant-numeric: tabular-nums">860 KB</span>
+        </div>
+        <div style="height: 64px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line)">
+          <div style="flex: 0 0 auto; width: 30px; height: 38px; display: flex; align-items: center; justify-content: center; color: var(--ink2)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 14px; font-weight: 600">Downloaded text pack: Greek</span>
+            <span style="font-size: 12px; color: var(--ink3)">From github.com · Mon 18:10</span>
+          </div>
+          <span style="font-size: 12px; font-weight: 700; color: var(--ink2); font-variant-numeric: tabular-nums">6.1 MB</span>
+        </div>
+        <div style="height: 64px; display: flex; align-items: center; gap: 12px">
+          <div style="flex: 0 0 auto; width: 30px; height: 38px; display: flex; align-items: center; justify-content: center; color: var(--ink2)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 14px; font-weight: 600">Downloaded text pack: Cyrillic</span>
+            <span style="font-size: 12px; color: var(--ink3)">From github.com · 28 Sep</span>
+          </div>
+          <span style="font-size: 12px; font-weight: 700; color: var(--ink2); font-variant-numeric: tabular-nums">5.8 MB</span>
+        </div>
+      </div>
+      <span style="display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 12px; color: var(--ink3)">
+        <span style="position: relative; width: 8px; height: 8px; display: block">
+          <span style="position: absolute; inset: 0; border-radius: 4px; background: var(--accent); animation: osPing 2.4s ease-out infinite"></span>
+          <span style="position: absolute; inset: 0; border-radius: 4px; background: var(--accent)"></span>
+        </span>
+        No account, no analytics, no ads, no trackers.
+      </span>
+    </section>
+  </div>
+
+  <button type="button" aria-label="Close tools" tabindex="{{ scrimTab }}" onClick="{{ close }}" style="position: absolute; inset: 0; border: 0; padding: 0; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: {{ scrimOpacity }}; pointer-events: {{ drawerPointer }}; transition: opacity .45s ease"></button>
+
+  <div class="glass" role="dialog" aria-label="Tools" aria-hidden="{{ drawerHidden }}" style="position: absolute; left: 12px; right: 12px; bottom: 140px; height: 520px; box-sizing: border-box; padding: 18px 16px 20px; border-radius: 32px; clip-path: {{ reveal }}; transition: clip-path .65s cubic-bezier(.3,.8,.2,1); pointer-events: {{ drawerPointer }}; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px">
+      <span class="disp" style="font-size: 21px; font-weight: 700">Tools</span>
+      <button type="button" onClick="{{ close }}" aria-label="Close" class="press" style="width: 36px; height: 36px; border: 0; border-radius: 18px; background: none; color: var(--ink3); display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+    <sc-if value="{{ open }}" hint-placeholder-val="{{ false }}">
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Scan</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .12s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v4h4"></path></svg>Document</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .15s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="8.5" cy="11" r="2"></circle><path d="M5.5 16c.7-1.3 1.8-2 3-2s2.3.7 3 2M14 10h4M14 13h4"></path></svg>ID card</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .18s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg>Receipt</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .21s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5z"></path><path d="M12 6v14"></path></svg>Book</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .24s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"></rect><path d="M8 20l2-4M16 20l-2-4"></path></svg>Whiteboard</a>
+          <a href="Camera.dc.html" class="tool press" style="animation-delay: .27s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"></rect><rect x="14" y="4" width="6" height="6" rx="1"></rect><rect x="4" y="14" width="6" height="6" rx="1"></rect><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"></path></svg>QR code</a>
+          <button type="button" class="tool press" style="animation-delay: .3s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><circle cx="9" cy="9" r="1.5"></circle><path d="M20 15l-5-5L5 20"></path></svg>Import</button>
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .33s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M12 10v6M9 13l3 3 3-3"></path></svg>Open PDF</a>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Organize &amp; convert</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <button type="button" class="tool press" style="animation-delay: .2s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="10" rx="1.5"></rect><rect x="13" y="10" width="8" height="10" rx="1.5"></rect></svg>Merge</button>
+          <button type="button" class="tool press" style="animation-delay: .23s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"></path><rect x="3" y="6" width="6" height="12" rx="1"></rect><rect x="15" y="6" width="6" height="12" rx="1"></rect></svg>Split</button>
+          <button type="button" class="tool press" style="animation-delay: .26s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"></path></svg>Compress</button>
+          <a href="Share.dc.html" class="tool press" style="animation-delay: .29s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"></path><path d="M12 18l4-5"></path></svg>Fit size</a>
+          <button type="button" class="tool press" style="animation-delay: .32s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><circle cx="9" cy="9" r="1.5"></circle><path d="M20 15l-5-5L5 20"></path></svg>To PDF</button>
+          <button type="button" class="tool press" style="animation-delay: .35s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M9 17l2-3 2 2 2-3"></path></svg>To images</button>
+          <button type="button" class="tool press" style="animation-delay: .38s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>To text</button>
+          <button type="button" class="tool press" style="animation-delay: .41s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M7 8h10M7 14h10"></path></svg>Long image</button>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 2px">
+        <span style="padding: 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink3)">Edit &amp; secure</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px">
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .28s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 6l3 3"></path></svg>Annotate</a>
+          <a href="Viewer.dc.html" class="tool press" style="animation-delay: .31s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-9 6-9s0 9 2 9 3-5 4-5 1 3 3 3"></path><path d="M3 21h18"></path></svg>Sign</a>
+          <button type="button" class="tool press" style="animation-delay: .34s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Password</button>
+          <button type="button" class="tool press" style="animation-delay: .37s"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 7.5-2"></path></svg>Unlock</button>
+        </div>
+      </section>
+    </sc-if>
+  </div>
+
+  <div class="glass dock" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 76px; border-radius: 30px"></div>
+  <div aria-hidden="true" style="position: absolute; left: 12px; bottom: 16px; width: 366px; height: 76px; border-radius: 30px; overflow: hidden; pointer-events: none">
+    <span style="position: absolute; left: 134px; top: -11px; width: 96px; height: 96px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rim); box-shadow: inset 0 0 10px rgba(45,212,191,.18); display: block"></span>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 76px; padding: 0 8px; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr 96px 1fr 1fr; align-items: center">
+    <a href="Main.dc.html" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--ink3)">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: none"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>
+      <span style="font-size: 11px; font-weight: 500">Home</span>
+      <span style="width: 4px; height: 4px; display: block"></span>
+    </a>
+    <a href="Search.dc.html" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--ink3)">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+      <span style="font-size: 11px; font-weight: 500">Files</span>
+      <span style="width: 4px; height: 4px; display: block"></span>
+    </a>
+    <span aria-hidden="true"></span>
+    <button type="button" onClick="{{ toggle }}" aria-expanded="{{ expanded }}" aria-label="Tools" class="press" style="border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; color: {{ toolsColor }}; transition: color .3s">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: rotate({{ toolsRotate }}deg); transition: transform .5s cubic-bezier(.3,.8,.2,1); filter: {{ toolsGlow }}"><circle cx="6" cy="6" r="2.2"></circle><circle cx="12" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="6" cy="12" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="18" cy="12" r="2.2"></circle><circle cx="6" cy="18" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle><circle cx="18" cy="18" r="2.2"></circle></svg>
+      <span style="font-size: 11px; font-weight: {{ toolsWeight }}">Tools</span>
+      <span style="width: 4px; height: 4px; border-radius: 2px; background: {{ toolsDot }}; box-shadow: 0 0 8px {{ toolsDot }}; display: block"></span>
+    </button>
+    <a href="Privacy.dc.html" aria-current="page" class="press" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: {{ homeColor }}">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: {{ homeGlow }}"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"></path></svg>
+      <span style="font-size: 11px; font-weight: 700">You</span>
+      <span style="width: 4px; height: 4px; border-radius: 2px; background: {{ homeDot }}; box-shadow: 0 0 8px {{ homeDot }}; display: block"></span>
+    </a>
+  </nav>
+
+  <a href="Camera.dc.html" aria-label="Scan" class="beam press" style="position: absolute; left: 154px; bottom: 15px; width: 80px; height: 80px; border-radius: 40px; background: var(--orb); -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%); border: 1px solid rgba(204,251,241,.75); color: var(--orbink); display: flex; align-items: center; justify-content: center; animation: osOrb 4s ease-in-out infinite">
+    <span aria-hidden="true" style="position: absolute; left: 14px; top: 9px; width: 34px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.75), rgba(255,255,255,0)); transform: rotate(-20deg)"></span>
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: relative"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 12h8"></path></svg>
+  </a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  dockVals() {
+    const open = this.state.open;
+    const glow = 'drop-shadow(0 0 8px rgba(45,212,191,.55))';
+    return {
+      open,
+      toggle: () => this.setState({ open: !open }),
+      close: () => this.setState({ open: false }),
+      expanded: open ? 'true' : 'false',
+      drawerHidden: open ? 'false' : 'true',
+      reveal: open ? 'circle(760px at 72% 117%)' : 'circle(0px at 72% 117%)',
+      drawerPointer: open ? 'auto' : 'none',
+      scrimOpacity: open ? 1 : 0,
+      scrimTab: open ? 0 : -1,
+      homeColor: open ? 'var(--ink3)' : 'var(--accent)',
+      homeGlow: open ? 'none' : glow,
+      homeDot: open ? 'transparent' : 'var(--accent)',
+      toolsColor: open ? 'var(--accent)' : 'var(--ink3)',
+      toolsGlow: open ? glow : 'none',
+      toolsRotate: open ? 90 : 0,
+      toolsWeight: open ? 700 : 500,
+      toolsDot: open ? 'var(--accent)' : 'transparent'
+    };
+  }
+  constructor(props) {
+    super(props);
+    this.state = { open: false, lock: true, shot: false };
+  }
+  glyphField(w, h, n, seed) {
+    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
+    const cw = 150, chh = 170, size = 120;
+    const rows = Math.ceil((h + 80) / chh);
+    const cols = Math.ceil((w + 80) / cw);
+    const out = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        out.push({
+          c: chars[(row * 7 + col * 5 + seed) % chars.length],
+          x: col * cw - 40 + (row % 2 ? cw / 2 : 0),
+          y: row * chh - 20,
+          cw: cw, s: size, w: 500, o: 1, r: 0
+        });
+      }
+    }
+    return out;
+  }
+  renderVals() {
+    const s = this.state;
+    const on = 'linear-gradient(135deg, var(--g1), var(--g2))';
+    const off = 'rgba(128,128,128,.45)';
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'os light' : 'os', ...this.dockVals(),
+      glyphs: this.glyphField(390, 844, 44, 71),
+      lockOn: s.lock ? 'true' : 'false',
+      lockBg: s.lock ? on : off,
+      lockKnob: s.lock ? 24 : 4,
+      toggleLock: () => this.setState({ lock: !s.lock }),
+      shotOn: s.shot ? 'true' : 'false',
+      shotBg: s.shot ? on : off,
+      shotKnob: s.shot ? 24 : 4,
+      toggleShot: () => this.setState({ shot: !s.shot })
+    };
+  }
+}
+</script>
+</body>
+</html>

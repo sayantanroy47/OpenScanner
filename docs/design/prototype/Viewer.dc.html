@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenScanner – Viewer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;family=Source+Serif+4:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--glass:rgba(255,255,255,.07);--glass2:rgba(255,255,255,.12);--glass3:rgba(14,18,22,.66);--rim:rgba(255,255,255,.13);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
+.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--glass:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.8);--glass3:rgba(255,255,255,.72);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
+.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
+.bar{background:var(--glass3);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.grad{background:var(--tglass);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--trim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.45),inset 0 -6px 14px rgba(4,60,55,.16),0 10px 26px rgba(45,212,191,.28)}
+.beam{position:relative;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 60%,#2DD4BF 76%,#99F6E4 90%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 7s linear infinite;pointer-events:none}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.92)}
+.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
+@keyframes osBeam{to{--a:360deg}}
+@keyframes osFloat{from{transform:translateY(0)}to{transform:translateY(24px)}}
+@keyframes osUp{0%{transform:translateY(14px);opacity:0}100%{transform:none;opacity:1}}
+@keyframes osInk{from{stroke-dashoffset:160}to{stroke-dashoffset:0}}
+@keyframes osSig{from{stroke-dashoffset:260}to{stroke-dashoffset:0}}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <defs>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
+        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
+        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
+      </filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
+        <feColorMatrix type="saturate" values="0"></feColorMatrix>
+      </filter>
+    </defs>
+    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
+    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
+  </svg>
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+
+  <div class="bar" style="position: absolute; left: 0; right: 0; top: 0; height: 72px; box-sizing: border-box; padding: 18px 8px 0 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); z-index: 2">
+    <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+      <a href="Document.dc.html" aria-label="Back" class="glass press" style="flex: 0 0 auto; width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      </a>
+      <div style="display: flex; flex-direction: column; min-width: 0">
+        <span class="disp" style="font-size: 15px; font-weight: 600; white-space: nowrap">Lease agreement</span>
+        <span style="font-size: 12px; color: var(--ink3)">Page 4 of 8</span>
+      </div>
+    </div>
+    <div style="display: flex">
+      <button type="button" aria-label="Undo" class="press" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink2)">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 0 12h-3"></path></svg>
+      </button>
+      <button type="button" aria-label="Redo" class="press" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink3)">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M20 9H10a6 6 0 0 0 0 12h3"></path></svg>
+      </button>
+      <button type="button" aria-label="Search in document" class="press" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; display: flex; align-items: center; justify-content: center; color: var(--ink2)">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 22px; top: 92px; width: 346px; height: 470px; box-sizing: border-box; padding: 28px 26px; border-radius: 4px; background: #FFFFFF; box-shadow: 0 24px 60px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.04); color: #26262B; font-family: 'Source Serif 4', Georgia, serif; animation: osUp .6s cubic-bezier(.2,.8,.2,1) both">
+    <h3 style="margin: 0 0 10px; font-size: 13px; font-weight: 600">4. Repairs and maintenance</h3>
+    <p style="margin: 0 0 10px; font-size: 11px; line-height: 17px">4.1 The landlord keeps the structure, roof, plumbing and heating in good working order and <span style="background: rgba(45,212,191,.32); border-radius: 2px">fixes reported problems within a reasonable time.</span></p>
+    <p style="margin: 0 0 10px; font-size: 11px; line-height: 17px">4.2 The tenant keeps the unit clean, reports damage promptly and pays for repairs caused by misuse.</p>
+    <p style="margin: 0 0 10px; font-size: 11px; line-height: 17px">4.3 Neither party may make structural changes without written consent from the other.</p>
+    <h3 style="margin: 16px 0 10px; font-size: 13px; font-weight: 600">5. Deposit</h3>
+    <p style="margin: 0 0 10px; font-size: 11px; line-height: 17px">5.1 The deposit is returned within 30 days after the tenancy ends, minus documented costs for damage beyond normal wear.</p>
+    <p style="margin: 0; font-size: 11px; line-height: 17px">5.2 Both parties sign below to confirm they have read and accept these terms.</p>
+
+    <svg width="60" height="34" viewBox="0 0 60 34" style="position: absolute; left: 14px; top: 150px" aria-hidden="true">
+      <path d="M8 18c2-11 24-14 38-10s14 14 1 18-35 4-38-4" fill="none" stroke="#0E7C72" stroke-width="2" stroke-linecap="round" stroke-dasharray="160" style="animation: osInk 1.2s ease-out .5s both"></path>
+    </svg>
+
+    <div style="position: absolute; right: -10px; top: 196px; width: 28px; height: 28px; border-radius: 8px; background: #0E7C72; box-shadow: 0 4px 12px rgba(14,124,114,.4); display: flex; align-items: center; justify-content: center; color: #FFFFFF">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v10l-6 6H5z"></path><path d="M13 20v-6h6"></path></svg>
+    </div>
+
+    <div style="position: absolute; left: 150px; top: 330px; padding: 4px 8px; border: 1.5px solid #0E7C72; border-radius: 6px; background: rgba(255,255,255,.95); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 11px; font-weight: 600; color: #0E7C72">Ask: 30 days or 14?</div>
+
+    <div style="position: absolute; left: 26px; right: 26px; bottom: 40px; display: flex; justify-content: space-between; align-items: flex-end">
+      <div style="width: 130px; border-bottom: 1px solid #9A968E; height: 34px; position: relative">
+        <sc-if value="{{ placed }}" hint-placeholder-val="{{ false }}">
+          <svg width="120" height="40" viewBox="0 0 120 40" style="position: absolute; left: 4px; bottom: 2px" aria-label="Signature">
+            <path d="M6 28c6-2 8-20 13-20s-2 22 4 22 8-14 12-14 2 10 7 10 6-8 10-8 3 6 8 6c6 0 10-4 16-6s14-2 20 0" fill="none" stroke="#1B2A4A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="260" style="animation: osSig 1s ease-out both"></path>
+          </svg>
+        </sc-if>
+      </div>
+      <div style="width: 110px; border-bottom: 1px solid #9A968E; height: 34px"></div>
+    </div>
+    <div style="position: absolute; left: 26px; right: 26px; bottom: 20px; display: flex; justify-content: space-between; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 9px; color: #6A6A70"><span>Tenant</span><span>Landlord</span></div>
+  </div>
+
+  <sc-if value="{{ showColors }}" hint-placeholder-val="{{ true }}">
+    <div role="radiogroup" aria-label="Color" class="glass" style="position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); height: 54px; box-sizing: border-box; padding: 0 12px; border-radius: 27px; display: flex; align-items: center; gap: 8px; animation: osUp .25s ease-out">
+      <sc-for list="{{ colors }}" as="c" hint-placeholder-count="6">
+        <button type="button" role="radio" aria-checked="{{ c.checked }}" aria-label="{{ c.name }}" onClick="{{ c.pick }}" class="press" style="width: 34px; height: 34px; border-radius: 17px; padding: 0; border: {{ c.ring }}; background: transparent; display: flex; align-items: center; justify-content: center">
+          <span style="width: 22px; height: 22px; border-radius: 11px; background: {{ c.hex }}; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); display: block"></span>
+        </button>
+      </sc-for>
+      <span style="width: 1px; height: 24px; background: var(--line)"></span>
+      <span style="font-size: 12px; color: var(--ink3); white-space: nowrap">Recent</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showSign }}" hint-placeholder-val="{{ false }}">
+    <div class="glass" style="position: absolute; left: 16px; right: 16px; bottom: 110px; box-sizing: border-box; padding: 14px; border-radius: 22px; display: flex; flex-direction: column; gap: 12px; animation: osUp .25s ease-out">
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <span class="disp" style="font-size: 14px; font-weight: 600">Your signatures</span>
+        <span style="font-size: 12px; color: var(--ink3)">Encrypted on this phone</span>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button type="button" onClick="{{ place }}" aria-label="Place saved signature" class="press" style="flex: 1.4; height: 64px; border-radius: 16px; border: 1.5px solid var(--selrim); background: #FFFFFF; display: flex; align-items: center; justify-content: center">
+          <svg width="120" height="40" viewBox="0 0 120 40" aria-hidden="true"><path d="M6 28c6-2 8-20 13-20s-2 22 4 22 8-14 12-14 2 10 7 10 6-8 10-8 3 6 8 6c6 0 10-4 16-6s14-2 20 0" fill="none" stroke="#1B2A4A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+        <button type="button" class="glass press" style="flex: 1; height: 64px; border-radius: 16px; font-size: 13px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+          <span style="font-family: 'Source Serif 4', Georgia, serif; font-style: italic; font-size: 18px">J.D.</span>
+          Initials
+        </button>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+        <button type="button" class="glass press" style="height: 40px; border-radius: 20px; font-size: 13px; font-weight: 600">Draw</button>
+        <button type="button" class="glass press" style="height: 40px; border-radius: 20px; font-size: 13px; font-weight: 600">Type</button>
+        <button type="button" class="glass press" style="height: 40px; border-radius: 20px; font-size: 13px; font-weight: 600">Import image</button>
+      </div>
+      <span aria-live="polite" style="font-size: 12px; color: var(--ink2)">{{ signHint }}</span>
+    </div>
+  </sc-if>
+
+  <div role="toolbar" aria-label="Annotation tools" class="glass" style="position: absolute; left: 14px; right: 14px; bottom: 30px; height: 66px; box-sizing: border-box; padding: 0 8px; border-radius: 33px; display: flex; align-items: center; justify-content: space-between">
+    <sc-for list="{{ tools }}" as="t" hint-placeholder-count="7">
+      <button type="button" aria-label="{{ t.label }}" aria-pressed="{{ t.pressed }}" onClick="{{ t.pick }}" class="press" style="width: 44px; height: 44px; border-radius: 22px; border: {{ t.border }}; background: {{ t.bg }}; color: {{ t.fg }}; display: flex; align-items: center; justify-content: center; transition: background .25s, color .25s">
+        <sc-if value="{{ t.isHighlight }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l6 6"></path><path d="M14 4l6 6-8 8H6v-6z"></path><path d="M4 21h8"></path></svg></sc-if>
+        <sc-if value="{{ t.isPen }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"></path><path d="M14 6l3 3"></path></svg></sc-if>
+        <sc-if value="{{ t.isText }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg></sc-if>
+        <sc-if value="{{ t.isNote }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v10l-6 6H5z"></path><path d="M13 20v-6h6"></path></svg></sc-if>
+        <sc-if value="{{ t.isShape }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="9" height="9" rx="1"></rect><circle cx="16.5" cy="7.5" r="4.5"></circle></svg></sc-if>
+        <sc-if value="{{ t.isSign }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-9 6-9s0 9 2 9 3-5 4-5 1 3 3 3"></path><path d="M3 21h18"></path></svg></sc-if>
+        <sc-if value="{{ t.isEraser }}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l9-9 6 6-6 6H8z"></path><path d="M13 19h7"></path></svg></sc-if>
+      </button>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tool: 0, color: 0, placed: false };
+  }
+  glyphField(w, h, n, seed) {
+    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
+    const cw = 150, chh = 170, size = 120;
+    const rows = Math.ceil((h + 80) / chh);
+    const cols = Math.ceil((w + 80) / cw);
+    const out = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        out.push({
+          c: chars[(row * 7 + col * 5 + seed) % chars.length],
+          x: col * cw - 40 + (row % 2 ? cw / 2 : 0),
+          y: row * chh - 20,
+          cw: cw, s: size, w: 500, o: 1, r: 0
+        });
+      }
+    }
+    return out;
+  }
+  renderVals() {
+    const s = this.state;
+    const keys = ['Highlight', 'Pen', 'Text', 'Note', 'Shapes', 'Sign', 'Eraser'];
+    const tools = keys.map((label, i) => ({
+      label,
+      pressed: i === s.tool ? 'true' : 'false',
+      bg: i === s.tool ? 'var(--sel)' : 'transparent',
+      border: i === s.tool ? '1px solid var(--selrim)' : '1px solid transparent',
+      fg: i === s.tool ? 'var(--accent)' : 'var(--ink2)',
+      isHighlight: i === 0, isPen: i === 1, isText: i === 2, isNote: i === 3,
+      isShape: i === 4, isSign: i === 5, isEraser: i === 6,
+      pick: () => this.setState({ tool: i })
+    }));
+    const palette = [
+      ['Teal', '#2DD4BF'], ['Yellow', '#F6D365'], ['Pink', '#F4A3C0'],
+      ['Blue', '#94C3F2'], ['Red', '#E5484D'], ['Ink', '#1B1B1F']
+    ];
+    const colors = palette.map((p, i) => ({
+      name: p[0], hex: p[1],
+      checked: i === s.color ? 'true' : 'false',
+      ring: i === s.color ? '2px solid var(--accent)' : '2px solid transparent',
+      pick: () => this.setState({ color: i })
+    }));
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'os light' : 'os',
+      glyphs: this.glyphField(390, 844, 44, 23),
+      tools, colors,
+      showColors: s.tool <= 4,
+      showSign: s.tool === 5,
+      placed: s.placed,
+      signHint: s.placed ? 'Placed. Drag to move, pinch to resize. It stays editable until you finalize.' : 'Tap your signature, then tap where it goes on the page.',
+      place: () => this.setState({ placed: true })
+    };
+  }
+}
+</script>
+</body>
+</html>
