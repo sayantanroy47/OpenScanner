@@ -10,6 +10,15 @@ import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExporterRegistry
+import app.openscanner.core.domain.export.JpegExporter
+import app.openscanner.core.domain.export.LongImageExporter
+import app.openscanner.core.domain.export.OriginalPageSource
+import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.ZipExporter
+import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.trash.TrashWorkerFactory
 import app.openscanner.core.flags.DataStoreFlagStore
@@ -83,6 +92,38 @@ class AppContainer(private val application: Application) {
     /** Every capture mode this build ships (IMPLEMENTATION PLAN 3.3). */
     val captureModes: CaptureModeRegistry by lazy {
         app.openscanner.app.shell.captureModeRegistry()
+    }
+
+    /**
+     * The PDF engine. Phase 4 wires the in-tree writer; Phase 13 swaps in the MuPDF-backed one
+     * (ADR-0002), and this is the single line that changes.
+     */
+    val pdfExporter: PdfExporter by lazy { HandwrittenPdfExporter(dispatchers) }
+
+    /** Every export format this build can produce (IMPLEMENTATION PLAN 3.3). */
+    val exporters: ExporterRegistry by lazy {
+        ExporterRegistry(
+            listOf(
+                PdfDocumentExporter(pdfExporter, dispatchers),
+                JpegExporter(dispatchers),
+                ZipExporter(dispatchers),
+                LongImageExporter(dispatchers),
+            ),
+        )
+    }
+
+    /** The one export entry point share, save and print all use (ARD 13.1). */
+    val exportDocument: ExportDocument by lazy {
+        ExportDocument(
+            exporters = exporters,
+            fileStore = fileStore,
+            pageSource = OriginalPageSource(
+                fileStore = fileStore,
+                pagesOf = { document -> documentRepository.pages(document.id) },
+                dispatchers = dispatchers,
+            ),
+            dispatchers = dispatchers,
+        )
     }
 
     val navigator: AppNavigator by lazy { AppNavigatorImpl() }

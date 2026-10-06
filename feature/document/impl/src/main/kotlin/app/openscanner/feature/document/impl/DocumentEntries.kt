@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.ui.LocalUndoHost
 
 /**
@@ -35,6 +36,7 @@ class DocumentEntries(
                 repository = repository,
                 actions = actions,
                 onBack = { navigator.goTo(LibraryRoute) },
+                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
             )
         }
     }
@@ -47,6 +49,7 @@ private fun DocumentScreenHost(
     repository: DocumentRepository,
     actions: DocumentActions,
     onBack: () -> Unit,
+    onShare: () -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -54,6 +57,7 @@ private fun DocumentScreenHost(
         repository = repository,
         actions = actions,
         onBack = onBack,
+        onShare = onShare,
         undoHost = LocalUndoHost.current,
     )
 }

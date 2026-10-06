@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +85,7 @@ fun DocumentScreen(
     repository: DocumentRepository,
     actions: DocumentActions,
     onBack: () -> Unit,
+    onShare: () -> Unit = {},
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
 ) {
@@ -118,6 +120,13 @@ fun DocumentScreen(
         },
         modifier = modifier,
         trailing = {
+            OsIconButton(
+                icon = Icons.Filled.Share,
+                contentDescription = stringResource(
+                    app.openscanner.core.ui.R.string.os_core_ui_action_share,
+                ),
+                onClick = onShare,
+            )
             OsIconButton(
                 icon = Icons.Filled.Info,
                 contentDescription = stringResource(R.string.os_feature_document_impl_cd_details),

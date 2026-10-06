@@ -1,0 +1,198 @@
+package app.openscanner.feature.sendto.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.export.ExportArtifact
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.export.PageRange
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PaperPreset
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * The share and save sheet's state (FR-SND-001).
+ *
+ * The estimate is the point of the sheet: "PDF, 12 pages, 4.2 MB" tells the user what they are about
+ * to send before they send it, and it is the real artifact's size because the export is built rather
+ * than predicted. The build is debounced, because a user sweeping a quality slider should not start
+ * twelve exports.
+ */
+data class ShareUiState(
+    val loading: Boolean = true,
+    val document: Document? = null,
+    val pageCount: Int = 0,
+    val format: ExportFormat = ExportFormat.PDF,
+    val rangeText: String = "",
+    val range: PageRange = PageRange.All,
+    val includeTextLayer: Boolean = true,
+    val pageSize: PaperPreset = PaperPreset.AUTO,
+    val artifact: ExportArtifact? = null,
+    val estimating: Boolean = false,
+    val messageKey: String? = null,
+    val busy: Boolean = false,
+) {
+    /** The pages the current range selects, which the header shows. */
+    val selectedCount: Int get() = range.indices(pageCount).size
+
+    val sizeLabelBytes: Long? get() = artifact?.sizeBytes
+
+    val canExport: Boolean get() = selectedCount > 0 && !busy
+}
+
+sealed interface ShareAction {
+    data class SetFormat(val format: ExportFormat) : ShareAction
+    data class SetRangeText(val text: String) : ShareAction
+    data object ClearRange : ShareAction
+    data class SetIncludeTextLayer(val include: Boolean) : ShareAction
+    data class SetPageSize(val preset: PaperPreset) : ShareAction
+    data object Rebuild : ShareAction
+    data class ExportFailed(val reasonKey: String?) : ShareAction
+    data object DismissMessage : ShareAction
+    data object MarkBusy : ShareAction
+}
+
+@OptIn(FlowPreview::class)
+class ShareViewModel(
+    private val documentId: DocumentId,
+    private val repository: DocumentRepository,
+    private val exportDocument: ExportDocument,
+    /** The filename template, supplied by the app so this module needs no settings store. */
+    private val filenameTemplate: String = FilenameTemplate.DEFAULT,
+) : ViewModel() {
+
+    private val state = MutableStateFlow(ShareUiState())
+    val uiState: StateFlow<ShareUiState> = state.asStateFlow()
+
+    /** Rebuild requests, debounced so a slider sweep produces one export (FR-PDF-005). */
+    private val rebuildRequests = MutableStateFlow(0)
+
+    init {
+        viewModelScope.launch { load() }
+        viewModelScope.launch {
+            rebuildRequests
+                .debounce(ESTIMATE_DEBOUNCE_MS)
+                .map { it }
+                .distinctUntilChanged()
+                .collect { build() }
+        }
+    }
+
+    private suspend fun load() {
+        val document = repository.document(documentId)
+        val pages = repository.pages(documentId)
+        state.value = state.value.copy(
+            loading = false,
+            document = document,
+            pageCount = pages.size,
+        )
+        requestRebuild()
+    }
+
+    fun onAction(action: ShareAction) {
+        when (action) {
+            is ShareAction.SetFormat -> {
+                state.value = state.value.copy(format = action.format, artifact = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetRangeText -> {
+                state.value = state.value.copy(
+                    rangeText = action.text,
+                    range = PageRange.parse(action.text),
+                    artifact = null,
+                )
+                requestRebuild()
+            }
+
+            ShareAction.ClearRange -> {
+                state.value = state.value.copy(rangeText = "", range = PageRange.All, artifact = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetIncludeTextLayer -> {
+                state.value = state.value.copy(includeTextLayer = action.include, artifact = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetPageSize -> {
+                state.value = state.value.copy(pageSize = action.preset, artifact = null)
+                requestRebuild()
+            }
+
+            ShareAction.Rebuild -> requestRebuild()
+
+            is ShareAction.ExportFailed ->
+                state.value = state.value.copy(messageKey = action.reasonKey, busy = false)
+
+            ShareAction.DismissMessage -> state.value = state.value.copy(messageKey = null)
+            ShareAction.MarkBusy -> state.value = state.value.copy(busy = true)
+        }
+    }
+
+    private fun requestRebuild() {
+        state.value = state.value.copy(estimating = true)
+        rebuildRequests.value = rebuildRequests.value + 1
+    }
+
+    /**
+     * Builds the artifact.
+     *
+     * The exporter caches on the spec, so returning to a format the user already looked at is
+     * instant, and the size the sheet shows is the size of the file that will actually be shared.
+     */
+    private suspend fun build() {
+        val current = state.value
+        val document = current.document ?: return
+        if (current.selectedCount == 0) {
+            state.value = current.copy(estimating = false, artifact = null)
+            return
+        }
+        val spec = current.toSpec()
+        val exported = exportDocument.export(document, spec)
+        state.value = if (exported.isSuccess) {
+            state.value.copy(estimating = false, artifact = exported.getOrNull(), messageKey = null)
+        } else {
+            state.value.copy(
+                estimating = false,
+                artifact = null,
+                messageKey = exported.failureKey(),
+            )
+        }
+    }
+    /** The build the user actually asked for, after the debounce. */
+    suspend fun buildNow(): ExportArtifact? {
+        build()
+        return state.value.artifact
+    }
+
+    private fun ShareUiState.toSpec(): ExportSpec = ExportSpec(
+        format = format,
+        pageRange = range,
+        filename = document?.let { FilenameTemplate.resolve(filenameTemplate, it, pageCount) },
+        pageSize = pageSize,
+        includeTextLayer = includeTextLayer,
+        quality = ExportSpec.DEFAULT_QUALITY,
+    )
+
+    private companion object {
+        /** Long enough to swallow a slider sweep, short enough to feel immediate. */
+        const val ESTIMATE_DEBOUNCE_MS = 250L
+    }
+}
+
+/** Kept so the sheet can name the failure it saw without a string resource round-trip. */
+internal fun OsResult<ExportArtifact>.failureKey(): String =
+    errorOrNull()?.messageKey ?: "export_failed"

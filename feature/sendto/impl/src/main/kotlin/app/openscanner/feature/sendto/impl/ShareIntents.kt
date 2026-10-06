@@ -1,0 +1,105 @@
+package app.openscanner.feature.sendto.impl
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import app.openscanner.core.domain.export.ExportArtifact
+import app.openscanner.core.domain.export.ExportFormat
+import java.io.File
+
+/**
+ * Handing a file to another app (FR-SND-001, ARD 15.3).
+ *
+ * Two rules, both about not leaking anything:
+ *
+ * - the file is shared as a `FileProvider` content URI with a **temporary** read grant, never as a
+ *   `file://` path, so the receiving app can read exactly this one file and nothing else;
+ * - `ClipData` is set alongside `EXTRA_STREAM`, because a receiver that only reads the clip data
+ *   would otherwise get nothing and some apps show an empty preview.
+ *
+ * `Intent.createChooser` is used deliberately rather than a custom sheet: the system chooser knows the
+ * user's recent targets and their Direct Share shortcuts, which is the whole point of FR-SND-002.
+ */
+object ShareIntents {
+
+    /** The authority the app's `FileProvider` is declared with in the manifest. */
+    private const val AUTHORITY_SUFFIX = ".fileprovider"
+
+    /**
+     * Builds the share intent for [artifact].
+     *
+     * @param filePaths every file to share. A JPG export produces one per page; the caller passes them
+     *   all, because a user sharing "three pages as images" expects three images.
+     */
+    fun forArtifact(
+        context: Context,
+        artifact: ExportArtifact,
+        filePaths: List<String>,
+    ): Intent {
+        val uris = filePaths.map { path -> uriFor(context, File(path)) }
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = artifact.mimeType
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                clipData = android.content.ClipData.newRawUri(artifact.displayName, uris.first())
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = if (artifact.format.isImage) "image/jpeg" else artifact.mimeType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                clipData = android.content.ClipData.newRawUri(artifact.displayName, uris.first())
+                uris.forEach { uri ->
+                    clipData?.addItem(android.content.ClipData.Item(uri))
+                }
+            }
+        }
+        return intent.apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_TITLE, artifact.displayName)
+        }
+    }
+
+    /**
+     * The chooser, with no `FLAG_ACTIVITY_NEW_TASK`: a share always starts from the screen that
+     * offers it, and adding the flag would break the back stack.
+     */
+    fun chooser(context: Context, artifact: ExportArtifact, filePaths: List<String>): Intent =
+        Intent.createChooser(forArtifact(context, artifact, filePaths), null)
+
+    /** A content URI the receiver may read for as long as the grant lasts. */
+    fun uriFor(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, file)
+
+    /**
+     * Every file a JPG export produced, in page order, or the single artifact for other formats.
+     */
+    fun filesOf(artifact: ExportArtifact): List<String> {
+        val root = File(artifact.path)
+        return if (root.isDirectory) {
+            root.listFiles().orEmpty().sortedBy { it.name }.map { it.absolutePath }
+        } else {
+            listOf(artifact.path)
+        }
+    }
+
+    /** True when at least one app can receive this format (FR-SND-001). */
+    fun hasReceiver(context: Context, artifact: ExportArtifact, filePaths: List<String>): Boolean {
+        val probes = if (filePaths.size > 1) {
+            Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/jpeg")
+        } else {
+            Intent(Intent.ACTION_SEND).setType(artifact.mimeType)
+        }
+        val activity = if (filePaths.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND
+        val share = if (filePaths.size > 1) {
+            Intent(activity).setType("image/jpeg")
+        } else {
+            Intent(activity).setType(artifact.mimeType)
+        }
+        return context.packageManager.queryIntentActivities(share, 0).isNotEmpty() &&
+            probes.type != null
+    }
+}
+
+/** The MIME type a format is shared as; ZIP and PDF differ from the images. */
+internal fun ExportFormat.shareMimeType(): String = mimeType
