@@ -1,0 +1,104 @@
+package app.openscanner.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlin.time.Instant
+
+/**
+ * The two document kinds (ARD §7.1, ADR-0004).
+ *
+ * v1.0 produces [SCAN] documents only; [PDF] arrives with the PDF toolkit (v1.1+).
+ */
+@Serializable
+enum class DocumentKind {
+    SCAN,
+    PDF,
+}
+
+/**
+ * Where a document's pages came from. Drives the default filter, the default document type and
+ * which capture-mode post-processing applies (IMPLEMENTATION_PLAN §3.3).
+ */
+@Serializable
+enum class SourceMode(val id: String) {
+    DOCUMENT("document"),
+    ID_CARD("idcard"),
+    BOOK("book"),
+    WHITEBOARD("whiteboard"),
+    RECEIPT("receipt"),
+    BARCODE("barcode"),
+    ;
+
+    companion object {
+        fun fromId(id: String): SourceMode = entries.firstOrNull { it.id == id } ?: DOCUMENT
+    }
+}
+
+/** The per-document pipeline state shown as a status badge (FR-LIB-008, ARD §9). */
+@Serializable
+enum class ProcessingState {
+    /** Nothing queued, nothing running. */
+    IDLE,
+
+    /** A render/OCR/index step is queued behind another document. */
+    QUEUED,
+
+    /** A step is running now. */
+    PROCESSING,
+
+    /** Every step this build knows about has run against the current input hash. */
+    DONE,
+
+    /** A step failed and can be retried (FR-LIB-008). */
+    FAILED,
+    ;
+
+    val isBusy: Boolean get() = this == QUEUED || this == PROCESSING
+}
+
+/**
+ * A document as the UI sees it: everything the library and document screens need, without page
+ * bodies (ARD §7.2 `DOCUMENT`).
+ *
+ * @param id stable identifier; also the storage folder name (ARD §7.3).
+ * @param pageCount denormalised so the library does not have to count rows.
+ * @param sizeBytes total of the originals plus any kept renders.
+ */
+@Serializable
+data class Document(
+    val id: DocumentId,
+    val kind: DocumentKind = DocumentKind.SCAN,
+    val title: String,
+    val docType: DocumentType = DocumentType.UNKNOWN,
+    val typeConfidence: Float? = null,
+    val pageCount: Int = 0,
+    val sizeBytes: Long = 0,
+    val pinned: Boolean = false,
+    val color: DocumentColor? = null,
+    val sourceMode: SourceMode = SourceMode.DOCUMENT,
+    val processingState: ProcessingState = ProcessingState.IDLE,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+    /** When the document entered the trash; null while it is live (FR-LIB-006). */
+    val trashedAt: Instant? = null,
+) {
+    val isTrashed: Boolean get() = trashedAt != null
+
+    /** Trash retention is 30 days (FR-LIB-006). */
+    fun purgeAt(retention: kotlin.time.Duration = TRASH_RETENTION): Instant? =
+        trashedAt?.plus(retention)
+
+    companion object {
+        val TRASH_RETENTION: kotlin.time.Duration = kotlin.time.Duration.parse("30d")
+    }
+}
+
+/** Icon-only colour label. Folders and tags are v1.1; colour is a v1.0 library affordance. */
+@Serializable
+enum class DocumentColor {
+    SAFFRON,
+    CLAY,
+    SAGE,
+    SLATE,
+    PLUM,
+}

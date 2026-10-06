@@ -1,0 +1,61 @@
+package app.openscanner.core.model
+
+import kotlin.jvm.JvmInline
+import kotlin.random.Random
+import kotlin.time.Clock
+
+/**
+ * Stable string identifiers.
+ *
+ * They are value classes so a [DocumentId] can never be passed where a [PageId] is expected, while
+ * still costing nothing at runtime and serialising as a plain string.
+ */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class DocumentId(val value: String) {
+    override fun toString(): String = value
+}
+
+@JvmInline
+@kotlinx.serialization.Serializable
+value class PageId(val value: String) {
+    override fun toString(): String = value
+}
+
+@JvmInline
+@kotlinx.serialization.Serializable
+value class StepId(val value: String) {
+    override fun toString(): String = value
+}
+
+@JvmInline
+@kotlinx.serialization.Serializable
+value class VersionId(val value: String) {
+    override fun toString(): String = value
+}
+
+/**
+ * Identifier generation. Ids are time-ordered so a lexicographic sort is a creation sort, which
+ * keeps the library query simple and index-friendly.
+ *
+ * Crockford base32, 16 characters: 80 bits, collision-safe for a local library.
+ */
+object Ids {
+    private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+    fun document(): DocumentId = DocumentId(next("d"))
+    fun page(): PageId = PageId(next("p"))
+    fun version(): VersionId = VersionId(next("v"))
+    fun step(): StepId = StepId(next("s"))
+
+    private fun next(prefix: String): String {
+        val millis = Clock.System.now().toEpochMilliseconds()
+        val random = Random.Default
+        val sb = StringBuilder(prefix)
+        for (shift in 45 downTo 0 step 5) {
+            sb.append(ALPHABET[((millis shr shift) and 0x1F).toInt()])
+        }
+        repeat(6) { sb.append(ALPHABET[random.nextInt(32)]) }
+        return sb.toString()
+    }
+}

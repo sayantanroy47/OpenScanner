@@ -1,0 +1,68 @@
+package app.openscanner.core.designsystem.theme
+
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Semantic colour roles (IMPLEMENTATION_PLAN §3.4).
+ *
+ * Components read these roles, never hex values; Konsist enforces that (no colour literals outside
+ * this package). A theme is therefore pure data and a new theme touches no screen.
+ */
+data class ColorTokens(
+    /** The page substrate — what a scanned page looks like sitting on the app. */
+    val paper: Color,
+    /** Text and icons on [paper]. */
+    val ink: Color,
+    /** Secondary text: metadata, captions, timestamps. */
+    val inkMuted: Color,
+    /** Tertiary text: hints, disabled labels. */
+    val inkFaint: Color,
+    /** The single brand accent. Saffron. */
+    val accent: Color,
+    /** Content drawn on top of [accent]. */
+    val onAccent: Color,
+    /** A quiet fill for accent-tinted surfaces (chips, selected rows). */
+    val accentSoft: Color,
+    /** The app background behind paper surfaces. */
+    val background: Color,
+    /** Grouping surface on top of [background]: cards, sheets, list sections. */
+    val surface: Color,
+    /** A surface raised above [surface]: menus, dialogs, the dock. */
+    val surfaceRaised: Color,
+    /** Hairline dividers and outlines. */
+    val outline: Color,
+    /** The scrim behind sheets, dialogs and the crop editor. */
+    val scrim: Color,
+    /** Text and icons on top of glass surfaces. */
+    val onGlass: Color,
+    val onGlassMuted: Color,
+    /** The light rim along the top edge of a glass surface (ADR-0011). */
+    val rim: Color,
+    /** Errors, failed OCR, destructive actions. */
+    val error: Color,
+    val onError: Color,
+    /** Success: processing done, saved. */
+    val success: Color,
+    /** Warning: quality gate, low storage. */
+    val warning: Color,
+) {
+    /** Text contrast helper used by the contrast test (FR-UX-009: ≥ 4.5:1). */
+    fun contrastRatio(foreground: Color, background: Color): Float = contrastOf(foreground, background)
+}
+
+internal fun contrastOf(a: Color, b: Color): Float {
+    val la = a.relativeLuminance()
+    val lb = b.relativeLuminance()
+    val lighter = maxOf(la, lb)
+    val darker = minOf(la, lb)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+/** WCAG relative luminance of an sRGB colour. */
+internal fun Color.relativeLuminance(): Float {
+    fun linear(channel: Float): Float =
+        if (channel <= 0.04045f) channel / 12.92f else ((channel + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * linear(red) + 0.7152f * linear(green) + 0.0722f * linear(blue)
+}
+
+private fun Float.pow(exponent: Float): Float = kotlin.math.exp(exponent * kotlin.math.ln(this))

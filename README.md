@@ -19,6 +19,7 @@ No account. No watermark. No ads. Processing stays on-device by default.
 
 - [Product Requirements (PRD)](docs/PRD.md): vision, personas, feature requirements, roadmap
 - [Architecture Requirements & Design (ARD)](docs/ARD.md): system design, modules, data, security, performance
+- [Implementation plan (v1.0)](docs/IMPLEMENTATION_PLAN.md): 14 phases, each ending in a testable app; extension architecture
 - [Architecture Decision Records](docs/adr/README.md)
 - [Design: "Glass on paper"](docs/design/README.md): design direction and prototype sources
 - [Market & user research (Oct 2026)](docs/research/2026-10-market-and-user-research.md): competitor teardown, user complaints, model licensing

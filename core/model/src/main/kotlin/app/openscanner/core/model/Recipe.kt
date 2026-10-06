@@ -1,0 +1,251 @@
+package app.openscanner.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * The non-destructive edit recipe (ADR-0004, ARD §7.4).
+ *
+ * A page is `original + recipe`. Every edit is a change to this value, so "Reset to original" is
+ * just `Recipe()` and no generation loss can accumulate (FR-EDT-007).
+ *
+ * **Forward compatibility (§3.8).** The core fields are typed. Anything this build does not
+ * understand stays in [extraOps] and is written back unchanged, so a document edited by a newer
+ * version does not silently lose its edits.
+ */
+@Serializable
+data class Recipe(
+    val recipeVersion: Int = RECIPE_VERSION,
+    /** Detected (or user-adjusted) page corners in normalised image coordinates. */
+    val quad: Quad? = null,
+    /** 0, 90, 180 or 270 (FR-EDT-003). */
+    val rotation: Int = 0,
+    val pageSize: PageSize = PageSize(),
+    val filter: FilterRef = FilterRef(),
+    val adjust: Adjustments = Adjustments(),
+    /** Versioned, ordered operations this build performed (erase, dewarp, annotations…). */
+    val ops: List<RecipeOp> = emptyList(),
+    /** Ops written by a newer app version, preserved verbatim (§3.8). */
+    val unknownOps: List<JsonObject> = emptyList(),
+) {
+    companion object {
+        const val RECIPE_VERSION: Int = 1
+    }
+
+    /** True when nothing has been changed from the captured original. */
+    val isPristine: Boolean
+        get() = quad == null && rotation == 0 && filter.isDefault && adjust.isDefault &&
+            ops.isEmpty() && pageSize.isDefault && unknownOps.isEmpty()
+
+    /** True when this recipe carries edits from a newer app version (§3.8). */
+    val editedByNewerVersion: Boolean get() = unknownOps.isNotEmpty()
+
+    /**
+     * A stable hash of everything that affects rendering. Used as the render cache key together
+     * with the original's hash and the engine version (ARD §7.4).
+     *
+     * Deliberately hand-rolled rather than `hashCode()` so it stays stable across releases and
+     * across processes.
+     */
+    fun contentHash(): String {
+        val sb = StringBuilder(128)
+        sb.append("v").append(recipeVersion)
+        sb.append("|r").append(rotation)
+        quad?.let { sb.append("|q").append(it.contentHash()) }
+        sb.append("|p").append(pageSize.key())
+        sb.append("|f").append(filter.id).append(':').append(filter.strength.rounded())
+        sb.append("|a").append(adjust.key())
+        ops.forEachIndexed { i, op -> sb.append("|o").append(i).append(':').append(op.op).append(':').append(op.version).append(':').append(op.parameters.toSortedMap().entries.joinToString(",") { (k, v) -> "$k=$v" }) }
+        unknownOps.forEach { sb.append("|u").append(it.toString().hashCode()) }
+        return sb.toString().sha256Hex()
+    }
+}
+
+private fun Float.rounded(): String =
+    (kotlin.math.round(this * 10_000f) / 10_000f).toString()
+
+private fun String.sha256Hex(): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    return digest.digest(toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Four corners in normalised `[0,1]` image coordinates, clockwise from the top-left, as the user
+ * sees the page (top-left, top-right, bottom-right, bottom-left).
+ */
+@Serializable
+data class Quad(
+    val topLeft: Point,
+    val topRight: Point,
+    val bottomRight: Point,
+    val bottomLeft: Point,
+) {
+    val points: List<Point> get() = listOf(topLeft, topRight, bottomRight, bottomLeft)
+
+    /** The eight floats the native boundary passes around (ARD §8). */
+    fun toFloats(): FloatArray = floatArrayOf(
+        topLeft.x, topLeft.y,
+        topRight.x, topRight.y,
+        bottomRight.x, bottomRight.y,
+        bottomLeft.x, bottomLeft.y,
+    )
+
+    fun contentHash(): String = points.joinToString(",") { "${it.x.rounded()}:${it.y.rounded()}" }
+
+    companion object {
+        /** The full frame: what "Full" in the crop editor resets to (FR-EDT-001). */
+        val FULL = Quad(
+            topLeft = Point(0f, 0f),
+            topRight = Point(1f, 0f),
+            bottomRight = Point(1f, 1f),
+            bottomLeft = Point(0f, 1f),
+        )
+
+        fun fromFloats(values: FloatArray): Quad {
+            require(values.size == 8) { "A quad is eight floats, got ${values.size}" }
+            return Quad(
+                topLeft = Point(values[0], values[1]),
+                topRight = Point(values[2], values[3]),
+                bottomRight = Point(values[4], values[5]),
+                bottomLeft = Point(values[6], values[7]),
+            )
+        }
+    }
+}
+
+@Serializable
+data class Point(val x: Float, val y: Float)
+
+/** Output page geometry (ARD §7.4 `pageSize`). */
+@Serializable
+data class PageSize(
+    val preset: PaperPreset = PaperPreset.AUTO,
+    val fit: PageFit = PageFit.CONTAIN,
+    val marginMm: Float = 0f,
+) {
+    val isDefault: Boolean get() = preset == PaperPreset.AUTO && fit == PageFit.CONTAIN && marginMm == 0f
+
+    fun key(): String = "$preset/$fit/$marginMm"
+}
+
+@Serializable
+enum class PaperPreset(val id: String, val widthMm: Float, val heightMm: Float) {
+    AUTO("auto", 0f, 0f),
+    A3("a3", 297f, 420f),
+    A4("a4", 210f, 297f),
+    A5("a5", 148f, 210f),
+    LETTER("letter", 215.9f, 279.4f),
+    LEGAL("legal", 215.9f, 355.6f),
+    ID1("id1", 85.6f, 54f),
+    ;
+
+    companion object {
+        fun fromId(id: String): PaperPreset = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+@Serializable
+enum class PageFit {
+    CONTAIN,
+    COVER,
+    STRETCH,
+}
+
+/** Which filter a page uses, by registry id (IMPLEMENTATION_PLAN §3.3 `FilterSpec`). */
+@Serializable
+data class FilterRef(
+    val id: String = FilterIds.AUTO,
+    /** 0…1, where 1 is the filter's full effect. */
+    val strength: Float = 1f,
+    /** True for the 1-bit (true black and white) variant of the B&W filters (FR-EDT-004). */
+    val oneBit: Boolean = false,
+) {
+    val isDefault: Boolean get() = id == FilterIds.AUTO && strength == 1f && !oneBit
+}
+
+/** Filter ids are stable strings so recipes survive renames of the implementation. */
+object FilterIds {
+    const val ORIGINAL = "original"
+    const val AUTO = "auto"
+    const val MAGIC_COLOR = "magic_color"
+    const val GRAYSCALE = "grayscale"
+    const val BLACK_AND_WHITE = "bw"
+    const val LIGHTEN = "lighten"
+    const val ECO = "eco"
+    const val WHITEBOARD = "whiteboard"
+    const val RECEIPT = "receipt"
+    const val ID_CARD = "id_card"
+}
+
+/** Slider adjustments (FR-EDT-005). All are additive in `[-1, 1]` except [detail]. */
+@Serializable
+data class Adjustments(
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    /** 0…1 amount of local detail enhancement. */
+    val detail: Float = 0f,
+    val shadowRemoval: Boolean = false,
+    val paperWhitening: Boolean = false,
+    val whiteBalance: Boolean = false,
+) {
+    val isDefault: Boolean
+        get() = brightness == 0f && contrast == 0f && detail == 0f &&
+            !shadowRemoval && !paperWhitening && !whiteBalance
+
+    fun key(): String = "$brightness/$contrast/$detail/$shadowRemoval/$paperWhitening/$whiteBalance"
+}
+
+/**
+ * One versioned entry in the ordered op list (IMPLEMENTATION_PLAN §3.3 `RecipeOp`).
+ *
+ * Each op carries its own type discriminator and version, so `cleanup: [{op: "erase"}]` from the
+ * ARD's example and any future op can be added without changing the recipe's core fields.
+ */
+@Serializable
+data class RecipeOp(
+    val op: String,
+    val version: Int = 1,
+    val parameters: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Reads and writes a recipe as JSON, keeping any op types this build does not implement instead of
+ * failing, so a document edited by a newer version survives a round-trip (§3.8).
+ */
+object RecipeCodec {
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    fun decode(text: String?): Recipe {
+        if (text.isNullOrBlank()) return Recipe()
+        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            ?: return Recipe()
+        val typed = runCatching { json.decodeFromJsonElement(Recipe.serializer(), root) }
+            .getOrElse { Recipe() }
+        val preserved = (root["ops"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filterNot { candidate ->
+                val name = candidate["op"]?.let { element ->
+                    runCatching { element.jsonPrimitive.content }.getOrNull()
+                }
+                name != null && typed.ops.any { it.op == name }
+            }
+            .orEmpty()
+        return typed.copy(unknownOps = preserved)
+    }
+
+    fun encode(recipe: Recipe): String {
+        val element = json.encodeToJsonElement(Recipe.serializer(), recipe.copy(unknownOps = emptyList()))
+        val root = element as? JsonObject ?: return json.encodeToString(Recipe.serializer(), recipe)
+        val knownOps = (root["ops"] as? JsonArray)?.toList().orEmpty()
+        val merged = JsonObject(root + mapOf("ops" to JsonArray(knownOps + recipe.unknownOps)))
+        return json.encodeToString(JsonObject.serializer(), merged)
+    }
+}

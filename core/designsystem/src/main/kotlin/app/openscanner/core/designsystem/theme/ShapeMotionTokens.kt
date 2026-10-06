@@ -1,0 +1,78 @@
+package app.openscanner.core.designsystem.theme
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Shape tokens. The design board's radius scale (it is not in the PRD, which only fixes the ≥ 48 dp
+ * target and AA contrast): cards 24, panels 28, page 3, dock and orb 37/38.
+ */
+data class ShapeTokens(
+    val card: Dp = 24.dp,
+    val panel: Dp = 28.dp,
+    val sheet: Dp = 28.dp,
+    val chip: Dp = 16.dp,
+    val row: Dp = 20.dp,
+    val dock: Dp = 37.dp,
+    val orb: Dp = 38.dp,
+    /** Scanned pages keep the geometry of paper. */
+    val page: Dp = 3.dp,
+    val thumbnail: Dp = 6.dp,
+    val indicator: Dp = 2.dp,
+)
+
+/**
+ * Motion tokens (FR-UX-002, FR-UX-001).
+ *
+ * Springs are named per *interaction class*, not per screen, so a theme can retune the whole app's
+ * feel. Reduce motion and battery saver map every spring to a snap (ADR-0011, FR-UX-001).
+ */
+data class MotionTokens(
+    /** The dock and orb responding to a tap. */
+    val press: SpringSpec<Float> = spring(dampingRatio = 0.62f, stiffness = 900f),
+    /** Panels, sheets and the mode switcher settling into place. */
+    val settle: SpringSpec<Float> = spring(dampingRatio = 0.86f, stiffness = 420f),
+    /** The orb's shape morph and the page stack fanning out. */
+    val expressive: SpringSpec<Float> = spring(dampingRatio = 0.66f, stiffness = 260f),
+    /** List reordering and page drops. */
+    val drop: SpringSpec<Float> = spring(dampingRatio = 0.78f, stiffness = 620f),
+    /** Durations for the few non-spring animations (scrims, chips). */
+    val scrimMillis: Int = 180,
+    val chipMillis: Int = 140,
+    val snackbarMillis: Int = 220,
+) {
+    /** A motion-free variant, used when the user or the system asks for reduced motion. */
+    fun reduced(): MotionTokens = MotionTokens(
+        press = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        settle = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        expressive = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        drop = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        scrimMillis = 0,
+        chipMillis = 0,
+        snackbarMillis = 0,
+    )
+}
+
+/**
+ * The haptic spec (FR-UX-002). Named by interaction class so screens do not pick raw
+ * `HapticFeedbackType`s.
+ */
+enum class HapticCue {
+    /** The shutter fired. */
+    CAPTURE,
+
+    /** A crop handle snapped to a detected edge. */
+    SNAP,
+
+    /** A page landed in a new position. */
+    DROP,
+
+    /** Saving, export or OCR finished. */
+    SUCCESS,
+
+    /** An export, a save or a download failed. */
+    ERROR,
+}

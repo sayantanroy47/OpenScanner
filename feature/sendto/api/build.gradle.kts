@@ -1,0 +1,12 @@
+plugins {
+    id("openscanner.android.module")
+}
+
+dependencies {
+    api(project(":core:model"))
+    api(project(":core:navigation"))
+    api(project(":core:ui"))
+    api(project(":core:domain"))
+    api(libs.compose.bom)
+    api(libs.compose.ui)
+}
