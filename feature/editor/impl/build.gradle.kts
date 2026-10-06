@@ -22,7 +22,8 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)
-    implementation(libs.coil.compose)
+    // AsyncImage itself lives in coil-compose-core; coil-compose only adds the singleton loader.
+    implementation(libs.coil.compose.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

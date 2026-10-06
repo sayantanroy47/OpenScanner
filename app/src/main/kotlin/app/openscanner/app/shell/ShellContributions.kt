@@ -11,6 +11,7 @@ import app.openscanner.feature.document.impl.DocumentEntries
 import app.openscanner.feature.library.impl.LibraryEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
+import app.openscanner.feature.editor.impl.EditorEntries
 import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.SettingsEntries
 
@@ -36,6 +37,11 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         repository = container.documentRepository,
         actions = container.documentActions,
         modes = container.captureModes,
+    ),
+    EditorEntries(
+        navigator = container.navigator,
+        repository = container.documentRepository,
+        renderer = container.pageRenderer,
     ),
     SendToEntries(
         navigator = container.navigator,

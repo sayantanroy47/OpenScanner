@@ -11,6 +11,15 @@ import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.imaging.ComposeStep
+import app.openscanner.core.domain.imaging.FilterStep
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.native.AndroidImageOps
+import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
@@ -123,6 +132,36 @@ class AppContainer(private val application: Application) {
                 dispatchers = dispatchers,
             ),
             dispatchers = dispatchers,
+        )
+    }
+
+    /**
+     * The imaging operations. One instance serves the renderer, the detector's filter path and the
+     * preview thumbnails, so the decode bounds and the encoder quality are decided in one place.
+     */
+    val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers) }
+
+    /** The render pipeline's own steps, in the order ARD 8 fixes (IMPLEMENTATION PLAN 3.3). */
+    val renderPipeline: RenderPipeline by lazy {
+        RenderPipeline(
+            listOf(
+                WarpStep(imageOps),
+                FilterStep(imageOps),
+                ComposeStep(imageOps),
+            ),
+        )
+    }
+
+    /** Page renders, cached by recipe hash and engine versions (ARD 7.4). */
+    val pageRenderer: PageRenderer by lazy {
+        PageRenderer(fileStore = fileStore, pipeline = renderPipeline, dispatchers = dispatchers)
+    }
+
+    /** The classic detector, with the learned one to follow when its model ships (Phase 6). */
+    val detectorRegistry: DetectorRegistry by lazy {
+        DetectorRegistry(
+            detectors = listOf(ClassicDocumentDetector()),
+            preferMl = flagStore.isEnabled("ml_detection"),
         )
     }
 
