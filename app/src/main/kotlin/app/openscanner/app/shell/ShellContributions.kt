@@ -1,7 +1,13 @@
 package app.openscanner.app.shell
 
 import app.openscanner.app.AppContainer
+import app.openscanner.capture.barcode.barcodeCaptureMode
+import app.openscanner.capture.book.bookCaptureMode
+import app.openscanner.capture.book.bookRtlCaptureMode
 import app.openscanner.capture.document.documentCaptureMode
+import app.openscanner.capture.idcard.idCardCaptureMode
+import app.openscanner.capture.receipt.receiptCaptureMode
+import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.camera.contract.CaptureMode
@@ -68,6 +74,12 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
  */
 fun captureModes(): List<CaptureMode> = listOf(
     documentCaptureMode,
+    bookCaptureMode,
+    bookRtlCaptureMode,
+    idCardCaptureMode,
+    whiteboardCaptureMode,
+    receiptCaptureMode,
+    barcodeCaptureMode,
 )
 
 /** The registry the camera reads; built once per container. */

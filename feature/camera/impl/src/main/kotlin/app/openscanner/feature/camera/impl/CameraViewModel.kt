@@ -17,7 +17,10 @@ import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.PageSize
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
@@ -361,6 +364,45 @@ class CameraViewModel(
         override suspend fun setDocumentType(docType: DocumentType, confidence: Float?) {
             repository.setDocumentType(session.documentId, docType, confidence)
         }
+
+        override fun pageIds(): List<PageId> =
+            state.value.session?.pages?.map { it.id } ?: emptyList()
+
+        override fun lastPageId(): PageId =
+            state.value.session?.pages?.lastOrNull()?.id
+                ?: error("A mode asked for the last page of an empty session")
+
+        override fun originalPathOf(pageId: PageId): String =
+            state.value.session?.pages?.firstOrNull { it.id == pageId }?.originalPath.orEmpty()
+
+        override suspend fun duplicatePage(pageId: PageId): PageId? {
+            // The copy lives in the repository, because duplicating a page means copying its original
+            // file as well as its row, and only that layer touches storage (ARD 5.2 rule 3).
+            val copy = repository.duplicatePage(pageId).getOrNull() ?: return null
+            state.value = state.value.copy(
+                session = state.value.session?.let { existing ->
+                    val index = existing.pages.indexOfFirst { it.id == pageId }
+                    val pages = existing.pages.toMutableList()
+                    pages.add(if (index >= 0) index + 1 else pages.size, copy.toCapturedPage())
+                    existing.copy(pages = pages)
+                },
+            )
+            return copy.id
+        }
+        override suspend fun setPageSize(pageSize: PageSize) {
+            val page = state.value.session?.pages?.lastOrNull() ?: return
+            val stored = repository.page(page.id) ?: return
+            repository.updateRecipe(page.id, stored.recipe.copy(pageSize = pageSize))
+        }
+
+        override suspend fun setTitle(title: String) {
+            repository.rename(session.documentId, title)
+        }
+
+        override suspend fun setCrop(pageId: PageId, quad: Quad) {
+            val page = repository.page(pageId) ?: return
+            repository.updateRecipe(pageId, page.recipe.copy(quad = quad))
+        }
     }
 
     override fun onCleared() {
@@ -373,3 +415,13 @@ class CameraViewModel(
 
 /** Result of an action that only the screen needs to know about. */
 typealias CaptureOutcome = OsResult<Unit>
+/** The session's view of a page: the same record with the fields the tray needs. */
+private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
+    id = id,
+    originalPath = originalPath,
+    // The hash is the file's own identity and the copy shares the bytes, so it carries over.
+    originalHash = engineVersion,
+    width = width,
+    height = height,
+    capturedAt = kotlin.time.Instant.fromEpochMilliseconds(0),
+)

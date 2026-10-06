@@ -4,6 +4,7 @@ import app.openscanner.core.model.CaptureModeInfo
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.SourceMode
 
@@ -64,6 +65,38 @@ interface CaptureContext {
     val docType: DocumentType
     val pageCount: Int
 
+    /**
+     * The pages captured so far, in order.
+     *
+     * A mode needs the order and not just the count because a split has to insert next to the page it
+     * split, and a reversal has to know what it is reversing.
+     */
+    fun pageIds(): List<PageId>
+
+    /** The page just captured, or null when the session is empty. */
+    fun lastPageId(): PageId
+
+    /** A page's original image, so a mode can read what it just captured. */
+    fun originalPathOf(pageId: PageId): String
+
+    /**
+     * Copies a page, original included, and returns the copy's id.
+     *
+     * A book spread becomes two pages by giving one capture two crops, and a page's crop is its own -
+     * so the second page has to be a second page. The copy shares nothing mutable with the original:
+     * its recipe is its own, so cropping one half leaves the other alone.
+     *
+     * Null when the copy could not be made, which a mode treats as "leave the capture as one page"
+     * rather than as a failure: a spread that stayed whole is recoverable, and a lost capture is not.
+     */
+    suspend fun duplicatePage(pageId: PageId): PageId?
+
+    /** Sets a page's paper geometry (FR-EDT-006). */
+    suspend fun setPageSize(pageSize: app.openscanner.core.model.PageSize)
+
+    /** Renames the document, which is how a decoded barcode becomes the record's name. */
+    suspend fun setTitle(title: String)
+
     /** Removes a page; a book mode uses it after splitting a spread. */
     suspend fun removePage(pageId: PageId)
 
@@ -75,6 +108,16 @@ interface CaptureContext {
 
     /** Records the document type the mode recognised. */
     suspend fun setDocumentType(docType: DocumentType, confidence: Float?)
+
+    /**
+     * Sets a page's crop, as fractions of the frame.
+     *
+     * The Book mode's spread splitting is why this exists: a photographed spread is two pages, and the
+     * only honest way to make two pages out of it is to give the one capture two crops. It is a crop
+     * rather than a destructive slice because nothing in this app writes over an original (ARD 7.2),
+     * so a wrongly-split spread is recoverable.
+     */
+    suspend fun setCrop(pageId: PageId, quad: Quad)
 }
 
 /**
