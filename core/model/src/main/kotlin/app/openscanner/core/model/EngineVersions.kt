@@ -20,6 +20,7 @@ object EngineVersions {
 
     /** The filter pipeline (Phase 7). */
     const val FILTERS = "filters-0"
+    const val COMPOSE = "compose-1"
 
     /** Page-orientation classifier (Phase 7). */
     const val ORIENTATION = "ori-0"

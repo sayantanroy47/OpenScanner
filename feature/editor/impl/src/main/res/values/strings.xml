@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="os_feature_editor_impl_title">Review</string>
+    <string name="os_feature_editor_impl_crop_title">Adjust edges</string>
+    <string name="os_feature_editor_impl_cd_crop">Crop</string>
+    <string name="os_feature_editor_impl_cd_rotate">Rotate</string>
+    <string name="os_feature_editor_impl_cd_retake">Retake</string>
+    <string name="os_feature_editor_impl_cd_delete">Delete page</string>
+    <string name="os_feature_editor_impl_cd_move_left">Move page earlier</string>
+    <string name="os_feature_editor_impl_cd_move_right">Move page later</string>
+    <string name="os_feature_editor_impl_cd_add">Add pages</string>
+    <string name="os_feature_editor_impl_cd_reset">Reset crop</string>
+    <string name="os_feature_editor_impl_cd_expand">Include more</string>
+    <string name="os_feature_editor_impl_done">Done</string>
+    <string name="os_feature_editor_impl_page_of">Page %1$d of %2$d</string>
+    <string name="os_feature_editor_impl_empty">No pages yet</string>
+    <string name="os_feature_editor_impl_crop_hint">Drag a corner to fit the page</string>
+    <string name="os_feature_editor_impl_all_pages">All pages</string>
+    <string name="os_feature_editor_impl_delete_confirm">Delete this page?</string>
+    <string name="os_feature_editor_impl_cd_close">Close</string>
+</resources>
