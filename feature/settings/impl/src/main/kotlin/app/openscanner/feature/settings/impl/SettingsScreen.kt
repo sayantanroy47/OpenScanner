@@ -16,9 +16,9 @@ import app.openscanner.core.ui.SettingsSection
 /**
  * The Settings screen (FR-UX-018 and every later feature's settings).
  *
- * It renders whatever [SettingsSection]s the build collected, in their declared order. It has no
- * knowledge of any of them, which is what lets a new feature add settings without editing this
- * file (IMPLEMENTATION_PLAN §3.2 "add, don't edit").
+ * It renders whatever [SettingsSection]s the build collected, in their declared order. It knows
+ * nothing about any of them, which is what lets a new feature add settings without editing this file
+ * (IMPLEMENTATION_PLAN 3.2 "add, don't edit").
  */
 @Composable
 fun SettingsScreen(

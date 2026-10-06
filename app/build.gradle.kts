@@ -2,7 +2,6 @@ import app.openscanner.buildlogic.catalogDependencies
 
 plugins {
     id("openscanner.android.application")
-    id("dev.zacsweers.metro")
 }
 
 android {
@@ -63,9 +62,6 @@ catalogDependencies(
     "lifecycle.viewmodel.compose",
     "kotlinx.coroutines.android",
     "kotlinx.serialization.json",
-    "metro.runtime",
-    "metro.viewmodel",
-    "metro.viewmodel.compose",
     "datastore",
     "work.runtime",
     "coil.compose",
@@ -106,3 +102,9 @@ catalogDependencies(
     "androidx.espresso.core",
     configuration = "androidTestImplementation",
 )
+
+// TEMPORARY PROBE
+gradle.projectsEvaluated {
+    val names = extensions.extensionsSchema.elements.map { it.name }
+    logger.lifecycle("PROBE-EXTENSIONS: " + names.sorted())
+}

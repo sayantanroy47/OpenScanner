@@ -1,47 +1,46 @@
 package app.openscanner.feature.library.impl
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
-import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.flags.FlagStore
+import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
+import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.TrashRoute
+import app.openscanner.core.ui.LocalUndoHost
 
 /**
- * The library's navigation entries (IMPLEMENTATION_PLAN §3.3).
+ * The library's navigation entries (IMPLEMENTATION PLAN 3.3).
  *
- * This is the whole of the library's contribution to navigation: adding this module to the build
- * makes the screen reachable, and no other module changes.
+ * It receives exactly what its screen needs, so the library depends on core:data, core:domain and
+ * core:flags and on no other feature. Adding this module to the build makes the screen reachable;
+ * nothing else changes.
  */
-@Inject
-@ContributesIntoSet(AppScope::class)
-class LibraryEntries : EntryInstaller {
+class LibraryEntries(
+    private val navigator: AppNavigator,
+    private val repository: DocumentRepository,
+    private val actions: DocumentActions,
+    private val flagStore: FlagStore,
+) : EntryInstaller {
     override val order: Int = 100
 
     override fun EntryProviderScope<NavKey>.install() {
         entry<LibraryRoute> {
-            LibraryScreen(onSearch = { /* the search screen contributes its own entry (Phase 10) */ })
+            LibraryScreen(
+                repository = repository,
+                actions = actions,
+                flagStore = flagStore,
+                onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
+                onOpenTrash = { navigator.goTo(TrashRoute) },
+                onScan = { navigator.goTo(CameraRoute) },
+                onSearch = { navigator.goTo(SearchRoute) },
+                undoHost = LocalUndoHost.current,
+            )
         }
-    }
-}
-
-/** A destination whose feature has not landed yet; every phase replaces one of these. */
-@Composable
-internal fun PendingFeatureScreen(id: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text = id,
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodyMedium,
-        )
     }
 }

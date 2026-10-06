@@ -37,7 +37,27 @@ data object LicensesRoute : NavKey
 @Serializable
 data object DiagnosticsRoute : NavKey
 
-/** The dock's three slots, in order. */
+/** The trash (FR-LIB-006). */
+@Serializable
+data object TrashRoute : NavKey
+
+/** The document screen for one document (FR-EDT-008). */
+@Serializable
+data class DocumentRoute(val documentId: String) : NavKey
+
+/** The review screen for one page of one document (FR-EDT-001, Phase 5). */
+@Serializable
+data class EditorRoute(val documentId: String, val pageId: String) : NavKey
+
+/** The share and save sheet for one document (FR-SND-001, Phase 4). */
+@Serializable
+data class ShareRoute(val documentId: String) : NavKey
+
+/** The search results screen (FR-LIB-007, Phase 10). */
+@Serializable
+data class SearchResultsRoute(val query: String) : NavKey
+
+/** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
     SCAN(CameraRoute, "nav_scan"),

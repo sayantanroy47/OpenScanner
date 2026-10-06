@@ -1,0 +1,193 @@
+package app.openscanner.core.database
+
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.Query
+import androidx.room3.Transaction
+import androidx.room3.Update
+import androidx.room3.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Document access (ARD 7.2, 9: the UI observes Room, so there is no event bus).
+ *
+ * Every query the library, the document screen and the trash need lives here; nothing outside
+ * core:data writes to these tables (IMPLEMENTATION_PLAN 3.2).
+ */
+@Dao
+interface DocumentDao {
+    @Query("SELECT * FROM document WHERE trashedAt IS NULL AND isDraft = 0 ORDER BY pinned DESC, updatedAt DESC")
+    fun observeLive(): Flow<List<DocumentEntity>>
+
+    @Query(
+        "SELECT * FROM document WHERE trashedAt IS NULL AND isDraft = 0 " +
+            "ORDER BY pinned DESC, updatedAt DESC LIMIT :limit",
+    )
+    fun observeRecent(limit: Int): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM document WHERE trashedAt IS NOT NULL ORDER BY trashedAt DESC")
+    fun observeTrash(): Flow<List<DocumentEntity>>
+
+    /** Unfinished capture sessions, offered for recovery on the next launch (FR-CAP-011). */
+    @Query("SELECT * FROM document WHERE isDraft = 1 ORDER BY updatedAt DESC")
+    fun observeDrafts(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM document WHERE id = :id")
+    fun observeById(id: String): Flow<DocumentEntity?>
+
+    @Query("SELECT * FROM document WHERE id = :id")
+    suspend fun byId(id: String): DocumentEntity?
+
+    @Query("SELECT * FROM document WHERE isDraft = 1 ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun latestDraft(): DocumentEntity?
+
+    @Query("SELECT * FROM document WHERE trashedAt IS NOT NULL AND trashedAt < :cutoff")
+    suspend fun trashedBefore(cutoff: Long): List<DocumentEntity>
+
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
+    fun observeLiveCount(): Flow<Int>
+
+    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM document")
+    fun observeTotalBytes(): Flow<Long>
+
+    @Upsert
+    suspend fun upsert(document: DocumentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(document: DocumentEntity)
+
+    @Update
+    suspend fun update(document: DocumentEntity)
+
+    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun rename(id: String, title: String, updatedAt: Long)
+
+    @Query("UPDATE document SET trashedAt = :trashedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long)
+
+    @Query("UPDATE document SET processingState = :state, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setProcessingState(id: String, state: String, updatedAt: Long)
+
+    @Query("UPDATE document SET isDraft = :isDraft, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setDraft(id: String, isDraft: Boolean, updatedAt: Long)
+
+    @Query(
+        """
+        UPDATE document SET
+            pageCount = (SELECT COUNT(*) FROM page WHERE page.documentId = document.id),
+            sizeBytes = :sizeBytes,
+            updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
+
+    @Query("DELETE FROM document WHERE id = :id")
+    suspend fun delete(id: String)
+
+    /** Ids of every live document, used by the startup reconciliation (ARD 7.5). */
+    @Query("SELECT id FROM document WHERE trashedAt IS NULL")
+    suspend fun allIds(): List<String>
+}
+
+/** Page access. */
+@Dao
+interface PageDao {
+    @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC")
+    fun observeForDocument(documentId: String): Flow<List<PageEntity>>
+
+    @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC")
+    suspend fun forDocument(documentId: String): List<PageEntity>
+
+    @Query("SELECT * FROM page WHERE id = :id")
+    suspend fun byId(id: String): PageEntity?
+
+    @Query("SELECT * FROM page WHERE id = :id")
+    fun observeById(id: String): Flow<PageEntity?>
+
+    @Query("SELECT COUNT(*) FROM page WHERE documentId = :documentId")
+    suspend fun count(documentId: String): Int
+
+    @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC LIMIT 1")
+    suspend fun firstPage(documentId: String): PageEntity?
+
+    @Upsert
+    suspend fun upsert(page: PageEntity)
+
+    @Upsert
+    suspend fun upsertAll(pages: List<PageEntity>)
+
+    @Query("DELETE FROM page WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM page WHERE documentId = :documentId")
+    suspend fun deleteForDocument(documentId: String)
+
+    @Query("UPDATE page SET pageIndex = :index WHERE id = :id")
+    suspend fun setIndex(id: String, index: Int)
+
+    @Query("UPDATE page SET recipeJson = :recipeJson, recipeVersion = :version WHERE id = :id")
+    suspend fun setRecipe(id: String, recipeJson: String, version: Int)
+
+    @Query(
+        "UPDATE page SET renderPath = :path, width = :width, height = :height, " +
+            "engineVersion = :engineVersion WHERE id = :id",
+    )
+    suspend fun setRender(id: String, path: String, width: Int, height: Int, engineVersion: String)
+
+    @Query("UPDATE page SET thumbPath = :path WHERE id = :id")
+    suspend fun setThumbnail(id: String, path: String)
+
+    /**
+     * Rewrites the order of a document pages. Two passes, because the unique
+     * (documentId, pageIndex) index would reject a single pass that collides.
+     */
+    @Transaction
+    suspend fun reorder(documentId: String, orderedIds: List<String>) {
+        orderedIds.forEachIndexed { position, id -> setIndex(id, -(position + 1)) }
+        orderedIds.forEachIndexed { position, id -> setIndex(id, position) }
+    }
+}
+
+/** OCR results (populated from Phase 9). */
+@Dao
+interface OcrResultDao {
+    @Query("SELECT * FROM ocr_result WHERE pageId = :pageId")
+    suspend fun forPage(pageId: String): OcrResultEntity?
+
+    @Query("SELECT * FROM ocr_result WHERE pageId = :pageId")
+    fun observeForPage(pageId: String): Flow<OcrResultEntity?>
+
+    @Upsert
+    suspend fun upsert(result: OcrResultEntity)
+
+    @Query("DELETE FROM ocr_result WHERE pageId = :pageId")
+    suspend fun deleteForPage(pageId: String)
+}
+
+/** Version snapshots (FR-PDF-008). */
+@Dao
+interface VersionDao {
+    @Query("SELECT * FROM version WHERE documentId = :documentId ORDER BY createdAt DESC")
+    suspend fun forDocument(documentId: String): List<VersionEntity>
+
+    @Insert
+    suspend fun insert(version: VersionEntity)
+
+    @Query("DELETE FROM version WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+/** Saved export presets (FR-PDF-005, Phase 11). */
+@Dao
+interface ExportPresetDao {
+    @Query("SELECT * FROM export_preset ORDER BY isBuiltIn DESC, name ASC")
+    fun observeAll(): Flow<List<ExportPresetEntity>>
+
+    @Upsert
+    suspend fun upsert(preset: ExportPresetEntity)
+
+    @Query("DELETE FROM export_preset WHERE id = :id AND isBuiltIn = 0")
+    suspend fun deleteUserPreset(id: String)
+}

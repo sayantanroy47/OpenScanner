@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="os_feature_document_impl_title">Document</string>
+    <string name="os_feature_document_impl_page_of">Page %1$d of %2$d</string>
+    <string name="os_feature_document_impl_go_to_page">Go to page</string>
+    <string name="os_feature_document_impl_rename_title">Rename</string>
+    <string name="os_feature_document_impl_rename_hint">Document name</string>
+    <string name="os_feature_document_impl_details_title">Details</string>
+    <string name="os_feature_document_impl_details_pages">Pages</string>
+    <string name="os_feature_document_impl_details_size">Size</string>
+    <string name="os_feature_document_impl_details_source">Source</string>
+    <string name="os_feature_document_impl_details_type">Type</string>
+    <string name="os_feature_document_impl_details_created">Created</string>
+    <string name="os_feature_document_impl_details_modified">Modified</string>
+    <string name="os_feature_document_impl_details_status">Processing</string>
+    <string name="os_feature_document_impl_delete_document">Delete document</string>
+    <string name="os_feature_document_impl_delete_pages">Delete %1$d pages</string>
+    <string name="os_feature_document_impl_duplicate_pages">Duplicate</string>
+    <string name="os_feature_document_impl_pages_deleted">%1$d pages deleted</string>
+    <string name="os_feature_document_impl_page_deleted">Page deleted</string>
+    <string name="os_feature_document_impl_cd_rename">Rename this document</string>
+    <string name="os_feature_document_impl_cd_details">Document details</string>
+    <string name="os_feature_document_impl_cd_more">More actions</string>
+    <string name="os_feature_document_impl_cd_close">Close</string>
+    <string name="os_feature_document_impl_cd_page">Page %1$d</string>
+    <string name="os_feature_document_impl_cd_selected">Selected</string>
+    <string name="os_feature_document_impl_cd_select">Select</string>
+    <string name="os_feature_document_impl_move_left">Move page left</string>
+    <string name="os_feature_document_impl_move_right">Move page right</string>
+    <string name="os_feature_document_impl_empty_title">This document has no pages</string>
+    <string name="os_feature_document_impl_empty_message">Capture a page with the Scan orb, or open it again after the capture finishes.</string>
+    <string name="os_feature_document_impl_saved_message">Saved</string>
+    <string name="os_feature_document_impl_cd_rotate">Rotate this page</string>
+    <string name="os_feature_document_impl_cd_reset">Reset this page to the original</string>
+    <string name="os_feature_document_impl_edited">Edited</string>
+</resources>

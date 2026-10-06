@@ -4,48 +4,78 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 
 /**
- * Navigation intents, kept in the navigation core so any feature can navigate without knowing which
- * feature owns the destination (ARD §5.2 rule 1).
+ * Navigation intents for the whole app.
+ *
+ * A feature navigates through this interface, so no feature needs to know which other feature owns a
+ * destination and no feature needs a reference to the composition (ARD 5.2 rule 1). The shell
+ * attaches the live back stack while it is composed; before that, calls are no-ops rather than
+ * crashes, which keeps previews and isolation tests usable.
  */
-class AppNavigator(private val backStack: NavBackStack<NavKey>) {
-    val current: NavKey? get() = backStack.lastOrNull()
+interface AppNavigator {
+    val current: NavKey?
+    val canGoBack: Boolean
 
-    val canGoBack: Boolean get() = backStack.size > 1
+    fun attach(backStack: NavBackStack<NavKey>)
 
-    fun goTo(key: NavKey) {
-        if (backStack.lastOrNull() == key) return
-        backStack.add(key)
+    fun goTo(key: NavKey)
+
+    /** Replaces the whole stack; used by the Scan orb and the launcher shortcut (ARD 6). */
+    fun replaceAll(vararg keys: NavKey)
+
+    /** Returns to the first entry of the current stack. */
+    fun popToRoot()
+
+    /** Pops until [key] is on top; used when a draft becomes a real document. */
+    fun popUpTo(key: NavKey)
+
+    fun back(): Boolean
+}
+
+/** The app's navigator, created once by the composition root. */
+class AppNavigatorImpl : AppNavigator {
+    private var backStack: NavBackStack<NavKey>? = null
+
+    override val current: NavKey? get() = backStack?.lastOrNull()
+
+    override val canGoBack: Boolean get() = (backStack?.size ?: 0) > 1
+
+    override fun attach(backStack: NavBackStack<NavKey>) {
+        this.backStack = backStack
     }
 
-    /** Replaces the whole stack; used by the Scan orb and the launcher shortcut (ARD §6). */
-    fun replaceAll(vararg keys: NavKey) {
-        backStack.clear()
-        backStack.addAll(keys)
+    override fun goTo(key: NavKey) {
+        val stack = backStack ?: return
+        if (stack.lastOrNull() == key) return
+        stack.add(key)
     }
 
-    /** Returns to the first entry of the current stack, e.g. after finishing a capture session. */
-    fun popToRoot() {
-        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    override fun replaceAll(vararg keys: NavKey) {
+        val stack = backStack ?: return
+        stack.clear()
+        stack.addAll(keys)
     }
 
-    /**
-     * Pops until [key] is on top. Used when a draft document becomes a real one so the user never
-     * sees a stale screen underneath.
-     */
-    fun popUpTo(key: NavKey) {
-        while (backStack.size > 1) {
-            backStack.removeAt(backStack.lastIndex)
-            if (backStack.lastOrNull() == key) return
+    override fun popToRoot() {
+        val stack = backStack ?: return
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    override fun popUpTo(key: NavKey) {
+        val stack = backStack ?: return
+        while (stack.size > 1) {
+            stack.removeAt(stack.lastIndex)
+            if (stack.lastOrNull() == key) return
         }
     }
 
-    fun back(): Boolean {
-        if (!canGoBack) return false
-        backStack.removeAt(backStack.lastIndex)
+    override fun back(): Boolean {
+        val stack = backStack ?: return false
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
         return true
     }
 }
 
-/** Convenience: the destination the dock should highlight for a given stack. */
+/** The destination the dock should highlight for a given stack. */
 fun NavBackStack<NavKey>.activeDockDestination(): DockDestination? =
     DockDestination.forRoute(lastOrNull())

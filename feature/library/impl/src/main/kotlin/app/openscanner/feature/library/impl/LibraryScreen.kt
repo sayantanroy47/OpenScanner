@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,55 +14,113 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.designsystem.component.BadgeTone
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
+import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PageStackThumbnail
+import app.openscanner.core.designsystem.component.StatusBadge
+import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.flags.FlagStore
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.ProcessingState
+import app.openscanner.core.ui.BadgeToneHint
 import app.openscanner.core.ui.OsScreen
-import dev.zacsweers.metrox.viewmodel.metroViewModel
+import app.openscanner.core.ui.badgeTone
+import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.statusLabelRes
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
- * The library screen (FR-LIB-001, FR-LIB-005).
+ * The library screen (FR-LIB-001, FR-LIB-005, FR-LIB-006).
  *
- * v1.0's home: a search field at the top, the recent documents as page stacks, and the empty state
- * that teaches the first scan. Phase 2 fills in the document list; the frame, the search entry and
- * the empty state are the shell that Phase 1 ("Library frame") requires.
+ * A search field at the top, the recent documents as page stacks, the draft-recovery banner and the
+ * empty state that teaches the first scan. Documents come from Room, so anything the pipeline or the
+ * camera writes shows up here without an event bus (ARD 9).
  */
 @Composable
 fun LibraryScreen(
+    repository: DocumentRepository,
+    actions: DocumentActions,
+    flagStore: FlagStore,
+    onOpenDocument: (DocumentId) -> Unit,
+    onOpenTrash: () -> Unit,
+    onScan: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    undoHost: UndoHost? = null,
 ) {
-    val viewModel = metroViewModel<LibraryViewModel>()
+    val viewModel = osViewModel { LibraryViewModel(repository, actions, flagStore) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
+    val trashedMessage = stringResource(R.string.os_feature_library_impl_trashed_message)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    LaunchedEffect(state.lastTrashed) {
+        if (state.lastTrashed == null) return@LaunchedEffect
+        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.onAction(LibraryAction.UndoTrash) }
+        viewModel.onAction(LibraryAction.DismissUndo)
+    }
 
     OsScreen(
         title = stringResource(R.string.os_feature_library_impl_library_title),
         modifier = modifier,
-        trailing = { TrashButton() },
+        trailing = {
+            if (state.trashCount > 0) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_library_impl_trash_action) +
+                        " - " + state.trashCount,
+                    onClick = onOpenTrash,
+                )
+            }
+        },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             SearchField(
                 onClick = onSearch,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
+
+            state.recoverableDraft?.let { draft ->
+                DraftRecoveryBanner(
+                    draft = draft,
+                    onResume = { viewModel.onAction(LibraryAction.ResumeDraft(draft.id)) },
+                    onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
 
             if (state.sampleCardVisible) {
                 SampleFlagCard(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -73,28 +132,139 @@ fun LibraryScreen(
                         title = stringResource(R.string.os_feature_library_impl_empty_title),
                         message = stringResource(R.string.os_feature_library_impl_empty_message),
                         icon = Icons.Filled.Search,
+                        action = {
+                            OsPrimaryButton(
+                                text = stringResource(R.string.os_feature_library_impl_scan_action),
+                                onClick = onScan,
+                            )
+                        },
                     )
                 }
             } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                    Text(
-                        text = stringResource(R.string.os_feature_library_impl_recent_header).uppercase(),
-                        color = OsTheme.colors.inkFaint,
-                        style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                    Spacer(Modifier.height(140.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    // Leave room for the floating dock.
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 148.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item(key = "recent-header") {
+                        Text(
+                            text = stringResource(R.string.os_feature_library_impl_recent_header)
+                                .uppercase(),
+                            color = OsTheme.colors.inkFaint,
+                            style = AppType.sectionHeader,
+                            modifier = Modifier.padding(vertical = 10.dp),
+                        )
+                    }
+                    items(
+                        items = state.documents,
+                        key = { it.id.value },
+                        contentType = { "document" },
+                    ) { document ->
+                        DocumentRow(
+                            document = document,
+                            onClick = { onOpenDocument(document.id) },
+                            onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/** One document: page stack, title, metadata and the row's own delete affordance. */
+@Composable
+private fun DocumentRow(
+    document: Document,
+    onClick: () -> Unit,
+    onTrash: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OsTheme.shape.card))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PageStackThumbnail(pageCount = document.pageCount)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = document.title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = document.metadataLine(),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (document.processingState != ProcessingState.IDLE) {
+                Spacer(Modifier.height(6.dp))
+                StatusBadge(
+                    text = stringResource(document.processingState.statusLabelRes()),
+                    tone = document.processingState.badgeTone().toBadgeTone(),
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Filled.Delete,
+            contentDescription = stringResource(
+                app.openscanner.core.ui.R.string.os_core_ui_action_delete,
+            ),
+            tint = OsTheme.colors.inkFaint,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .clickable(role = Role.Button, onClick = onTrash)
+                .padding(14.dp),
+        )
+    }
+}
+
+private fun BadgeToneHint.toBadgeTone(): BadgeTone = when (this) {
+    BadgeToneHint.NEUTRAL -> BadgeTone.NEUTRAL
+    BadgeToneHint.ACTIVE -> BadgeTone.ACTIVE
+    BadgeToneHint.SUCCESS -> BadgeTone.SUCCESS
+    BadgeToneHint.ERROR -> BadgeTone.ERROR
+}
+
+/** "12 pages - 4.2 MB - 7 Oct 14:05", the line the library shows under every title. */
+@Composable
+private fun Document.metadataLine(): String {
+    val pages = if (pageCount == 1) {
+        stringResource(R.string.os_feature_library_impl_pages_one, pageCount)
+    } else {
+        stringResource(R.string.os_feature_library_impl_pages_many, pageCount)
+    }
+    val context = LocalContext.current
+    val size = remember(sizeBytes, context) {
+        android.text.format.Formatter.formatShortFileSize(context, sizeBytes)
+    }
+    val stamp = remember(updatedAt) {
+        METADATA_STAMP.format(
+            java.time.LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()),
+                ZoneId.systemDefault(),
+            ),
+        )
+    }
+    return stringResource(R.string.os_feature_library_impl_size_and_pages, pages, "$size - $stamp")
+}
+
+private val METADATA_STAMP: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
+
 /**
- * The search field that opens search (FR-LIB-007).
- *
- * It is a button rather than a text field: tapping it opens the dedicated search screen, which is
- * where the query, the grouped results and the highlights live.
+ * The search field that opens search (FR-LIB-007). It is a button rather than a text field: tapping
+ * it opens the dedicated search screen, which owns the query and the grouped results.
  */
 @Composable
 private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -122,16 +292,60 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The placeholder the sample flag turns on; proves the drawer → store → UI path end to end. */
+/** The draft-recovery banner (FR-CAP-011). */
 @Composable
-private fun SampleFlagCard(modifier: Modifier = Modifier) {
+private fun DraftRecoveryBanner(
+    draft: Document,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OsTheme.shape.card))
             .background(OsTheme.colors.accentSoft)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_library_impl_resume_title),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = stringResource(
+                R.string.os_feature_library_impl_resume_message,
+                draft.title,
+                draft.pageCount,
+            ),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_library_impl_resume_action),
+                onClick = onResume,
+            )
+            Spacer(Modifier.width(8.dp))
+            OsTextButton(
+                text = stringResource(R.string.os_feature_library_impl_discard_action),
+                onClick = onDiscard,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+    }
+}
+
+/** The placeholder the sample flag turns on; proves the drawer to store to UI path end to end. */
+@Composable
+private fun SampleFlagCard(modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OsTheme.shape.card))
+            .background(OsTheme.colors.surfaceRaised)
+            .padding(16.dp),
     ) {
         Text(
             text = stringResource(R.string.os_feature_library_impl_sample_card_title),
@@ -143,26 +357,5 @@ private fun SampleFlagCard(modifier: Modifier = Modifier) {
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
         )
-    }
-}
-
-/** Trash entry point (FR-LIB-006); the screen itself arrives in Phase 2. */
-@Composable
-private fun TrashButton() {
-    val label = stringResource(R.string.os_feature_library_impl_trash_action)
-    OsChip(text = label, onClick = { /* Phase 2 wires the trash screen */ })
-}
-
-/** A compact "recent" header used once documents exist. */
-@Composable
-internal fun LibrarySectionHeader(text: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
-        Text(
-            text = text.uppercase(),
-            color = OsTheme.colors.inkFaint,
-            style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-            modifier = Modifier.padding(vertical = 10.dp),
-        )
-        OsDivider()
     }
 }

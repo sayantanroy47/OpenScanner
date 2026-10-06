@@ -1,0 +1,248 @@
+package app.openscanner.core.data.files
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.VersionId
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+
+/**
+ * The app's storage layout (ARD §7.3).
+ *
+ * ```
+ * files/
+ *   docs/{docId}/
+ *     pages/{pageId}/original.jpg       # immutable capture
+ *     pages/{pageId}/render_{hash}.webp # cache, keyed by recipe hash + engine version
+ *     pages/{pageId}/thumb.webp         # cache
+ *     pages/{pageId}/ocr.json
+ *     versions/{versionId}.json
+ *   shared/                             # FileProvider's only exposed directory
+ * cache/
+ *   export/{specHash}.{pdf|zip|...}     # disposable export artifacts
+ * ```
+ *
+ * Every write is atomic: `*.tmp` → `fsync` → `rename` (ARD §7.5). The database row that points at a
+ * file is only written after the rename, so a process death can never leave a row pointing at a
+ * half-written file (NFR-REL-002).
+ */
+class FileStore(
+    private val filesDir: File,
+    private val cacheDir: File,
+    private val dispatchers: AppDispatchers,
+) {
+    private val docsRoot: File get() = File(filesDir, "docs")
+    private val sharedRoot: File get() = File(filesDir, "shared")
+    private val exportRoot: File get() = File(cacheDir, "export")
+
+    /** The directory that holds one document's files. */
+    fun documentDir(documentId: DocumentId): File = File(docsRoot, documentId.value)
+
+    /** The directory that holds one page's files. */
+    fun pageDir(documentId: DocumentId, pageId: PageId): File =
+        File(File(documentDir(documentId), "pages"), pageId.value)
+
+    /** The immutable original of a page. */
+    fun originalFile(documentId: DocumentId, pageId: PageId, extension: String = "jpg"): File =
+        File(pageDir(documentId, pageId), "original.$extension")
+
+    /** The cached render of a page, keyed by the recipe content hash and the engine version. */
+    fun renderFile(
+        documentId: DocumentId,
+        pageId: PageId,
+        revision: String,
+        extension: String = "webp",
+    ): File = File(pageDir(documentId, pageId), "render_${revision.sanitised()}.$extension")
+
+    /** The cached thumbnail of a page. */
+    fun thumbFile(documentId: DocumentId, pageId: PageId): File =
+        File(pageDir(documentId, pageId), "thumb.webp")
+
+    /** A page's OCR result, kept as a file because a page's words can be large (ARD §7.2). */
+    fun ocrFile(documentId: DocumentId, pageId: PageId): File =
+        File(pageDir(documentId, pageId), "ocr.json")
+
+    /** A version snapshot's manifest. */
+    fun versionFile(documentId: DocumentId, versionId: VersionId): File =
+        File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
+
+    /** The export cache entry for a spec hash (ARD §13.1). */
+    fun exportFile(specHash: String, extension: String): File =
+        File(exportRoot, "${specHash.sanitised()}.$extension")
+
+    /** The only directory `FileProvider` exposes, for sharing an export (ARD §7.3). */
+    fun sharedFile(name: String): File = File(sharedRoot, name)
+
+    /**
+     * Writes [bytes] to [target] atomically and returns the file's SHA-256, so the caller gets the
+     * render cache key without reading the file back (ARD §7.4).
+     */
+    suspend fun writeAtomically(target: File, bytes: ByteArray): OsResult<String> =
+        withContext(dispatchers.io) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val temp = File(target.parentFile, "${target.name}.tmp")
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileOutputStream(temp).use { stream ->
+                    digest.update(bytes)
+                    stream.write(bytes)
+                    stream.flush()
+                    stream.fd.sync()
+                }
+                commit(temp, target)
+                digest.digest().toHex()
+            }.fold(
+                onSuccess = { OsResult.success(it) },
+                onFailure = { throwable -> throwable.toOsErrorResult() },
+            )
+        }
+
+    /**
+     * Streams [source] into [target] atomically and returns the file's SHA-256.
+     *
+     * Captures are streamed rather than held in memory: a 12 MP JPEG is several megabytes and a
+     * 50-page batch would otherwise exhaust the heap (ARD §8 "memory").
+     */
+    suspend fun writeAtomically(target: File, source: InputStream): OsResult<String> =
+        withContext(dispatchers.io) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val temp = File(target.parentFile, "${target.name}.tmp")
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = source.read(buffer)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                    output.fd.sync()
+                }
+                commit(temp, target)
+                digest.digest().toHex()
+            }.fold(
+                onSuccess = { OsResult.success(it) },
+                onFailure = { throwable -> throwable.toOsErrorResult() },
+            )
+        }
+
+    /** Writes text atomically; used by OCR results, version manifests and recipes. */
+    suspend fun writeText(target: File, text: String): OsResult<String> =
+        writeAtomically(target, text.toByteArray(Charsets.UTF_8))
+
+    /** Reads a text file, or [OsError.NotFound] when it is absent or unreadable. */
+    suspend fun readText(file: File): OsResult<String> = withContext(dispatchers.io) {
+        runCatching {
+            if (!file.exists()) throw java.io.FileNotFoundException(file.name)
+            file.readText(Charsets.UTF_8)
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.NotFound) },
+        )
+    }
+
+    /** Reads a page's recipe JSON. */
+    suspend fun readRecipe(documentId: DocumentId, pageId: PageId): String? =
+        readText(File(pageDir(documentId, pageId), "recipe.json")).getOrNull()
+
+    /** Writes a page's recipe JSON atomically. */
+    suspend fun writeRecipe(documentId: DocumentId, pageId: PageId, json: String): OsResult<String> =
+        writeText(File(pageDir(documentId, pageId), "recipe.json"), json)
+
+    /** SHA-256 of a file's current bytes, or an empty string when it cannot be read. */
+    suspend fun hashOf(file: File): String = withContext(dispatchers.io) {
+        runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().toHex()
+        }.getOrDefault("")
+    }
+
+    /** Deletes a page's whole directory; the files, not just the row (ARD §7.5). */
+    suspend fun deletePage(documentId: DocumentId, pageId: PageId): Unit = withContext(dispatchers.io) {
+        pageDir(documentId, pageId).deleteRecursively()
+    }
+
+    /** Deletes a document's whole directory, including its versions and page files. */
+    suspend fun deleteDocument(documentId: DocumentId): Unit = withContext(dispatchers.io) {
+        documentDir(documentId).deleteRecursively()
+    }
+
+    /** Removes a document's cached renders and thumbnails but keeps originals and recipes. */
+    suspend fun clearRenderCache(documentId: DocumentId): Unit = withContext(dispatchers.io) {
+        documentDir(documentId).walkTopDown()
+            .filter { it.isFile && (it.name.startsWith("render_") || it.name == "thumb.webp") }
+            .forEach { it.delete() }
+    }
+
+    /** Bytes actually used by a document on disk. */
+    suspend fun documentSize(documentId: DocumentId): Long = withContext(dispatchers.io) {
+        documentDir(documentId).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    /** Total bytes used by the library. */
+    suspend fun librarySize(): Long = withContext(dispatchers.io) {
+        docsRoot.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    /** Every document directory, for the orphan cleanup (ARD §7.5). */
+    suspend fun documentDirectories(): List<File> = withContext(dispatchers.io) {
+        if (!docsRoot.exists()) emptyList() else docsRoot.listFiles().orEmpty().filter { it.isDirectory }
+    }
+
+    /** Removes `*.tmp` leftovers from a previous crash; returns how many were removed. */
+    suspend fun sweepTempFiles(): Int = withContext(dispatchers.io) {
+        if (!docsRoot.exists()) return@withContext 0
+        val stale = docsRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".tmp") }.toList()
+        stale.forEach { it.delete() }
+        stale.size
+    }
+
+    /** Clears the disposable export cache. */
+    suspend fun clearExportCache(): Unit = withContext(dispatchers.io) {
+        exportRoot.listFiles()?.forEach { it.delete() }
+    }
+
+    private fun commit(temp: File, target: File) {
+        if (temp.renameTo(target)) return
+        // Some filesystems refuse a rename over an existing file; replace explicitly.
+        target.delete()
+        if (!temp.renameTo(target)) {
+            temp.delete()
+            throw IOException("Could not commit ${target.name}")
+        }
+    }
+
+    private fun String.sanitised(): String = replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
+}
+
+private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
+    is IOException -> {
+        val message = message.orEmpty()
+        if (message.contains("ENOSPC", true) || message.contains("No space left", true)) {
+            OsResult.failure(OsError.StorageFull)
+        } else {
+            OsResult.failure(OsError.Failed("error_io", this))
+        }
+    }
+
+    else -> OsResult.failure(OsError.Failed("error_unexpected", this))
+}

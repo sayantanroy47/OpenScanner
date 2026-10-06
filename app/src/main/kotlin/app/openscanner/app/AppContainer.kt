@@ -1,0 +1,88 @@
+package app.openscanner.app
+
+import android.app.Application
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.DefaultAppDispatchers
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.database.DatabaseFactory
+import app.openscanner.core.database.OpenScannerDatabase
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.trash.TrashScheduler
+import app.openscanner.core.domain.trash.TrashWorkerFactory
+import app.openscanner.core.flags.DataStoreFlagStore
+import app.openscanner.core.flags.FlagStore
+import app.openscanner.core.flags.createFlagStore
+import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.AppNavigatorImpl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * The composition root (ARD 5.1, `app`).
+ *
+ * ADR-0008 picks a compile-time dependency graph, and the ARD's own principle 6 says to prefer
+ * boring, well-supported tooling and to build only what differentiates the product. AGP 9 compiles
+ * Kotlin itself and exposes no `kotlin` Gradle extension, which is the extension every third-party
+ * graph plugin (Metro, Hilt) needs at apply time, so the graph is written by hand instead: one file,
+ * no code generation, no annotation processing, and a cold start that pays nothing until a screen
+ * asks for something.
+ *
+ * Everything is `by lazy`: a dependency is built on first use, so `Application.onCreate` stays free
+ * of work (ARD 16). Features never see each other (ARD 5.2): each receives what it needs through its
+ * own constructor.
+ */
+class AppContainer(private val application: Application) {
+
+    val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers() }
+
+    /** A process-lifetime scope for work that must outlive a screen. */
+    val applicationScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
+
+    val settingsStoreFactory: SettingsStoreFactory by lazy {
+        SettingsStoreFactory(context = application, scope = applicationScope)
+    }
+
+    val flagStore: FlagStore by lazy { createFlagStore(settingsStoreFactory) }
+
+    val database: OpenScannerDatabase by lazy { DatabaseFactory.create(application) }
+
+    val fileStore: FileStore by lazy {
+        FileStore(
+            filesDir = application.filesDir,
+            cacheDir = application.cacheDir,
+            dispatchers = dispatchers,
+        )
+    }
+
+    val documentRepository: DocumentRepository by lazy {
+        DocumentRepository(
+            documents = database.documentDao(),
+            pages = database.pageDao(),
+            versions = database.versionDao(),
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+        )
+    }
+
+    val documentActions: DocumentActions by lazy { DocumentActions(documentRepository, dispatchers) }
+
+    val navigator: AppNavigator by lazy { AppNavigatorImpl() }
+
+    /** Which document the document screen shows; the route sets it, the ViewModel reads it. */
+    val documentSession: app.openscanner.feature.document.impl.DocumentSession by lazy {
+        app.openscanner.feature.document.impl.DocumentSessionImpl()
+    }
+
+    val trashScheduler: TrashScheduler by lazy {
+        TrashWorkerFactory.install(documentActions)
+        TrashScheduler(application, documentActions)
+    }
+
+    /** Primes the flag cache; flags are read on hot paths where suspending is not an option. */
+    fun prime() {
+        applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
+    }
+}

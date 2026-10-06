@@ -1,0 +1,150 @@
+package app.openscanner.core.database
+
+import androidx.room3.ColumnInfo
+import androidx.room3.Entity
+import androidx.room3.ForeignKey
+import androidx.room3.Index
+import androidx.room3.PrimaryKey
+
+/**
+ * The document table (ARD 7.2 DOCUMENT).
+ *
+ * Ids are stored as their string form rather than a value class: the database is the one place where
+ * the id shape is a storage concern, and DocumentId is reconstructed at the repository boundary.
+ * Timestamps are epoch milliseconds for the same reason, and because SQLite compares them natively.
+ */
+@Entity(
+    tableName = "document",
+    indices = [
+        Index(value = ["trashedAt"]),
+        Index(value = ["updatedAt"]),
+        Index(value = ["processingState"]),
+    ],
+)
+data class DocumentEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "kind") val kind: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "docType") val docType: String,
+    @ColumnInfo(name = "typeConfidence") val typeConfidence: Float?,
+    @ColumnInfo(name = "pageCount") val pageCount: Int,
+    @ColumnInfo(name = "sizeBytes") val sizeBytes: Long,
+    @ColumnInfo(name = "pinned") val pinned: Boolean,
+    @ColumnInfo(name = "color") val color: String?,
+    @ColumnInfo(name = "sourceMode") val sourceMode: String,
+    @ColumnInfo(name = "processingState") val processingState: String,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+    @ColumnInfo(name = "trashedAt") val trashedAt: Long?,
+    /** Draft documents are capture sessions that have not been finished (FR-CAP-011). */
+    @ColumnInfo(name = "isDraft") val isDraft: Boolean,
+)
+
+/**
+ * The page table (ARD 7.2 PAGE).
+ *
+ * The recipe is stored as the JSON the model serialises, so a newer version's unknown ops survive a
+ * round-trip through this build (3.8). `index` is reserved in SQLite, hence `pageIndex`.
+ */
+@Entity(
+    tableName = "page",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["documentId", "pageIndex"], unique = true),
+        Index(value = ["documentId"]),
+    ],
+)
+data class PageEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "pageIndex") val pageIndex: Int,
+    @ColumnInfo(name = "originalPath") val originalPath: String,
+    @ColumnInfo(name = "recipeJson") val recipeJson: String,
+    @ColumnInfo(name = "recipeVersion") val recipeVersion: Int,
+    @ColumnInfo(name = "engineVersion") val engineVersion: String,
+    @ColumnInfo(name = "renderPath") val renderPath: String?,
+    @ColumnInfo(name = "thumbPath") val thumbPath: String?,
+    @ColumnInfo(name = "width") val width: Int,
+    @ColumnInfo(name = "height") val height: Int,
+    /** Hash of the original bytes; part of the render cache key (ARD 7.4). */
+    @ColumnInfo(name = "originalHash") val originalHash: String,
+)
+
+/**
+ * One OCR result per page (ARD 7.2 OCR_RESULT). Empty until Phase 9; the table exists from the
+ * first schema version so the migration story starts clean.
+ */
+@Entity(
+    tableName = "ocr_result",
+    foreignKeys = [
+        ForeignKey(
+            entity = PageEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["pageId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["pageId"], unique = true)],
+)
+data class OcrResultEntity(
+    @PrimaryKey @ColumnInfo(name = "pageId") val pageId: String,
+    @ColumnInfo(name = "engine") val engine: String,
+    @ColumnInfo(name = "engineVersion") val engineVersion: String,
+    @ColumnInfo(name = "lang") val lang: String,
+    /** Words, boxes and confidences as JSON, kept out of the row so a big page stays cheap to list. */
+    @ColumnInfo(name = "resultPath") val resultPath: String,
+    @ColumnInfo(name = "meanConfidence") val meanConfidence: Float,
+    @ColumnInfo(name = "userEdited") val userEdited: Boolean,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+)
+
+/**
+ * A snapshot of a document before a destructive operation (FR-PDF-008, ARD 7.2 VERSION).
+ *
+ * v1.0 keeps the manifest snapshot as JSON; PDF snapshots arrive with the PDF toolkit (v1.1+).
+ */
+@Entity(
+    tableName = "version",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["documentId"])],
+)
+data class VersionEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "path") val path: String,
+    @ColumnInfo(name = "reason") val reason: String,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+)
+
+/**
+ * A saved export setting, including the "Fit under X" presets of FR-PDF-005 and the user's own
+ * portal presets (ARD 7.6 export_preset). Populated from Phase 11; declared here so the schema has
+ * one version to migrate from.
+ */
+@Entity(
+    tableName = "export_preset",
+    indices = [Index(value = ["name"], unique = true)],
+)
+data class ExportPresetEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "format") val format: String,
+    @ColumnInfo(name = "maxBytes") val maxBytes: Long?,
+    @ColumnInfo(name = "specJson") val specJson: String,
+    @ColumnInfo(name = "isBuiltIn") val isBuiltIn: Boolean,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+)

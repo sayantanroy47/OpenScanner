@@ -11,7 +11,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.navigation3)
     api(libs.androidx.savedstate)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.metro.runtime)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

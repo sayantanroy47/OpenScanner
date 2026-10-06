@@ -2,44 +2,125 @@ package app.openscanner.feature.library.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.openscanner.core.flags.Flags
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.flags.FlagStore
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import app.openscanner.core.flags.Flags
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
- * The library's state (ARD §6: UDF per screen).
+ * The library's state (FR-LIB-001, FR-LIB-005, FR-CAP-011).
  *
- * It exposes one immutable [StateFlow] and takes actions; it never does long work itself. Phase 2
- * fills [documents] from the repository; today the screen only needs the flag-driven sample card,
- * which keeps the whole path (flag store → ViewModel → UI) exercised and testable.
+ * One immutable StateFlow and an onAction; the ViewModel never does long work itself and never
+ * touches storage directly (ARD 6). Its dependencies arrive through the constructor, so a test
+ * builds it with a fake repository.
  */
 data class LibraryUiState(
     val loading: Boolean = true,
+    val documents: List<Document> = emptyList(),
+    val trashCount: Int = 0,
+    val libraryBytes: Long = 0,
+    /** A capture session that survived process death, offered for recovery (FR-CAP-011). */
+    val recoverableDraft: Document? = null,
     val sampleCardVisible: Boolean = false,
+    /** The document the undo snackbar would restore, if one was just trashed. */
+    val lastTrashed: Document? = null,
 ) {
-    val isEmpty: Boolean get() = !loading && !sampleCardVisible
+    val isEmpty: Boolean get() = !loading && documents.isEmpty() && recoverableDraft == null
 }
 
-@Inject
-@ContributesIntoSet(AppScope::class)
-@ViewModelKey(LibraryViewModel::class)
+sealed interface LibraryAction {
+    data class TrashDocument(val id: DocumentId) : LibraryAction
+    data object UndoTrash : LibraryAction
+    data object DismissUndo : LibraryAction
+    data class ResumeDraft(val id: DocumentId) : LibraryAction
+    data class DiscardDraft(val id: DocumentId) : LibraryAction
+}
+
 class LibraryViewModel(
-    private val flagStore: FlagStore,
+    private val repository: DocumentRepository,
+    private val actions: DocumentActions,
+    flagStore: FlagStore,
 ) : ViewModel() {
 
-    val state: StateFlow<LibraryUiState> = flagStore
-        .observe(Flags.SAMPLE.key)
-        .map { sample -> LibraryUiState(loading = false, sampleCardVisible = sample) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = LibraryUiState(),
+    private val lastTrashed = MutableStateFlow<Document?>(null)
+
+    /** The parts of the state that are not the document list (combine takes five flows at most). */
+    private data class Chrome(
+        val trashCount: Int,
+        val libraryBytes: Long,
+        val draft: Document?,
+        val sampleVisible: Boolean,
+        val justTrashed: Document?,
+    )
+
+    private val chrome = combine(
+        repository.observeTrash(),
+        repository.observeLibraryBytes(),
+        repository.observeDrafts(),
+        flagStore.observe(Flags.SAMPLE.key),
+        lastTrashed,
+    ) { trash, totalBytes, drafts, sample, justTrashed ->
+        Chrome(
+            trashCount = trash.size,
+            libraryBytes = totalBytes,
+            draft = drafts.firstOrNull(),
+            sampleVisible = sample,
+            justTrashed = justTrashed,
         )
+    }
+
+    val state: StateFlow<LibraryUiState> = combine(
+        repository.observeRecent(LIBRARY_LIMIT),
+        chrome,
+    ) { documents, chromeState ->
+        LibraryUiState(
+            loading = false,
+            documents = documents,
+            trashCount = chromeState.trashCount,
+            libraryBytes = chromeState.libraryBytes,
+            recoverableDraft = chromeState.draft,
+            sampleCardVisible = chromeState.sampleVisible,
+            lastTrashed = chromeState.justTrashed,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LibraryUiState(),
+    )
+
+    fun onAction(action: LibraryAction) {
+        viewModelScope.launch {
+            when (action) {
+                is LibraryAction.TrashDocument -> {
+                    val document = repository.document(action.id)
+                    actions.trash(action.id)
+                    lastTrashed.value = document
+                }
+
+                LibraryAction.UndoTrash -> {
+                    lastTrashed.value?.let { document -> actions.restore(document.id) }
+                    lastTrashed.value = null
+                }
+
+                LibraryAction.DismissUndo -> lastTrashed.value = null
+
+                is LibraryAction.ResumeDraft -> actions.finishDraft(action.id)
+
+                is LibraryAction.DiscardDraft -> actions.purge(action.id)
+            }
+        }
+    }
+
+    private companion object {
+        /** The library shows the most recent documents; search covers the rest from Phase 10. */
+        const val LIBRARY_LIMIT = 200
+    }
 }

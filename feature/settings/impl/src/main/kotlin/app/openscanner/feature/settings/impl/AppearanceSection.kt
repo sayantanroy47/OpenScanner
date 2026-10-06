@@ -9,28 +9,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.designsystem.component.OsDivider
-import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metrox.viewmodel.metroViewModel
+import app.openscanner.core.ui.osViewModel
 
 /**
- * Settings → Appearance (FR-UX-018, FR-UX-001, FR-UX-002).
+ * Settings -> Appearance (FR-UX-018, FR-UX-001, FR-UX-002).
  *
- * A contributed [SettingsSection] like any other: the Settings screen renders what the graph
- * collected, in order, so this file is the entire change a new settings area requires.
+ * A contributed section like any other: the Settings screen renders what it is given, in order, so
+ * this file is the entire change a new settings area requires.
  */
-@Inject
-@ContributesIntoSet(AppScope::class)
-class AppearanceSection : SettingsSection {
+class AppearanceSection(private val settingsStoreFactory: SettingsStoreFactory) : SettingsSection {
     override val id: String = "appearance"
     override val order: Int = 10
     override val searchKeywords: List<String> =
@@ -41,7 +36,7 @@ class AppearanceSection : SettingsSection {
 
     @Composable
     override fun Content(modifier: Modifier) {
-        val viewModel = metroViewModel<AppearanceViewModel>()
+        val viewModel = osViewModel { AppearanceViewModel(settingsStoreFactory) }
         val state by viewModel.state.collectAsStateWithLifecycle()
         val glassPreference = GlassTierPreference.fromId(state.glassTier)
 

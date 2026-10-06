@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,7 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
-import app.openscanner.app.AppGraph
+import app.openscanner.app.AppContainer
 import app.openscanner.app.R
 import app.openscanner.core.designsystem.component.OsDockSlot
 import app.openscanner.core.designsystem.component.OsSnackbarHost
@@ -33,18 +35,24 @@ import app.openscanner.core.navigation.DockDestination
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.OpenScannerNavHost
 import app.openscanner.core.navigation.activeDockDestination
+import app.openscanner.core.ui.LocalSnackbarHostState
+import app.openscanner.core.ui.LocalUndoHost
 
 /**
  * The app shell: the navigation host, the floating dock and the Scan orb (IMPLEMENTATION_PLAN
  * Phase 1).
  *
  * The dock has exactly three slots and the orb sits above them so a one-handed user can reach it
- * (FR-UX-004). The dock is the only glass surface on a browsing screen, well inside the 3–4
- * surface budget in ADR §6.
+ * (FR-UX-004). The dock is the only glass surface on a browsing screen, well inside the 3-4 surface
+ * budget in ADR 6.
+ *
+ * The shell also installs the app's one snackbar queue and binds the navigator, so a feature can
+ * navigate and show an undo without knowing about the shell. Every feature is constructed here,
+ * which is the one place allowed to know them all.
  */
 @Composable
 fun OpenScannerShell(
-    graph: AppGraph,
+    container: AppContainer,
     backStack: NavBackStack<NavKey>,
     modifier: Modifier = Modifier,
 ) {
@@ -53,38 +61,49 @@ fun OpenScannerShell(
     val undoHost = rememberUndoHost(snackbarHostState)
     val active = backStack.activeDockDestination()
 
+    // The navigator is app-scoped and the back stack belongs to the composition; binding them here
+    // is what lets a feature navigate without holding a reference to either.
+    LaunchedEffect(backStack) { container.navigator.attach(backStack) }
+
+    val installers = remember(container) { appContainerEntryInstallers(container) }
+
     // The camera is a full-screen destination: no dock, no glass over the viewfinder.
     val showDock = active != DockDestination.SCAN
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = OsTheme.colors.background,
-        contentColor = OsTheme.colors.ink,
-        snackbarHost = { OsSnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(bottom = padding.calculateBottomPadding()),
-        ) {
-            OpenScannerNavHost(
-                backStack = backStack,
-                installers = graph.entryInstallers,
-                modifier = Modifier
+    CompositionLocalProvider(
+        LocalUndoHost provides undoHost,
+        LocalSnackbarHostState provides snackbarHostState,
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = OsTheme.colors.background,
+            contentColor = OsTheme.colors.ink,
+            snackbarHost = { OsSnackbarHost(snackbarHostState) },
+        ) { padding ->
+            Box(
+                Modifier
                     .fillMaxSize()
-                    .glassSource(glassState),
-            )
-
-            if (showDock) {
-                Dock(
-                    active = active,
-                    onSelect = { destination -> backStack.switchTo(destination) },
-                    glassState = glassState,
+                    .padding(bottom = padding.calculateBottomPadding()),
+            ) {
+                OpenScannerNavHost(
+                    backStack = backStack,
+                    installers = installers,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        .fillMaxSize()
+                        .glassSource(glassState),
                 )
+
+                if (showDock) {
+                    Dock(
+                        active = active,
+                        onSelect = { destination -> backStack.switchTo(destination) },
+                        glassState = glassState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    )
+                }
             }
         }
     }
@@ -144,8 +163,8 @@ private fun Dock(
 }
 
 /**
- * Top-level destinations keep the stack at `[Library, route]`, so back always returns to the
- * library and never walks through every tab the user visited.
+ * Top-level destinations keep the stack at [Library, route], so back always returns to the library
+ * and never walks through every tab the user visited.
  */
 private fun NavBackStack<NavKey>.switchTo(destination: DockDestination) {
     val route = destination.route
@@ -154,7 +173,3 @@ private fun NavBackStack<NavKey>.switchTo(destination: DockDestination) {
     add(LibraryRoute)
     if (route != LibraryRoute) add(route)
 }
-
-/** The undo host is created here so the shell owns one snackbar queue for the whole app. */
-@Composable
-internal fun rememberShellUndoHost(state: SnackbarHostState) = rememberUndoHost(state)

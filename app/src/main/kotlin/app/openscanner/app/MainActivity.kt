@@ -32,7 +32,7 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 
 /**
- * The single activity (ARD §6).
+ * The single activity (ARD 6).
  *
  * It installs the splash screen, goes edge-to-edge, resolves the theme from the user's appearance
  * settings plus the device state, and hosts the navigation display. Nothing else: screens are
@@ -45,15 +45,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        val graph = (application as OpenScannerApplication).graph
-        val appearance = graph.settingsStoreFactory.create(
+        val container = (application as OpenScannerApplication).container
+        val appearance = container.settingsStoreFactory.create(
             name = "appearance",
             serializer = AppearanceSettings.serializer(),
             default = AppearanceSettings.Default,
         )
 
         setContent {
-            val settings by appearance.flow.collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
+            val settings by appearance.flow
+                .collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
             val glassPolicy = rememberGlassPolicy(preference = settings.glassTier)
 
             OpenScannerTheme(
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 glassTier = glassPolicy.resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
-                OpenScannerApp(graph = graph, modifier = Modifier.fillMaxSize())
+                OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -92,10 +93,7 @@ private fun rememberGlassPolicy(preference: String): GlassPolicy {
                 batterySaver = powerManager.isPowerSaveMode
             }
         }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-        )
+        context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
@@ -111,9 +109,8 @@ private fun rememberGlassPolicy(preference: String): GlassPolicy {
 /**
  * True when the user turned animations off entirely.
  *
- * Android has no public "remove transparency" flag for apps; a zero animator duration scale is the
- * closest system-wide signal that the user wants less visual effect, and it is what the app uses to
- * drop the glass tier without guessing (FR-UX-001, FR-UX-018).
+ * Android has no public "remove transparency" flag for apps, so a zero animator duration scale is
+ * the closest system-wide signal that the user wants less visual effect (FR-UX-001, FR-UX-018).
  */
 private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -121,10 +118,10 @@ private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching 
 
 /** The app's entry composable: the navigation host with the shell around it. */
 @Composable
-private fun OpenScannerApp(graph: AppGraph, modifier: Modifier = Modifier) {
+private fun OpenScannerApp(container: AppContainer, modifier: Modifier = Modifier) {
     val backStack = rememberAppBackStack(LibraryRoute)
     app.openscanner.app.shell.OpenScannerShell(
-        graph = graph,
+        container = container,
         backStack = backStack,
         modifier = modifier,
     )

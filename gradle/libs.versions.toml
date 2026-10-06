@@ -112,10 +112,6 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version.ref = "immutableCollections" }
 
 # --- DI ---
-metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
-metro-viewmodel = { module = "dev.zacsweers.metro:metrox-viewmodel", version.ref = "metro" }
-metro-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-compose", version.ref = "metro" }
-metro-android = { module = "dev.zacsweers.metro:metrox-android", version.ref = "metro" }
 
 # --- Data ---
 room3-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room3" }
@@ -166,7 +162,6 @@ benchmark-traceprocessor = { module = "androidx.tracing:tracing-perfetto-binary"
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 ksp-gradle-plugin = { module = "com.google.devtools.ksp:symbol-processing-gradle-plugin", version.ref = "ksp" }
-metro-gradle-plugin = { module = "dev.zacsweers.metro:gradle-plugin", version.ref = "metro" }
 room3-gradle-plugin = { module = "androidx.room3:room3-gradle-plugin", version.ref = "room3" }
 
 # --- Imaging / codes / native (prebuilt AARs until Phase 13 builds from source) ---

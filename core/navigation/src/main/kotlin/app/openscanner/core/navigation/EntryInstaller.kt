@@ -63,6 +63,11 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(DesignGalleryRoute::class)
         subclass(LicensesRoute::class)
         subclass(DiagnosticsRoute::class)
+        subclass(TrashRoute::class)
+        subclass(DocumentRoute::class)
+        subclass(EditorRoute::class)
+        subclass(ShareRoute::class)
+        subclass(SearchResultsRoute::class)
     }
 }
 

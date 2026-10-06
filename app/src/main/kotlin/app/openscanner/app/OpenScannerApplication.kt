@@ -1,34 +1,31 @@
 package app.openscanner.app
 
 import android.app.Application
-import kotlinx.coroutines.launch
 
 /**
  * The application object.
  *
- * It does three things and nothing else (ARD §16: nothing heavy in `onCreate`): it creates the
- * dependency graph, it enables StrictMode in debug, and it primes the flag cache. No eager work, no
+ * It does three things and nothing else (ARD 16: nothing heavy in onCreate): it creates the
+ * composition root, it enables StrictMode in debug, and it primes the flag cache. No eager work, no
  * content-provider initializers except the profile installer.
  */
 class OpenScannerApplication : Application() {
     /**
-     * The graph, created on first use. Every accessor runs on the main thread during activity
-     * creation, so the cost is one-time and tiny.
+     * The composition root, created on first use. Every accessor is reached from the main thread
+     * during activity creation, so the cost is one-time and tiny.
      */
-    val graph: AppGraph by lazy { createAppGraph(this) }
+    val container: AppContainer by lazy { AppContainer(this) }
 
     override fun onCreate() {
         super.onCreate()
         app.openscanner.core.flags.BuildFlags.init(this)
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
-        // Flags are read on hot paths (camera analysis, filter switching) where a suspending
-        // DataStore read is not an option, so the cache is primed once at startup.
-        graph.applicationScope.launch { (graph.flagStore as? AppFlagStore)?.prime() }
+        container.prime()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // Engine sessions release their native resources here (ARD §9, §12.5).
+        // Engine sessions release their native resources here (ARD 9, 12.5).
         EngineSessions.onTrimMemory(level)
     }
 
@@ -52,10 +49,10 @@ class OpenScannerApplication : Application() {
 }
 
 /**
- * A registry of engine sessions that must be released under memory pressure (ARD §9, §12.5).
+ * A registry of engine sessions that must be released under memory pressure (ARD 9, 12.5).
  *
  * An engine registers a release callback when it opens a session; the application calls them all on
- * `onTrimMemory`. It is a plain object so an engine module can join without depending on `app`.
+ * onTrimMemory. It is a plain object so an engine module can join without depending on app.
  */
 object EngineSessions {
     private val releasers = mutableListOf<(Int) -> Unit>()

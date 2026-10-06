@@ -4,8 +4,10 @@ plugins {
 
 dependencies {
     implementation(project(":feature:library:api"))
+    implementation(project(":feature:document:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))
+    implementation(project(":core:data"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
@@ -16,9 +18,6 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.core)
-    implementation(libs.metro.runtime)
-    implementation(libs.metro.viewmodel)
-    implementation(libs.metro.viewmodel.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coil.compose)

@@ -1,0 +1,442 @@
+package app.openscanner.core.data.document
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.database.DocumentDao
+import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.PageDao
+import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.VersionDao
+import app.openscanner.core.database.VersionEntity
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.ProcessingState
+import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RecipeCodec
+import app.openscanner.core.model.SourceMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * The single source of truth for documents and pages (ARD 5.1 core:data).
+ *
+ * It owns the mapping between the domain model and the storage rows, and it is the only place that
+ * writes to the document, page and version tables besides the pipeline. The UI observes these flows
+ * directly: Room is the single source of truth, so there is no event bus (ARD 9).
+ */
+class DocumentRepository(
+    private val documents: DocumentDao,
+    private val pages: PageDao,
+    private val versions: VersionDao,
+    private val fileStore: FileStore,
+    private val dispatchers: AppDispatchers,
+) {
+    // ---------------------------------------------------------------- reads
+
+    fun observeRecent(limit: Int = 100): Flow<List<Document>> =
+        documents.observeRecent(limit).map { list -> list.map(DocumentEntity::toDomain) }
+
+    fun observeLive(): Flow<List<Document>> =
+        documents.observeLive().map { list -> list.map(DocumentEntity::toDomain) }
+
+    fun observeTrash(): Flow<List<Document>> =
+        documents.observeTrash().map { list -> list.map(DocumentEntity::toDomain) }
+
+    /** Unfinished capture sessions, offered for recovery (FR-CAP-011). */
+    fun observeDrafts(): Flow<List<Document>> =
+        documents.observeDrafts().map { list -> list.map(DocumentEntity::toDomain) }
+
+    fun observeDocument(id: DocumentId): Flow<Document?> =
+        documents.observeById(id.value).map { it?.toDomain() }
+
+    fun observePages(id: DocumentId): Flow<List<Page>> =
+        pages.observeForDocument(id.value).map { list -> list.map(PageEntity::toDomain) }
+
+    fun observePage(pageId: PageId): Flow<Page?> =
+        pages.observeById(pageId.value).map { it?.toDomain() }
+
+    fun observeLiveCount(): Flow<Int> = documents.observeLiveCount()
+
+    fun observeLibraryBytes(): Flow<Long> = documents.observeTotalBytes()
+
+    suspend fun document(id: DocumentId): Document? = withContext(dispatchers.io) {
+        documents.byId(id.value)?.toDomain()
+    }
+
+    suspend fun pages(id: DocumentId): List<Page> = withContext(dispatchers.io) {
+        pages.forDocument(id.value).map(PageEntity::toDomain)
+    }
+
+    suspend fun page(pageId: PageId): Page? = withContext(dispatchers.io) {
+        pages.byId(pageId.value)?.toDomain()
+    }
+
+    suspend fun latestDraft(): Document? = withContext(dispatchers.io) {
+        documents.latestDraft()?.toDomain()
+    }
+
+    /** Trash entries whose retention has expired; the purge worker uses this (FR-LIB-006). */
+    suspend fun expiredTrash(cutoffEpochMillis: Long): List<Document> = withContext(dispatchers.io) {
+        documents.trashedBefore(cutoffEpochMillis).map(DocumentEntity::toDomain)
+    }
+
+    // ---------------------------------------------------------------- writes
+
+    /**
+     * Creates an empty document. The row is written first: a document with no pages is a valid,
+     * recoverable state, whereas files without a row are orphans that only the reconciliation task
+     * would ever find.
+     */
+    suspend fun create(
+        title: String,
+        kind: DocumentKind = DocumentKind.SCAN,
+        sourceMode: SourceMode = SourceMode.DOCUMENT,
+        docType: DocumentType = DocumentType.UNKNOWN,
+        isDraft: Boolean = false,
+        id: DocumentId = Ids.document(),
+    ): Document = withContext(dispatchers.io) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val entity = DocumentEntity(
+            id = id.value,
+            kind = kind.name,
+            title = title,
+            docType = docType.id,
+            typeConfidence = null,
+            pageCount = 0,
+            sizeBytes = 0,
+            pinned = false,
+            color = null,
+            sourceMode = sourceMode.id,
+            processingState = ProcessingState.IDLE.name,
+            createdAt = now,
+            updatedAt = now,
+            trashedAt = null,
+            isDraft = isDraft,
+        )
+        documents.insert(entity)
+        fileStore.documentDir(id).mkdirs()
+        entity.toDomain()
+    }
+
+    suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching { documents.rename(id.value, title.trim(), Clock.System.now().toEpochMilliseconds()) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_rename", it)) })
+    }
+
+    suspend fun setPinned(id: DocumentId, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val current = documents.byId(id.value) ?: return@runCatching
+            documents.update(current.copy(pinned = pinned, updatedAt = Clock.System.now().toEpochMilliseconds()))
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
+    }
+
+    suspend fun setColor(id: DocumentId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val current = documents.byId(id.value) ?: return@runCatching
+            documents.update(
+                current.copy(color = color?.name, updatedAt = Clock.System.now().toEpochMilliseconds()),
+            )
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
+    }
+
+    /**
+     * Moves a document to the trash. The files stay on disk until the purge, so restore is instant
+     * and undo is a single row update (FR-LIB-006, FR-UX-005).
+     */
+    suspend fun trash(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val now = Clock.System.now().toEpochMilliseconds()
+            documents.setTrashed(id.value, now, now)
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_trash", it)) })
+    }
+
+    suspend fun restore(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching { documents.setTrashed(id.value, null, Clock.System.now().toEpochMilliseconds()) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore", it)) })
+    }
+
+    /**
+     * Removes a document for good: rows first (so no query can see a document whose files are gone),
+     * then the files. A crash between the two leaves orphan files, which the reconciliation sweeps
+     * (ARD 7.5).
+     */
+    suspend fun purge(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            documents.delete(id.value)
+            fileStore.deleteDocument(id)
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_purge", it)) })
+    }
+
+    suspend fun setProcessingState(id: DocumentId, state: ProcessingState): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            runCatching {
+                documents.setProcessingState(id.value, state.name, Clock.System.now().toEpochMilliseconds())
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_state", it)) })
+        }
+
+    suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            documents.setDraft(id.value, isDraft, Clock.System.now().toEpochMilliseconds())
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_draft", it)) })
+    }
+
+    // ---------------------------------------------------------------- pages
+
+    /**
+     * Persists an already-written original as a page. The caller writes the file BEFORE calling
+     * this, so the row can never point at a file that does not exist (ARD 7.5).
+     */
+    suspend fun addPage(
+        documentId: DocumentId,
+        originalPath: String,
+        originalHash: String,
+        engineVersion: String,
+        recipe: Recipe = Recipe(),
+        width: Int = 0,
+        height: Int = 0,
+        pageId: PageId = Ids.page(),
+    ): Page = withContext(dispatchers.io) {
+        val index = pages.count(documentId.value)
+        val entity = PageEntity(
+            id = pageId.value,
+            documentId = documentId.value,
+            pageIndex = index,
+            originalPath = originalPath,
+            recipeJson = RecipeCodec.encode(recipe),
+            recipeVersion = recipe.recipeVersion,
+            engineVersion = engineVersion,
+            renderPath = null,
+            thumbPath = null,
+            width = width,
+            height = height,
+            originalHash = originalHash,
+        )
+        pages.upsert(entity)
+        refreshCounters(documentId)
+        entity.toDomain()
+    }
+
+    suspend fun deletePage(pageId: PageId): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val entity = pages.byId(pageId.value) ?: return@runCatching
+            pages.delete(pageId.value)
+            fileStore.deletePage(DocumentId(entity.documentId), pageId)
+            resequence(DocumentId(entity.documentId))
+            refreshCounters(DocumentId(entity.documentId))
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_delete_page", it)) })
+    }
+
+    /**
+     * Deletes several pages in one go. Returns the removed pages so the caller can offer a single
+     * undo that restores all of them (FR-UX-005).
+     */
+    suspend fun deletePages(pageIds: List<PageId>): OsResult<List<Page>> = withContext(dispatchers.io) {
+        runCatching {
+            val removed = pageIds.mapNotNull { id ->
+                pages.byId(id.value)?.let { entity ->
+                    pages.delete(id.value)
+                    entity
+                }
+            }
+            removed.map { DocumentId(it.documentId) }.distinct().forEach { documentId ->
+                resequence(documentId)
+                refreshCounters(documentId)
+            }
+            removed.map(PageEntity::toDomain)
+        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_delete_pages", it)) })
+    }
+
+    /**
+     * Re-inserts a page at its old index, which is what the undo of a page deletion needs. The file
+     * is still on disk (the trash model keeps it until a purge), so only the row comes back.
+     */
+    suspend fun reinsertPage(page: Page): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val documentId = page.documentId
+            val target = page.index.coerceAtLeast(0)
+            pages.forDocument(documentId.value)
+                .filter { it.pageIndex >= target }
+                .sortedByDescending { it.pageIndex }
+                .forEach { existing -> pages.setIndex(existing.id, existing.pageIndex + 1) }
+            pages.upsert(
+                PageEntity(
+                    id = page.id.value,
+                    documentId = documentId.value,
+                    pageIndex = target,
+                    originalPath = page.originalPath,
+                    recipeJson = RecipeCodec.encode(page.recipe),
+                    recipeVersion = page.recipe.recipeVersion,
+                    engineVersion = page.engineVersion,
+                    renderPath = page.renderPath,
+                    thumbPath = page.thumbPath,
+                    width = page.width,
+                    height = page.height,
+                    originalHash = fileStore.hashOf(File(page.originalPath)),
+                ),
+            )
+            refreshCounters(documentId)
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore_page", it)) })
+    }
+
+    /** Duplicates a page, including its original file, so the copy is independently editable. */
+    suspend fun duplicatePage(pageId: PageId): OsResult<Page> = withContext(dispatchers.io) {
+        runCatching {
+            val source = pages.byId(pageId.value) ?: throw java.io.FileNotFoundException(pageId.value)
+            val documentId = DocumentId(source.documentId)
+            val newId = Ids.page()
+            val sourceFile = File(source.originalPath)
+            val extension = sourceFile.extension.ifEmpty { "jpg" }
+            val target = fileStore.originalFile(documentId, newId, extension)
+            target.parentFile?.mkdirs()
+            sourceFile.copyTo(target, overwrite = true)
+
+            val insertAt = source.pageIndex + 1
+            // Make room, then insert: the unique (documentId, pageIndex) index would reject an
+            // insert that reuses the source index.
+            pages.forDocument(documentId.value)
+                .filter { it.pageIndex >= insertAt }
+                .sortedByDescending { it.pageIndex }
+                .forEach { existing -> pages.setIndex(existing.id, existing.pageIndex + 1) }
+
+            val copy = source.copy(
+                id = newId.value,
+                pageIndex = insertAt,
+                originalPath = target.absolutePath,
+                renderPath = null,
+                thumbPath = null,
+            )
+            pages.upsert(copy)
+            refreshCounters(documentId)
+            copy.toDomain()
+        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_duplicate_page", it)) })
+    }
+
+    suspend fun reorderPages(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            runCatching { pages.reorder(documentId.value, orderedIds.map { it.value }) }
+                .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_reorder", it)) })
+        }
+
+    suspend fun updateRecipe(pageId: PageId, recipe: Recipe): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            pages.setRecipe(pageId.value, RecipeCodec.encode(recipe), recipe.recipeVersion)
+            pages.byId(pageId.value)?.let { refreshCounters(DocumentId(it.documentId)) }
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_recipe", it)) })
+    }
+
+    suspend fun setRender(pageId: PageId, path: String, width: Int, height: Int, engineVersion: String) {
+        withContext(dispatchers.io) { pages.setRender(pageId.value, path, width, height, engineVersion) }
+    }
+
+    suspend fun setThumbnail(pageId: PageId, path: String) {
+        withContext(dispatchers.io) { pages.setThumbnail(pageId.value, path) }
+    }
+
+    // ---------------------------------------------------------------- versions
+
+    /**
+     * Takes a version snapshot of a document manifest before a destructive operation (FR-PDF-008).
+     * The snapshot is JSON in v1.0; PDF snapshots arrive with the PDF toolkit.
+     */
+    suspend fun snapshot(documentId: DocumentId, reason: String): OsResult<String> =
+        withContext(dispatchers.io) {
+            runCatching {
+                val versionId = Ids.version()
+                val manifest = buildString {
+                    append("{\"documentId\":\"").append(documentId.value).append("\",")
+                    append("\"reason\":\"").append(reason).append("\",")
+                    append("\"pages\":[")
+                    pages.forDocument(documentId.value).forEachIndexed { index, page ->
+                        if (index > 0) append(',')
+                        append("{\"id\":\"").append(page.id).append("\",")
+                        append("\"index\":").append(page.pageIndex).append(',')
+                        append("\"originalPath\":\"")
+                            .append(page.originalPath.replace("\\", "\\\\"))
+                            .append("\",")
+                        append("\"recipeVersion\":").append(page.recipeVersion).append(',')
+                        append("\"engineVersion\":\"").append(page.engineVersion).append("\"}")
+                    }
+                    append("]}")
+                }
+                val target = fileStore.versionFile(documentId, versionId)
+                fileStore.writeText(target, manifest).getOrThrow()
+                versions.insert(
+                    VersionEntity(
+                        id = versionId.value,
+                        documentId = documentId.value,
+                        path = target.absolutePath,
+                        reason = reason,
+                        createdAt = Clock.System.now().toEpochMilliseconds(),
+                    ),
+                )
+                versionId.value
+            }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_snapshot", it)) })
+        }
+
+    suspend fun versions(documentId: DocumentId) = withContext(dispatchers.io) {
+        versions.forDocument(documentId.value)
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /** Rewrites page indices to a dense 0..n-1 sequence after a deletion. */
+    private suspend fun resequence(documentId: DocumentId) {
+        val remaining = pages.forDocument(documentId.value)
+        val alreadyDense = remaining.withIndex().all { (position, page) -> page.pageIndex == position }
+        if (!alreadyDense) pages.reorder(documentId.value, remaining.map { it.id })
+    }
+
+    private suspend fun refreshCounters(documentId: DocumentId) {
+        val size = fileStore.documentSize(documentId)
+        documents.refreshCounters(
+            id = documentId.value,
+            sizeBytes = size,
+            updatedAt = Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- mapping
+
+internal fun DocumentEntity.toDomain(): Document = Document(
+    id = DocumentId(id),
+    kind = runCatching { DocumentKind.valueOf(kind) }.getOrDefault(DocumentKind.SCAN),
+    title = title,
+    docType = DocumentType.fromId(docType),
+    typeConfidence = typeConfidence,
+    pageCount = pageCount,
+    sizeBytes = sizeBytes,
+    pinned = pinned,
+    color = color?.let { name -> runCatching { DocumentColor.valueOf(name) }.getOrNull() },
+    sourceMode = SourceMode.fromId(sourceMode),
+    processingState = runCatching { ProcessingState.valueOf(processingState) }
+        .getOrDefault(ProcessingState.IDLE),
+    createdAt = Instant.fromEpochMilliseconds(createdAt),
+    updatedAt = Instant.fromEpochMilliseconds(updatedAt),
+    trashedAt = trashedAt?.let(Instant::fromEpochMilliseconds),
+)
+
+internal fun PageEntity.toDomain(): Page = Page(
+    id = PageId(id),
+    documentId = DocumentId(documentId),
+    index = pageIndex,
+    originalPath = originalPath,
+    recipe = RecipeCodec.decode(recipeJson),
+    engineVersion = engineVersion,
+    renderPath = renderPath,
+    thumbPath = thumbPath,
+    width = width,
+    height = height,
+)

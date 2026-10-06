@@ -10,4 +10,14 @@
     <string name="os_feature_library_impl_trash_action">Trash</string>
     <string name="os_feature_library_impl_cd_search">Search documents</string>
     <string name="os_feature_library_impl_cd_open_trash">Open trash</string>
+    <string name="os_feature_library_impl_trashed_message">Document moved to trash</string>
+    <string name="os_feature_library_impl_resume_title">Unfinished scan</string>
+    <string name="os_feature_library_impl_resume_message">%1$s has %2$d captured pages. Resume or discard it?</string>
+    <string name="os_feature_library_impl_resume_action">Resume</string>
+    <string name="os_feature_library_impl_discard_action">Discard</string>
+    <string name="os_feature_library_impl_pages_one">%1$d page</string>
+    <string name="os_feature_library_impl_pages_many">%1$d pages</string>
+    <string name="os_feature_library_impl_size_and_pages">%1$s · %2$s</string>
+    <string name="os_feature_library_impl_never_scanned_title">Nothing to recover</string>
+    <string name="os_feature_library_impl_scan_action">Scan a document</string>
 </resources>

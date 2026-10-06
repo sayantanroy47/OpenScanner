@@ -1,18 +1,11 @@
 package app.openscanner.feature.settings.impl
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.ThemeMode
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,12 +24,7 @@ sealed interface AppearanceAction {
     data class SetHaptics(val enabled: Boolean) : AppearanceAction
 }
 
-@Inject
-@ContributesIntoSet(AppScope::class)
-@ViewModelKey(AppearanceViewModel::class)
-class AppearanceViewModel(
-    factory: SettingsStoreFactory,
-) : ViewModel() {
+class AppearanceViewModel(factory: SettingsStoreFactory) : ViewModel() {
     private val store = factory.create(
         name = "appearance",
         serializer = AppearanceSettings.serializer(),
@@ -64,7 +52,3 @@ class AppearanceViewModel(
         }
     }
 }
-
-/** Reads the appearance settings without writing them; used by the design gallery. */
-@Composable
-internal fun appearanceOrDefault(settings: AppearanceSettings): AppearanceSettings = settings
