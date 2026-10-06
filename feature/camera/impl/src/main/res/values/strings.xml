@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="os_feature_camera_impl_title">Scan</string>
+    <string name="os_feature_camera_impl_capture">Capture a page</string>
+    <string name="os_feature_camera_impl_page_counter">%1$d pages</string>
+    <string name="os_feature_camera_impl_page_counter_one">1 page</string>
+    <string name="os_feature_camera_impl_finish">Done</string>
+    <string name="os_feature_camera_impl_discard">Discard</string>
+    <string name="os_feature_camera_impl_discard_confirm">Discard this scan?</string>
+    <string name="os_feature_camera_impl_discard_confirm_message">All %1$d captured pages will be deleted.</string>
+    <string name="os_feature_camera_impl_torch">Torch</string>
+    <string name="os_feature_camera_impl_grid">Grid</string>
+    <string name="os_feature_camera_impl_level">Level</string>
+    <string name="os_feature_camera_impl_shutter_sound">Shutter sound</string>
+    <string name="os_feature_camera_impl_tray_title">Pages</string>
+    <string name="os_feature_camera_impl_delete_page">Delete page</string>
+    <string name="os_feature_camera_impl_move_left">Move page earlier</string>
+    <string name="os_feature_camera_impl_move_right">Move page later</string>
+    <string name="os_feature_camera_impl_cd_preview">Camera preview</string>
+    <string name="os_feature_camera_impl_cd_tray_thumbnail">Page %1$d thumbnail</string>
+    <string name="os_feature_camera_impl_starting">Starting the camera</string>
+    <string name="os_feature_camera_impl_unavailable">This device has no usable back camera.</string>
+    <string name="os_feature_camera_impl_failed">The camera could not start. Close other apps using it and try again.</string>
+    <string name="os_feature_camera_impl_permission_title">Camera access</string>
+    <string name="os_feature_camera_impl_permission_message">OpenScanner uses the camera only while the viewfinder is open. Nothing is uploaded: pages stay on this device.</string>
+    <string name="os_feature_camera_impl_permission_grant">Allow camera</string>
+    <string name="os_feature_camera_impl_permission_settings">Open settings</string>
+    <string name="os_feature_camera_impl_session_title">Scan %1$s</string>
+    <string name="os_feature_camera_impl_mode_document">Document</string>
+    <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
+</resources>

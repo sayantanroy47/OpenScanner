@@ -1,5 +1,6 @@
 import app.openscanner.buildlogic.AndroidConfig
 import app.openscanner.buildlogic.configureAndroidApplication
+import app.openscanner.buildlogic.applyUnitTestLauncher
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.kotlin.dsl.configure
 
@@ -10,6 +11,7 @@ plugins {
 }
 
 configureAndroidApplication(namespace = "app.openscanner.app")
+applyUnitTestLauncher()
 
 extensions.configure<ApplicationExtension> {
     defaultConfig {

@@ -1,11 +1,13 @@
 package app.openscanner.app.shell
 
 import app.openscanner.app.AppContainer
+import app.openscanner.capture.document.documentCaptureMode
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.feature.camera.contract.CaptureMode
+import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.CameraEntries
 import app.openscanner.feature.document.impl.DocumentEntries
-import app.openscanner.feature.document.impl.DocumentSession
-import app.openscanner.feature.document.impl.DocumentSessionImpl
 import app.openscanner.feature.library.impl.LibraryEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
@@ -14,10 +16,11 @@ import app.openscanner.feature.settings.impl.SettingsEntries
 /**
  * The shell's contribution points (IMPLEMENTATION PLAN 3.2).
  *
- * Every feature module publishes its navigation entries and its settings sections; the shell
- * collects them here. `app` is the only module allowed to know every feature, so this file is the
- * one place that names them, and it stays a list rather than a graph: each feature constructor says
- * what it needs and the container supplies it. Adding a feature is one line here plus one module.
+ * Every feature module publishes its navigation entries, its settings sections and its capture
+ * modes; the shell collects them here. `app` is the only module allowed to know every feature, so
+ * this file is the one place that names them, and it stays a list rather than a graph: each feature
+ * constructor says what it needs and the container supplies it. Adding a capture mode is one entry
+ * in [captureModes] plus one module - the camera core does not change.
  */
 fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> = listOf(
     LibraryEntries(
@@ -26,6 +29,13 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         actions = container.documentActions,
         flagStore = container.flagStore,
     ),
+    CameraEntries(
+        navigator = container.navigator,
+        persistence = container.capturePersistence,
+        repository = container.documentRepository,
+        actions = container.documentActions,
+        modes = container.captureModes,
+    ),
     DocumentEntries(
         navigator = container.navigator,
         session = container.documentSession,
@@ -33,15 +43,25 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         actions = container.documentActions,
     ),
     SettingsEntries(sections = settingsSections(container)),
-    // The shell's own destinations: design gallery, licences, diagnostics, trash and camera.
+    // The shell's own destinations: design gallery, licences, diagnostics and trash.
     ShellEntries,
 )
+
+/**
+ * Every capture mode this build ships, in the order the camera offers them.
+ *
+ * Phase 3 registers Document; Phase 8 adds ID card, book, whiteboard, receipt and barcode as five
+ * more entries and five more modules.
+ */
+fun captureModes(): List<CaptureMode> = listOf(
+    documentCaptureMode,
+)
+
+/** The registry the camera reads; built once per container. */
+fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes())
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSections(container: AppContainer): List<SettingsSection> = listOf(
     AppearanceSection(container.settingsStoreFactory),
     AboutSection(),
 )
-
-/** The document session the document feature reads its navigation argument from. */
-fun documentSession(): DocumentSession = DocumentSessionImpl()

@@ -6,6 +6,7 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:navigation"))
     api(project(":core:ui"))
+    api(libs.navigation3.runtime)
     api(project(":engine:imaging:api"))
     api(libs.compose.bom)
     api(libs.compose.ui)

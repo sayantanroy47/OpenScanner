@@ -3,6 +3,7 @@ package app.openscanner.app
 import android.app.Application
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
+import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.database.DatabaseFactory
@@ -16,6 +17,11 @@ import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
+import app.openscanner.feature.camera.contract.CameraLauncher
+import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.CameraLauncherImpl
+import app.openscanner.feature.document.impl.DocumentSession
+import app.openscanner.feature.document.impl.DocumentSessionImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -69,11 +75,25 @@ class AppContainer(private val application: Application) {
 
     val documentActions: DocumentActions by lazy { DocumentActions(documentRepository, dispatchers) }
 
+    /** Where captured pages land; the draft-session rules live here (FR-CAP-011). */
+    val capturePersistence: CapturePersistence by lazy {
+        CapturePersistence(documentRepository, fileStore, dispatchers)
+    }
+
+    /** Every capture mode this build ships (IMPLEMENTATION PLAN 3.3). */
+    val captureModes: CaptureModeRegistry by lazy {
+        app.openscanner.app.shell.captureModeRegistry()
+    }
+
     val navigator: AppNavigator by lazy { AppNavigatorImpl() }
 
-    /** Which document the document screen shows; the route sets it, the ViewModel reads it. */
-    val documentSession: app.openscanner.feature.document.impl.DocumentSession by lazy {
-        app.openscanner.feature.document.impl.DocumentSessionImpl()
+    /** The camera's public contract, so the library can open the viewfinder. */
+    val cameraLauncher: CameraLauncher by lazy {
+        CameraLauncherImpl()
+    }
+
+    val documentSession: DocumentSession by lazy {
+        DocumentSessionImpl()
     }
 
     val trashScheduler: TrashScheduler by lazy {

@@ -11,6 +11,8 @@ import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.withType
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 /**
  * Android policy shared by every module (docs/IMPLEMENTATION_PLAN.md Â§3.10).
@@ -19,6 +21,7 @@ import org.gradle.kotlin.dsl.getByType
  * `org.jetbrains.kotlin.android` (ARD Â§17).
  */
 fun Project.configureAndroidLibrary(namespace: String) {
+    applyJavaToolchain()
     extensions.configure<LibraryExtension> {
         this.namespace = namespace
         compileSdk = AndroidConfig.COMPILE_SDK
@@ -39,6 +42,7 @@ fun Project.configureAndroidLibrary(namespace: String) {
 }
 
 fun Project.configureAndroidApplication(namespace: String) {
+    applyJavaToolchain()
     extensions.configure<ApplicationExtension> {
         this.namespace = namespace
         compileSdk = AndroidConfig.COMPILE_SDK
@@ -53,6 +57,35 @@ fun Project.configureAndroidApplication(namespace: String) {
  * Lint treats hard-coded strings as errors (FR-UX-010, NFR-I18N-001), and every warning fails the
  * build, which is what the plan's definition of done requires.
  */
+/**
+ * Pins the Kotlin toolchain for a module.
+ *
+ * Kotlin's `jvmToolchain` sets both the compiler and the test JVM, which is what keeps the unit
+ * tests on a JDK Robolectric supports instead of on the one that happens to run Gradle.
+ */
+/**
+ * The JDK launcher the unit tests run on.
+ *
+ * `jvmToolchain` pins compilation, but Gradle still runs `Test` on its own JVM unless the task is
+ * given a launcher, and Robolectric only works on a JDK it supports.
+ */
+internal fun Project.applyUnitTestLauncher() {
+    val toolchains = extensions.getByType<org.gradle.jvm.toolchain.JavaToolchainService>()
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        javaLauncher.set(
+            toolchains.launcherFor {
+                languageVersion.set(JavaLanguageVersion.of(ANDROID_JAVA_TOOLCHAIN))
+            },
+        )
+    }
+}
+
+internal fun Project.applyJavaToolchain() {
+    extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
+        jvmToolchain(ANDROID_JAVA_TOOLCHAIN)
+    }
+}
+
 internal fun LibraryExtension.applyCommonPolicy() {
     compileOptions {
         sourceCompatibility = AndroidConfig.JAVA_VERSION
@@ -107,6 +140,15 @@ private val PACKAGING_EXCLUDES = setOf(
  * Every module sets a `resourcePrefix` so resource names cannot clash across hundreds of modules
  * (IMPLEMENTATION_PLAN Â§3.2). `core:designsystem` -> `os_core_designsystem_`.
  */
+/**
+ * The JDK every Android module and its unit tests compile and run on.
+ *
+ * Robolectric reaches into `FileDescriptor` internals, which a JDK newer than 21 refuses, so the
+ * test JVM is pinned rather than inherited from whatever runs Gradle. Gradle provisions it through
+ * the foojay resolver; `build-logic` pins the same version for the same reason.
+ */
+const val ANDROID_JAVA_TOOLCHAIN: Int = 21
+
 fun resourcePrefixFor(projectPath: String): String =
     projectPath.trimStart(':').replace(':', '_').replace('-', '_').let { "os_${it}_" }
 

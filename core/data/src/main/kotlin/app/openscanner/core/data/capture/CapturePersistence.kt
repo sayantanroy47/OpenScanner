@@ -1,0 +1,130 @@
+package app.openscanner.core.data.capture
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.model.CapturedPage
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.EngineVersions
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.SourceMode
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import kotlin.time.Clock
+
+/**
+ * Where captured pages land (ARD 7.5, FR-CAP-011).
+ *
+ * The order matters and is the whole point of this class:
+ *
+ * 1. the draft document row exists before the first frame, so a session is always recoverable;
+ * 2. the original JPEG is streamed to disk atomically BEFORE anything else touches it;
+ * 3. only then is the page row written, so a row can never point at a missing or half-written file.
+ *
+ * A process death at any point therefore leaves either a draft with fewer pages than the user
+ * captured, or a draft whose pages are all intact - never a broken document.
+ */
+class CapturePersistence(
+    private val repository: DocumentRepository,
+    private val fileStore: FileStore,
+    private val dispatchers: AppDispatchers,
+) {
+    /** Starts a session: a draft document that the library can offer to resume. */
+    suspend fun startSession(
+        title: String,
+        sourceMode: SourceMode,
+        docType: DocumentType,
+    ): OsResult<Document> = withContext(dispatchers.io) {
+        runCatching {
+            repository.create(
+                title = title,
+                sourceMode = sourceMode,
+                docType = docType,
+                isDraft = true,
+            )
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.Failed("error_start_session", it)) },
+        )
+    }
+
+    /**
+     * Persists one captured page: file first, then row.
+     *
+     * @param openStream opens the JPEG's bytes. It is a lambda so the caller decides where the bytes
+     *   come from - a CameraX ImageProxy, a file, or a test fixture - and so the stream is opened
+     *   inside the IO dispatcher rather than on the caller's thread.
+     */
+    suspend fun persistPage(
+        documentId: DocumentId,
+        openStream: () -> InputStream,
+        width: Int,
+        height: Int,
+    ): OsResult<CapturedPage> = withContext(dispatchers.io) {
+        runCatching {
+            val pageId = Ids.page()
+            val target = fileStore.originalFile(documentId, pageId)
+            val hash = fileStore.writeAtomically(target, openStream()).getOrThrow()
+            val page = repository.addPage(
+                documentId = documentId,
+                originalPath = target.absolutePath,
+                originalHash = hash,
+                engineVersion = EngineVersions.CAPTURE_ONLY,
+                width = width,
+                height = height,
+                pageId = pageId,
+            )
+            CapturedPage(
+                id = page.id,
+                originalPath = page.originalPath,
+                originalHash = hash,
+                width = width,
+                height = height,
+                capturedAt = Clock.System.now(),
+            )
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.Failed("error_persist_page", it)) },
+        )
+    }
+
+    /** Removes a page from the session, files included (FR-CAP-009 retake and delete). */
+    suspend fun discardPage(pageId: PageId): OsResult<Unit> = repository.deletePage(pageId)
+
+    /** Applies the tray's order to the page rows (FR-CAP-009). */
+    suspend fun reorder(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
+        repository.reorderPages(documentId, orderedIds)
+
+    /** Finishes a session: the draft becomes a normal library document. */
+    suspend fun finishSession(documentId: DocumentId): OsResult<Unit> =
+        repository.setDraft(documentId, false)
+
+    /** Abandons a session, files included. */
+    suspend fun discardSession(documentId: DocumentId): OsResult<Unit> = repository.purge(documentId)
+
+    /**
+     * Cleans up after a previous run: a `*.tmp` left by a kill, and any document folder whose row
+     * has vanished. Runs deferred and at low priority at startup (ARD 7.5).
+     */
+    suspend fun reconcileAtStartup(): OsResult<Int> = withContext(dispatchers.io) {
+        runCatching {
+            var cleaned = fileStore.sweepTempFiles()
+            val known = repository.allDocumentIds().map { documentId -> documentId.value }.toSet()
+            fileStore.documentDirectories().forEach { dir ->
+                if (dir.name !in known) {
+                    fileStore.deleteDocument(DocumentId(dir.name))
+                    cleaned++
+                }
+            }
+            cleaned
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.Failed("error_reconcile", it)) },
+        )
+    }
+}

@@ -3,10 +3,19 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      v1.0 takes no permissions at all until Phase 3 adds CAMERA and Phase 12 adds INTERNET.
-      "Zero network by default" therefore holds by construction: the manifest cannot open a socket
-      (PRD FR-SEC-002, IMPLEMENTATION_PLAN "Definition of done").
+      Phase 3 adds the camera, which is the first permission the app has ever asked for. It is
+      requested only while the viewfinder is open, and the explainer says so in plain language
+      (FR-SEC-007, FR-UX-012).
+
+      INTERNET is still absent, so "zero network by default" keeps holding by construction: the
+      manifest cannot open a socket until Phase 12 adds the permission together with the egress log
+      and the zero-egress test (FR-SEC-002, NFR-PRIV-001).
     -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false" />
 
     <application
         android:name=".OpenScannerApplication"

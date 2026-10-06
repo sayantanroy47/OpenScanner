@@ -1,4 +1,5 @@
 import app.openscanner.buildlogic.configureAndroidLibrary
+import app.openscanner.buildlogic.applyUnitTestLauncher
 import app.openscanner.buildlogic.namespaceFor
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.withType
@@ -8,6 +9,7 @@ plugins {
 }
 
 configureAndroidLibrary(namespace = namespaceFor(path))
+applyUnitTestLauncher()
 
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"

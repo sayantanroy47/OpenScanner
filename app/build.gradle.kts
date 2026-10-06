@@ -33,6 +33,8 @@ dependencies {
         ":engine:pdf:api", ":engine:pdf:mupdf",
         ":engine:imaging:api", ":engine:imaging:native",
         ":engine:ocr:api", ":engine:ocr:paddle",
+        // The camera contract, so the shell can build the mode registry and the launcher.
+        ":feature:camera:api",
     ).forEach { implementation(project(it)) }
     // The navigation core re-exports Navigation 3 types (NavBackStack, NavKey) the shell names.
     api(project(":core:navigation"))

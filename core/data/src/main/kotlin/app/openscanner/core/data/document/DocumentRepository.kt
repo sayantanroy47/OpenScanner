@@ -87,6 +87,14 @@ class DocumentRepository(
         documents.latestDraft()?.toDomain()
     }
 
+    /**
+     * Every document id the database knows about, trashed and drafted alike. The startup
+     * reconciliation compares this with the folders on disk to find orphan files (ARD 7.5).
+     */
+    suspend fun allDocumentIds(): List<DocumentId> = withContext(dispatchers.io) {
+        documents.allIds().map { id -> DocumentId(id) }
+    }
+
     /** Trash entries whose retention has expired; the purge worker uses this (FR-LIB-006). */
     suspend fun expiredTrash(cutoffEpochMillis: Long): List<Document> = withContext(dispatchers.io) {
         documents.trashedBefore(cutoffEpochMillis).map(DocumentEntity::toDomain)
@@ -185,6 +193,24 @@ class DocumentRepository(
                 documents.setProcessingState(id.value, state.name, Clock.System.now().toEpochMilliseconds())
             }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_state", it)) })
         }
+
+    /** Records the document type a capture mode or the classifier decided (FR-CAP-013..019). */
+    suspend fun setDocumentType(
+        id: DocumentId,
+        docType: DocumentType,
+        confidence: Float?,
+    ): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val current = documents.byId(id.value) ?: return@runCatching
+            documents.update(
+                current.copy(
+                    docType = docType.id,
+                    typeConfidence = confidence,
+                    updatedAt = Clock.System.now().toEpochMilliseconds(),
+                ),
+            )
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
+    }
 
     suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
