@@ -66,6 +66,7 @@ import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
@@ -94,6 +95,8 @@ fun CameraScreen(
     actions: DocumentActions,
     modes: CaptureModeRegistry,
     facadeFactory: (android.content.Context) -> CameraFacade,
+    /** The page detector, or null when this build has none (FR-CAP-002). */
+    detectors: DetectorRegistry? = null,
     onFinished: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -132,6 +135,7 @@ fun CameraScreen(
     val facade = remember(facadeFactory, context) { facadeFactory(context) }
     val viewModel = osViewModel(key = "camera") {
         CameraViewModel(
+            detectors = detectors,
             persistence = persistence,
             repository = repository,
             actions = actions,

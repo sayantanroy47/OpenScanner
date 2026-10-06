@@ -6,6 +6,7 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
@@ -26,6 +27,8 @@ class CameraEntries(
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
     private val modes: CaptureModeRegistry,
+    /** The page detector, or null when this build has none (FR-CAP-002). */
+    private val detectors: DetectorRegistry? = null,
 ) : EntryInstaller {
     override val order: Int = 120
 
@@ -38,6 +41,7 @@ class CameraEntries(
                 actions = actions,
                 modes = modes,
                 facadeFactory = { context -> CameraXFacade(context) },
+                detectors = detectors,
                 onFinished = { documentId ->
                     // The document screen owns what happens next; the camera only hands over the id.
                     navigator.goTo(app.openscanner.core.navigation.DocumentRoute(documentId))

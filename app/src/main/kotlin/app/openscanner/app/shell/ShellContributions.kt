@@ -37,6 +37,7 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         repository = container.documentRepository,
         actions = container.documentActions,
         modes = container.captureModes,
+        detectors = container.detectorRegistry,
     ),
     EditorEntries(
         navigator = container.navigator,

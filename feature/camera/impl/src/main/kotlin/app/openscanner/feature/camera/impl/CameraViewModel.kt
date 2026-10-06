@@ -1,6 +1,12 @@
 package app.openscanner.feature.camera.impl
 
 import androidx.lifecycle.ViewModel
+import app.openscanner.core.domain.imaging.Guidance
+import app.openscanner.core.domain.imaging.GuidanceEngine
+import app.openscanner.core.domain.imaging.GuidanceScores
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.LumaImage
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.capture.CapturePersistence
@@ -48,6 +54,14 @@ data class CameraUiState(
     /** Set when a capture failed, so the screen can show one message without a log. */
     val lastErrorKey: String? = null,
     val capturing: Boolean = false,
+    /** What the viewfinder is telling the user this frame (FR-CAP-003). */
+    val guidance: Guidance = Guidance(Guidance.Hint.NONE, GuidanceScores(), readyToCapture = false),
+    /** The detected page, for the viewfinder's outline (FR-CAP-002). */
+    val detectedQuad: app.openscanner.core.model.Quad? = null,
+    /** True while auto-capture is armed; a mode or the user can turn it off. */
+    val autoCapture: Boolean = true,
+    /** Set for one frame when auto-capture fired, so the screen can show the flash it always shows. */
+    val autoCaptureJustFired: Boolean = false,
 ) {
     val canFinish: Boolean get() = session?.isEmpty == false && !busy
     val pageCount: Int get() = session?.pages?.size ?: 0
@@ -75,6 +89,10 @@ class CameraViewModel(
     private val actions: DocumentActions,
     private val modes: CaptureModeRegistry,
     private val facade: CameraFacade,
+    /** The page detector; null when the camera cannot analyse frames (FR-CAP-002). */
+    private val detectors: DetectorRegistry? = null,
+    /** The smart-capture guidance (FR-CAP-003). */
+    private val guidanceEngine: GuidanceEngine = GuidanceEngine(),
     private val requestedModeId: String?,
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
@@ -131,6 +149,53 @@ class CameraViewModel(
 
     fun onCameraState(cameraState: CameraState) {
         state.value = state.value.copy(camera = cameraState)
+        if (cameraState !is CameraState.Previewing) {
+            // A paused viewfinder has no steady hand to report on, and keeping the last verdict would
+            // leave "hold still" on screen behind a permission prompt.
+            guidanceEngine.reset()
+        }
+    }
+
+    /**
+     * Handles one analysis frame (FR-CAP-002, FR-CAP-003).
+     *
+     * Called from the camera's analysis thread at 10-15 Hz, so it does no allocation beyond the frame
+     * it was given, no disk work, and no suspension that could queue frames up behind itself. The
+     * capture it may trigger is launched, not awaited.
+     */
+    fun onAnalysisFrame(frame: LumaImage) {
+        val registry = detectors
+        val detection = if (registry == null) {
+            Detection.fullFrame()
+        } else {
+            // runBlocking would block the analysis thread and drop the next frame; the registry's own
+            // detectors are synchronous work behind a suspend signature, so this is where that is
+            // acknowledged rather than hidden.
+            kotlinx.coroutines.runBlocking { registry.detect(frame) }
+        }
+        val mode = modes.byId(state.value.activeModeId)
+        val autoEnabled = state.value.autoCapture && mode.info.supportsAutoCapture
+        val guidance = guidanceEngine.evaluate(frame, detection, autoEnabled)
+
+        val shouldFire = guidance.readyToCapture && !state.value.capturing && !state.value.busy
+        state.value = state.value.copy(
+            guidance = guidance,
+            detectedQuad = detection.quad.takeIf { detection.isUsable },
+            autoCaptureJustFired = shouldFire,
+        )
+        if (shouldFire) {
+            // The cooldown is the engine's own: once a capture starts, `capturing` blocks the next
+            // frame from firing, and the run of good frames is reset so the following page needs its
+            // own steady second rather than firing instantly.
+            guidanceEngine.reset()
+            onAction(CameraAction.Shutter)
+        }
+    }
+
+    /** Turns auto-capture on or off for this session (FR-CAP-003). */
+    fun setAutoCapture(enabled: Boolean) {
+        state.value = state.value.copy(autoCapture = enabled)
+        guidanceEngine.reset()
     }
 
     fun onAction(action: CameraAction) {

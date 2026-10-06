@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":core:navigation"))
     implementation(project(":core:presets"))
     implementation(project(":engine:imaging:api"))
+    implementation(project(":engine:imaging:native"))
     implementation(project(":engine:ocr:api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

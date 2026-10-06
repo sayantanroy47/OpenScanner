@@ -88,4 +88,13 @@ data class CaptureModeInfo(
     val defaultFilterId: String,
     val defaultDocType: DocumentType,
     val sourceMode: SourceMode,
+    /**
+     * Whether automatic capture suits this mode (FR-CAP-003).
+     *
+     * True for the modes that photograph a document: a steady, sharp, well-lit page is exactly what
+     * they want. False for a mode whose subject moves or whose trigger is something other than
+     * stillness - a barcode is read the instant it is complete, and waiting for a steady second after
+     * that is a second the user spends holding a phone at a shelf.
+     */
+    val supportsAutoCapture: Boolean = true,
 )
