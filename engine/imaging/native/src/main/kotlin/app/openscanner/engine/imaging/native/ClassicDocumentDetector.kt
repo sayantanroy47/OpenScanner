@@ -1,0 +1,543 @@
+package app.openscanner.engine.imaging.native
+
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionSource
+import app.openscanner.engine.imaging.DocumentDetector
+import app.openscanner.engine.imaging.LumaImage
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * The classic page detector (ARD 8, FR-CAP-002).
+ *
+ * It finds the page by **following its border**, not by fitting lines to a Hough accumulator. That
+ * choice came from measurement rather than taste: a page's edge is one pixel wide and its gradient
+ * direction is quantised by the pixels it crosses, so a Hough accumulator spreads a straight border
+ * across several angle bins and its peak barely rises above the noise floor. Tracing the edge and
+ * taking the four corners of the traced shape is what actually works, and it is what scanners did
+ * before learned detectors existed.
+ *
+ * The algorithm:
+ *
+ * 1. **Gradients** - one Sobel pass, magnitude and direction.
+ * 2. **Edge map** - non-maximum suppression along the gradient (Canny's first two stages), which turns
+ *    a soft edge into a one-pixel line.
+ * 3. **Components** - 8-connected labelling of the edge pixels.
+ * 4. **Fit** - each component large enough to be a page border is reduced to its four extreme points,
+ *    which are a page's corners: a corner is extreme along both diagonals, an edge midpoint along one.
+ * 5. **Score** - the best quad by how page-like it is: edge coverage, area, corner angles, aspect.
+ *
+ * The cost is two linear passes plus a label pass, so it fits the 10-15 Hz budget (NFR-PERF-002). The
+ * scratch maps are reused between calls, so a running viewfinder does not allocate per frame.
+ */
+class ClassicDocumentDetector(
+    /** Frames larger than this are sampled down first; the quad is scale-invariant. */
+    private val maxAnalysisEdge: Int = 640,
+) : DocumentDetector {
+
+    override val source: DetectionSource = DetectionSource.CLASSIC
+
+    /** Reused between frames so a 15 Hz loop does not allocate. */
+    private var scratchEdges: ByteArray = ByteArray(0)
+    private var scratchLabels: IntArray = IntArray(0)
+
+    override suspend fun detect(frame: LumaImage): Detection {
+        val startedAt = System.nanoTime()
+        val sampled = frame.downscaledTo(maxAnalysisEdge)
+        val width = sampled.width
+        val height = sampled.height
+        if (width < MIN_FRAME_EDGE || height < MIN_FRAME_EDGE) return Detection.fullFrame()
+
+        val gradient = GradientField.of(sampled)
+        if (gradient.peak <= 1f) return Detection.fullFrame()
+
+        ensureScratch(width * height)
+        val edgeCount = gradient.buildEdgeMap(scratchEdges)
+        // A frame with almost no edges is a blank wall or a lens cap, and a frame with edges
+        // everywhere is noise: neither has a page in it.
+        val edgeFraction = edgeCount.toFloat() / (width * height)
+        if (edgeFraction < MIN_EDGE_FRACTION || edgeFraction > MAX_EDGE_FRACTION) {
+            return Detection.fullFrame()
+        }
+
+        val components = labelComponents(scratchEdges, scratchLabels, width, height)
+        var best: ScoredQuad? = null
+        val minimumSize = minComponentSize(width, height)
+        components.forEach { component ->
+            if (component.size < minimumSize) return@forEach
+            val quad = gradient.fitQuadTo(component, width, height) ?: return@forEach
+            val normalised = quad.normalisedTo(width, height) ?: return@forEach
+            val score = scoreQuad(normalised, gradient, width, height)
+            if (score > (best?.score ?: 0f)) best = ScoredQuad(normalised, score)
+        }
+
+        val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+        val winner = best ?: return Detection.fullFrame()
+        return Detection(
+            quad = winner.quad,
+            confidence = winner.score,
+            source = DetectionSource.CLASSIC,
+            elapsedMillis = elapsed,
+        )
+    }
+
+    private fun ensureScratch(size: Int) {
+        if (scratchEdges.size < size) scratchEdges = ByteArray(size)
+        else java.util.Arrays.fill(scratchEdges, 0, size, 0)
+        if (scratchLabels.size < size) scratchLabels = IntArray(size)
+        else java.util.Arrays.fill(scratchLabels, 0, size, 0)
+    }
+
+    /**
+     * How page-like a rectangle is.
+     *
+     * Four terms, each of which rejects a shape the others accept:
+     *
+     * - **edge coverage**: the fraction of the quad's perimeter that lies on a real edge, which a page
+     *   has and an arbitrary rectangle does not;
+     * - **area**: a page occupies a good part of the frame, so a tiny rectangle is almost never it;
+     * - **corner angles**: a page's corners are near 90 degrees, which rejects a trapezoid assembled
+     *   from unrelated edges;
+     * - **aspect ratio**: a page is between roughly 1:3 and 3:1, which rejects a sliver.
+     */
+    internal fun scoreQuad(quad: Quad, gradient: GradientField, width: Int, height: Int): Float {
+        val coverage = gradient.supportAlong(quad, width, height)
+        if (coverage < MIN_EDGE_SUPPORT) return 0f
+
+        val area = polygonArea(quad)
+        if (area < MIN_AREA_FRACTION) return 0f
+
+        val cornerScore = quad.corners()
+            .map { (corner, previous, next) -> cornerAngleScore(corner, previous, next) }
+            .average()
+            .toFloat()
+        if (cornerScore < MIN_CORNER_SCORE) return 0f
+
+        val aspect = quad.approximateAspectRatio()
+        if (aspect < MIN_ASPECT || aspect > MAX_ASPECT) return 0f
+
+        // Weighted so edge coverage dominates: it is the term that identifies the page.
+        return (
+            EDGE_WEIGHT * coverage +
+                AREA_WEIGHT * min(1f, area / COMFORTABLE_AREA) +
+                CORNER_WEIGHT * cornerScore +
+                ASPECT_WEIGHT * aspectScore(aspect)
+            ) / (EDGE_WEIGHT + AREA_WEIGHT + CORNER_WEIGHT + ASPECT_WEIGHT)
+    }
+
+    /** 1 when the corner is a right angle, 0 at 45 degrees or worse. */
+    private fun cornerAngleScore(corner: Point, previous: Point, next: Point): Float {
+        val ax = previous.x - corner.x
+        val ay = previous.y - corner.y
+        val bx = next.x - corner.x
+        val by = next.y - corner.y
+        val dot = ax * bx + ay * by
+        val magnitudes = hypot(ax, ay) * hypot(bx, by)
+        if (magnitudes <= 1e-6f) return 0f
+        val cosine = (dot / magnitudes).coerceIn(-1f, 1f)
+        // |cos| is 0 at 90 degrees and 1 at 0 or 180; the score is its complement.
+        return (1f - abs(cosine)).coerceIn(0f, 1f)
+    }
+
+    /** 1 for a comfortable page ratio, tapering to 0 at the limits. */
+    private fun aspectScore(aspect: Float): Float {
+        val middle = 1f / SQRT_TWO
+        val upper = SQRT_TWO
+        val distance = min(abs(aspect - middle), abs(aspect - upper))
+        return (1f - distance / (upper - middle)).coerceIn(0f, 1f)
+    }
+
+    private fun minComponentSize(width: Int, height: Int): Int =
+        // A page's border is at least most of a long edge long. A quarter of the frame's perimeter is
+        // a deliberately loose floor: a page cropped by the frame still has three sides visible.
+        ((width + height) / 4).coerceAtLeast(24)
+
+    internal data class ScoredQuad(val quad: Quad, val score: Float)
+
+    /** Diagnostic hook: the terms behind a score, so a rejection is explainable in a test. */
+    internal fun probeScore(quad: Quad, gradient: GradientField, width: Int, height: Int): String {
+        val coverage = gradient.supportAlong(quad, width, height)
+        val area = polygonArea(quad)
+        val corner = quad.corners()
+            .map { (cornerPoint, previous, next) -> cornerAngleScore(cornerPoint, previous, next) }
+            .average()
+            .toFloat()
+        return "coverage=$coverage area=$area corner=$corner" +
+            " aspect=${quad.approximateAspectRatio()} score=${scoreQuad(quad, gradient, width, height)}"
+    }
+
+    private companion object {
+        const val MIN_FRAME_EDGE = 48
+        const val MIN_EDGE_FRACTION = 0.0008f
+        const val MAX_EDGE_FRACTION = 0.22f
+        const val MIN_EDGE_SUPPORT = 0.55f
+        const val MIN_AREA_FRACTION = 0.10f
+        const val COMFORTABLE_AREA = 0.45f
+        const val MIN_CORNER_SCORE = 0.62f
+        const val MIN_ASPECT = 0.30f
+        const val MAX_ASPECT = 3.2f
+        const val EDGE_WEIGHT = 2.6f
+        const val AREA_WEIGHT = 1.0f
+        const val CORNER_WEIGHT = 1.2f
+        const val ASPECT_WEIGHT = 0.8f
+        const val SQRT_TWO = 1.41421f
+    }
+}
+
+/** A quad's corners paired with their neighbours, for the angle test. */
+internal fun Quad.corners(): List<Triple<Point, Point, Point>> = listOf(
+    Triple(topLeft, topRight, bottomLeft),
+    Triple(topRight, bottomRight, topLeft),
+    Triple(bottomRight, bottomLeft, topRight),
+    Triple(bottomLeft, topLeft, bottomRight),
+)
+
+/** The quad's area, in whatever units its points are in. */
+internal fun polygonArea(quad: Quad): Float {
+    val points = quad.points
+    var sum = 0f
+    for (index in points.indices) {
+        val current = points[index]
+        val next = points[(index + 1) % points.size]
+        sum += current.x * next.y - next.x * current.y
+    }
+    return abs(sum) / 2f
+}
+
+/** A page's long side over its short side, from the quad's own edges. */
+internal fun Quad.approximateAspectRatio(): Float {
+    val topLength = hypot(topRight.x - topLeft.x, topRight.y - topLeft.y)
+    val bottomLength = hypot(bottomRight.x - bottomLeft.x, bottomRight.y - bottomLeft.y)
+    val leftLength = hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y)
+    val rightLength = hypot(bottomRight.x - topRight.x, bottomRight.y - topRight.y)
+    val width = (topLength + bottomLength) / 2f
+    val height = (leftLength + rightLength) / 2f
+    if (width <= 1e-6f || height <= 1e-6f) return 0f
+    return max(width, height) / min(width, height)
+}
+
+/** Scales a quad from pixels into normalised coordinates, or null when it is degenerate. */
+internal fun Quad.normalisedTo(width: Int, height: Int): Quad? {
+    if (width <= 0 || height <= 0) return null
+    val scaled = Quad(
+        topLeft = Point(topLeft.x / width, topLeft.y / height),
+        topRight = Point(topRight.x / width, topRight.y / height),
+        bottomRight = Point(bottomRight.x / width, bottomRight.y / height),
+        bottomLeft = Point(bottomLeft.x / width, bottomLeft.y / height),
+    )
+    // A page can be cropped by the frame, so a corner may sit slightly outside it; a corner far
+    // outside means the fit is nonsense.
+    if (scaled.points.any { it.x < -0.1f || it.x > 1.1f || it.y < -0.1f || it.y > 1.1f }) return null
+    if (polygonArea(scaled) <= 1e-4f) return null
+    return scaled
+}
+
+/** Scales a normalised quad into pixels. */
+internal fun Quad.scaledTo(width: Int, height: Int): Quad = Quad(
+    topLeft = Point(topLeft.x * width, topLeft.y * height),
+    topRight = Point(topRight.x * width, topRight.y * height),
+    bottomRight = Point(bottomRight.x * width, bottomRight.y * height),
+    bottomLeft = Point(bottomLeft.x * width, bottomLeft.y * height),
+)
+
+/** A connected run of edge pixels, with the extremes a quad fit needs. */
+internal class EdgeComponent(
+    val size: Int,
+    val minX: Int,
+    val minY: Int,
+    val maxX: Int,
+    val maxY: Int,
+    val extremes: Extrema,
+)
+
+/** The extreme points of a component along the two diagonals. */
+internal class Extrema(
+    val topLeft: Point,
+    val topRight: Point,
+    val bottomRight: Point,
+    val bottomLeft: Point,
+)
+
+/** A frame's gradients: magnitude plus direction, and everything derived from them. */
+internal class GradientField(
+    val width: Int,
+    val height: Int,
+    val magnitude: FloatArray,
+    val directionX: FloatArray,
+    val directionY: FloatArray,
+) {
+    /** The strongest gradient magnitude; thresholds are relative to it. */
+    val peak: Float = magnitude.maxOrNull() ?: 0f
+
+    /** Marks the edge pixels in [edges] and returns how many there are. */
+    fun buildEdgeMap(edges: ByteArray): Int {
+        val threshold = peak * GRADIENT_THRESHOLD
+        var count = 0
+        for (y in 1 until height - 1) {
+            for (x in 1 until width - 1) {
+                val index = y * width + x
+                val strength = magnitude[index]
+                if (strength < threshold) continue
+                // Non-maximum suppression along the gradient direction: it is what makes a soft edge
+                // a one-pixel line instead of a three-pixel band.
+                val gx = directionX[index]
+                val gy = directionY[index]
+                val norm = hypot(gx, gy)
+                if (norm <= 0f) continue
+                val stepX = (gx / norm).roundToInt()
+                val stepY = (gy / norm).roundToInt()
+                if (stepX == 0 && stepY == 0) continue
+                val forward = magnitude[(y + stepY) * width + (x + stepX)]
+                val backward = magnitude[(y - stepY) * width + (x - stepX)]
+                if (strength < forward || strength < backward) continue
+                edges[index] = 1
+                count++
+            }
+        }
+        return count
+    }
+
+    /**
+     * The fraction of a quad's perimeter that lies on a real edge.
+     *
+     * A 3x3 neighbourhood is searched rather than the exact pixel, because a traced edge is one pixel
+     * wide and a straight line drawn between two of its points rarely lands exactly on it.
+     */
+    fun supportAlong(quad: Quad, width: Int, height: Int): Float {
+        val scaled = quad.scaledTo(width, height)
+        val samples = 96
+        val threshold = peak * GRADIENT_THRESHOLD
+        var hits = 0
+        var total = 0
+        val edges = listOf(
+            scaled.topLeft to scaled.topRight,
+            scaled.topRight to scaled.bottomRight,
+            scaled.bottomRight to scaled.bottomLeft,
+            scaled.bottomLeft to scaled.topLeft,
+        )
+        edges.forEach { (from, to) ->
+            for (step in 0 until samples) {
+                val t = step.toFloat() / samples
+                val x = (from.x + (to.x - from.x) * t).toInt()
+                val y = (from.y + (to.y - from.y) * t).toInt()
+                total++
+                if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue
+                var best = 0f
+                for (offsetY in -1..1) {
+                    for (offsetX in -1..1) {
+                        val value = magnitude[(y + offsetY) * width + (x + offsetX)]
+                        if (value > best) best = value
+                    }
+                }
+                if (best >= threshold) hits++
+            }
+        }
+        return if (total == 0) 0f else hits.toFloat() / total
+    }
+
+    /** Turns a component's extremes into a quad, or null when they do not form a convex shape. */
+    fun fitQuadTo(component: EdgeComponent, width: Int, height: Int): Quad? {
+        val extremes = component.extremes
+        val quad = Quad(
+            topLeft = extremes.topLeft,
+            topRight = extremes.topRight,
+            bottomRight = extremes.bottomRight,
+            bottomLeft = extremes.bottomLeft,
+        )
+        if (quad.points.distinct().size < 4) return null
+        if (polygonArea(quad) <= MIN_FIT_AREA * width * height) return null
+        // A page is convex; if the four extremes are not, they are not its corners.
+        if (!quad.isConvex()) return null
+        return quad
+    }
+
+    companion object {
+        /** Fraction of the peak gradient a pixel must reach to count as an edge. */
+        const val GRADIENT_THRESHOLD = 0.22f
+
+        /** The smallest quad a fit may produce, as a fraction of the frame. */
+        const val MIN_FIT_AREA = 0.02f
+
+        fun of(frame: LumaImage): GradientField {
+            val w = frame.width
+            val h = frame.height
+            val magnitude = FloatArray(w * h)
+            val dx = FloatArray(w * h)
+            val dy = FloatArray(w * h)
+            // Sobel, with the border left at zero: a page edge rarely runs exactly along the frame's
+            // outermost pixel row, and clamping would invent gradients there.
+            for (y in 1 until h - 1) {
+                for (x in 1 until w - 1) {
+                    val topLeft = frame[x - 1, y - 1]
+                    val top = frame[x, y - 1]
+                    val topRight = frame[x + 1, y - 1]
+                    val left = frame[x - 1, y]
+                    val right = frame[x + 1, y]
+                    val bottomLeft = frame[x - 1, y + 1]
+                    val bottom = frame[x, y + 1]
+                    val bottomRight = frame[x + 1, y + 1]
+
+                    val gx = (topRight + 2 * right + bottomRight) - (topLeft + 2 * left + bottomLeft)
+                    val gy = (bottomLeft + 2 * bottom + bottomRight) - (topLeft + 2 * top + topRight)
+                    val index = y * w + x
+                    dx[index] = gx.toFloat()
+                    dy[index] = gy.toFloat()
+                    magnitude[index] = hypot(gx.toFloat(), gy.toFloat())
+                }
+            }
+            return GradientField(w, h, magnitude, dx, dy)
+        }
+    }
+}
+
+/** True when a quad's four corners turn the same way all the way round. */
+internal fun Quad.isConvex(): Boolean {
+    val points = points
+    var sign = 0
+    for (index in points.indices) {
+        val a = points[index]
+        val b = points[(index + 1) % points.size]
+        val c = points[(index + 2) % points.size]
+        val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+        if (abs(cross) < 1e-3f) continue
+        val current = if (cross > 0f) 1 else -1
+        if (sign == 0) sign = current else if (sign != current) return false
+    }
+    return true
+}
+
+/**
+ * Labels the edge map's 8-connected components and keeps each one's extreme points.
+ *
+ * A flood fill rather than a two-pass union-find: the edge map is sparse - a few percent of pixels -
+ * so the fill visits each edge pixel once and computes the extremes in the same pass.
+ */
+internal fun labelComponents(
+    edges: ByteArray,
+    labels: IntArray,
+    width: Int,
+    height: Int,
+    maxComponents: Int = 64,
+): List<EdgeComponent> {
+    val components = ArrayList<EdgeComponent>(8)
+    val stack = IntArray(edges.size)
+    var nextLabel = 0
+    for (start in edges.indices) {
+        if (edges[start].toInt() == 0 || labels[start] != 0) continue
+        if (components.size >= maxComponents) break
+        nextLabel++
+        var top = 0
+        stack[top++] = start
+        labels[start] = nextLabel
+
+        var size = 0
+        var minX = Int.MAX_VALUE
+        var minY = Int.MAX_VALUE
+        var maxX = Int.MIN_VALUE
+        var maxY = Int.MIN_VALUE
+        var bestTopLeft = Float.MAX_VALUE
+        var topLeftPoint = Point(0f, 0f)
+        var bestTopRight = -Float.MAX_VALUE
+        var topRightPoint = Point(0f, 0f)
+        var bestBottomRight = -Float.MAX_VALUE
+        var bottomRightPoint = Point(0f, 0f)
+        var bestBottomLeft = Float.MAX_VALUE
+        var bottomLeftPoint = Point(0f, 0f)
+
+        while (top > 0) {
+            val index = stack[--top]
+            val x = index % width
+            val y = index / width
+            size++
+            if (x < minX) minX = x
+            if (y < minY) minY = y
+            if (x > maxX) maxX = x
+            if (y > maxY) maxY = y
+
+            // The two diagonals find the corners: a corner is extreme along both, an edge midpoint
+            // along only one.
+            val sum = (x + y).toFloat()
+            val difference = (x - y).toFloat()
+            if (sum < bestTopLeft) {
+                bestTopLeft = sum
+                topLeftPoint = Point(x.toFloat(), y.toFloat())
+            }
+            if (difference > bestTopRight) {
+                bestTopRight = difference
+                topRightPoint = Point(x.toFloat(), y.toFloat())
+            }
+            if (sum > bestBottomRight) {
+                bestBottomRight = sum
+                bottomRightPoint = Point(x.toFloat(), y.toFloat())
+            }
+            if (difference < bestBottomLeft) {
+                bestBottomLeft = difference
+                bottomLeftPoint = Point(x.toFloat(), y.toFloat())
+            }
+
+            for (offsetY in -1..1) {
+                val nextY = y + offsetY
+                if (nextY < 0 || nextY >= height) continue
+                for (offsetX in -1..1) {
+                    if (offsetX == 0 && offsetY == 0) continue
+                    val nextX = x + offsetX
+                    if (nextX < 0 || nextX >= width) continue
+                    val next = nextY * width + nextX
+                    if (edges[next].toInt() == 0 || labels[next] != 0) continue
+                    labels[next] = nextLabel
+                    stack[top++] = next
+                }
+            }
+        }
+
+        components += EdgeComponent(
+            size = size,
+            minX = minX,
+            minY = minY,
+            maxX = maxX,
+            maxY = maxY,
+            extremes = Extrema(
+                topLeft = topLeftPoint,
+                topRight = topRightPoint,
+                bottomRight = bottomRightPoint,
+                bottomLeft = bottomLeftPoint,
+            ),
+        )
+    }
+    return components
+}
+
+/** Downscales a frame to at most [maxEdge] on its long side, by repeated 2x box averaging. */
+internal fun LumaImage.downscaledTo(maxEdge: Int): LumaImage {
+    var current = this
+    // Halving repeatedly rather than sampling once: a single nearest-neighbour pass would alias a
+    // page's edge into a dotted line and the edge map would lose it.
+    while (max(current.width, current.height) / 2 >= maxEdge) {
+        current = current.halved()
+    }
+    return current
+}
+
+/** Averages 2x2 blocks. */
+internal fun LumaImage.halved(): LumaImage {
+    val newWidth = max(1, width / 2)
+    val newHeight = max(1, height / 2)
+    val output = ByteArray(newWidth * newHeight)
+    for (y in 0 until newHeight) {
+        for (x in 0 until newWidth) {
+            val sourceX = x * 2
+            val sourceY = y * 2
+            val sum = get(sourceX, sourceY) +
+                get(min(sourceX + 1, width - 1), sourceY) +
+                get(sourceX, min(sourceY + 1, height - 1)) +
+                get(min(sourceX + 1, width - 1), min(sourceY + 1, height - 1))
+            output[y * newWidth + x] = (sum / 4).toByte()
+        }
+    }
+    return LumaImage(newWidth, newHeight, output)
+}

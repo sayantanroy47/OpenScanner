@@ -1,5 +1,5 @@
 plugins {
-    id("openscanner.android.compose")
+    id("openscanner.android.module")
 }
 
 dependencies {
