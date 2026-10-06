@@ -1,0 +1,181 @@
+package app.openscanner.core.domain.export
+
+import app.openscanner.core.model.PaperPreset
+import app.openscanner.core.model.Recipe
+
+/**
+ * What an export produces (ARD 13.1).
+ *
+ * One value describes a whole export, so share, save and print all reuse the same artifacts and the
+ * cache key is the spec's own hash. That is what makes "the size the user sees is the size they get"
+ * possible in Phase 11: the bytes are already built when the sheet shows the estimate.
+ */
+data class ExportSpec(
+    val format: ExportFormat,
+    val pageRange: PageRange = PageRange.All,
+    /** 0-100; ignored by formats that do not re-encode. */
+    val quality: Int = DEFAULT_QUALITY,
+    val pageSize: PaperPreset = PaperPreset.AUTO,
+    /** Null means "use the document's title". */
+    val filename: String? = null,
+    /** The "Fit under X" cap, in bytes. Phase 11's optimizer reads it (FR-PDF-005). */
+    val maxBytes: Long? = null,
+    /** True when a searchable PDF should carry the OCR text layer (FR-OCR-004). */
+    val includeTextLayer: Boolean = true,
+) {
+    /**
+     * The cache key (ARD 13.1).
+     *
+     * Hand-rolled rather than `hashCode()`, so it stays stable across releases and processes: an
+     * export cache whose keys move would re-encode files for no reason.
+     */
+    fun cacheKey(): String {
+        val builder = StringBuilder(96)
+        builder.append(format.id).append('|')
+        builder.append(pageRange.key()).append('|')
+        builder.append(quality).append('|')
+        builder.append(pageSize.id).append('|')
+        builder.append(filename ?: "").append('|')
+        builder.append(maxBytes ?: 0).append('|')
+        builder.append(if (includeTextLayer) 1 else 0)
+        return builder.toString().sha256Hex()
+    }
+
+    companion object {
+        const val DEFAULT_QUALITY = 90
+    }
+}
+
+/** The formats the app can export (FR-SND-001). */
+enum class ExportFormat(val id: String, val extension: String, val mimeType: String) {
+    PDF("pdf", "pdf", "application/pdf"),
+    JPG("jpg", "jpg", "image/jpeg"),
+    ZIP("zip", "zip", "application/zip"),
+    /** One tall image: PDF to long image, FR-CNV-003. */
+    LONG_IMAGE("long_image", "jpg", "image/jpeg"),
+    /** Reading-order text, FR-CNV-004; the exporter arrives in Phase 9 with OCR. */
+    TXT("txt", "txt", "text/plain"),
+    ;
+
+    val isArchive: Boolean get() = this == ZIP
+    val isImage: Boolean get() = this == JPG || this == LONG_IMAGE
+
+    companion object {
+        fun fromId(id: String): ExportFormat = entries.firstOrNull { it.id == id } ?: PDF
+    }
+}
+
+/**
+ * Which pages an export covers (FR-SND-001).
+ *
+ * It is a value rather than a pair of indices so it can be written in a URL, compared in a test and
+ * carried in a `ShareRoute` without ambiguity.
+ */
+sealed interface PageRange {
+    data object All : PageRange
+
+    data class Single(val index: Int) : PageRange
+
+    /** An inclusive 1-based range, as the user types it: "2-3" means pages 2 and 3. */
+    data class Span(val from: Int, val to: Int) : PageRange
+
+    /** The 0-based page indices this range selects from a document of [pageCount] pages. */
+    fun indices(pageCount: Int): List<Int> {
+        if (pageCount <= 0) return emptyList()
+        val last = pageCount - 1
+        return when (this) {
+            All -> (0..last).toList()
+            is Single -> listOf(index.coerceIn(0, last))
+            is Span -> {
+                val start = (minOf(from, to) - 1).coerceIn(0, last)
+                val end = (maxOf(from, to) - 1).coerceIn(0, last)
+                (start..end).toList()
+            }
+        }
+    }
+
+    /** True when the range would cover every page, which lets an exporter skip a page copy. */
+    fun coversAll(pageCount: Int): Boolean = indices(pageCount).size == pageCount
+
+    fun key(): String = when (this) {
+        All -> "all"
+        is Single -> "p$index"
+        is Span -> "$from-$to"
+    }
+
+    companion object {
+        /**
+         * Parses what a user types: `""`, `all`, `3`, `2-5`, `5-2`. An unreadable string is [All]
+         * rather than an error, because a mistyped range must not fail an export.
+         */
+        fun parse(text: String?): PageRange {
+            val trimmed = text?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed.equals("all", ignoreCase = true)) return All
+            val single = trimmed.toIntOrNull()
+            if (single != null) return if (single <= 0) All else Single(single - 1)
+            val parts = trimmed.split('-', limit = 2)
+            if (parts.size == 2) {
+                val from = parts[0].trim().toIntOrNull() ?: return All
+                val to = parts[1].trim().toIntOrNull() ?: return All
+                if (from <= 0 || to <= 0) return All
+                return Span(from, to)
+            }
+            return All
+        }
+    }
+}
+
+/** One page of an export, already rendered to the bytes the format needs. */
+data class ExportPage(
+    val index: Int,
+    /** The JPEG bytes of the rendered page. For a scan of originals this is the original itself. */
+    val jpeg: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int,
+    /** The page's recipe, so a PDF can embed the page geometry the user sees. */
+    val recipe: Recipe = Recipe(),
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ExportPage) return false
+        return index == other.index &&
+            jpeg.contentEquals(other.jpeg) &&
+            widthPx == other.widthPx &&
+            heightPx == other.heightPx &&
+            recipe == other.recipe
+    }
+
+    override fun hashCode(): Int {
+        var result = index
+        result = 31 * result + jpeg.contentHashCode()
+        result = 31 * result + widthPx
+        result = 31 * result + heightPx
+        result = 31 * result + recipe.hashCode()
+        return result
+    }
+}
+
+/** What an export produced. */
+data class ExportArtifact(
+    /** Absolute path of the produced file; a ZIP's members live inside it. */
+    val path: String,
+    val format: ExportFormat,
+    val mimeType: String,
+    val sizeBytes: Long,
+    /** The name to offer in the share sheet or the file picker, without a directory. */
+    val displayName: String,
+) {
+    /** The `FileProvider` URI path segment, relative to the export cache root. */
+    val fileName: String get() = path.substringAfterLast('/')
+}
+
+/** A failure an exporter reports instead of throwing. */
+class ExportException(
+    val reasonKey: String,
+    override val cause: Throwable? = null,
+) : Exception(reasonKey, cause)
+
+private fun String.sha256Hex(): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    return digest.digest(toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}

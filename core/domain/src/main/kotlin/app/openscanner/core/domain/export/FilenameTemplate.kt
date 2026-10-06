@@ -1,0 +1,100 @@
+package app.openscanner.core.domain.export
+
+import app.openscanner.core.model.Document
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * The filename templates of FR-SND-001.
+ *
+ * A user who exports a hundred documents should not have to name them one by one, so a template like
+ * `{date:yyyy-MM-dd}_{title}_{counter}` is data, not code: it is stored per portal in Phase 11 and
+ * resolved here.
+ *
+ * The resolver is strict about one thing only - a filename must never be empty or contain a path
+ * separator - because an export that writes to the wrong directory is worse than an ugly name.
+ */
+object FilenameTemplate {
+    const val DEFAULT = "{title}"
+
+    /**
+     * Resolves [template] against [document] and the export's position.
+     *
+     * Supported tokens: `{title}`, `{type}`, `{mode}`, `{date}` and `{date:<pattern>}`, `{time}`,
+     * `{pages}`, `{counter}` and `{counter:<padding>}`. An unknown token is left alone rather than
+     * blanked, so a user can see their typo in the resulting name.
+     */
+    fun resolve(
+        template: String,
+        document: Document,
+        pageCount: Int,
+        counter: Int = 1,
+        now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
+    ): String {
+        val base = if (template.isBlank()) DEFAULT else template
+        val resolved = TOKEN.replace(base) { match ->
+            val body = match.groupValues[1]
+            when {
+                body.equals("title", true) -> document.title
+                body.equals("type", true) -> document.docType.id
+                body.equals("mode", true) -> document.sourceMode.id
+                body.equals("pages", true) -> pageCount.toString()
+                body.equals("date", true) -> DATE.format(now)
+                body.equals("time", true) -> TIME.format(now)
+                body.startsWith("date:", true) -> formatPattern(body.substringAfter(':'), now, DATE)
+                body.equals("counter", true) -> counter.toString()
+                body.startsWith("counter:", true) -> {
+                    val width = body.substringAfter(':').toIntOrNull() ?: 0
+                    counter.toString().padStart(width, '0')
+                }
+
+                else -> match.value
+            }
+        }
+        return sanitise(resolved)
+    }
+
+    private fun formatPattern(pattern: String, now: java.time.LocalDateTime, fallback: DateTimeFormatter): String =
+        runCatching { DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(now) }
+            .getOrDefault(fallback.format(now))
+
+    /**
+     * Makes a string safe to use as a filename on every filesystem the app might write to: no path
+     * separators, no control characters, no reserved Windows names, and a bounded length.
+     */
+    fun sanitise(name: String): String {
+        val cleaned = name
+            .replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trimEnd('.')
+        val safe = if (cleaned.isEmpty()) "Scan" else cleaned
+        val bounded = if (safe.length <= MAX_LENGTH) safe else safe.substring(0, MAX_LENGTH).trim()
+        return if (bounded.uppercase() in RESERVED) "${bounded}_" else bounded
+    }
+
+    /** Appends the format's extension once, so "report.pdf" never becomes "report.pdf.pdf". */
+    fun withExtension(name: String, format: ExportFormat): String {
+        val extension = format.extension
+        return if (name.endsWith(".$extension", ignoreCase = true)) name else "$name.$extension"
+    }
+
+    /**
+     * The name of one part of a split export, e.g. `report (2 of 5).pdf` (FR-SND-001 auto-split).
+     */
+    fun partName(name: String, part: Int, parts: Int, format: ExportFormat): String {
+        val stem = name.substringBeforeLast('.', name)
+        return withExtension("$stem (${part + 1} of $parts)", format)
+    }
+
+    private const val MAX_LENGTH = 120
+    private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault())
+    private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HHmmss", Locale.getDefault())
+    private val TOKEN = Regex("""\{([^{}]+)}""")
+    private val RESERVED = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    )
+}
