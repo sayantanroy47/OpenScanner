@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..800&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
-.os{--paper:#161412;--ink:#F5F0E8;--ink2:rgba(245,240,232,.8);--ink3:rgba(245,240,232,.58);--hair:rgba(255,255,255,.09);--field:rgba(255,255,255,.06);--card:rgba(255,255,255,.035);--acc:#F2B13A;--accink:#2A1A00;--orb:radial-gradient(120% 120% at 30% 18%,rgba(255,234,179,.92) 0%,rgba(242,177,58,.66) 44%,rgba(176,108,18,.6) 100%);--orbrim:rgba(255,236,190,.65);--orbglow:rgba(242,177,58,.3);--orbink:#2A1A00;--glass:linear-gradient(140deg,rgba(255,255,255,.12) 0%,rgba(255,255,255,.05) 60%,rgba(255,255,255,.035) 100%);--frost:rgba(40,36,32,.95);--rim:rgba(255,255,255,.11);--rimtop:rgba(255,255,255,.16);--gshadow:0 14px 34px rgba(0,0,0,.4);--pshadow:0 14px 26px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.3);--sheet:#EDEBE6;--light:rgba(255,236,200,.06);--shade:rgba(0,0,0,.42);--fade:rgba(17,15,13,.94);--relief:.3;--grain:.1;--scrim:rgba(8,7,6,.6);--mark:rgba(242,177,58,.32)}
+.os{--paper:#161412;--ink:#F5F0E8;--ink2:rgba(245,240,232,.8);--ink3:rgba(245,240,232,.58);--hair:rgba(255,255,255,.09);--field:rgba(255,255,255,.06);--card:rgba(255,255,255,.035);--acc:#F2B13A;--accink:#2A1A00;--orb:radial-gradient(120% 120% at 30% 18%,rgba(255,234,179,.92) 0%,rgba(242,177,58,.66) 44%,rgba(176,108,18,.6) 100%);--orbrim:rgba(255,236,190,.65);--orbglow:rgba(242,177,58,.3);--orbink:#2A1A00;--glass:linear-gradient(140deg,rgba(255,255,255,.12) 0%,rgba(255,255,255,.05) 60%,rgba(255,255,255,.035) 100%);--frost:rgba(40,36,32,.95);--rim:rgba(255,255,255,.11);--rimtop:rgba(255,255,255,.16);--gshadow:0 14px 34px rgba(0,0,0,.4);--pshadow:0 14px 26px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.3);--sheet:#EDEBE6;--light:rgba(255,236,200,.06);--shade:rgba(0,0,0,.42);--fade:rgba(17,15,13,.94);--relief:.3;--grain:.1;--scrim:rgba(8,7,6,.6);--mark:rgba(242,177,58,.32);transition:background-color .35s ease,color .35s ease}
 .os.light{--paper:#F3EFE7;--ink:#221C14;--ink2:#4B4234;--ink3:#6B6152;--hair:rgba(40,30,15,.1);--field:rgba(40,30,15,.05);--card:rgba(255,255,255,.6);--acc:#955A09;--accink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(255,243,214,.98) 0%,rgba(250,204,120,.82) 44%,rgba(214,146,40,.72) 100%);--orbrim:rgba(255,255,255,.9);--orbglow:rgba(214,146,40,.28);--orbink:#3A2400;--glass:linear-gradient(140deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.5) 55%,rgba(255,255,255,.38) 100%);--frost:rgba(252,250,246,.96);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--gshadow:0 12px 30px rgba(70,55,30,.15);--pshadow:0 1px 1px rgba(60,45,20,.1),0 12px 24px -8px rgba(60,45,20,.32);--sheet:#EAE6DE;--light:rgba(255,255,255,.6);--shade:rgba(90,70,40,.1);--fade:rgba(243,239,231,.94);--relief:.45;--grain:.16;--scrim:rgba(243,239,231,.6);--mark:rgba(214,146,40,.3)}
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--gshadow)}
 .os.reduced .glass{-webkit-backdrop-filter:blur(10px) saturate(120%);backdrop-filter:blur(10px) saturate(120%)}
@@ -21,15 +21,71 @@ body{margin:0}
 .dock{-webkit-mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px);mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px)}
 .ttl{font-family:'Mona Sans',system-ui,sans-serif;font-weight:700;font-stretch:118%;letter-spacing:-.02em}
 .num{font-variant-numeric:tabular-nums}
-.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
-.press:active{transform:scale(.96)}
-.enter{animation:osRise .6s cubic-bezier(.2,.8,.2,1) both}
-@keyframes osRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.sheet>*{flex-shrink:0}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;margin:0}
-.sheet>*{flex-shrink:0}
-mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}
-@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+mark{background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 0/100% 100%;color:inherit;border-radius:3px;padding:0 2px;animation:osMark .6s .45s cubic-bezier(.3,.7,.2,1) backwards}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.96)}
+.enter{animation:osRise .6s cubic-bezier(.2,.8,.2,1) backwards}
+.deal{animation:osDeal .55s cubic-bezier(.2,.8,.2,1) backwards}
+.pop{animation:osPop .42s cubic-bezier(.3,1.5,.5,1) backwards}
+.dockin{animation:osDock .65s .28s cubic-bezier(.2,.9,.3,1) backwards}
+.orbin{animation:osPop .5s .45s cubic-bezier(.3,1.5,.5,1) backwards,osBreath 4.5s 1.2s ease-in-out infinite}
+.toast{animation:osToast .42s cubic-bezier(.2,.9,.3,1.2) both}
+.sheetup{animation:osSheet .55s cubic-bezier(.2,.9,.25,1) both}
+.scrim{animation:osFade .35s ease both}
+.shimmer{background:linear-gradient(90deg,var(--ink3) 0%,var(--ink) 50%,var(--ink3) 100%);background-size:200% 100%;animation:osShimmer 1.6s linear infinite}
+.check path{stroke-dasharray:24;animation:osCheck .5s .5s ease-out backwards}
+.chip{transition:background-color .2s ease,color .2s ease,box-shadow .2s ease}
+.tile{transition:box-shadow .2s ease,transform .3s cubic-bezier(.2,.9,.3,1.3)}
+.knob{transition:left .34s cubic-bezier(.3,1.5,.5,1)}
+.track{transition:background-color .2s ease}
+.pg,.sh1,.sh2{transition:transform .4s cubic-bezier(.2,.9,.3,1.25)}
+.stk:hover .sh2,.stk:focus-visible .sh2,.stk:active .sh2{transform:translate(-18px,-4px) rotate(-8deg)!important}
+.stk:hover .sh1,.stk:focus-visible .sh1,.stk:active .sh1{transform:translate(18px,-4px) rotate(8deg)!important}
+.stk:hover .pg,.stk:focus-visible .pg,.stk:active .pg{transform:translateY(-6px)}
+.raw{clip-path:inset(100% 0 0 0)}
+.devbar{opacity:0}
+@keyframes osRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes osDeal{from{opacity:0;transform:translateX(-26px) rotate(-6deg)}to{opacity:1;transform:none}}
+@keyframes osPop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+@keyframes osDock{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes osBreath{0%,100%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(0,0,0,.16),0 10px 26px var(--orbglow)}50%{box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(0,0,0,.16),0 14px 42px var(--orbglow)}}
+@keyframes osToast{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes osSheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes osFade{from{opacity:0}to{opacity:1}}
+@keyframes osFadeA{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes osFadeB{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes osTickA{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes osTickB{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes osBumpA{0%,100%{transform:none}40%{transform:scale(1.16)}}
+@keyframes osBumpB{0%,100%{transform:none}40%{transform:scale(1.16)}}
+@keyframes osShimmer{from{background-position:200% 0}to{background-position:0 0}}
+@keyframes osMark{from{background-size:0% 100%}to{background-size:100% 100%}}
+@keyframes osCheck{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+@keyframes osDevA{from{clip-path:inset(0 0 0 0)}to{clip-path:inset(100% 0 0 0)}}
+@keyframes osDevB{from{clip-path:inset(0 0 0 0)}to{clip-path:inset(100% 0 0 0)}}
+@keyframes osBarA{0%{opacity:0;transform:translateY(0)}8%,92%{opacity:1}100%{opacity:0;transform:translateY(372px)}}
+@keyframes osBarB{0%{opacity:0;transform:translateY(0)}8%,92%{opacity:1}100%{opacity:0;transform:translateY(372px)}}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}.fly{display:none!important}}
+.quad.live{animation:osWobble 3.2s ease-in-out infinite}
+.quad.live .edge{animation:osLock 3.2s ease-out infinite}
+.quad.live circle{transform-box:fill-box;transform-origin:center;animation:osDot 3.2s ease-out infinite}
+.ring{stroke-dasharray:251.3;stroke-dashoffset:251.3}
+.ring.live{animation:osRing 3.2s linear infinite}
+.ringS{stroke-dasharray:100.5;stroke-dashoffset:100.5}
+.ringS.live{animation:osRingS 3.2s linear infinite}
+.flash{animation:osFlash .32s ease-out both}
+.fly{position:absolute;left:56px;top:180px;width:284px;height:380px;transform-origin:0 0;animation:osFly .56s cubic-bezier(.4,.1,.2,1) both}
+.moderow{transition:transform .45s cubic-bezier(.2,.9,.3,1)}
+@keyframes osWobble{0%{transform:translate(-7px,5px) rotate(-1.4deg) scale(1.035)}10%{transform:translate(6px,-4px) rotate(1deg) scale(.98)}20%{transform:translate(-4px,2px) rotate(-.6deg) scale(1.015)}30%{transform:translate(2px,-1px) rotate(.2deg)}38%,100%{transform:none}}
+@keyframes osLock{0%,37%{stroke-width:2.5;filter:drop-shadow(0 0 3px rgba(242,177,58,.35))}42%{stroke-width:5.5;filter:drop-shadow(0 0 14px rgba(242,177,58,.95))}52%,100%{stroke-width:2.5;filter:drop-shadow(0 0 6px rgba(242,177,58,.6))}}
+@keyframes osDot{0%,37%{transform:scale(.8)}43%{transform:scale(1.4)}52%,100%{transform:none}}
+@keyframes osRing{0%,42%{stroke-dashoffset:251.3}94%,100%{stroke-dashoffset:0}}
+@keyframes osRingS{0%,42%{stroke-dashoffset:100.5}94%,100%{stroke-dashoffset:0}}
+@keyframes osFlash{from{opacity:.7}to{opacity:0}}
+@keyframes osFly{0%{transform:none;opacity:1}60%{opacity:1}100%{transform:translate(-30px,543px) rotate(-8deg) scale(.166);opacity:.45}}
 </style>
 </helmet>
 <div class="os" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #000000; color: #F5F0E8; font-family: 'Mona Sans', system-ui, sans-serif">
@@ -38,29 +94,34 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}
     <defs><filter id="sblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter><linearGradient id="raw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4F2EC"></stop><stop offset=".7" stop-color="#E4E0D7"></stop><stop offset="1" stop-color="#CFCAC0"></stop></linearGradient></defs>
     <polygon points="78.0,210.0 330.0,194.0 348.0,558.0 64.0,574.0" fill="rgba(0,0,0,.5)" filter="url(#sblur)"></polygon>
     <polygon points="70.0,196.0 322.0,180.0 340.0,544.0 56.0,560.0" fill="url(#raw)"></polygon>
-    <line x1="89.3" y1="222.0" x2="119.8" y2="220.1" stroke="#2aa597" stroke-width="10" stroke-linecap="round"></line><line x1="132.6" y1="217.5" x2="221.6" y2="211.9" stroke="#6b706c" stroke-width="5" stroke-linecap="round"></line><line x1="132.3" y1="232.0" x2="186.0" y2="228.7" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="231.8" y1="213.1" x2="303.0" y2="208.6" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="92.6" y1="281.8" x2="175.7" y2="276.6" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="92.0" y1="303.6" x2="196.6" y2="297.2" stroke="#3b403d" stroke-width="9" stroke-linecap="round"></line><line x1="238.5" y1="298.3" x2="296.1" y2="294.8" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="85.2" y1="351.2" x2="207.5" y2="343.9" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="260.6" y1="340.7" x2="308.5" y2="337.8" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="84.5" y1="374.9" x2="207.7" y2="367.5" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="261.3" y1="364.3" x2="309.5" y2="361.5" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="83.8" y1="398.6" x2="207.9" y2="391.2" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="261.9" y1="388.0" x2="310.5" y2="385.1" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="83.0" y1="422.2" x2="208.1" y2="414.9" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="262.5" y1="411.7" x2="311.5" y2="408.8" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="82.3" y1="445.9" x2="208.3" y2="438.5" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="263.2" y1="435.3" x2="312.5" y2="432.4" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="81.5" y1="469.5" x2="208.6" y2="462.2" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="263.8" y1="459.0" x2="313.5" y2="456.1" stroke="#bdb8ae" stroke-width="3" stroke-linecap="round"></line><line x1="80.4" y1="504.1" x2="315.0" y2="490.7" stroke="#c4bfb5" stroke-width="1.5" stroke-linecap="round"></line><line x1="225.9" y1="514.0" x2="315.7" y2="508.9" stroke="#6b706c" stroke-width="5" stroke-linecap="round"></line>
-    <polygon points="70.0,196.0 322.0,180.0 340.0,544.0 56.0,560.0" fill="rgba(242,177,58,.02)" stroke="#F2B13A" stroke-width="2.5" stroke-linejoin="round" style="filter: drop-shadow(0 0 6px rgba(242,177,58,.6))"></polygon>
-    <circle cx="70" cy="196" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="322" cy="180" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="340" cy="544" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="56" cy="560" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle>
+    <line x1="89.3" y1="222.0" x2="119.8" y2="220.1" stroke="#2aa597" stroke-width="10.0" stroke-linecap="round"></line><line x1="132.6" y1="217.5" x2="221.6" y2="211.9" stroke="#6b706c" stroke-width="5.0" stroke-linecap="round"></line><line x1="132.3" y1="232.0" x2="186.0" y2="228.7" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="231.8" y1="213.1" x2="303.0" y2="208.6" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="92.6" y1="281.8" x2="175.7" y2="276.6" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="92.0" y1="303.6" x2="196.6" y2="297.2" stroke="#3b403d" stroke-width="9.0" stroke-linecap="round"></line><line x1="238.5" y1="298.3" x2="296.1" y2="294.8" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="85.2" y1="351.2" x2="207.5" y2="343.9" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="260.6" y1="340.7" x2="308.5" y2="337.8" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="84.5" y1="374.9" x2="207.7" y2="367.5" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="261.3" y1="364.3" x2="309.5" y2="361.5" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="83.8" y1="398.6" x2="207.9" y2="391.2" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="261.9" y1="388.0" x2="310.5" y2="385.1" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="83.0" y1="422.2" x2="208.1" y2="414.9" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="262.5" y1="411.7" x2="311.5" y2="408.8" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="82.3" y1="445.9" x2="208.3" y2="438.5" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="263.2" y1="435.3" x2="312.5" y2="432.4" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="81.5" y1="469.5" x2="208.6" y2="462.2" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="263.8" y1="459.0" x2="313.5" y2="456.1" stroke="#bdb8ae" stroke-width="3.0" stroke-linecap="round"></line><line x1="80.4" y1="504.1" x2="315.0" y2="490.7" stroke="#c4bfb5" stroke-width="1.5" stroke-linecap="round"></line><line x1="225.9" y1="514.0" x2="315.7" y2="508.9" stroke="#6b706c" stroke-width="5.0" stroke-linecap="round"></line>
+    <g class="quad {{liveClass}}" style="transform-origin: 195px 370px">
+      <polygon class="edge" points="70.0,196.0 322.0,180.0 340.0,544.0 56.0,560.0" fill="rgba(242,177,58,.02)" stroke="#F2B13A" stroke-width="2.5" stroke-linejoin="round" style="filter: drop-shadow(0 0 6px rgba(242,177,58,.6))"></polygon>
+      <circle cx="70" cy="196" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="322" cy="180" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="340" cy="544" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle><circle cx="56" cy="560" r="6" fill="#FFFFFF" stroke="#F2B13A" stroke-width="2.5"></circle>
+    </g>
   </svg>
-  <sc-if value="{{flash}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; inset: 0; background: #FFFFFF; opacity: .55"></div></sc-if>
+  <sc-if value="{{fly}}" hint-placeholder-val="{{ false }}"><div class="fly" aria-hidden="true"><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: 0 20px 40px rgba(0,0,0,.5); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div></sc-if>
+  <sc-if value="{{flash}}" hint-placeholder-val="{{ false }}"><div class="flash" aria-hidden="true" style="position: absolute; inset: 0; background: #FFFFFF"></div></sc-if>
   <div style="position: absolute; left: 18px; right: 18px; top: 48px; display: flex; justify-content: space-between; align-items: center">
     <a href="Main.dc.html" aria-label="Close camera" class="cam press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></a>
-    <button onClick="{{toggleAuto}}" aria-pressed="{{autoPressed}}" class="cam press" style="height: 44px; border-radius: 22px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px"><span style="width: 7px; height: 7px; border-radius: 4px; background: {{autoDot}}"></span>{{autoLabel}}</button>
-    <button onClick="{{toggleTorch}}" aria-pressed="{{torchPressed}}" aria-label="Torch" class="cam press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: {{torchColor}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12z"></path></svg></button>
+    <button onClick="{{toggleAuto}}" aria-pressed="{{autoPressed}}" class="cam press" style="height: 44px; border-radius: 22px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px"><span style="width: 7px; height: 7px; border-radius: 4px; background: {{autoDot}}; transition: background .2s"></span>{{autoLabel}}</button>
+    <button onClick="{{toggleTorch}}" aria-pressed="{{torchPressed}}" aria-label="Torch" class="cam press" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: {{torchColor}}; transition: color .2s"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12z"></path></svg></button>
   </div>
   <div style="position: absolute; left: 0; right: 0; top: 112px; display: flex; justify-content: center">
-    <p role="status" aria-live="polite" class="cam" style="margin: 0; height: 34px; border-radius: 17px; padding: 0 14px; display: flex; align-items: center; font-weight: 600; font-size: 13px">{{hint}}</p>
+    <p role="status" aria-live="polite" class="cam" style="margin: 0; height: 34px; border-radius: 17px; padding: 0 14px; display: flex; align-items: center; font-weight: 600; font-size: 13px; animation: {{hintAnim}}">{{hint}}</p>
   </div>
   <div aria-hidden="true" class="cam" style="position: absolute; left: 0; right: 0; bottom: 0; height: 226px; border-radius: 30px 30px 0 0; border-bottom: 0"></div>
-  <div role="radiogroup" aria-label="Scan mode" style="position: absolute; left: 0; right: 0; bottom: 160px; display: flex; justify-content: center; gap: 14px">
-    <sc-for list="{{modes}}" as="m" hint-placeholder-count="6">
-      <button role="radio" aria-checked="{{m.checked}}" onClick="{{m.pick}}" style="min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-weight: 600; font-size: 13.5px; color: {{m.color}}">{{m.label}}<span style="width: 4px; height: 4px; border-radius: 2px; background: {{m.dot}}"></span></button>
-    </sc-for>
+  <div style="position: absolute; left: 0; right: 0; bottom: 160px; height: 48px; overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%); mask: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%)">
+    <div role="radiogroup" aria-label="Scan mode" class="moderow" style="position: absolute; left: 0; top: 0; display: flex; gap: 8px; transform: translateX({{modeShift}}px)">
+      <sc-for list="{{modes}}" as="m" hint-placeholder-count="6">
+        <button role="radio" aria-checked="{{m.checked}}" onClick="{{m.pick}}" style="width: {{m.width}}; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-weight: 600; font-size: 13.5px; white-space: nowrap; color: {{m.color}}; transition: color .25s">{{m.label}}<span style="width: 4px; height: 4px; border-radius: 2px; background: {{m.dot}}; transition: background .25s"></span></button>
+      </sc-for>
+    </div>
   </div>
   <div style="position: absolute; left: 26px; right: 26px; bottom: 46px; display: flex; justify-content: space-between; align-items: center">
-    <a href="Review.dc.html" aria-label="Review captured pages" style="position: relative; display: block; width: 48px; height: 62px; --pshadow: 0 4px 10px rgba(0,0,0,.4); --sheet: #EDEBE6"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div><span class="num" style="position: absolute; right: -10px; top: -10px; min-width: 24px; height: 24px; border-radius: 12px; background: #F5F0E8; color: #1A1714; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center">{{pages}}</span></a>
+    <a href="Review.dc.html" aria-label="Review captured pages" style="position: relative; display: block; width: 48px; height: 62px; --pshadow: 0 4px 10px rgba(0,0,0,.4); --sheet: #EDEBE6; animation: {{trayAnim}}"><div style="position: relative; width: 100%; height: 100%"><div class="sh1" style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div class="pg" style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div><span class="num" style="position: absolute; right: -10px; top: -10px; min-width: 24px; height: 24px; border-radius: 12px; background: #F5F0E8; color: #1A1714; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden"><span style="display: block; animation: {{tickAnim}}">{{pages}}</span></span></a>
     <button onClick="{{shoot}}" aria-label="Capture page" class="press" style="width: 88px; height: 88px; border-radius: 44px; display: flex; align-items: center; justify-content: center">
-      <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="40" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="4"></circle><circle cx="44" cy="44" r="40" fill="none" stroke="#F2B13A" stroke-width="4" stroke-linecap="round" stroke-dasharray="{{ringDash}}" transform="rotate(-90 44 44)"></circle><circle cx="44" cy="44" r="32" fill="#F4F2EE"></circle></svg>
+      <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="40" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="4"></circle><circle class="ring {{liveClass}}" cx="44" cy="44" r="40" fill="none" stroke="#F2B13A" stroke-width="4" stroke-linecap="round" transform="rotate(-90 44 44)"></circle><circle cx="44" cy="44" r="32" fill="#F4F2EE"></circle></svg>
     </button>
     <a href="Review.dc.html" class="cam press" style="height: 46px; border-radius: 23px; padding: 0 16px 0 20px; display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 15px">Done<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"></path></svg></a>
   </div>
@@ -70,35 +131,57 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { mode: 1, auto: true, torch: false, pages: 2, flash: false };
+    this.state = { mode: 1, auto: true, torch: false, pages: 2, flash: false, fly: false, n: 0, h: 0 };
+    this.timers = [];
+  }
+  componentDidMount() { this.startAuto(); }
+  componentWillUnmount() { clearInterval(this.iv); this.timers.forEach(clearTimeout); }
+  // One auto-capture per 3.2 s ring cycle (the CSS animations share the same period).
+  startAuto() {
+    clearInterval(this.iv);
+    this.iv = setInterval(() => { if (this.state.auto && this.state.pages < 12) this.capture(); }, 3200);
+  }
+  capture() {
+    if (this.state.fly) return;
+    this.setState({ flash: true, fly: true });
+    this.timers.push(setTimeout(() => this.setState({ flash: false }), 320));
+    this.timers.push(setTimeout(() => this.setState({ fly: false, pages: this.state.pages + 1, n: this.state.n + 1 }), 560));
   }
   renderVals() {
     const s = this.state;
+    const alt = (k, a, b, rest) => k === 0 ? 'none' : (k % 2 ? a : b) + rest;
     const labels = ['ID card', 'Document', 'Book', 'Board', 'Receipt', 'QR'];
-    const hints = ['Front side · fit the card in the frame', 'Hold still', 'Spread found · pp. 34–35', 'Glare reduced · hold steady', 'Keep the whole receipt in view', 'Point at a code'];
+    const hints = ['Front side · fit the card in the frame', 'Hold still', 'Spread found · pages 34–35', 'Glare reduced · hold steady', 'Keep the whole receipt in view', 'Point at a code'];
+    const widths = [64,82,50,56,66,40];
+    let x = 0;
+    const centers = widths.map((w) => { const c = x + w / 2; x += w + 8; return c; });
+    const live = s.auto && s.pages < 12;
     return {
       modes: labels.map((label, i) => ({
         label,
+        width: widths[i] + 'px',
         checked: i === s.mode ? 'true' : 'false',
         color: i === s.mode ? '#F5F0E8' : 'rgba(245,240,232,.5)',
         dot: i === s.mode ? '#F2B13A' : 'transparent',
-        pick: () => this.setState({ mode: i })
+        pick: () => this.setState({ mode: i, h: s.h + 1 })
       })),
-      hint: s.auto ? hints[s.mode] : 'Tap the shutter to capture',
+      modeShift: String(Math.round(195 - centers[s.mode])),
+      hint: !s.auto ? 'Tap the shutter to capture' : s.pages >= 12 ? '12 pages · tap Done to review' : hints[s.mode],
+      hintAnim: alt(s.h, 'osFadeA', 'osFadeB', ' .35s ease both'),
+      liveClass: live ? 'live' : '',
       autoLabel: s.auto ? 'Auto-capture' : 'Manual',
       autoPressed: s.auto ? 'true' : 'false',
       autoDot: s.auto ? '#F2B13A' : 'rgba(245,240,232,.35)',
-      ringDash: s.auto ? '160 252' : '0 252',
       torchPressed: s.torch ? 'true' : 'false',
       torchColor: s.torch ? '#F2B13A' : '#F5F0E8',
       pages: String(s.pages),
+      trayAnim: alt(s.n, 'osBumpA', 'osBumpB', ' .45s cubic-bezier(.3,1.5,.5,1)'),
+      tickAnim: alt(s.n, 'osTickA', 'osTickB', ' .3s ease-out both'),
       flash: s.flash,
-      toggleAuto: () => this.setState({ auto: !s.auto }),
+      fly: s.fly,
+      toggleAuto: () => { const on = !s.auto; this.setState({ auto: on, h: s.h + 1 }); if (on) this.startAuto(); },
       toggleTorch: () => this.setState({ torch: !s.torch }),
-      shoot: () => {
-        this.setState({ pages: s.pages + 1, flash: true });
-        setTimeout(() => this.setState({ flash: false }), 140);
-      }
+      shoot: () => this.capture()
     };
   }
 }

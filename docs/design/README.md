@@ -32,6 +32,12 @@ artifact's design canvas runtime, not as standalone pages. `prototype/generator/
 run `node gen.js` then `node ds.js` from that folder to regenerate the artboards in `prototype/`; `check.js` renders them
 to plain HTML for a quick look. Every screen has `theme` (dark, light) and `glass` (full, reduced, frosted) tweaks.
 
+The screens are animated with the motion vocabulary from the design system board: staggered rise on entry, the dock
+and Scan orb settling in, page stacks that fan on hover or press, edge search and lock in the camera with a 3.2 s
+auto-capture ring, a white flash and the page flying into the tray, the "develop" light sweep on Review, the share
+sheet rising, the size estimate rolling, highlighter sweeps on search matches, and spring switches. Every animation
+ends in the resting layout, so reduce motion shows complete screens.
+
 | Artboard | Screen |
 |---|---|
 | `Main` / `MainLight` | Library: search, resume card, recent documents as page stacks, dock with the Scan orb |
