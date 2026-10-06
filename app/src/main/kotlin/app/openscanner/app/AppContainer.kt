@@ -181,8 +181,29 @@ class AppContainer(private val application: Application) {
         TrashScheduler(application, documentActions)
     }
 
-    /** Primes the flag cache; flags are read on hot paths where suspending is not an option. */
+    /**
+     * The work every process start owes (ARD 7.5).
+     *
+     * Three jobs, and all three are launch-safe because each is idempotent: prime the flag cache,
+     * schedule the trash purge, and reconcile the file tree against the database.
+     *
+     * Reconciliation is the important one. A capture writes a page's original *before* its row, so a
+     * process death between the two leaves a file with no row; and a crash during a delete can leave a
+     * row whose folder is gone. Both are swept here rather than at the point of use, because the point
+     * of use is a hot path that must not carry recovery logic.
+     */
     fun prime() {
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
+        applicationScope.launch {
+            // WorkManager's on-demand initialisation is what keeps a cold start cheap: the scheduler
+            // is only constructed when the app actually has work to schedule (NFR-PERF-001).
+            runCatching {
+                trashScheduler.ensureInitialised()
+                trashScheduler.schedulePeriodic()
+            }
+        }
+        applicationScope.launch {
+            runCatching { capturePersistence.reconcileAtStartup() }
+        }
     }
 }

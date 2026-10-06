@@ -50,6 +50,17 @@ class TrashScheduler(
     private val actions: DocumentActions,
 ) {
     /** Called once at startup; KEEP means re-launching the app never resets the schedule. */
+    /**
+     * Initialises WorkManager on demand (ARD 12.5).
+     *
+     * The manifest disables WorkManager's own startup initialiser, so a cold start that never needs
+     * background work never pays for constructing its internals. `Configuration.Provider` on the
+     * `Application` supplies the factory, and this call is what makes that legal.
+     */
+    fun ensureInitialised() {
+        runCatching { androidx.work.WorkManager.getInstance(context) }
+    }
+
     fun schedulePeriodic() {
         val request = PeriodicWorkRequestBuilder<TrashPurgeWorker>(1, TimeUnit.DAYS)
             .setConstraints(
