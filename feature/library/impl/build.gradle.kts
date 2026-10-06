@@ -4,15 +4,14 @@ plugins {
 
 dependencies {
     implementation(project(":feature:library:api"))
-    implementation(project(":feature:document:api"))
-    implementation(project(":feature:camera:api"))
-    implementation(project(":feature:search:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
-    implementation(libs.compose.bom)
+    implementation(project(":core:navigation"))
+    implementation(project(":core:flags"))
+    implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
@@ -25,6 +24,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)

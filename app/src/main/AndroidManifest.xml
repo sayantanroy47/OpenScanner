@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      v1.0 takes no permissions at all until Phase 3 adds CAMERA and Phase 12 adds INTERNET.
+      "Zero network by default" therefore holds by construction: the manifest cannot open a socket
+      (PRD FR-SEC-002, IMPLEMENTATION_PLAN "Definition of done").
+    -->
+
+    <application
+        android:name=".OpenScannerApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OpenScanner"
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="36">
+
+        <!--
+          One activity (ARD §6). Navigation 3 draws every screen; the Scan orb and, from v1.1, the
+          launcher shortcut start it with a back stack of [Camera].
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.OpenScanner.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Documents are shared through FileProvider content URIs with temporary grants, never by
+          path (ARD §7.3, §15.3). The provider is declared now so Phase 4 only adds the paths.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-configureAndroidApplication(namespace = "app.openscanner")
+configureAndroidApplication(namespace = "app.openscanner.app")
 
 extensions.configure<ApplicationExtension> {
     defaultConfig {

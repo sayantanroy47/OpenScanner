@@ -1,0 +1,50 @@
+package app.openscanner.core.navigation
+
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
+
+/**
+ * The app's navigation keys.
+ *
+ * The plan puts nav keys in each feature's `api` module so `core:model` never changes when a screen
+ * is added. The four top-level destinations are the exception: they are the shell's own routes
+ * (the dock switches between them) and every screen navigates to them, so they live here as data
+ * and no feature-API module exists just to hold one `data object`.
+ *
+ * Feature-owned, argument-carrying routes (a specific document, the review screen for a page)
+ * live in their feature's `api` module as the plan describes.
+ */
+@Serializable
+data object LibraryRoute : NavKey
+
+/** The search field lives at the top of the library; this key is v1.0's search entry. */
+@Serializable
+data object SearchRoute : NavKey
+
+@Serializable
+data object CameraRoute : NavKey
+
+@Serializable
+data object SettingsRoute : NavKey
+
+/** The debug drawer's screens, present only in debug builds. */
+@Serializable
+data object DesignGalleryRoute : NavKey
+
+@Serializable
+data object LicensesRoute : NavKey
+
+@Serializable
+data object DiagnosticsRoute : NavKey
+
+/** The dock's three slots, in order. */
+enum class DockDestination(val route: NavKey, val labelKey: String) {
+    LIBRARY(LibraryRoute, "nav_library"),
+    SCAN(CameraRoute, "nav_scan"),
+    SETTINGS(SettingsRoute, "nav_settings"),
+    ;
+
+    companion object {
+        fun forRoute(route: NavKey?): DockDestination? = entries.firstOrNull { it.route == route }
+    }
+}

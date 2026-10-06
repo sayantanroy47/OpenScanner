@@ -30,11 +30,13 @@ dependencies {
     listOf(
         ":core:model", ":core:common", ":core:navigation", ":core:flags",
         ":core:designsystem", ":core:ui", ":core:datastore", ":core:database",
-        ":core:data", ":core:domain", ":core:security", ":core:presets",
+        ":core:data", ":core:domain", ":core:security", ":core:presets", ":core:testing",
         ":engine:pdf:api", ":engine:pdf:mupdf",
         ":engine:imaging:api", ":engine:imaging:native",
         ":engine:ocr:api", ":engine:ocr:paddle",
     ).forEach { implementation(project(it)) }
+    // The navigation core re-exports Navigation 3 types (NavBackStack, NavKey) the shell names.
+    api(project(":core:navigation"))
 
     val autoWired = rootProject.extra["openscanner.autoWiredModules"] as List<*>
     autoWired.mapNotNull { it?.toString() }.forEach { implementation(project(it)) }
@@ -62,7 +64,6 @@ catalogDependencies(
     "kotlinx.coroutines.android",
     "kotlinx.serialization.json",
     "metro.runtime",
-    "metro.android",
     "metro.viewmodel",
     "metro.viewmodel.compose",
     "datastore",

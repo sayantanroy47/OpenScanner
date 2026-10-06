@@ -13,7 +13,8 @@ dependencies {
     api(libs.compose.animation)
     api(libs.compose.material.icons.core)
     api(libs.graphics.shapes)
-    implementation(libs.haze.blur)
+    // Haze is on the API surface: GlassState is HazeState, and signatures must be nameable by callers.
+    api(libs.haze.blur)
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.lifecycle.runtime.compose)

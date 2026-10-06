@@ -6,7 +6,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     api(project(":core:model"))
     api(project(":core:designsystem"))
-    api(project(":core:navigation"))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)

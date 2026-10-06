@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!--
+      Documents stay on the device: they are excluded from cloud backup and from device transfer.
+      The user's own SAF exports are the way documents leave the app (ARD section 15.2).
+    -->
+    <cloud-backup>
+        <exclude domain="file" path="docs/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="docs/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The window background before Compose draws the first frame. These mirror the Quiet glass paper
+      tokens (PRD section 12); the Compose design system remains the single source of truth for
+      in-app colour, so this file holds no other values.
+    -->
+    <color name="os_window_background">#0F0E0D</color>
+</resources>

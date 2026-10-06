@@ -1,69 +1,87 @@
 package app.openscanner.core.navigation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
-import kotlinx.serialization.json.Json
+import androidx.savedstate.serialization.SavedStateConfiguration
+import kotlinx.serialization.PolymorphicSerializer
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.polymorphic
+import kotlinx.serialization.modules.subclass
 
 /**
  * The navigation seam (IMPLEMENTATION_PLAN §3.3).
  *
- * Each feature installs its own entries for its own keys; `app` never lists screens. Adding a
- * feature therefore adds no code to the navigation host.
+ * Each feature installs its own entries for its own keys; `app` never lists screens, so adding a
+ * feature adds no code to the navigation host.
  */
-fun interface EntryInstaller {
+interface EntryInstaller {
     fun EntryProviderScope<NavKey>.install()
+
+    /**
+     * The order this installer's entries are registered in. Only matters when two features claim the
+     * same key, which the app never does; it exists so the shell's list is deterministic.
+     */
+    val order: Int get() = 0
 }
 
 /**
- * The navigation host. It builds one `EntryProvider` from every registered [EntryInstaller] and
- * renders the current back stack (ARD §6: single activity, Navigation 3, saveable back stack).
+ * The navigation host: one `EntryProvider` built from every registered [EntryInstaller], rendering
+ * the current back stack (ARD §6: single activity, Navigation 3, saveable back stack).
  */
 @Composable
 fun OpenScannerNavHost(
-    backStack: SnapshotStateList<NavKey>,
+    backStack: NavBackStack<NavKey>,
     installers: List<EntryInstaller>,
-    modifier: kotlin.Modifier = kotlin.Modifier,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
 ) {
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
-        entryProvider = entryProvider {
-            installers.forEach { installer -> installer.install() }
+        entryProvider = entryProvider<NavKey> {
+            installers.forEach { installer -> with(installer) { install() } }
         },
     )
 }
 
-/** Creates the saveable back stack used by the single activity. */
-@Composable
-fun rememberAppBackStack(start: NavKey): SnapshotStateList<NavKey> = rememberNavBackStack(start)
+/**
+ * Registers every route so the back stack survives process death and configuration changes with
+ * Navigation 3's own serializer. A feature with argument-carrying routes adds its key here (its
+ * `api` module owns the route; this list only teaches the navigation core how to serialise it).
+ */
+val AppRouteSerializers: SerializersModule = SerializersModule {
+    polymorphic(NavKey::class) {
+        subclass(LibraryRoute::class)
+        subclass(SearchRoute::class)
+        subclass(CameraRoute::class)
+        subclass(SettingsRoute::class)
+        subclass(DesignGalleryRoute::class)
+        subclass(LicensesRoute::class)
+        subclass(DiagnosticsRoute::class)
+    }
+}
+
+/** The configuration `rememberAppBackStack` needs. */
+val AppSavedStateConfiguration: SavedStateConfiguration = SavedStateConfiguration {
+    serializersModule = AppRouteSerializers
+}
 
 /**
- * A JSON-serialisable back stack, kept for the tests and for restoring a specific stack (the Scan
- * orb and the launcher shortcut start with `[Camera]`, ARD §6).
+ * The app's saveable back stack (Try it step 4 in Phase 0: kill the app, reopen, the back stack is
+ * restored).
  */
-fun backStackOf(vararg keys: NavKey): SnapshotStateList<NavKey> = keys.toList().toMutableStateList()
-
-private val json = Json { classDiscriminator = "route" }
-
-/** Saves and restores a back stack across process death without relying on NavDisplay internals. */
-val NavBackStackSaver: Saver<SnapshotStateList<NavKey>, String> = Saver(
-    save = { stack -> json.encodeToString(stack.toList()) },
-    restore = { text ->
-        runCatching {
-            json.decodeFromString<List<NavKey>>(text).toMutableStateList()
-        }.getOrNull()
-    },
-)
-
-/** Helper for tests: remember a stack that survives configuration changes. */
 @Composable
-fun rememberSavedBackStack(start: NavKey): SnapshotStateList<NavKey> =
-    rememberSaveable(saver = NavBackStackSaver) { backStackOf(start) }
+fun rememberAppBackStack(start: NavKey): NavBackStack<NavKey> = rememberSerializable(
+    configuration = AppSavedStateConfiguration,
+    serializer = NavBackStackSerializer(PolymorphicSerializer(NavKey::class)),
+) {
+    NavBackStack(start)
+}
+
+/** A stack built from explicit keys; used by the Scan orb path and by tests. */
+fun backStackOf(vararg keys: NavKey): NavBackStack<NavKey> = NavBackStack(*keys)

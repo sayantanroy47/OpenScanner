@@ -1,0 +1,75 @@
+package app.openscanner.core.flags
+
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.TypedSettingsStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+
+/** The persisted flag values; one file per feature area would be overkill for a flat key→value map. */
+@Serializable
+data class FlagSettings(
+    val values: Map<String, Boolean> = emptyMap(),
+) {
+    companion object {
+        val Default = FlagSettings()
+    }
+}
+
+/**
+ * The DataStore-backed [FlagStore] (IMPLEMENTATION_PLAN §3.5).
+ *
+ * Values are read once at construction and kept in memory, because flags are read on hot paths
+ * (camera analysis, filter switching) where a suspending DataStore read is not an option. Writes go
+ * through the store and update the cache, so the debug drawer's toggle is visible immediately.
+ */
+class DataStoreFlagStore(
+    private val store: TypedSettingsStore<FlagSettings>,
+    private val available: List<FeatureFlag> = Flags.available,
+) : FlagStore {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private val defaults: Map<String, Boolean> = available.associate { it.key to it.default }
+
+    @Volatile
+    private var loaded = false
+
+    /** Loads persisted values; safe to call more than once. */
+    suspend fun prime() {
+        if (loaded) return
+        val stored = store.get().values
+        available.forEach { flag ->
+            cache[flag.key] = stored[flag.key] ?: flag.default
+        }
+        loaded = true
+    }
+
+    override fun isEnabled(key: String): Boolean =
+        cache[key] ?: defaults[key] ?: false
+
+    override fun observe(key: String): Flow<Boolean> =
+        store.flow.map { settings -> settings.values[key] ?: defaults[key] ?: false }
+
+    override fun snapshot(): Map<FeatureFlag, Boolean> =
+        available.associateWith { isEnabled(it.key) }
+
+    override suspend fun set(key: String, enabled: Boolean) {
+        cache[key] = enabled
+        store.update { current -> current.copy(values = current.values + (key to enabled)) }
+    }
+
+    override suspend fun reset(key: String) {
+        val value = defaults[key] ?: false
+        cache[key] = value
+        store.update { current -> current.copy(values = current.values - key) }
+    }
+}
+
+/** Creates the flag store from the settings factory. */
+fun createFlagStore(factory: SettingsStoreFactory): DataStoreFlagStore = DataStoreFlagStore(
+    store = factory.create(
+        name = "flags",
+        serializer = FlagSettings.serializer(),
+        default = FlagSettings.Default,
+    ),
+)

@@ -1,0 +1,299 @@
+package app.openscanner.core.designsystem.component
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.theme.AppType
+import app.openscanner.core.designsystem.theme.OsTheme
+
+/**
+ * The design system's interactive components.
+ *
+ * Every component reads semantic tokens only (no colour literals, no raw fonts), carries a role and
+ * a label for TalkBack, and uses a spring from `MotionTokens` so a theme can retune the felt
+ * behaviour of the whole app at once (FR-UX-001, FR-UX-002, FR-UX-009).
+ *
+ * Icons are [ImageVector]s because that is what the app's icon set is.
+ */
+
+@Composable
+fun OsPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = OsTheme.motion.press,
+        label = "primaryButtonPress",
+    )
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .background(if (enabled) OsTheme.colors.accent else OsTheme.colors.accentSoft)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = OsTheme.colors.onAccent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text = text, color = OsTheme.colors.onAccent, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** A quieter button for secondary actions in a sheet or a toolbar. */
+@Composable
+fun OsSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .border(1.dp, OsTheme.colors.outline, RoundedCornerShape(OsTheme.shape.chip))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** A text-only button for the least prominent action. */
+@Composable
+fun OsTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: Color? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Text(
+        text = text,
+        color = color ?: OsTheme.colors.accent,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    )
+}
+
+/**
+ * A round icon button. Used by the camera controls, the dock slots and the crop toolbar, where the
+ * 48 dp target is also the visual size (FR-UX-009).
+ */
+@Composable
+fun OsIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    size: Dp = 48.dp,
+    tint: Color? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val effective = tint ?: if (selected) OsTheme.colors.accent else OsTheme.colors.ink
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (selected) OsTheme.colors.accentSoft else Color.Transparent)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) effective else OsTheme.colors.inkFaint,
+            modifier = Modifier.size(size * 0.48f),
+        )
+    }
+}
+
+/** A pill chip; `selected` fills it with the accent's soft tint. */
+@Composable
+fun OsChip(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    leading: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 36.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (selected) OsTheme.colors.accentSoft else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) OsTheme.colors.accent else OsTheme.colors.outline,
+                shape = RoundedCornerShape(percent = 50),
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Icon(leading, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            color = if (selected) OsTheme.colors.accent else OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+/** A section header with the app's small-caps treatment. */
+@Composable
+fun OsSectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text.uppercase(),
+        style = AppType.sectionHeader,
+        color = OsTheme.colors.inkFaint,
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+    )
+}
+
+/** A labelled row used by Settings and the details sheet. */
+@Composable
+fun OsListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leading: ImageVector? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 56.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Icon(leading, contentDescription = null, tint = OsTheme.colors.inkMuted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(subtitle, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            CompositionLocalProvider(LocalContentColor provides OsTheme.colors.inkMuted) { trailing() }
+        }
+    }
+}
+
+/** A vertical gap at 4 dp steps; the app's spacing rhythm. */
+@Composable
+fun OsGap(steps: Int = 2) {
+    Spacer(Modifier.size((steps * 4).dp))
+}
+
+/** Converts an [ImageVector] to a painter, for a call site that needs one. */
+@Composable
+fun vectorPainter(icon: ImageVector) = rememberVectorPainter(icon)

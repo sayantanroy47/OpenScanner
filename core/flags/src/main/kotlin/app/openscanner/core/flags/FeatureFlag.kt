@@ -24,11 +24,11 @@ data class FeatureFlag(
 }
 
 /**
- * Every flag the app knows. Flags are declared here once and read through [FlagStore]; nothing else
+ * Every flag the app knows. Flags are declared here once and read through `FlagStore`; nothing else
  * hard-codes a key.
  */
 object Flags {
-    /** Shows the sample placeholder card in the library; proves the drawer → store → UI path. */
+    /** Shows the sample placeholder card; proves the drawer → store → UI path end to end. */
     val SAMPLE = FeatureFlag(
         key = "sample_placeholder",
         default = false,
@@ -64,7 +64,8 @@ object Flags {
         description = "\"Fit under X\" size presets (FR-PDF-005).",
     )
 
-    val all: List<FeatureFlag> = listOf(SAMPLE, AUTO_CAPTURE, ML_DETECTION, AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
+    val all: List<FeatureFlag> =
+        listOf(SAMPLE, AUTO_CAPTURE, ML_DETECTION, AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
 
     /** The flags that exist in this build: DEV flags are only present in debug builds. */
     val available: List<FeatureFlag> = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }
@@ -72,12 +73,4 @@ object Flags {
     private val byKey = all.associateBy { it.key }
 
     fun find(key: String): FeatureFlag? = byKey[key]
-}
-
-/**
- * The build type, read from `BuildConfig` so DEV flags really are absent from release builds
- * (IMPLEMENTATION_PLAN §3.5). `core:flags` enables `buildConfig` for exactly this.
- */
-object BuildFlags {
-    val isDebug: Boolean = app.openscanner.core.flags.BuildConfig.DEBUG
 }

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="os_feature_settings_impl_title">Settings</string>
+    <string name="os_feature_settings_impl_appearance_title">Appearance</string>
+    <string name="os_feature_settings_impl_theme_label">Theme</string>
+    <string name="os_feature_settings_impl_theme_system">System</string>
+    <string name="os_feature_settings_impl_theme_dark">Dark</string>
+    <string name="os_feature_settings_impl_theme_light">Light</string>
+    <string name="os_feature_settings_impl_glass_label">Glass</string>
+    <string name="os_feature_settings_impl_glass_auto">Auto</string>
+    <string name="os_feature_settings_impl_glass_full">Full</string>
+    <string name="os_feature_settings_impl_glass_reduced">Reduced</string>
+    <string name="os_feature_settings_impl_glass_frosted">Frosted</string>
+    <string name="os_feature_settings_impl_glass_auto_subtitle">Chosen from this device\'s Android version, battery saver and memory</string>
+    <string name="os_feature_settings_impl_glass_full_subtitle">Blur with a progressive edge (Android 13 and newer)</string>
+    <string name="os_feature_settings_impl_glass_reduced_subtitle">A uniform blur that costs less (Android 12)</string>
+    <string name="os_feature_settings_impl_glass_frosted_subtitle">No blur: a tint, baked grain and a rim. Fastest</string>
+    <string name="os_feature_settings_impl_reduce_motion_title">Reduce motion</string>
+    <string name="os_feature_settings_impl_reduce_motion_subtitle">Decorative animation is skipped; the app still responds instantly</string>
+    <string name="os_feature_settings_impl_haptics_title">Haptics</string>
+    <string name="os_feature_settings_impl_haptics_subtitle">A short tap when a page is captured, snapped or dropped</string>
+    <string name="os_feature_settings_impl_about_title">About</string>
+    <string name="os_feature_settings_impl_version_title">Version</string>
+    <string name="os_feature_settings_impl_source_title">Source code</string>
+    <string name="os_feature_settings_impl_source_subtitle">github.com/sayantanroy47/OpenScanner</string>
+    <string name="os_feature_settings_impl_licenses_title">Open-source licences</string>
+    <string name="os_feature_settings_impl_licenses_subtitle">Third-party notices for everything in this build</string>
+    <string name="os_feature_settings_impl_privacy_title">Privacy</string>
+    <string name="os_feature_settings_impl_offline_title">Works offline</string>
+    <string name="os_feature_settings_impl_offline_subtitle">No network request is made unless you ask for one</string>
+    <string name="os_feature_settings_impl_scans_private_title">Scans stay out of the gallery</string>
+    <string name="os_feature_settings_impl_scans_private_subtitle">Documents live in app storage; sharing is always explicit</string>
+    <string name="os_feature_settings_impl_diagnostics_title">Diagnostics</string>
+    <string name="os_feature_settings_impl_diagnostics_subtitle">Engine versions, model inventory and job queue</string>
+    <string name="os_feature_settings_impl_design_gallery_title">Design gallery</string>
+    <string name="os_feature_settings_impl_design_gallery_subtitle">Every component in both themes and all three glass tiers</string>
+    <string name="os_feature_settings_impl_debug_title">Debug</string>
+    <string name="os_feature_settings_impl_flags_title">Feature flags</string>
+    <string name="os_feature_settings_impl_flags_subtitle">Unfinished work sits behind a flag so it never blocks a testable build</string>
+    <string name="os_feature_settings_impl_build_type_title">Build type</string>
+    <string name="os_feature_settings_impl_language_title">App language</string>
+    <string name="os_feature_settings_impl_language_subtitle">Follows the system language</string>
+</resources>

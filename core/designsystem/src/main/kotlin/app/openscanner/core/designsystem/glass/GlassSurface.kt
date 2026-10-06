@@ -1,4 +1,4 @@
-package app.openscanner.core.designsystem.theme
+package app.openscanner.core.designsystem.glass
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,11 +16,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.rememberHazeState
+import app.openscanner.core.designsystem.theme.GlassTier
+import app.openscanner.core.designsystem.theme.GlassTokens
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.OsThemeSpec
 
 /**
  * In-house glass surface (ADR-0011, FR-UX-018).
@@ -32,14 +34,21 @@ import dev.chrisbanes.haze.rememberHazeState
  * - the camera controls always use the frosted tier, over the live viewfinder;
  * - a user's setting can lower the tier, never raise it above what the device supports.
  */
+/**
+ * The glass source state, re-exported so a screen can hold it without importing Haze: the whole
+ * point of `GlassSurface` is that Haze stays behind one component (ADR-0011).
+ */
+typealias GlassState = dev.chrisbanes.haze.HazeState
+
+/** Creates the state the content and the glass surfaces share. */
 @Composable
-fun rememberGlassState(): HazeState = rememberHazeState()
+fun rememberGlassState(): GlassState = dev.chrisbanes.haze.rememberHazeState()
 
 /**
  * Marks the content that a [GlassSurface] blurs. Put this on the scrolling content, then place the
  * glass surfaces on top with the same state.
  */
-fun Modifier.glassSource(state: HazeState): Modifier = hazeSource(state = state)
+fun Modifier.glassSource(state: GlassState): Modifier = hazeSource(state = state)
 
 /**
  * One glass surface.
@@ -49,7 +58,7 @@ fun Modifier.glassSource(state: HazeState): Modifier = hazeSource(state = state)
  */
 @Composable
 fun GlassSurface(
-    state: HazeState,
+    state: GlassState,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(OsTheme.shape.panel),
     tierOverride: GlassTier? = null,
