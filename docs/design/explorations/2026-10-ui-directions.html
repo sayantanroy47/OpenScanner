@@ -1,0 +1,555 @@
+<title>OpenScanner UI directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap">
+<style>
+/* Layout: a review board. Header, then one row per direction (two phones + notes), then motion demos, navigation options and details. */
+:root{
+  --bg:#F1F3F2;--panel:#FFFFFF;--fg:#111716;--muted:#56625F;--line:rgba(17,23,22,.12);--accent:#0E7C72;--chip:#E2EBE9;--stage:#151413;
+  --f-ui:'Plus Jakarta Sans',system-ui,sans-serif;--f-disp:'Sora','Plus Jakarta Sans',system-ui,sans-serif;--f-mono:'Geist Mono',ui-monospace,'SFMono-Regular',Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0E1211;--panel:#151B1A;--fg:#E8EEEC;--muted:#98A6A3;--line:rgba(232,238,236,.13);--accent:#2DD4BF;--chip:#1D2725;--stage:#0A0A0A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0E1211;--panel:#151B1A;--fg:#E8EEEC;--muted:#98A6A3;--line:rgba(232,238,236,.13);--accent:#2DD4BF;--chip:#1D2725;--stage:#0A0A0A;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px;line-height:1.6;padding-inline:16px}
+.wrap{max-width:1180px;margin:0 auto;padding-block:44px 96px;display:flex;flex-direction:column;gap:72px}
+h1,h2,h3{font-family:var(--f-disp);font-weight:600;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.08;max-width:18ch}
+h2{font-size:26px;line-height:1.15}
+h3{font-size:17px;line-height:1.3}
+p{margin:0}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.lede{font-size:17px;color:var(--muted);max-width:64ch}
+.hero{display:flex;flex-direction:column;gap:18px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.flow span{padding:6px 12px;border-radius:999px;background:var(--chip)}
+.flow i{font-style:normal;color:var(--muted)}
+.now{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
+.now>div{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.now ul,.notes ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.now li,.notes li{color:var(--muted)}
+.now li b,.notes li b{color:var(--fg);font-weight:600}
+.sec-h{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
+.sec-h p{color:var(--muted);max-width:64ch}
+.dir{border-top:1px solid var(--line);padding-top:28px;display:flex;flex-direction:column;gap:22px}
+.dir-h{display:flex;gap:16px;align-items:baseline}
+.tag{font-family:var(--f-mono);font-size:13px;width:30px;height:30px;border-radius:9px;display:inline-grid;place-items:center;background:var(--chip);color:var(--accent);flex:none;transform:translateY(-4px)}
+.dir-h p{color:var(--muted);font-size:16px}
+.dir-body{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.notes{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:16px;padding-top:4px}
+.notes dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.notes dt{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding-top:2px}
+.notes dd{margin:0}
+.meter{display:inline-flex;gap:3px;vertical-align:middle;margin-right:8px}
+.meter s{width:14px;height:6px;border-radius:2px;background:var(--line);text-decoration:none}
+.meter s.on{background:var(--accent)}
+.pick{background:var(--panel);border:1.5px solid var(--accent);border-radius:20px;padding:24px 26px;display:flex;flex-direction:column;gap:12px}
+.pick .badge{align-self:flex-start;font-family:var(--f-mono);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);background:var(--chip);padding:4px 10px;border-radius:999px}
+.pick ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--muted)}
+.pick li b{color:var(--fg);font-weight:600}
+
+.dev{width:242px;height:524px;border-radius:30px;overflow:hidden;position:relative;flex:none;margin:0;background:#000;box-shadow:0 0 0 1px var(--line),0 30px 50px -30px rgba(0,0,0,.45)}
+.dev figcaption{position:absolute;left:0;right:0;bottom:-26px;text-align:center;font-size:12px;color:var(--muted)}
+.devwrap{display:flex;flex-direction:column;gap:10px;align-items:center}
+.devwrap>span{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.scr{position:absolute;left:0;top:0;width:390px;height:844px;transform:scale(.6205);transform-origin:0 0;overflow:hidden}
+.scr *{box-sizing:border-box}
+.abs{position:absolute}
+.grain{position:absolute;inset:0;background-image:var(--noise);pointer-events:none}
+.sb{position:absolute;top:16px;left:30px;right:26px;display:flex;justify-content:space-between;align-items:center;font:600 15px/1 system-ui,sans-serif;z-index:5}
+.sb .bt{width:25px;height:12px;border-radius:3.5px;border:1.5px solid currentColor;opacity:.9;position:relative}
+.sb .bt::after{content:"";position:absolute;inset:1.5px;right:6px;background:currentColor;border-radius:1.5px}
+.sb .sg{display:flex;gap:2px;align-items:flex-end;margin-right:8px}
+.sb .sg i{width:3px;background:currentColor;border-radius:1px}
+.pp{position:absolute;inset:0;background:#fff;border-radius:3px;overflow:hidden}
+.pp i,.pp b,.pp u,.pp em,.pp .card{position:absolute;display:block}
+.pp i{background:#d6dad8;border-radius:1px}
+.pp b{background:#edf3f2;border-radius:2px}
+.pp u{background:#d2e7e3;border-radius:50%}
+.pp em{left:12%;right:12%;height:0;border-top:1px dashed #b8bfbd}
+.pp .card{background:#f2f6f5;border:1px solid #dfe5e3;border-radius:6%/9%;overflow:hidden}
+.pp.r{left:18%;right:18%;border-radius:2px}
+.sh{position:absolute;inset:0;background:#eef0ee;border-radius:3px}
+.scene{position:absolute;inset:0;width:100%;height:100%}
+
+.demos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:22px}
+.demo{display:flex;flex-direction:column;gap:12px}
+.stage{position:relative;width:100%;aspect-ratio:4/5;border-radius:20px;overflow:hidden;background:radial-gradient(120% 90% at 50% 35%,#3a3631 0%,#1c1a18 60%,#0c0b0a 100%)}
+.demo p{color:var(--muted);font-size:14px}
+.replay{align-self:flex-start;font:600 13px var(--f-ui);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+.replay:hover{border-color:var(--accent)}
+.replay:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.navs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.nav{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;display:flex;gap:18px;align-items:flex-start}
+.nav.rec{border:1.5px solid var(--accent)}
+.wf{width:120px;height:240px;border-radius:20px;border:1px solid var(--line);background:var(--bg);position:relative;overflow:hidden;flex:none}
+.wf i{position:absolute;display:block;background:var(--chip);border-radius:5px}
+.nav div.t{display:flex;flex-direction:column;gap:6px;min-width:0}
+.nav p{color:var(--muted);font-size:14px}
+.nav .badge{font-family:var(--f-mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+
+.details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.details>div{background:var(--panel);padding:18px 20px;display:flex;flex-direction:column;gap:6px}
+.details p{color:var(--muted);font-size:14px}
+.foot{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:20px;max-width:80ch}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">OpenScanner · UI exploration · 6 Oct 2026</div>
+    <h1>Four ways to make the scanner feel premium</h1>
+    <p class="lede">The first release is now scanner-only, so the app shrinks to five screens. Each direction below restyles the two that set the tone: the library and the camera. Teal stays the brand thread. What changes is material, type and restraint.</p>
+    <div class="flow" aria-label="Scanner-only app flow"><span>Library</span><i>→</i><span>Camera</span><i>→</i><span>Review (crop and enhance together)</span><i>→</i><span>Document</span><i>→</i><span>Share</span></div>
+  </header>
+
+  <section class="now" aria-label="Where the current design stands">
+    <div>
+      <h3>Working in the current prototype</h3>
+      <ul>
+        <li><b>A recognisable identity:</b> teal glass and the Scan orb are memorable.</li>
+        <li><b>Dark and light parity</b> is already designed, not bolted on.</li>
+        <li><b>A motion vocabulary</b> (rise, press, detection light, fly-in) exists to build on.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Holding it back from premium</h3>
+      <ul>
+        <li><b>Everything glows.</b> Teal rims on most controls, so nothing is the hero.</li>
+        <li><b>Texture, blur and outlines compete</b> with the documents, which should be the hero.</li>
+        <li><b>The Tools drawer is a 20-icon grid</b> like every other scanner, and most of it leaves the MVP.</li>
+        <li><b>Five tabs for a one-job app.</b> Home and Files overlap.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="dirs-h">
+    <div class="sec-h">
+      <div class="eyebrow">Directions</div>
+      <h2 id="dirs-h">Library and camera, four ways</h2>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:56px">
+      <article class="dir" id="a">
+        <div class="dir-h"><span class="tag">A</span><div><h2>Quiet glass</h2><p>What you approved, with the volume turned down.</p></div></div>
+        <div class="dir-body">
+          <div class="devwrap"><figure class="dev" id="A-lib" aria-label="Quiet glass library mockup"></figure><span>Library</span></div>
+          <div class="devwrap"><figure class="dev" id="A-cam" aria-label="Quiet glass camera mockup"></figure><span>Camera</span></div>
+          <div class="notes">
+            <ul>
+              <li><b>Glass only on things that float:</b> the dock, the resume card and the camera controls. Everything else sits flat on the paper.</li>
+              <li><b>Pages are the hero.</b> Real thumbnails lift off the charcoal with a soft shadow; multi-page documents show as small stacks.</li>
+              <li><b>One teal moment per screen:</b> the Scan orb on the library, the detection edge in the camera.</li>
+              <li><b>Paper texture at a whisper,</b> pre-baked, never animated.</li>
+            </ul>
+            <dl>
+              <dt>Feels like</dt><dd>Apple Notes, Things 3</dd>
+              <dt>Cost</dt><dd><span class="meter" data-v="2"></span>Blur on three or four surfaces only</dd>
+              <dt>Risk</dt><dd>Safe. Can drift back to generic glass if the rules slip.</dd>
+            </dl>
+          </div>
+        </div>
+      </article>
+
+      <article class="dir" id="b">
+        <div class="dir-h"><span class="tag">B</span><div><h2>Darkroom</h2><p>The camera as a precision instrument.</p></div></div>
+        <div class="dir-body">
+          <div class="devwrap"><figure class="dev" id="B-lib" aria-label="Darkroom library mockup"></figure><span>Library</span></div>
+          <div class="devwrap"><figure class="dev" id="B-cam" aria-label="Darkroom camera mockup"></figure><span>Camera</span></div>
+          <div class="notes">
+            <ul>
+              <li><b>True black, hairlines and a monospace</b> for every number: page count, size, angle, time.</li>
+              <li><b>Modes on a dial</b> with detents you feel through haptics, like a lens ring.</li>
+              <li><b>Corner brackets instead of a glowing outline.</b> The page itself stays the brightest thing on screen.</li>
+              <li><b>The library is a dense list</b> sorted by time, with background OCR progress shown inline.</li>
+            </ul>
+            <dl>
+              <dt>Feels like</dt><dd>Halide, Leica Lux, Teenage Engineering</dd>
+              <dt>Cost</dt><dd><span class="meter" data-v="1"></span>No blur at all; best on 3 GB phones</dd>
+              <dt>Risk</dt><dd>Can feel cold or technical for everyday users.</dd>
+            </dl>
+          </div>
+        </div>
+      </article>
+
+      <article class="dir" id="c">
+        <div class="dir-h"><span class="tag">C</span><div><h2>Archive</h2><p>Documents as objects on a desk.</p></div></div>
+        <div class="dir-body">
+          <div class="devwrap"><figure class="dev" id="C-lib" aria-label="Archive library mockup"></figure><span>Library</span></div>
+          <div class="devwrap"><figure class="dev" id="C-cam" aria-label="Archive camera mockup"></figure><span>Camera</span></div>
+          <div class="notes">
+            <ul>
+              <li><b>Folders with index tabs;</b> recent scans as paper stacks with catalog labels (Nº 0214 · Bill · 3 pp).</li>
+              <li><b>Detected corners appear as photo-mount corners</b> holding the page in place.</li>
+              <li><b>Modes are index tabs</b> on a paper sheet under the viewfinder.</li>
+              <li><b>Light-first.</b> The dark theme becomes ink-black card stock.</li>
+            </ul>
+            <dl>
+              <dt>Feels like</dt><dd>A well-kept filing cabinet, Muji stationery</dd>
+              <dt>Cost</dt><dd><span class="meter" data-v="1"></span>Shadows and static textures only</dd>
+              <dt>Risk</dt><dd>Charm tips into kitsch if overdone; needs restraint in motion.</dd>
+            </dl>
+          </div>
+        </div>
+      </article>
+
+      <article class="dir" id="d">
+        <div class="dir-h"><span class="tag">D</span><div><h2>Liquid lens</h2><p>Clear, refracting glass over vivid content.</p></div></div>
+        <div class="dir-body">
+          <div class="devwrap"><figure class="dev" id="D-lib" aria-label="Liquid lens library mockup"></figure><span>Library</span></div>
+          <div class="devwrap"><figure class="dev" id="D-cam" aria-label="Liquid lens camera mockup"></figure><span>Camera</span></div>
+          <div class="notes">
+            <ul>
+              <li><b>Controls become clear lenses</b> with bright rims instead of frosted panels.</li>
+              <li><b>Tab bar and Scan button split</b> into a capsule and a circle that morph into each other.</li>
+              <li><b>Color comes from content</b> and folder tiles, not from the chrome.</li>
+            </ul>
+            <dl>
+              <dt>Feels like</dt><dd>iOS 26, visionOS</dd>
+              <dt>Cost</dt><dd><span class="meter" data-v="4"></span>Real refraction needs shaders on Android 13+, frosted fallback below</dd>
+              <dt>Risk</dt><dd>Legibility over busy content, and it reads as Apple on Android.</dd>
+            </dl>
+          </div>
+        </div>
+      </article>
+
+      <aside class="pick" aria-label="Recommended blend">
+        <span class="badge">My recommendation</span>
+        <h2>Quiet glass, with the Darkroom camera and the Archive's paper</h2>
+        <ul>
+          <li><b>Keeps the identity you approved</b> and the dark and light parity.</li>
+          <li><b>The camera borrows Darkroom:</b> black, hairline corner brackets, the mode dial, one big number for the page count.</li>
+          <li><b>The library borrows Archive:</b> page stacks and catalog labels, so documents read as real objects.</li>
+          <li><b>Glass is reserved for floating controls,</b> with one teal moment per screen.</li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+
+  <section aria-labelledby="moments-h">
+    <div class="sec-h">
+      <div class="eyebrow">Signature moments</div>
+      <h2 id="moments-h">Four moments people will remember</h2>
+      <p>Premium is mostly felt in motion and feedback. These work in any direction above. Each pairs with a haptic.</p>
+    </div>
+    <div class="demos">
+      <div class="demo"><div class="stage" id="m1" aria-label="Edge lock animation"></div><h3>Edge lock</h3><p>Edges search, then snap to the page with a click haptic. The ring around the shutter fills while the page holds still, then it captures.</p></div>
+      <div class="demo"><div class="stage" id="m2" aria-label="Into the stack animation"></div><h3>Into the stack</h3><p>The captured page shrinks into the tray and the counter ticks. You never wonder whether it worked.</p></div>
+      <div class="demo"><div class="stage" id="m3" aria-label="Develop animation"></div><h3>Develop</h3><p>A bar of light passes over the photo and leaves the page flat, white and sharp, like a print coming up in the tray.</p></div>
+      <div class="demo"><div class="stage" id="m4" aria-label="Stack peek animation"></div><h3>Stack peek</h3><p>Press and hold a document to fan its pages without opening it.</p></div>
+    </div>
+    <button class="replay" id="replay" type="button" style="margin-top:18px">Replay all</button>
+  </section>
+
+  <section aria-labelledby="nav-h">
+    <div class="sec-h">
+      <div class="eyebrow">Navigation</div>
+      <h2 id="nav-h">The app does one job now, so the chrome can shrink</h2>
+    </div>
+    <div class="navs">
+      <div class="nav rec">
+        <div class="wf" aria-hidden="true">
+          <i style="left:12px;top:18px;width:60px;height:12px"></i>
+          <i style="left:12px;top:44px;right:12px;height:30px"></i><i style="left:12px;top:80px;right:12px;height:30px"></i><i style="left:12px;top:116px;right:12px;height:30px"></i><i style="left:12px;top:152px;right:12px;height:30px"></i>
+          <i style="left:10px;bottom:12px;width:66px;height:32px;border-radius:16px"></i><i style="right:10px;bottom:12px;width:32px;height:32px;border-radius:16px;background:var(--accent)"></i>
+        </div>
+        <div class="t"><span class="badge">Recommended</span><h3>Command bar</h3><p>Search and Scan share one bar under your thumb. No tabs. Folders are chips at the top; settings sit behind your avatar.</p></div>
+      </div>
+      <div class="nav">
+        <div class="wf" aria-hidden="true">
+          <i style="left:12px;top:18px;width:60px;height:12px"></i><i style="left:12px;top:38px;right:12px;height:16px;border-radius:8px"></i>
+          <i style="left:12px;top:64px;width:44px;height:56px"></i><i style="right:12px;top:64px;width:44px;height:56px"></i><i style="left:12px;top:128px;width:44px;height:56px"></i><i style="right:12px;top:128px;width:44px;height:56px"></i>
+          <i style="left:10px;right:10px;bottom:12px;height:34px;border-radius:17px"></i><i style="left:42px;bottom:8px;width:36px;height:36px;border-radius:18px;background:var(--accent);box-shadow:0 0 0 4px var(--bg)"></i>
+        </div>
+        <div class="t"><h3>Dock and orb, trimmed</h3><p>Keeps the orb you liked, with three stops: Library, Scan, Settings. Search moves to the top of the library.</p></div>
+      </div>
+      <div class="nav">
+        <div class="wf" aria-hidden="true" style="background:#111">
+          <i style="left:26px;top:40px;right:26px;height:110px;background:#E9E9E6;border-radius:3px;transform:rotate(-3deg)"></i>
+          <i style="left:46px;bottom:62px;width:28px;height:28px;border-radius:14px;background:transparent;border:3px solid #E9E9E6"></i>
+          <i style="left:0;right:0;bottom:0;height:40px;border-radius:14px 14px 0 0;background:var(--chip)"></i><i style="left:48px;bottom:30px;width:24px;height:3px;background:var(--muted)"></i>
+        </div>
+        <div class="t"><h3>Camera first</h3><p>Opens straight into the camera; the library is a sheet you pull up. Fastest to the first scan, slower to find old documents.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="det-h">
+    <div class="sec-h">
+      <div class="eyebrow">Details</div>
+      <h2 id="det-h">Small things that read as expensive</h2>
+    </div>
+    <div class="details">
+      <div><h3>One review screen</h3><p>Crop, filter and rotate on one surface with a page strip, instead of separate Crop and Enhance steps. Fewer stops between capture and share.</p></div>
+      <div><h3>Real pages, never icons</h3><p>Every document shows its first page. Multi-page documents show as a stack with the count on the edge.</p></div>
+      <div><h3>Haptic choreography</h3><p>Tick when edges are found, click on lock, a soft thud on capture, a tap when the page lands in the tray.</p></div>
+      <div><h3>Light that follows the phone</h3><p>A faint sheen moves across page thumbnails as you tilt. Off in battery saver and with reduce motion.</p></div>
+      <div><h3>A status pill, not spinners</h3><p>OCR and export progress live in a small pill at the top that expands on tap. Nothing blocks you.</p></div>
+      <div><h3>Numbers that line up</h3><p>Tabular figures for page counts, sizes and times, so lists scan cleanly.</p></div>
+      <div><h3>Continuous corners</h3><p>Squircle corners on every surface and one radius scale, so nothing looks pasted together.</p></div>
+      <div><h3>A quiet first run</h3><p>One blank sheet and one line: Scan your first page. No carousel of feature slides.</p></div>
+    </div>
+  </section>
+
+  <p class="foot">Mockups are HTML approximations. On Android, glass maps to RenderEffect blur on Android 12+ with a tinted fallback below, textures are pre-baked bitmaps, and motion uses Compose springs. A separate stack study is checking the cost of each effect on mid-range and 3 GB phones.</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="sblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+    <linearGradient id="raw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4F2EC"/><stop offset=".7" stop-color="#E4E0D7"/><stop offset="1" stop-color="#CFCAC0"/></linearGradient>
+  </defs>
+</svg>
+
+<script>
+(function(){
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+try{
+  const c=document.createElement('canvas');c.width=c.height=160;const x=c.getContext('2d');const d=x.createImageData(160,160);
+  for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255|0;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}
+  x.putImageData(d,0,0);document.documentElement.style.setProperty('--noise','url('+c.toDataURL()+')');
+}catch(e){}
+
+document.querySelectorAll('.meter').forEach(m=>{const v=+m.dataset.v;m.innerHTML=[1,2,3,4].map(k=>'<s class="'+(k<=v?'on':'')+'"></s>').join('');m.setAttribute('aria-label',v+' of 4')});
+
+const P={search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',home:'<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',folder:'<path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',user:'<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',scan:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/>',bolt:'<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12z"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',chev:'<path d="m9.5 6 6 6-6 6"/>',down:'<path d="m6 9.5 6 6 6-6"/>',img:'<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-5-5-8.5 8"/>'};
+const ic=(n,s=24,w=1.8,st='')=>'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="'+st+'">'+P[n]+'</svg>';
+const status=col=>'<div class="sb" style="color:'+col+'"><span>9:41</span><span style="display:flex;align-items:center"><span class="sg"><i style="height:5px"></i><i style="height:7px"></i><i style="height:9px"></i><i style="height:11px"></i></span><span class="bt"></span></span></div>';
+
+function card(x,y){return '<span class="card" style="left:'+x+'%;top:'+y+'%;width:72%;height:27%"><i style="left:0;top:0;width:100%;height:18%;background:#cfe5e0;border-radius:0"></i><i style="left:6%;top:4%;width:36%;height:10%;background:#2d7a71"></i><u style="left:6%;top:28%;width:24%;height:58%;border-radius:8%"></u><i style="left:36%;top:30%;width:44%;height:9%;background:#3c4644"></i><i style="left:36%;top:46%;width:34%;height:7%"></i><i style="left:36%;top:60%;width:50%;height:7%"></i><i style="left:36%;top:74%;width:28%;height:7%"></i></span>'}
+function paper(kind){
+  const L=(x,y,w,h,c)=>'<i style="left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+(h||1.5)+'%'+(c?';background:'+c:'')+'"></i>';
+  let s='';
+  if(kind==='bill'){
+    s+=L(9,7,9,7,'#21a191')+L(22,7.5,36,2.6,'#56615f')+L(22,12,24)+L(64,8,27);
+    s+='<b style="left:9%;top:21%;width:82%;height:15%"></b>'+L(14,24.5,22)+L(14,29,36,4.2,'#26302e')+L(66,30.5,20);
+    for(let k=0;k<6;k++)s+=L(9,44+k*6.2,44)+L(75,44+k*6.2,16);
+    s+=L(9,83,82,.5,'#c3c9c7')+L(58,87,33,2.6,'#56615f');
+  }else if(kind==='letter'){
+    s+='<u style="left:9%;top:7%;width:9%;height:7%"></u>'+L(22,8,30,2.4,'#56615f')+L(22,12.2,20);
+    [82,78,84,70,80,76,83,52,0,81,79,74,84,66,0,78,83,58].forEach((w,k)=>{if(w)s+=L(9,24+k*3.7,w)});
+    s+=L(9,92,26,2.4,'#7d8785');
+  }else if(kind==='receipt'){
+    s+=L(26,5,48,3,'#3f4947')+L(34,10,32);
+    for(let k=0;k<7;k++)s+=L(12,19+k*5,44)+L(68,19+k*5,20);
+    s+='<em style="top:56%"></em>'+L(12,60,34,3,'#2b3533')+L(62,60,26,3,'#2b3533')+'<em style="top:67%"></em>';
+    s+=L(22,73,56)+L(30,77,40);
+    for(let k=0;k<12;k++)s+=L(22+k*4.8,85,k%3?1.6:3,7,'#3a4442');
+  }else if(kind==='id'){
+    s+=card(14,9)+card(14,42)+L(14,78,40)+L(14,82,28);
+  }
+  return '<div class="pp'+(kind==='receipt'?' r':'')+'">'+s+'</div>';
+}
+function stack(kind,pages,shadow,rot){
+  const sh=shadow||'0 10px 22px rgba(0,0,0,.35)';
+  let h='';
+  if(pages>2)h+='<div class="sh" style="transform:translate(8px,-8px) rotate(3deg);box-shadow:'+sh+';opacity:.8"></div>';
+  if(pages>1)h+='<div class="sh" style="transform:translate(4px,-4px) rotate(1.5deg);box-shadow:'+sh+'"></div>';
+  if(kind==='receipt')return '<div class="abs" style="inset:0;transform:rotate('+(rot||0)+'deg)"><div class="pp r" style="box-shadow:'+sh+';position:absolute;inset:0 18%;overflow:visible"></div>'+paper(kind)+'</div>';
+  return '<div class="abs" style="inset:0;transform:rotate('+(rot||0)+'deg)">'+h+'<div class="abs" style="inset:0;box-shadow:'+sh+';border-radius:3px">'+paper(kind)+'</div></div>';
+}
+const DOCS=[
+  {t:'Electricity bill',k:'bill',p:3,s:'1.9 MB',ty:'Bill',w:'Today',tm:'09:12',n:'0214'},
+  {t:'Corner Café',k:'receipt',p:1,s:'180 KB',ty:'Receipt',w:'Today',tm:'08:47',n:'0213'},
+  {t:'Apartment lease',k:'letter',p:12,s:'6.4 MB',ty:'Contract',w:'Yesterday',tm:'Mon',n:'0212'},
+  {t:'Driving licence',k:'id',p:1,s:'420 KB',ty:'ID',w:'Mon',tm:'Mon',n:'0211'},
+  {t:'Lab results',k:'letter',p:2,s:'1.1 MB',ty:'Medical',w:'2 Oct',tm:'2 Oct',n:'0210'},
+  {t:'Laptop warranty',k:'bill',p:1,s:'640 KB',ty:'Warranty',w:'29 Sep',tm:'29 Sep',n:'0209'}
+];
+
+const SPEC=[[.08,.2,.075,10,'#2aa597'],[.25,.6,.07,5,'#6b706c'],[.25,.46,.11,3],[.64,.92,.075,3],[.1,.42,.24,3],[.1,.5,.3,9,'#3b403d'],[.66,.88,.31,3]];
+for(let k=0;k<6;k++){SPEC.push([.08,.54,.43+k*.065,3]);SPEC.push([.74,.92,.43+k*.065,3])}
+SPEC.push([.08,.92,.85,1.5,'#c4bfb5'],[.6,.92,.9,5,'#6b706c']);
+function bil(c,u,v){return[(1-v)*((1-u)*c[0][0]+u*c[1][0])+v*((1-u)*c[3][0]+u*c[2][0]),(1-v)*((1-u)*c[0][1]+u*c[1][1])+v*((1-u)*c[3][1]+u*c[2][1])]}
+const pts=c=>c.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+function scene(c,bg,extra){
+  const sh=c.map(p=>[p[0]+8,p[1]+14]);
+  let ln='';SPEC.forEach(([u0,u1,v,w,col])=>{const a=bil(c,u0,v),b=bil(c,u1,v);ln+='<line x1="'+a[0].toFixed(1)+'" y1="'+a[1].toFixed(1)+'" x2="'+b[0].toFixed(1)+'" y2="'+b[1].toFixed(1)+'" stroke="'+(col||'#bdb8ae')+'" stroke-width="'+(w||3)+'" stroke-linecap="round"/>'});
+  const box=[bil(c,.08,.2),bil(c,.92,.2),bil(c,.92,.35),bil(c,.08,.35)];
+  return '<div class="abs" style="inset:0;background:'+bg+'"></div><svg class="scene" viewBox="0 0 390 844" aria-hidden="true"><polygon points="'+pts(sh)+'" fill="rgba(0,0,0,.5)" filter="url(#sblur)"/><polygon points="'+pts(c)+'" fill="url(#raw)"/><polygon points="'+pts(box)+'" fill="rgba(42,165,151,.08)"/>'+ln+(extra||'')+'</svg>';
+}
+const TABLE='radial-gradient(120% 75% at 50% 38%,#3b3732 0%,#1d1b19 58%,#0b0a09 100%)';
+const unit=(a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);return[dx/l,dy/l]};
+
+/* A: Quiet glass */
+const gA='background:linear-gradient(140deg,rgba(255,255,255,.12),rgba(255,255,255,.05) 60%,rgba(255,255,255,.035));-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);border:1px solid rgba(255,255,255,.11);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 14px 34px rgba(0,0,0,.38);';
+function A_lib(){
+  const cards=DOCS.slice(0,4).map(d=>'<div style="display:flex;flex-direction:column;gap:10px"><div style="position:relative;height:204px">'+stack(d.k,d.p,'0 14px 26px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.3)')+'</div><div><div style="font:600 15px/1.25 \'Plus Jakarta Sans\';color:#F1F5F4">'+d.t+'</div><div style="font:500 12.5px/1.5 \'Plus Jakarta Sans\';color:rgba(241,245,244,.56);font-variant-numeric:tabular-nums">'+d.p+' pp · '+d.w+'</div></div></div>').join('');
+  const tab=(n,l,on)=>'<div style="display:flex;flex-direction:column;align-items:center;gap:4px;width:56px;color:'+(on?'#F1F5F4':'rgba(241,245,244,.5)')+'">'+ic(n,23,1.8)+'<span style="font:600 10.5px \'Plus Jakarta Sans\'">'+l+'</span><i style="width:4px;height:4px;border-radius:2px;background:'+(on?'#2DD4BF':'transparent')+'"></i></div>';
+  return '<div class="scr" style="background:#14171A;font-family:\'Plus Jakarta Sans\'"><div class="grain" style="opacity:.05;mix-blend-mode:overlay"></div><div class="abs" style="inset:0;background:radial-gradient(90% 55% at 12% 0%,rgba(255,255,255,.06),transparent 60%),radial-gradient(100% 70% at 100% 100%,rgba(0,0,0,.4),transparent 60%)"></div>'+status('#F1F5F4')+
+  '<div class="abs" style="left:22px;right:22px;top:62px"><div style="display:flex;justify-content:space-between;align-items:center"><div style="font:600 34px/1.1 Sora;letter-spacing:-.025em;color:#F1F5F4">Library</div><div style="'+gA+'width:42px;height:42px;border-radius:21px;display:grid;place-items:center;font:600 15px \'Plus Jakarta Sans\';color:#F1F5F4">S</div></div>'+
+  '<div style="margin-top:6px;font:500 14px \'Plus Jakarta Sans\';color:rgba(241,245,244,.55);font-variant-numeric:tabular-nums">214 documents · 1.2 GB on this phone</div>'+
+  '<div style="'+gA+'margin-top:22px;border-radius:22px;padding:14px 16px;display:flex;gap:14px;align-items:center"><div style="position:relative;width:40px;height:52px;flex:none">'+stack('letter',3,'0 4px 10px rgba(0,0,0,.4)')+'</div><div style="flex:1"><div style="font:600 15px \'Plus Jakarta Sans\';color:#F1F5F4">Unfinished scan</div><div style="font:500 13px \'Plus Jakarta Sans\';color:rgba(241,245,244,.56)">4 pages from 08:55 · keep going</div></div><div style="color:rgba(241,245,244,.6)">'+ic('chev',20,2)+'</div></div>'+
+  '<div style="margin:26px 0 14px;font:600 13px \'Plus Jakarta Sans\';color:rgba(241,245,244,.5)">Recent</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:22px 16px">'+cards+'</div></div>'+
+  '<div class="abs" style="left:0;right:0;bottom:0;height:200px;background:linear-gradient(transparent,rgba(12,14,16,.94) 70%)"></div>'+
+  '<div class="abs" style="'+gA+'left:16px;right:16px;bottom:24px;height:74px;border-radius:37px;-webkit-mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px);mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px);display:flex;align-items:center;justify-content:space-between;padding:0 14px">'+tab('home','Library',1)+tab('folder','Folders')+'<div style="width:96px"></div>'+tab('search','Search')+tab('user','You')+'</div>'+
+  '<div class="abs" style="left:157px;bottom:23px;width:76px;height:76px;border-radius:38px;background:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.78),rgba(45,212,191,.46) 42%,rgba(15,158,146,.36));border:1px solid rgba(204,251,241,.6);box-shadow:inset 0 2px 1px rgba(255,255,255,.5),inset 0 -6px 14px rgba(4,60,55,.3),0 10px 26px rgba(45,212,191,.25);display:grid;place-items:center;color:#fff">'+ic('scan',30,1.9)+'</div></div>';
+}
+function A_cam(){
+  const c=[[70,196],[322,180],[340,544],[56,560]];
+  const ov='<polygon points="'+pts(c)+'" fill="rgba(45,212,191,.07)" stroke="#2DD4BF" stroke-width="2.5" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(45,212,191,.65))"/>'+c.map(p=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="6" fill="#fff" stroke="#2DD4BF" stroke-width="2.5"/>').join('');
+  const modes=['ID card','Document','Book','Board','Receipt'].map((m,k)=>'<span style="display:flex;flex-direction:column;align-items:center;gap:6px;color:'+(k===1?'#F1F5F4':'rgba(241,245,244,.5)')+'">'+m+'<i style="width:4px;height:4px;border-radius:2px;background:'+(k===1?'#2DD4BF':'transparent')+'"></i></span>').join('');
+  return '<div class="scr" style="font-family:\'Plus Jakarta Sans\'">'+scene(c,TABLE,ov)+status('#F1F5F4')+
+  '<div class="abs" style="left:18px;right:18px;top:52px;display:flex;justify-content:space-between;align-items:center;color:#F1F5F4"><div style="'+gA+'width:44px;height:44px;border-radius:22px;display:grid;place-items:center">'+ic('x',22,2)+'</div><div style="'+gA+'height:40px;border-radius:20px;padding:0 16px;display:flex;align-items:center;gap:8px;font:600 14px \'Plus Jakarta Sans\'"><i style="width:7px;height:7px;border-radius:4px;background:#2DD4BF"></i>Auto-capture</div><div style="'+gA+'width:44px;height:44px;border-radius:22px;display:grid;place-items:center">'+ic('bolt',20,1.9)+'</div></div>'+
+  '<div class="abs" style="left:0;right:0;top:118px;display:flex;justify-content:center"><div style="'+gA+'height:34px;border-radius:17px;padding:0 14px;display:flex;align-items:center;font:600 13px \'Plus Jakarta Sans\';color:#F1F5F4">Hold still</div></div>'+
+  '<div class="abs" style="'+gA+'left:0;right:0;bottom:0;height:226px;border-radius:30px 30px 0 0;border-bottom:0"></div>'+
+  '<div class="abs" style="left:0;right:0;bottom:168px;display:flex;justify-content:center;gap:22px;font:600 13.5px \'Plus Jakarta Sans\'">'+modes+'</div>'+
+  '<div class="abs" style="left:26px;right:26px;bottom:52px;display:flex;justify-content:space-between;align-items:center"><div style="position:relative;width:48px;height:62px">'+stack('bill',2,'0 4px 10px rgba(0,0,0,.4)')+'<span style="position:absolute;right:-10px;top:-10px;min-width:24px;height:24px;border-radius:12px;background:#2DD4BF;color:#04201D;font:700 12px \'Plus Jakarta Sans\';display:grid;place-items:center">2</span></div>'+
+  '<svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="40" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="4"/><circle cx="44" cy="44" r="40" fill="none" stroke="#2DD4BF" stroke-width="4" stroke-linecap="round" stroke-dasharray="160 252" transform="rotate(-90 44 44)"/><circle cx="44" cy="44" r="32" fill="#F4F7F6"/></svg>'+
+  '<div style="'+gA+'height:46px;border-radius:23px;padding:0 16px 0 20px;display:flex;align-items:center;gap:4px;font:700 15px \'Plus Jakarta Sans\';color:#F1F5F4">Done'+ic('chev',18,2.2)+'</div></div></div>';
+}
+
+/* B: Darkroom */
+const mono="font-family:'Geist Mono',ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;";
+function B_lib(){
+  const row=(d,ocr)=>'<div style="display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.09)"><div style="position:relative;width:44px;height:58px;flex:none">'+stack(d.k,1,'0 0 0 1px rgba(255,255,255,.08)')+'</div><div style="flex:1;min-width:0"><div style="font:500 16px/1.3 Geist;color:#EDEDEC">'+d.t+'</div><div style="'+mono+'font-size:11px;color:#7F8584;margin-top:4px">'+d.ty+' · '+d.p+' pp · '+d.s+'</div>'+(ocr?'<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><div style="width:90px;height:2px;background:rgba(255,255,255,.12)"><div style="width:64%;height:2px;background:#2DD4BF"></div></div><span style="'+mono+'font-size:10.5px;color:#2DD4BF">Reading text 64%</span></div>':'')+'</div><div style="'+mono+'font-size:11px;color:#7F8584;font-variant-numeric:tabular-nums">'+d.tm+'</div></div>';
+  const hd=(l,n)=>'<div style="display:flex;justify-content:space-between;'+mono+'font-size:11px;color:#7F8584;margin:22px 0 4px"><span>'+l+'</span><span>'+n+'</span></div>';
+  return '<div class="scr" style="background:#080909;font-family:Geist">'+status('#EDEDEC')+
+  '<div class="abs" style="left:22px;right:22px;top:58px"><div style="display:flex;justify-content:space-between;'+mono+'font-size:11px;color:#7F8584"><span>OpenScanner</span><span style="font-variant-numeric:tabular-nums">214 docs / 1.2 GB</span></div>'+
+  '<div style="font:500 46px/1 Geist;letter-spacing:-.04em;color:#EDEDEC;margin-top:18px">Library</div>'+
+  '<div style="display:flex;gap:18px;margin-top:18px;'+mono+'font-size:11.5px;color:#7F8584"><span style="color:#EDEDEC;border-bottom:1.5px solid #2DD4BF;padding-bottom:4px">All</span><span>Bills</span><span>Receipts</span><span>IDs</span><span>Medical</span></div>'+
+  hd('Today','02')+row(DOCS[0],1)+row(DOCS[1])+hd('This week','04')+row(DOCS[2])+row(DOCS[3])+row(DOCS[4])+row(DOCS[5])+'</div>'+
+  '<div class="abs" style="left:0;right:0;bottom:0;height:170px;background:linear-gradient(transparent,#080909 45%)"></div>'+
+  '<div class="abs" style="left:18px;right:18px;bottom:28px;display:flex;gap:12px;align-items:center"><div style="flex:1;height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.14);background:#111313;display:flex;align-items:center;gap:10px;padding:0 16px;color:#7F8584;font:400 15px Geist">'+ic('search',20,1.8)+'Search text in 214 docs</div>'+
+  '<div style="width:68px;height:68px;border-radius:34px;border:2px solid #EDEDEC;display:grid;place-items:center"><div style="width:54px;height:54px;border-radius:27px;background:#2DD4BF;display:grid;place-items:center;color:#06211E">'+ic('scan',26,2)+'</div></div></div></div>';
+}
+function B_cam(){
+  const c=[[80,176],[314,166],[330,522],[66,534]];
+  let br='';c.forEach((p,i)=>{const n=unit(p,c[(i+1)%4]),q=unit(p,c[(i+3)%4]),L=26;br+='<path d="M'+(p[0]+q[0]*L).toFixed(1)+' '+(p[1]+q[1]*L).toFixed(1)+' L'+p[0]+' '+p[1]+' L'+(p[0]+n[0]*L).toFixed(1)+' '+(p[1]+n[1]*L).toFixed(1)+'" fill="none" stroke="#2DD4BF" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter"/>'});
+  const ov='<polygon points="'+pts(c)+'" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1"/>'+br+'<path d="M195 340v14M188 347h14" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>';
+  let ticks='';for(let k=0;k<=60;k++){const x=15+k*6;ticks+='<line x1="'+x+'" y1="'+(k%10===0?0:6)+'" x2="'+x+'" y2="14" stroke="'+(k===30?'#2DD4BF':'rgba(255,255,255,.3)')+'" stroke-width="'+(k===30?2:1)+'"/>'}
+  const labels=['QR','ID','Doc','Book','Board'].map((m,k)=>'<span style="width:60px;text-align:center;color:'+(k===2?'#2DD4BF':'#8D9291')+'">'+m+'</span>').join('');
+  return '<div class="scr" style="background:#000;font-family:Geist"><div class="abs" style="left:0;right:0;top:0;height:640px;overflow:hidden"><div class="abs" style="left:0;top:0;width:390px;height:844px">'+scene(c,TABLE,ov)+'</div></div>'+status('#EDEDEC')+
+  '<div class="abs" style="left:20px;right:20px;top:52px;display:flex;justify-content:space-between;align-items:center;'+mono+'font-size:11.5px;color:#EDEDEC"><span style="display:flex;align-items:center;gap:6px">'+ic('x',18,1.8)+'</span><span style="display:flex;align-items:center;gap:10px"><svg width="70" height="10" aria-hidden="true"><line x1="0" y1="5" x2="70" y2="5" stroke="rgba(255,255,255,.4)"/><line x1="35" y1="0" x2="35" y2="10" stroke="#2DD4BF" stroke-width="2"/></svg>0.4°</span><span style="display:flex;align-items:center;gap:4px">'+ic('bolt',15,1.6)+'Off</span></div>'+
+  '<div class="abs" style="left:0;right:0;top:106px;display:flex;justify-content:center"><span style="'+mono+'font-size:11px;color:#2DD4BF;background:rgba(0,0,0,.6);padding:5px 10px;border:1px solid rgba(45,212,191,.4)">Locked · capturing in 0.6 s</span></div>'+
+  '<div class="abs" style="left:0;right:0;top:640px;bottom:0;background:#000;border-top:1px solid rgba(255,255,255,.08)"></div>'+
+  '<div class="abs" style="left:0;right:0;top:656px;display:flex;justify-content:center;'+mono+'font-size:11px">'+labels+'</div>'+
+  '<svg class="abs" style="left:0;top:678px" width="390" height="14" aria-hidden="true">'+ticks+'</svg>'+
+  '<div class="abs" style="left:26px;right:26px;bottom:34px;display:flex;justify-content:space-between;align-items:center"><div style="display:flex;flex-direction:column;gap:2px"><span style="font:500 34px/1 \'Geist Mono\';color:#EDEDEC;font-variant-numeric:tabular-nums">03</span><span style="'+mono+'font-size:10.5px;color:#7F8584">Pages</span></div>'+
+  '<svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="39" fill="none" stroke="#EDEDEC" stroke-width="2"/><circle cx="42" cy="42" r="39" fill="none" stroke="#2DD4BF" stroke-width="2.5" stroke-dasharray="180 245" transform="rotate(-90 42 42)"/><circle cx="42" cy="42" r="32" fill="#EDEDEC"/></svg>'+
+  '<span style="'+mono+'font-size:12px;color:#EDEDEC;border:1px solid rgba(255,255,255,.25);padding:10px 12px;display:flex;align-items:center;gap:6px">Done'+ic('chev',14,2)+'</span></div></div>';
+}
+
+/* C: Archive */
+const plex="font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;";
+function C_lib(){
+  const folder=(n,cnt,col,peek)=>'<div style="position:relative;width:118px;height:96px;flex:none"><div class="abs" style="left:0;top:0;width:52px;height:18px;border-radius:7px 7px 0 0;background:'+col+';filter:brightness(.93)"></div><div class="abs" style="left:0;right:0;top:12px;bottom:0;border-radius:4px 10px 10px 10px;background:'+col+';filter:brightness(.93)"></div>'+(peek?'<div class="abs" style="left:12px;right:16px;top:4px;height:40px;background:#fff;border-radius:2px;transform:rotate(-2deg);box-shadow:0 1px 2px rgba(0,0,0,.1)"></div>':'')+'<div class="abs" style="left:0;right:0;top:26px;bottom:0;border-radius:10px;background:'+col+';box-shadow:0 6px 14px -6px rgba(40,50,45,.35);padding:12px;display:flex;flex-direction:column;justify-content:flex-end"><span style="font:600 15px \'Instrument Sans\';color:#1A2321">'+n+'</span><span style="'+plex+'font-size:10.5px;color:#4E5A56">'+cnt+' docs</span></div></div>';
+  const st=(d,r)=>'<div style="display:flex;flex-direction:column;gap:12px"><div style="position:relative;height:200px;margin:0 6px">'+stack(d.k,d.p,'0 1px 1px rgba(40,40,30,.12), 0 12px 22px -8px rgba(40,45,40,.35)',r)+'</div><div style="background:#FBFBF8;border:1px solid #D9DCD5;border-radius:3px;padding:8px 10px;transform:rotate('+(r/2)+'deg)"><div style="'+plex+'font-size:10px;color:#5E6864">Nº '+d.n+' · '+d.ty+' · '+d.p+' pp</div><div style="font:600 15px/1.3 \'Instrument Sans\';color:#18201E;margin-top:2px">'+d.t+'</div></div></div>';
+  return '<div class="scr" style="background:#E8EAE5;font-family:\'Instrument Sans\'"><div class="grain" style="opacity:.1;mix-blend-mode:multiply"></div><div class="abs" style="inset:0;background:radial-gradient(90% 60% at 20% 0%,rgba(255,255,255,.55),transparent 60%)"></div>'+status('#18201E')+
+  '<div class="abs" style="left:22px;right:0;top:60px"><div style="display:flex;justify-content:space-between;align-items:center;padding-right:22px"><span style="'+plex+'font-size:11px;color:#5E6864">Archive</span><span style="width:38px;height:38px;border-radius:19px;border:1.5px solid #18201E;display:grid;place-items:center;font:600 14px \'Instrument Sans\';color:#18201E">S</span></div>'+
+  '<div style="font:600 36px/1.05 \'Instrument Sans\';letter-spacing:-.03em;color:#18201E;margin-top:8px">Your archive</div><div style="'+plex+'font-size:11px;color:#5E6864;margin-top:8px">214 documents · last scan 09:12</div>'+
+  '<div style="display:flex;gap:12px;margin-top:22px;overflow:hidden">'+folder('Bills',38,'#CFDCCB',1)+folder('Medical',12,'#CAD3DC',1)+folder('Home',24,'#E5DBC7')+folder('Work',51,'#E3D0CA')+'</div>'+
+  '<div style="display:flex;justify-content:space-between;padding-right:22px;margin:28px 0 14px;'+plex+'font-size:11px;color:#5E6864"><span>Recent</span><span style="color:#0E6A62">See all</span></div>'+
+  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;padding-right:22px">'+st(DOCS[0],-1.2)+st(DOCS[2],1)+'</div></div>'+
+  '<div class="abs" style="left:0;right:0;bottom:0;height:140px;background:linear-gradient(transparent,#E8EAE5 55%)"></div>'+
+  '<div class="abs" style="left:20px;right:20px;bottom:28px;display:flex;gap:12px"><div style="flex:1;height:64px;border-radius:32px;background:#15302C;color:#F2F4F0;display:flex;align-items:center;justify-content:center;gap:10px;font:600 18px \'Instrument Sans\';box-shadow:0 12px 24px -10px rgba(21,48,44,.6)">'+ic('scan',24,2)+'Scan</div><div style="width:64px;height:64px;border-radius:32px;border:1.5px solid #18201E;display:grid;place-items:center;color:#18201E">'+ic('search',22,1.9)+'</div></div></div>';
+}
+function C_cam(){
+  const c=[[76,160],[316,150],[332,494],[62,508]];
+  let mounts='';c.forEach((p,i)=>{const n=unit(p,c[(i+1)%4]),q=unit(p,c[(i+3)%4]),L=34,o=[p[0]-(n[0]+q[0])*5,p[1]-(n[1]+q[1])*5];mounts+='<polygon points="'+o[0].toFixed(1)+','+o[1].toFixed(1)+' '+(p[0]+n[0]*L).toFixed(1)+','+(p[1]+n[1]*L).toFixed(1)+' '+(p[0]+q[0]*L).toFixed(1)+','+(p[1]+q[1]*L).toFixed(1)+'" fill="#0F766E" stroke="#5EEAD4" stroke-opacity=".5" stroke-width="1" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))"/>'});
+  const ov='<polygon points="'+pts(c)+'" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="4 5"/>'+mounts;
+  const tabs=['ID','Document','Book','Board','Receipt'].map((m,k)=>'<span style="padding:8px 12px 10px;border-radius:9px 9px 0 0;'+(k===1?'background:#F7F8F4;color:#18201E;box-shadow:0 -2px 6px rgba(0,0,0,.06)':'background:#DADDD6;color:#5E6864')+';font:600 13px \'Instrument Sans\'">'+m+'</span>').join('');
+  return '<div class="scr" style="background:#000;font-family:\'Instrument Sans\'"><div class="abs" style="left:0;right:0;top:0;height:640px;overflow:hidden"><div class="abs" style="left:0;top:0;width:390px;height:844px">'+scene(c,TABLE,ov)+'</div></div>'+status('#F2F4F0')+
+  '<div class="abs" style="left:20px;right:20px;top:54px;display:flex;justify-content:space-between;color:#F2F4F0">'+ic('x',24,2)+ic('bolt',22,1.9)+'</div>'+
+  '<div class="abs" style="left:0;right:0;top:116px;display:flex;justify-content:center"><span style="background:#F7F8F4;color:#18201E;'+plex+'font-size:11px;padding:6px 12px;transform:rotate(-1.5deg);box-shadow:0 3px 8px rgba(0,0,0,.35)">Hold still</span></div>'+
+  '<div class="abs" style="left:0;right:0;top:572px;display:flex;justify-content:center;gap:4px">'+tabs+'</div>'+
+  '<div class="abs" style="left:0;right:0;top:608px;bottom:0;background:#F7F8F4;border-radius:14px 14px 0 0"><div class="grain" style="opacity:.06;mix-blend-mode:multiply"></div></div>'+
+  '<div class="abs" style="left:28px;right:28px;bottom:58px;display:flex;justify-content:space-between;align-items:center"><div style="position:relative;width:52px;height:66px">'+stack('bill',3,'0 6px 12px -4px rgba(40,45,40,.4)',-3)+'<span style="position:absolute;right:-12px;bottom:-10px;'+plex+'font-size:11px;background:#15302C;color:#F2F4F0;padding:2px 6px">3</span></div>'+
+  '<svg width="92" height="92" viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="42" fill="none" stroke="#D5D9D2" stroke-width="4"/><circle cx="46" cy="46" r="42" fill="none" stroke="#0E6A62" stroke-width="4" stroke-linecap="round" stroke-dasharray="170 264" transform="rotate(-90 46 46)"/><circle cx="46" cy="46" r="34" fill="#15302C"/><circle cx="46" cy="46" r="27" fill="none" stroke="rgba(242,244,240,.5)" stroke-width="1.5"/></svg>'+
+  '<span style="height:48px;border-radius:24px;border:1.5px solid #18201E;padding:0 18px;display:flex;align-items:center;gap:4px;font:600 15px \'Instrument Sans\';color:#18201E">Done'+ic('chev',16,2.2)+'</span></div></div>';
+}
+
+/* D: Liquid lens */
+const lq='background:linear-gradient(135deg,rgba(255,255,255,.38),rgba(255,255,255,.08) 45%,rgba(255,255,255,.18));-webkit-backdrop-filter:blur(5px) saturate(185%) brightness(1.08);backdrop-filter:blur(5px) saturate(185%) brightness(1.08);box-shadow:inset 1.5px 1.5px 0 rgba(255,255,255,.95),inset -1px -1px 0 rgba(255,255,255,.45),inset 0 0 18px rgba(255,255,255,.35),0 10px 26px rgba(10,30,40,.18);';
+function D_lib(){
+  const tile=(n,cnt,g,big)=>'<div style="position:relative;border-radius:28px;background:'+g+';padding:18px;height:'+(big?150:132)+'px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between"><span style="font:700 16px Manrope;color:#0B1A19">'+n+'</span><span style="font:800 '+(big?44:34)+'px/1 Manrope;letter-spacing:-.03em;color:#0B1A19;font-variant-numeric:tabular-nums">'+cnt+'</span>'+(big?'<div class="abs" style="right:22px;top:20px;width:84px;height:110px">'+stack('bill',3,'0 10px 20px rgba(0,40,50,.25)',8)+'</div>':'')+'</div>';
+  const rec=DOCS.slice(1,4).map(d=>'<div style="flex:none;width:118px"><div style="position:relative;height:150px;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 10px 24px rgba(10,40,50,.14)">'+(d.k==='receipt'?'<div class="abs" style="inset:10px 0">'+paper(d.k)+'</div>':paper(d.k))+'</div><div style="font:700 13.5px/1.3 Manrope;color:#0B1A19;margin-top:8px">'+d.t+'</div></div>').join('');
+  const it=(n,on)=>'<div style="width:58px;height:48px;border-radius:24px;display:grid;place-items:center;color:'+(on?'#0B5F57':'#22302F')+';'+(on?'background:rgba(255,255,255,.55);box-shadow:inset 0 1px 0 #fff,0 2px 8px rgba(0,0,0,.08)':'')+'">'+ic(n,23,2)+'</div>';
+  return '<div class="scr" style="background:#EEF3F3;font-family:Manrope"><div class="abs" style="inset:0;background:radial-gradient(40% 30% at 15% 20%,rgba(94,234,212,.55),transparent 70%),radial-gradient(45% 30% at 90% 40%,rgba(125,211,252,.55),transparent 70%),radial-gradient(50% 35% at 30% 90%,rgba(217,249,157,.6),transparent 70%),radial-gradient(40% 30% at 85% 85%,rgba(254,215,170,.6),transparent 70%)"></div>'+status('#0B1A19')+
+  '<div class="abs" style="left:20px;right:20px;top:60px"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:800 36px/1 Manrope;letter-spacing:-.035em;color:#0B1A19">Library</span><span style="'+lq+'width:44px;height:44px;border-radius:22px;display:grid;place-items:center;font:800 15px Manrope;color:#0B1A19">S</span></div>'+
+  '<div style="display:flex;flex-direction:column;gap:12px;margin-top:22px">'+tile('Bills','38','linear-gradient(135deg,#7EE8D6,#8FD3F5)',1)+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">'+tile('Receipts','61','linear-gradient(135deg,#FFD9A8,#FFC2A0)')+tile('IDs','7','linear-gradient(135deg,#DDF7A5,#9FE7D0)')+'</div></div>'+
+  '<div style="font:700 15px Manrope;color:#0B1A19;margin:24px 0 12px">Recent</div><div style="display:flex;gap:14px">'+rec+'</div></div>'+
+  '<div class="abs" style="'+lq+'left:16px;bottom:26px;width:264px;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:space-around;padding:0 6px">'+it('home',1)+it('folder')+it('search')+it('user')+'</div>'+
+  '<div class="abs" style="'+lq+'right:16px;bottom:26px;width:64px;height:64px;border-radius:32px;display:grid;place-items:center;color:#0B5F57;background:linear-gradient(135deg,rgba(204,251,241,.75),rgba(45,212,191,.35))">'+ic('scan',28,2.1)+'</div></div>';
+}
+function D_cam(){
+  const c=[[82,206],[318,194],[334,552],[66,566]];
+  const ov='<polygon points="'+pts(c)+'" fill="rgba(255,255,255,.06)" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" style="filter:drop-shadow(0 0 8px rgba(255,255,255,.7))"/>';
+  const wood='radial-gradient(80% 60% at 50% 35%,rgba(255,230,190,.35),transparent 70%),repeating-linear-gradient(93deg,rgba(60,30,10,.08) 0 3px,transparent 3px 17px),linear-gradient(180deg,#B9834F,#8C5A33 70%,#6E4426)';
+  const handles=c.map(p=>'<div class="abs" style="'+lq+'left:'+(p[0]-17)+'px;top:'+(p[1]-17)+'px;width:34px;height:34px;border-radius:17px"></div>').join('');
+  const modes=['ID','Doc','Book','Board','Receipt'].map((m,k)=>'<span style="height:40px;padding:0 14px;border-radius:20px;display:flex;align-items:center;'+(k===1?'background:rgba(255,255,255,.6);color:#0B1A19;box-shadow:inset 0 1px 0 #fff':'color:#fff')+'">'+m+'</span>').join('');
+  return '<div class="scr" style="font-family:Manrope">'+scene(c,wood,ov)+handles+status('#fff')+
+  '<div class="abs" style="left:18px;right:18px;top:52px;display:flex;justify-content:space-between;align-items:center;color:#fff"><div style="'+lq+'width:46px;height:46px;border-radius:23px;display:grid;place-items:center">'+ic('x',22,2.2)+'</div><div style="'+lq+'height:42px;border-radius:21px;padding:0 16px;display:flex;align-items:center;gap:6px;font:700 14px Manrope">Auto'+ic('down',16,2.2)+'</div><div style="'+lq+'width:46px;height:46px;border-radius:23px;display:grid;place-items:center">'+ic('bolt',20,2)+'</div></div>'+
+  '<div class="abs" style="left:0;right:0;bottom:158px;display:flex;justify-content:center"><div style="'+lq+'border-radius:24px;padding:4px;display:flex;font:700 14px Manrope">'+modes+'</div></div>'+
+  '<div class="abs" style="left:26px;right:26px;bottom:44px;display:flex;justify-content:space-between;align-items:center"><div style="'+lq+'width:58px;height:72px;border-radius:16px;padding:7px"><div style="position:relative;width:100%;height:100%;border-radius:8px;overflow:hidden">'+paper('bill')+'</div></div>'+
+  '<div style="'+lq+'width:90px;height:90px;border-radius:45px;display:grid;place-items:center"><div style="width:68px;height:68px;border-radius:34px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.2)"></div></div>'+
+  '<div style="'+lq+'width:58px;height:58px;border-radius:29px;display:grid;place-items:center;color:#063B36;background:linear-gradient(135deg,rgba(204,251,241,.85),rgba(45,212,191,.5))">'+ic('check',26,2.4)+'</div></div></div>';
+}
+
+const mount=(id,html)=>{const el=document.getElementById(id);if(el)el.innerHTML=html};
+mount('A-lib',A_lib());mount('A-cam',A_cam());mount('B-lib',B_lib());mount('B-cam',B_cam());
+mount('C-lib',C_lib());mount('C-cam',C_cam());mount('D-lib',D_lib());mount('D-cam',D_cam());
+
+/* Signature moment demos */
+const lerp=(a,b,t)=>a+(b-a)*t, clamp=t=>Math.max(0,Math.min(1,t)), seg=(t,a,b)=>clamp((t-a)/(b-a));
+const eio=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2, eback=t=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
+const NS='http://www.w3.org/2000/svg';
+
+const m1=document.getElementById('m1');
+const C1=[[54,62],[206,52],[214,262],[44,272]];
+let l1='';SPEC.forEach(([u0,u1,v,w,col])=>{const a=bil(C1,u0,v),b=bil(C1,u1,v);l1+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+(col||'#bdb8ae')+'" stroke-width="'+((w||3)*.6)+'" stroke-linecap="round"/>'});
+m1.innerHTML='<svg viewBox="0 0 260 325" width="100%" height="100%" aria-hidden="true"><polygon points="'+pts(C1.map(p=>[p[0]+5,p[1]+9]))+'" fill="rgba(0,0,0,.5)" filter="url(#sblur)"/><polygon points="'+pts(C1)+'" fill="url(#raw)"/>'+l1+'<polygon id="q1" fill="rgba(45,212,191,.08)" stroke="#2DD4BF" stroke-width="2" stroke-linejoin="round"/><circle cx="130" cy="301" r="15" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="2.5"/><circle id="r1" cx="130" cy="301" r="15" fill="none" stroke="#2DD4BF" stroke-width="2.5" stroke-dasharray="0 95" transform="rotate(-90 130 301)"/><circle cx="130" cy="301" r="10.5" fill="#F4F7F6"/><rect id="f1" width="260" height="325" fill="#fff" opacity="0"/></svg>';
+const q1=m1.querySelector('#q1'),r1=m1.querySelector('#r1'),f1=m1.querySelector('#f1');
+function d1(t){
+  const a=t<.42?22*(1-eio(t/.42)):0;
+  const c=C1.map((p,i)=>[p[0]+Math.sin(t*38+i*1.9)*a+(i%2?-a:a)*.6,p[1]+Math.cos(t*31+i*1.3)*a]);
+  q1.setAttribute('points',pts(c));
+  const pulse=seg(t,.42,.5);q1.setAttribute('stroke-width',(2+Math.sin(pulse*Math.PI)*2.5).toFixed(2));
+  q1.style.filter=t>.42?'drop-shadow(0 0 '+(4+Math.sin(pulse*Math.PI)*8).toFixed(1)+'px rgba(45,212,191,.8))':'none';
+  r1.setAttribute('stroke-dasharray',(94.2*eio(seg(t,.5,.84))).toFixed(1)+' 95');
+  f1.setAttribute('opacity',(t>.84&&t<.95?.75*(1-seg(t,.84,.95)):0).toFixed(2));
+}
+
+const m2=document.getElementById('m2');
+m2.innerHTML='<div class="abs" id="p2" style="left:20%;top:9%;width:60%;height:62%;box-shadow:0 16px 30px rgba(0,0,0,.5);border-radius:3px">'+paper('letter')+'</div><div class="abs" id="s2" style="left:8%;bottom:6%;width:15%;height:15%;transform-origin:50% 100%">'+stack('bill',3,'0 4px 10px rgba(0,0,0,.45)')+'</div><div class="abs" style="left:27%;bottom:7%;font:500 22px \'Geist Mono\',monospace;color:#EDEDEC;font-variant-numeric:tabular-nums" id="c2">03</div><svg class="abs" style="left:50%;bottom:4%;transform:translateX(-50%)" width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="3"/><circle cx="26" cy="26" r="16" fill="#F4F7F6"/></svg><div class="abs" id="fl2" style="inset:0;background:#fff;opacity:0"></div>';
+const p2=m2.querySelector('#p2'),s2=m2.querySelector('#s2'),c2=m2.querySelector('#c2'),fl2=m2.querySelector('#fl2');
+function d2(t){
+  const fly=eio(seg(t,.34,.66));
+  p2.style.left=lerp(20,8,fly)+'%';p2.style.top=lerp(9,79,fly)+'%';p2.style.width=lerp(60,15,fly)+'%';p2.style.height=lerp(62,15,fly)+'%';
+  p2.style.opacity=t>.66?0:(t<.06?seg(t,0,.06):1);
+  fl2.style.opacity=(t>.28&&t<.38?.6*(1-seg(t,.28,.38)):0).toFixed(2);
+  const bump=seg(t,.66,.8);s2.style.transform='scale('+(1+Math.sin(bump*Math.PI)*.14).toFixed(3)+')';
+  c2.textContent=t>.66?'04':'03';
+}
+
+const m3=document.getElementById('m3');
+m3.innerHTML='<div class="abs" style="left:16%;top:9%;width:68%;height:76%;transform:perspective(500px) rotateX(9deg) rotateZ(-3deg);background:linear-gradient(140deg,#E7E2D8,#C9C2B5);box-shadow:0 18px 30px rgba(0,0,0,.5);overflow:hidden;border-radius:2px" id="raw3"><div class="abs" style="inset:0;opacity:.55;filter:blur(.6px)">'+paper('letter').replace('class="pp"','class="pp" style="background:transparent"')+'</div><div class="abs" style="inset:0;background:radial-gradient(70% 60% at 85% 95%,rgba(40,30,20,.45),transparent 70%)"></div></div><div class="abs" id="cl3" style="left:16%;top:9%;width:68%;height:76%;box-shadow:0 14px 26px rgba(0,0,0,.45);border-radius:3px;clip-path:inset(0 0 100% 0)">'+paper('letter')+'</div><div class="abs" id="b3" style="left:10%;right:10%;height:2px;top:9%;background:#9FF5E6;box-shadow:0 0 12px 3px rgba(45,212,191,.8);opacity:0"></div>';
+const cl3=m3.querySelector('#cl3'),b3=m3.querySelector('#b3'),raw3=m3.querySelector('#raw3');
+function d3(t){
+  const p=eio(seg(t,.16,.66));
+  cl3.style.clipPath='inset(0 0 '+(100-p*100).toFixed(1)+'% 0)';
+  b3.style.top=(9+p*76).toFixed(1)+'%';b3.style.opacity=(t>.14&&t<.7?1:0);
+  raw3.style.opacity=t>.66?1-seg(t,.66,.72):1;
+  if(t>.95){cl3.style.opacity=1-seg(t,.95,1)}else cl3.style.opacity=1;
+}
+
+const m4=document.getElementById('m4');
+m4.innerHTML=[2,1,0].map(i=>'<div class="abs sh4" data-i="'+i+'" style="left:30%;top:22%;width:40%;height:46%;box-shadow:0 10px 22px rgba(0,0,0,.5);border-radius:3px;transform-origin:50% 120%">'+paper(i===0?'bill':'letter')+'</div>').join('')+'<div class="abs" id="t4" style="left:50%;top:56%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:27px;border:2px solid rgba(255,255,255,.7);background:rgba(255,255,255,.12);opacity:0"></div><div class="abs" style="left:0;right:0;bottom:8%;text-align:center;font:600 13px \'Plus Jakarta Sans\';color:rgba(241,245,244,.75)">Apartment lease · 12 pp</div>';
+const sh4=[...m4.querySelectorAll('.sh4')],t4=m4.querySelector('#t4');
+function d4(t){
+  const open=t<.7?eback(seg(t,.2,.45)):1-eio(seg(t,.7,.86));
+  sh4.forEach(el=>{const i=+el.dataset.i,k=i-1;el.style.transform='translateX('+(k*-34*open).toFixed(1)+'%) rotate('+(k*-11*open).toFixed(2)+'deg)'});
+  t4.style.opacity=(t>.1&&t<.76?1:0);t4.style.transform='scale('+(t>.1&&t<.2?lerp(.6,1,seg(t,.1,.2)):1)+')';
+}
+
+const D=[[d1,3600,.62],[d2,3000,.2],[d3,3400,.8],[d4,3200,.55]];
+let t0=performance.now();
+if(reduce){D.forEach(([f,,rest])=>f(rest))}
+else{
+  const loop=now=>{D.forEach(([f,per])=>f(((now-t0)%per)/per));requestAnimationFrame(loop)};
+  requestAnimationFrame(loop);
+}
+document.getElementById('replay').addEventListener('click',()=>{t0=performance.now();if(reduce)D.forEach(([f,,rest])=>f(rest))});
+})();
+</script>

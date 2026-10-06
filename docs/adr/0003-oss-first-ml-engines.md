@@ -1,6 +1,7 @@
 # 0003. OSS-first OCR/ML engines behind pluggable interfaces
 
-- Status: Accepted
+- Status: Accepted; partly superseded by [0009](0009-onnx-runtime-ml.md) (runtime and `play`
+  accelerators); amended 2026-10-06
 - Date: 2026-10-05
 - Related: ARD §8 Imaging pipeline, ARD §12 OCR/ML/AI; ADR-0006
 
@@ -43,3 +44,17 @@ default.
 - **ML Kit everywhere:** fastest path, but blocks F-Droid and conflicts with AGPL hygiene.
 - **Cloud OCR (Google Vision, Azure, AWS):** best quality, but violates offline-first and privacy defaults, and costs money per page.
 - **Tesseract only:** mature and broad, but slower and weaker on photos than PP-OCR mobile models.
+
+## Amendment (2026-10-06)
+[ADR-0009](0009-onnx-runtime-ml.md) replaces the runtime parts of this decision:
+- **ONNX Runtime 1.30.0** (from source, reduced operators, CPU execution provider, telemetry off) runs the
+  detector, page orientation and OCR in **both flavors**. LiteRT is not used in v1.0, because its 2.x
+  package bundles a closed-source GPU accelerator.
+- **ML Kit and Gemini Nano are not used in either flavor for v1.0.** `play` ships the same engines as
+  `foss`. Any later `play`-only accelerator still needs the license review described here.
+- Barcodes use the **zxing-cpp 3.1.1** Android wrapper in both flavors ([ADR-0012](0012-camera-capture-pipeline.md)).
+- The generative runtime (LiteRT-LM or an alternative) is decided in spike S9, under the same `foss` rule.
+- Model packs are hosted on GitHub Releases for both flavors; Play Asset Delivery is optional for `play`.
+
+Everything else stands: the OSS-first principle, the engine interfaces, the signed model manifest, and
+"`foss` ships only OSI-licensed code and model weights".

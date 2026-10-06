@@ -1,6 +1,6 @@
 # 0006. `foss` and `play` build flavors
 
-- Status: Accepted
+- Status: Accepted; amended 2026-10-06 (Metro bindings; identical engines in v1.0)
 - Date: 2026-10-05
 - Related: ADR-0002, ADR-0003, ARD §17 Build & delivery, ARD §20 Licensing
 
@@ -35,3 +35,13 @@ into the same binary is legally grey.
 - **Play-only:** abandons the F-Droid/privacy audience that is core to our positioning.
 - **FOSS-only:** forgoes Play distribution conveniences (asset delivery, review prompts).
 - **Separate repositories:** duplication and drift.
+
+## Amendment (2026-10-06)
+- Flavor-specific code is bound with **Metro** in each flavor's source set, not Hilt
+  ([ADR-0008](0008-metro-di.md)).
+- In v1.0, `play` ships **the same engines as `foss`**: ONNX Runtime, PaddleOCR, zxing-cpp and MuPDF. No
+  ML Kit, Gemini Nano or LiteRT in either flavor ([ADR-0009](0009-onnx-runtime-ml.md)), so the license
+  review for proprietary accelerators is not needed for v1.0.
+- Model packs come from the same signed manifest and GitHub Releases URLs in both flavors. Play Asset
+  Delivery is optional for `play`, a convenience rather than a requirement.
+- Google sign-in and Drive are v1.1 features (PRD §13), so spike S6 runs before v1.1.

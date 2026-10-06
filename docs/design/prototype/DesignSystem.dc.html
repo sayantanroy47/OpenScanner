@@ -2,310 +2,207 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>OpenScanner – Design system</title>
+<title>OpenScanner · Quiet glass design system</title>
 <script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..800&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
-@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
-.os{--g1:#2DD4BF;--g2:#0F9E92;--ong:#04211E;--bg:#16191C;--ink:#F1F5F4;--ink2:rgba(241,245,244,.76);--ink3:rgba(241,245,244,.6);--glyph:rgba(255,255,255,.05);--halo:rgba(45,212,191,.16);--glass:rgba(255,255,255,.07);--glass2:rgba(255,255,255,.12);--glass3:rgba(14,18,22,.66);--rim:rgba(255,255,255,.13);--rimtop:rgba(255,255,255,.22);--line:rgba(255,255,255,.08);--accent:#2DD4BF;--sel:rgba(45,212,191,.16);--selrim:rgba(45,212,191,.55);--shadow:0 12px 32px rgba(0,0,0,.45);--snack:rgba(241,245,244,.92);--onsnack:#0E1A1D;background:var(--bg);color:var(--ink);--reliefo:.55;--graino:.16;--light:rgba(255,255,255,.07);--shade:rgba(0,0,0,.42);--crease:rgba(255,255,255,.05);--rim:rgba(255,255,255,.17);--rimtop:rgba(255,255,255,.32);--glassbg:linear-gradient(140deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.04) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(153,246,228,.6) 0%,rgba(45,212,191,.36) 45%,rgba(15,158,146,.28) 100%);--trim:rgba(204,251,241,.7);--orbink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(153,246,228,.7) 0%,rgba(45,212,191,.4) 42%,rgba(15,158,146,.28) 100%);--scrim:rgba(6,8,10,.5)}
-.os.light{--g1:#0E7C72;--g2:#0A5A53;--ong:#FFFFFF;--bg:#F1EEE6;--ink:#0E1A1D;--ink2:#3E4C50;--ink3:#56646A;--glyph:rgba(14,26,29,.05);--halo:rgba(14,124,114,.12);--glass:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.8);--glass3:rgba(255,255,255,.72);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--line:rgba(14,26,29,.09);--accent:#0E7C72;--sel:rgba(14,124,114,.12);--selrim:rgba(14,124,114,.5);--shadow:0 10px 28px rgba(20,50,55,.12);--snack:rgba(14,26,29,.9);--onsnack:#F1F5F4;--reliefo:.7;--graino:.22;--light:rgba(255,255,255,.55);--shade:rgba(90,70,40,.12);--crease:rgba(255,255,255,.7);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--glassbg:linear-gradient(140deg,rgba(255,255,255,.8) 0%,rgba(255,255,255,.48) 55%,rgba(255,255,255,.36) 100%);--tglass:radial-gradient(140% 140% at 25% 10%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--trim:rgba(255,255,255,.9);--orbink:#063B36;--orb:radial-gradient(120% 120% at 30% 18%,rgba(204,251,241,.95) 0%,rgba(94,234,212,.7) 45%,rgba(20,184,166,.58) 100%);--scrim:rgba(241,238,230,.45)}
-.glass{background:var(--glassbg);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--shadow)}
-.bar{background:var(--glass3);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
-.grad{background:var(--tglass);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--trim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.45),inset 0 -6px 14px rgba(4,60,55,.16),0 10px 26px rgba(45,212,191,.28)}
-.beam{position:relative;isolation:isolate}
-.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;background:conic-gradient(from var(--a),transparent 0%,transparent 60%,#2DD4BF 76%,#99F6E4 90%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:osBeam 7s linear infinite;pointer-events:none}
-.disp{font-family:'Sora','Plus Jakarta Sans',system-ui,sans-serif}
-.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
-.shimmer{background:linear-gradient(90deg,var(--sel) 0%,rgba(45,212,191,.45) 50%,var(--sel) 100%);background-size:200% 100%;animation:osShimmer 1.4s linear infinite}
-@keyframes osBeam{to{--a:360deg}}
-@keyframes osShimmer{to{background-position:-200% 0}}
-@keyframes osCountdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
-button{font:inherit;color:inherit}
+.os{--paper:#161412;--ink:#F5F0E8;--ink2:rgba(245,240,232,.8);--ink3:rgba(245,240,232,.58);--hair:rgba(255,255,255,.09);--field:rgba(255,255,255,.06);--card:rgba(255,255,255,.035);--acc:#F2B13A;--accink:#2A1A00;--orb:radial-gradient(120% 120% at 30% 18%,rgba(255,234,179,.92) 0%,rgba(242,177,58,.66) 44%,rgba(176,108,18,.6) 100%);--orbrim:rgba(255,236,190,.65);--orbglow:rgba(242,177,58,.3);--orbink:#2A1A00;--glass:linear-gradient(140deg,rgba(255,255,255,.12) 0%,rgba(255,255,255,.05) 60%,rgba(255,255,255,.035) 100%);--frost:rgba(40,36,32,.95);--rim:rgba(255,255,255,.11);--rimtop:rgba(255,255,255,.16);--gshadow:0 14px 34px rgba(0,0,0,.4);--pshadow:0 14px 26px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.3);--sheet:#EDEBE6;--light:rgba(255,236,200,.06);--shade:rgba(0,0,0,.42);--fade:rgba(17,15,13,.94);--relief:.3;--grain:.1;--scrim:rgba(8,7,6,.6);--mark:rgba(242,177,58,.32)}
+.os.light{--paper:#F3EFE7;--ink:#221C14;--ink2:#4B4234;--ink3:#6B6152;--hair:rgba(40,30,15,.1);--field:rgba(40,30,15,.05);--card:rgba(255,255,255,.6);--acc:#955A09;--accink:#FFFFFF;--orb:radial-gradient(120% 120% at 30% 18%,rgba(255,243,214,.98) 0%,rgba(250,204,120,.82) 44%,rgba(214,146,40,.72) 100%);--orbrim:rgba(255,255,255,.9);--orbglow:rgba(214,146,40,.28);--orbink:#3A2400;--glass:linear-gradient(140deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.5) 55%,rgba(255,255,255,.38) 100%);--frost:rgba(252,250,246,.96);--rim:rgba(255,255,255,.95);--rimtop:#FFFFFF;--gshadow:0 12px 30px rgba(70,55,30,.15);--pshadow:0 1px 1px rgba(60,45,20,.1),0 12px 24px -8px rgba(60,45,20,.32);--sheet:#EAE6DE;--light:rgba(255,255,255,.6);--shade:rgba(90,70,40,.1);--fade:rgba(243,239,231,.94);--relief:.45;--grain:.16;--scrim:rgba(243,239,231,.6);--mark:rgba(214,146,40,.3)}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);border:1px solid var(--rim);box-shadow:inset 0 1px 0 var(--rimtop),var(--gshadow)}
+.os.reduced .glass{-webkit-backdrop-filter:blur(10px) saturate(120%);backdrop-filter:blur(10px) saturate(120%)}
+.os.frosted .glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--frost)}
+.cam{background:rgba(28,25,22,.74);border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 26px rgba(0,0,0,.35);color:#F5F0E8}
+.orb{background:var(--orb);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);border:1px solid var(--orbrim);color:var(--orbink);box-shadow:inset 0 2px 1px rgba(255,255,255,.55),inset 0 -6px 14px rgba(0,0,0,.16),0 10px 26px var(--orbglow)}
+.dock{-webkit-mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px);mask:radial-gradient(circle 48px at 50% 50%,transparent 47px,#000 48px)}
+.ttl{font-family:'Mona Sans',system-ui,sans-serif;font-weight:700;font-stretch:118%;letter-spacing:-.02em}
+.num{font-variant-numeric:tabular-nums}
+.press{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.press:active{transform:scale(.96)}
+.enter{animation:osRise .6s cubic-bezier(.2,.8,.2,1) both}
+@keyframes osRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;margin:0}
+.sheet>*{flex-shrink:0}
+mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;color:var(--ink)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="width: 1440px; height: 3400px; box-sizing: border-box; position: relative; overflow: hidden; padding: 80px; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; display: flex; flex-direction: column; gap: 64px">
-  <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
-    <defs>
-      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
-        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
-        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
-      </filter>
-      <filter id="grain" x="0" y="0" width="100%" height="100%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
-        <feColorMatrix type="saturate" values="0"></feColorMatrix>
-      </filter>
-    </defs>
-    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
-    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
-  </svg>
-  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
-  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
+<div class="{{rootClass}}" style="width: 1440px; height: 4400px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--paper); color: var(--ink); font-family: 'Mona Sans', system-ui, sans-serif">
+  <div style="padding: 96px 96px 0; display: flex; flex-direction: column; gap: 88px">
+    <header style="display: flex; flex-direction: column; gap: 18px">
+      <span style="font-size: 14px; font-weight: 600; color: var(--ink3)">OpenScanner design system · v1.0 Scanner MVP · 6 Oct 2026</span>
+      <h1 class="ttl" style="margin: 0; font-size: 96px; line-height: 1">Quiet glass</h1>
+      <p style="margin: 0; max-width: 62ch; font-size: 19px; line-height: 1.55; color: var(--ink2)">Warm paper, real documents and a little frosted glass for the things that float. One saffron accent per screen. Mona Sans throughout, wide for titles.</p>
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 18px">
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Glass only on what floats</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">The dock, the Scan orb, sheets and toasts. Everything else sits flat on the paper.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Documents are the hero</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">Real page thumbnails everywhere; multi-page documents show as stacks.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">One accent moment per screen</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">The Scan orb, the detection edge, or the primary action. Never all three.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Paper at a whisper</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">A pre-baked texture with soft light falloff. It never animates.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Tactile, never loud</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">Springs and haptics confirm what happened; no glow on ordinary controls.</span></div>
+      </div>
+    </header>
 
-  <header style="position: relative; display: flex; flex-direction: column; gap: 28px">
-    <div style="display: flex; flex-direction: column; gap: 12px; max-width: 900px">
-      <span style="font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--accent)">OpenScanner design system · v0.2</span>
-      <h1 class="disp" style="margin: 0; font-size: 60px; line-height: 66px; font-weight: 700; letter-spacing: -1.4px">Glass on paper</h1>
-      <p style="margin: 0; font-size: 19px; line-height: 30px; color: var(--ink2)">Frosted glass laid over real-looking paper, the material OpenScanner works with. One teal accent. Primary actions and the Scan orb are teal glass, traced by a slow border beam. Icons stand on their own, never boxed.</p>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
-      <div class="glass" style="padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 6px">
-        <span class="disp" style="font-size: 17px; font-weight: 600">Glass needs texture</span>
-        <span style="font-size: 14px; line-height: 21px; color: var(--ink2)">Paper fibre and grain sit under every screen. Glass smooths them out, so frosted surfaces read as glass.</span>
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">01</span><h2 class="ttl" style="margin: 0; font-size: 34px">Color: Saffron</h2></div>
+      <div style="display: flex; gap: 24px">
+        <div class="os" style="flex: 1; min-width: 0; border-radius: 28px; padding: 28px; background: var(--paper); color: var(--ink); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 20px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><h3 class="ttl" style="margin: 0; font-size: 22px">Dark</h3><span style="font-size: 13px; color: var(--ink3)">Warm graphite card stock</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+          <div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--paper); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Paper</span><span class="num" style="font-size: 12px; color: var(--ink3)">#161412</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink</span><span class="num" style="font-size: 12px; color: var(--ink3)">#F5F0E8</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink2); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink 2</span><span class="num" style="font-size: 12px; color: var(--ink3)">ink · 80%</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink3); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink 3</span><span class="num" style="font-size: 12px; color: var(--ink3)">ink · 58%</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--acc); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Accent</span><span class="num" style="font-size: 12px; color: var(--ink3)">#F2B13A</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--accink); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">On accent</span><span class="num" style="font-size: 12px; color: var(--ink3)">#2A1A00</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--hair); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Hairline</span><span class="num" style="font-size: 12px; color: var(--ink3)">white · 9%</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--field); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Field</span><span class="num" style="font-size: 12px; color: var(--ink3)">white · 6%</span></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px; padding-top: 4px">
+          <span style="height: 48px; border-radius: 24px; padding: 0 22px; background: var(--acc); color: var(--accink); display: flex; align-items: center; font-weight: 700; font-size: 15px">Save · 3 pp</span>
+          <span style="height: 48px; border-radius: 18px; padding: 0 18px; background: var(--field); display: flex; align-items: center; font-weight: 600; font-size: 14.5px">Save to device</span>
+          <span style="font-size: 14.5px; color: var(--ink2)">Body text on paper</span>
+        </div>
       </div>
-      <div class="glass" style="padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 6px">
-        <span class="disp" style="font-size: 17px; font-weight: 600">One accent</span>
-        <span style="font-size: 14px; line-height: 21px; color: var(--ink2)">Teal marks selection and state. The gradient is reserved for the one primary button per screen.</span>
+        <div class="os light" style="flex: 1; min-width: 0; border-radius: 28px; padding: 28px; background: var(--paper); color: var(--ink); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 20px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><h3 class="ttl" style="margin: 0; font-size: 22px">Light</h3><span style="font-size: 13px; color: var(--ink3)">Warm off-white paper</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+          <div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--paper); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Paper</span><span class="num" style="font-size: 12px; color: var(--ink3)">#F3EFE7</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink</span><span class="num" style="font-size: 12px; color: var(--ink3)">#221C14</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink2); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink 2</span><span class="num" style="font-size: 12px; color: var(--ink3)">#4B4234</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--ink3); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Ink 3</span><span class="num" style="font-size: 12px; color: var(--ink3)">#6B6152</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--acc); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Accent</span><span class="num" style="font-size: 12px; color: var(--ink3)">#955A09</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--accink); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">On accent</span><span class="num" style="font-size: 12px; color: var(--ink3)">#FFFFFF</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--hair); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Hairline</span><span class="num" style="font-size: 12px; color: var(--ink3)">ink · 10%</span></div><div style="display: flex; flex-direction: column; gap: 8px"><span style="display: block; height: 64px; border-radius: 14px; background: var(--field); border: 1px solid var(--hair)"></span><span style="font-size: 13.5px; font-weight: 600">Field</span><span class="num" style="font-size: 12px; color: var(--ink3)">ink · 5%</span></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px; padding-top: 4px">
+          <span style="height: 48px; border-radius: 24px; padding: 0 22px; background: var(--acc); color: var(--accink); display: flex; align-items: center; font-weight: 700; font-size: 15px">Save · 3 pp</span>
+          <span style="height: 48px; border-radius: 18px; padding: 0 18px; background: var(--field); display: flex; align-items: center; font-weight: 600; font-size: 14.5px">Save to device</span>
+          <span style="font-size: 14.5px; color: var(--ink2)">Body text on paper</span>
+        </div>
       </div>
-      <div class="glass" style="padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 6px">
-        <span class="disp" style="font-size: 17px; font-weight: 600">Motion with a job</span>
-        <span style="font-size: 14px; line-height: 21px; color: var(--ink2)">Beam = do this next. Shimmer = working. Sweep = image changed. Rise = new content arrived.</span>
       </div>
-      <div class="glass" style="padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 6px">
-        <span class="disp" style="font-size: 17px; font-weight: 600">Quiet when asked</span>
-        <span style="font-size: 14px; line-height: 21px; color: var(--ink2)">Reduce-motion and battery saver stop beams, drift and shimmer. The layout never depends on them.</span>
-      </div>
-    </div>
-  </header>
+      <p style="margin: 0; font-size: 15px; color: var(--ink3); max-width: 90ch">Ink on paper is about 16:1 in dark and 15:1 in light. The dark accent on paper is about 9.6:1. The light accent is darkened to #955A09 so text in it reaches 4.8:1. The camera always uses the dark accent.</p>
+    </section>
 
-  <section style="position: relative; display: flex; flex-direction: column; gap: 20px">
-    <h2 class="disp" style="margin: 0; font-size: 30px; font-weight: 700">Both themes, same care</h2>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
-      <sc-for list="{{ panels }}" as="p" hint-placeholder-count="2">
-        <div class="{{ p.cls }}" style="position: relative; height: 640px; border-radius: 28px; overflow: hidden; border: 1px solid var(--line)">
-          <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
-    <defs>
-      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.05" numOctaves="5" seed="11"></feTurbulence>
-        <feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="235" elevation="58"></feDistantLight></feDiffuseLighting>
-        <feComponentTransfer><feFuncR type="linear" slope="1.15" intercept="-0.44"></feFuncR><feFuncG type="linear" slope="1.15" intercept="-0.44"></feFuncG><feFuncB type="linear" slope="1.15" intercept="-0.44"></feFuncB></feComponentTransfer>
-      </filter>
-      <filter id="grain" x="0" y="0" width="100%" height="100%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" stitchTiles="stitch"></feTurbulence>
-        <feColorMatrix type="saturate" values="0"></feColorMatrix>
-      </filter>
-    </defs>
-    <rect width="100%" height="100%" filter="url(#relief)" style="mix-blend-mode: soft-light; opacity: var(--reliefo)"></rect>
-    <rect width="100%" height="100%" filter="url(#grain)" style="mix-blend-mode: overlay; opacity: var(--graino)"></rect>
-  </svg>
-  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: radial-gradient(110% 70% at 15% 0%, var(--light) 0%, rgba(0,0,0,0) 60%), radial-gradient(120% 80% at 100% 100%, var(--shade) 0%, rgba(0,0,0,0) 65%)"></div>
-  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 37%; height: 3px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.07), var(--crease)); opacity: .8"></div>
-          <div style="position: relative; padding: 28px; display: flex; flex-direction: column; gap: 18px">
-            <span class="disp" style="font-size: 15px; font-weight: 600; color: var(--ink2)">{{ p.name }}</span>
-            <div class="glass" style="height: 50px; box-sizing: border-box; padding: 0 16px; border-radius: 16px; display: flex; align-items: center; gap: 10px; color: var(--ink3); font-size: 15px">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-              Search documents and text
-            </div>
-            <div style="display: flex; gap: 14px; align-items: stretch">
-              <div class="glass" style="width: 130px; border-radius: 18px; padding: 8px; display: flex; flex-direction: column; gap: 8px">
-                <div style="height: 120px; box-sizing: border-box; border-radius: 10px; background: #FFFFFF; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px">
-                  <div style="width: 44px; height: 6px; border-radius: 3px; background: #0E7C72; opacity: .7"></div>
-                  <div style="width: 70px; height: 3px; border-radius: 2px; background: #DCD9D2"></div>
-                  <div style="width: 56px; height: 3px; border-radius: 2px; background: #DCD9D2"></div>
-                  <div style="margin-top: 6px; height: 24px; border-radius: 3px; background: #E5F1EF"></div>
-                  <div style="width: 80px; height: 3px; border-radius: 2px; background: #DCD9D2"></div>
-                </div>
-                <span style="font-size: 13px; font-weight: 600; padding: 0 2px">Electricity bill</span>
-                <span style="font-size: 11px; color: var(--ink3); padding: 0 2px; margin-top: -6px">3 pages · 09:41</span>
-              </div>
-              <div style="flex: 1; display: flex; flex-direction: column; gap: 12px">
-                <div style="display: flex; gap: 8px; flex-wrap: wrap">
-                  <span style="height: 34px; padding: 0 14px; border-radius: 17px; background: var(--sel); border: 1px solid var(--selrim); color: var(--accent); font-size: 13px; font-weight: 700; display: flex; align-items: center">Bills · selected</span>
-                  <span class="glass" style="height: 34px; padding: 0 14px; border-radius: 17px; color: var(--ink2); font-size: 13px; font-weight: 600; display: flex; align-items: center">Receipts</span>
-                </div>
-                <div class="glass" style="height: 54px; box-sizing: border-box; padding: 0 14px; border-radius: 18px; display: flex; align-items: center; justify-content: space-between">
-                  <span style="font-size: 14px; font-weight: 600">Remove shadows</span>
-                  <span style="width: 52px; height: 32px; border-radius: 16px; position: relative; display: block; background: linear-gradient(135deg, var(--g1), var(--g2))"><span style="position: absolute; top: 4px; left: 24px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; display: block"></span></span>
-                </div>
-                <span class="shimmer" style="align-self: flex-start; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--rim); font-size: 13px; display: flex; align-items: center">Reading text…</span>
-              </div>
-            </div>
-            <div style="position: relative; height: 54px; box-sizing: border-box; padding: 0 6px 0 16px; border-radius: 16px; background: var(--snack); color: var(--onsnack); display: flex; align-items: center; justify-content: space-between; font-size: 14px; overflow: hidden">
-              <span>Saved to Bills</span>
-              <span style="height: 40px; padding: 0 14px; display: flex; align-items: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px">Undo</span>
-              <span style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, #2DD4BF, #99F6E4); transform-origin: left; animation: osCountdown 6s linear infinite"></span>
-            </div>
-            <div style="display: flex; gap: 10px; align-items: center">
-              <span class="grad beam" style="height: 52px; padding: 0 24px; border-radius: 26px; display: flex; align-items: center; gap: 8px; font-family: 'Sora', 'Plus Jakarta Sans', sans-serif; font-size: 15px; font-weight: 700">Primary · teal glass</span>
-              <span class="glass" style="height: 52px; padding: 0 22px; border-radius: 26px; display: flex; align-items: center; font-size: 15px; font-weight: 600">Secondary · glass</span>
-            </div>
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">02</span><h2 class="ttl" style="margin: 0; font-size: 34px">Type: Mona Sans</h2></div>
+      <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); overflow: hidden">
+        <div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; ">
+          <span style="font-size: 15px; font-weight: 700">Display</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">36 / 40 · weight 700 · width 118% · −0.02em</span>
+          <span style="font-size: 36px; line-height: 40px; font-weight: 700; font-stretch: 118%; letter-spacing: -.02em">Library</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Title</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">28 / 32 · weight 700 · width 118% · −0.02em</span>
+          <span style="font-size: 28px; line-height: 32px; font-weight: 700; font-stretch: 118%; letter-spacing: -.02em">Scan 6 Oct, 09:12</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Headline</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">22 / 26 · weight 700 · width 118% · −0.02em</span>
+          <span style="font-size: 22px; line-height: 26px; font-weight: 700; font-stretch: 118%; letter-spacing: -.02em">Review</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Body</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">15 / 22 · weight 500 · width 100% · 0</span>
+          <span style="font-size: 15px; line-height: 22px; font-weight: 500">Captures when the page is steady and sharp</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Label</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">13 / 18 · weight 600 · width 100% · 0</span>
+          <span style="font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink3)">Today</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Caption</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">12.5 / 17 · weight 500 · width 100% · 0</span>
+          <span style="font-size: 12.5px; line-height: 17px; font-weight: 500; color: var(--ink3)">3 pp · 09:12</span>
+        </div><div style="display: grid; grid-template-columns: 160px 300px minmax(0, 1fr); align-items: center; gap: 24px; padding: 18px 28px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 15px; font-weight: 700">Numbers</span>
+          <span class="num" style="font-size: 13px; color: var(--ink3)">any · weight any · width any · 0</span>
+          <span style="font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums">214 docs · 1.9 MB · 09:12</span>
+        </div>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">03</span><h2 class="ttl" style="margin: 0; font-size: 34px">Materials: paper and three glass tiers</h2></div>
+      <div style="display: flex; gap: 24px">
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div class="os " style="position: relative; height: 220px; border-radius: 24px; overflow: hidden; background: var(--paper)">
+          <div style="position: absolute; left: 24px; top: 20px; display: flex; gap: 14px">
+            <span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(8px, -8px) rotate(3deg); opacity: .8"></div><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0 18%; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 64 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="16.6" y="6.5" width="30.7" height="3.9" rx="0.5" fill="#3F4947"></rect><rect x="21.8" y="13" width="20.5" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="24.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="24.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="31.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="31.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="37.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="37.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="44.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="44.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="50.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="50.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="57.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="57.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="63.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="63.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><path d="M7.7 72.8H56.3M7.7 87H56.3" stroke="#B8BFBD" stroke-width="0.8" stroke-dasharray="1.6 1.4"></path><rect x="7.7" y="77" width="21.8" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="39.7" y="77" width="16.6" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="14" y="94" width="35.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="19.2" y="99.5" width="25.6" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="17.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="20.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="23.2" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="26.3" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="29.4" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="32.4" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="35.5" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="38.6" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="41.6" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="44.7" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="47.8" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="4.5" fill="#D2E7E3"></rect><rect x="22" y="10.4" width="30" height="3.1" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.9" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="31.2" width="82" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="36" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="40.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="45.6" width="70" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="50.4" width="80" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="55.2" width="76" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="60" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="64.8" width="52" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="74.4" width="81" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="79.2" width="79" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="84" width="74" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="88.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="93.6" width="66" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="103.2" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="112.8" width="58" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="119.6" width="26" height="3.1" rx="0.5" fill="#7D8785"></rect></svg></div></div></span>
           </div>
-          <div class="glass" style="position: absolute; left: 24px; right: 24px; bottom: 20px; height: 76px; border-radius: 30px; -webkit-mask: radial-gradient(circle 48px at 50% 37px, transparent 47px, #000 48px); mask: radial-gradient(circle 48px at 50% 37px, transparent 47px, #000 48px)"></div>
-          <div aria-hidden="true" style="position: absolute; left: 24px; right: 24px; bottom: 20px; height: 76px; border-radius: 30px; overflow: hidden; pointer-events: none">
-            <span style="position: absolute; left: calc(50% - 48px); top: -11px; width: 96px; height: 96px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rim); display: block"></span>
-          </div>
-          <div style="position: absolute; left: 24px; right: 24px; bottom: 20px; height: 76px; padding: 0 8px; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr 96px 1fr 1fr; align-items: center">
-            <span style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--accent)">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter: drop-shadow(0 0 8px rgba(45,212,191,.55))"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>
-              <span style="font-size: 11px; font-weight: 700">Home</span>
-            </span>
-            <span style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink3)">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
-              <span style="font-size: 11px">Files</span>
-            </span>
-            <span></span>
-            <span style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink3)">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="6" cy="6" r="2.2"></circle><circle cx="12" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="6" cy="12" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="18" cy="12" r="2.2"></circle><circle cx="6" cy="18" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle><circle cx="18" cy="18" r="2.2"></circle></svg>
-              <span style="font-size: 11px">Tools</span>
-            </span>
-            <span style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink3)">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"></path></svg>
-              <span style="font-size: 11px">You</span>
-            </span>
-          </div>
-          <span class="beam" style="position: absolute; left: calc(50% - 40px); bottom: 18px; width: 80px; height: 80px; box-sizing: border-box; border-radius: 40px; background: var(--orb); -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%); border: 1px solid rgba(204,251,241,.75); color: var(--orbink); display: flex; align-items: center; justify-content: center; box-shadow: inset 0 2px 1px rgba(255,255,255,.55), 0 12px 34px rgba(45,212,191,.45)">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 12h8"></path></svg>
-          </span>
+          <div class="glass" style="position: absolute; left: 22px; right: 22px; bottom: 22px; height: 74px; border-radius: 37px; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px">Full</div>
         </div>
-      </sc-for>
-    </div>
-  </section>
-
-  <section style="position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
-    <sc-for list="{{ tokenSets }}" as="ts" hint-placeholder-count="2">
-      <div class="glass" style="border-radius: 24px; padding: 8px 24px 16px">
-        <h3 class="disp" style="margin: 16px 0 8px; font-size: 18px; font-weight: 600">Tokens · {{ ts.name }}</h3>
-        <sc-for list="{{ ts.rows }}" as="t" hint-placeholder-count="12">
-          <div style="height: 44px; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--line)">
-            <span style="width: 34px; height: 26px; border-radius: 8px; background: {{ t.v }}; border: 1px solid var(--rim); display: block"></span>
-            <span style="width: 110px; font-size: 14px; font-weight: 700">{{ t.k }}</span>
-            <span class="mono" style="font-size: 13px; color: var(--ink2)">{{ t.v }}</span>
-            <span style="margin-left: auto; font-size: 12px; color: var(--ink3)">{{ t.use }}</span>
-          </div>
-        </sc-for>
+        <span style="font-size: 14px; font-weight: 600">Full · blur 22 dp with progressive edge, saturation 1.5, light rim</span>
+        <span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">Default on Android 13+ with normal transparency settings.</span>
       </div>
-    </sc-for>
-  </section>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div class="os reduced" style="position: relative; height: 220px; border-radius: 24px; overflow: hidden; background: var(--paper)">
+          <div style="position: absolute; left: 24px; top: 20px; display: flex; gap: 14px">
+            <span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(8px, -8px) rotate(3deg); opacity: .8"></div><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0 18%; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 64 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="16.6" y="6.5" width="30.7" height="3.9" rx="0.5" fill="#3F4947"></rect><rect x="21.8" y="13" width="20.5" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="24.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="24.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="31.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="31.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="37.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="37.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="44.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="44.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="50.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="50.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="57.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="57.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="63.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="63.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><path d="M7.7 72.8H56.3M7.7 87H56.3" stroke="#B8BFBD" stroke-width="0.8" stroke-dasharray="1.6 1.4"></path><rect x="7.7" y="77" width="21.8" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="39.7" y="77" width="16.6" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="14" y="94" width="35.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="19.2" y="99.5" width="25.6" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="17.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="20.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="23.2" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="26.3" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="29.4" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="32.4" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="35.5" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="38.6" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="41.6" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="44.7" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="47.8" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="4.5" fill="#D2E7E3"></rect><rect x="22" y="10.4" width="30" height="3.1" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.9" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="31.2" width="82" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="36" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="40.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="45.6" width="70" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="50.4" width="80" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="55.2" width="76" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="60" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="64.8" width="52" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="74.4" width="81" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="79.2" width="79" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="84" width="74" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="88.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="93.6" width="66" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="103.2" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="112.8" width="58" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="119.6" width="26" height="3.1" rx="0.5" fill="#7D8785"></rect></svg></div></div></span>
+          </div>
+          <div class="glass" style="position: absolute; left: 22px; right: 22px; bottom: 22px; height: 74px; border-radius: 37px; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px">Reduced</div>
+        </div>
+        <span style="font-size: 14px; font-weight: 600">Reduced · uniform blur, no progressive edge</span>
+        <span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">Android 12, or when the Glass setting is Reduced.</span>
+      </div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div class="os frosted" style="position: relative; height: 220px; border-radius: 24px; overflow: hidden; background: var(--paper)">
+          <div style="position: absolute; left: 24px; top: 20px; display: flex; gap: 14px">
+            <span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(8px, -8px) rotate(3deg); opacity: .8"></div><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0 18%; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 64 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="16.6" y="6.5" width="30.7" height="3.9" rx="0.5" fill="#3F4947"></rect><rect x="21.8" y="13" width="20.5" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="24.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="24.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="31.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="31.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="37.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="37.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="44.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="44.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="50.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="50.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="57.2" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="57.2" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="7.7" y="63.7" width="28.2" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="43.5" y="63.7" width="12.8" height="2" rx="0.5" fill="#D6DAD8"></rect><path d="M7.7 72.8H56.3M7.7 87H56.3" stroke="#B8BFBD" stroke-width="0.8" stroke-dasharray="1.6 1.4"></path><rect x="7.7" y="77" width="21.8" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="39.7" y="77" width="16.6" height="3.9" rx="0.5" fill="#2B3533"></rect><rect x="14" y="94" width="35.8" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="19.2" y="99.5" width="25.6" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="17.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="20.1" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="23.2" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="26.3" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="29.4" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="32.4" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="35.5" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="38.6" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="41.6" y="110.5" width="1.9" height="9" rx="0" fill="#3A4442"></rect><rect x="44.7" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect><rect x="47.8" y="110.5" width="1" height="9" rx="0" fill="#3A4442"></rect></svg></div></div></span><span style="position: relative; display: block; width: 92px; height: 120px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="4.5" fill="#D2E7E3"></rect><rect x="22" y="10.4" width="30" height="3.1" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.9" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="31.2" width="82" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="36" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="40.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="45.6" width="70" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="50.4" width="80" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="55.2" width="76" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="60" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="64.8" width="52" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="74.4" width="81" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="79.2" width="79" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="84" width="74" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="88.8" width="84" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="93.6" width="66" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="103.2" width="78" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="83" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="112.8" width="58" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="119.6" width="26" height="3.1" rx="0.5" fill="#7D8785"></rect></svg></div></div></span>
+          </div>
+          <div class="glass" style="position: absolute; left: 22px; right: 22px; bottom: 22px; height: 74px; border-radius: 37px; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px">Frosted</div>
+        </div>
+        <span style="font-size: 14px; font-weight: 600">Frosted · no blur, 95% tint</span>
+        <span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">Below Android 12, battery saver, reduced transparency, 3 GB devices, and the camera controls.</span>
+      </div>
+      </div>
+    </section>
 
-  <section style="position: relative; display: flex; flex-direction: column; gap: 20px">
-    <h2 class="disp" style="margin: 0; font-size: 30px; font-weight: 700">Recipes</h2>
-    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
-      <sc-for list="{{ recipes }}" as="r" hint-placeholder-count="4">
-        <div class="glass" style="padding: 22px; border-radius: 22px; display: flex; flex-direction: column; gap: 10px">
-          <span class="disp" style="font-size: 17px; font-weight: 600">{{ r.name }}</span>
-          <span class="mono" style="font-size: 12.5px; line-height: 20px; color: var(--ink2); white-space: pre-line">{{ r.spec }}</span>
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">04</span><h2 class="ttl" style="margin: 0; font-size: 34px">Components</h2></div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Dock and Scan orb</span><div style="position: relative; height: 120px">
+          <div class="glass dock" style="position: absolute; left: 20px; right: 20px; bottom: 16px; height: 74px; border-radius: 37px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; box-sizing: border-box"><span style="display: flex; flex-direction: column; align-items: center; gap: 4px"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="12" height="15" rx="2"></rect><path d="M8 21h9a3 3 0 0 0 3-3V7"></path></svg><span style="font-size: 10.5px; font-weight: 600">Library</span></span><span style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink3)"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span style="font-size: 10.5px; font-weight: 600">Settings</span></span></div>
+          <span class="orb" style="position: absolute; left: calc(50% - 38px); bottom: 15px; width: 76px; height: 76px; border-radius: 38px; display: flex; align-items: center; justify-content: center; box-sizing: border-box"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 12h8"></path></svg></span>
+        </div><span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">The orb sits in a round cut-out. Three stops only: Library, Scan, Settings.</span></div>
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Buttons</span><div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+          <span style="height: 54px; border-radius: 27px; padding: 0 24px; background: var(--acc); color: var(--accink); display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15.5px">Save<span class="num" style="font-weight: 600; opacity: .8">3 pp</span></span>
+          <span style="height: 50px; border-radius: 18px; padding: 0 18px; background: var(--field); display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14.5px"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>Save to device</span>
+          <span class="glass" style="height: 46px; border-radius: 23px; padding: 0 18px; display: flex; align-items: center; font-weight: 700; font-size: 15px">Done</span>
+          <span style="font-weight: 600; font-size: 14px; color: var(--ink2); padding: 0 6px">Reset</span>
+        </div><span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">One accent button per screen. Secondary actions use the field fill; glass only when the button floats.</span></div>
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Chips, switch and segmented</span><div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <span style="height: 40px; border-radius: 20px; padding: 0 14px; display: flex; align-items: center; font-weight: 600; font-size: 13.5px; background: var(--ink); color: var(--paper)">Under 1 MB</span>
+          <span style="height: 40px; border-radius: 20px; padding: 0 14px; display: flex; align-items: center; font-weight: 600; font-size: 13.5px; background: var(--field); color: var(--ink2)">Under 500 KB</span>
+          <span style="position: relative; width: 50px; height: 30px; border-radius: 15px; background: var(--acc); align-self: center"><span style="position: absolute; top: 3px; left: 23px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF"></span></span>
+          <span style="position: relative; width: 50px; height: 30px; border-radius: 15px; background: var(--hair); align-self: center"><span style="position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF"></span></span>
         </div>
-      </sc-for>
-    </div>
-  </section>
+        <div style="display: flex; gap: 4px; padding: 3px; border-radius: 14px; background: var(--field); align-self: flex-start"><span style="height: 34px; padding: 0 12px; border-radius: 11px; display: flex; align-items: center; font-weight: 600; font-size: 13px; background: var(--paper)">Full</span><span style="height: 34px; padding: 0 12px; border-radius: 11px; display: flex; align-items: center; font-weight: 600; font-size: 13px; color: var(--ink3)">Reduced</span><span style="height: 34px; padding: 0 12px; border-radius: 11px; display: flex; align-items: center; font-weight: 600; font-size: 13px; color: var(--ink3)">Frosted</span></div>
+        <span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">Selected chips invert to ink; switches are the accent moment on Settings.</span></div>
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Document card</span><div style="display: flex; gap: 20px"><div style="width: 150px; display: flex; flex-direction: column; gap: 10px"><span style="position: relative; display: block; height: 186px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(8px, -8px) rotate(3deg); opacity: .8"></div><div style="position: absolute; inset: 0; background: var(--sheet); border-radius: 3px; box-shadow: var(--pshadow); transform: translate(4px, -4px) rotate(1.5deg)"></div><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="9" y="9" width="9" height="9" rx="1" fill="#21A191"></rect><rect x="22" y="9.5" width="36" height="3.4" rx="0.5" fill="#56615F"></rect><rect x="22" y="15.5" width="24" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="64" y="10" width="27" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="27" width="82" height="19.5" rx="1" fill="#EEF3F2"></rect><rect x="14" y="31.5" width="22" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="37.5" width="36" height="5.5" rx="0.5" fill="#26302E"></rect><rect x="66" y="39.5" width="20" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="57" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="57" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="65" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="65" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="73" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="73" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="81" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="81" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="89" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="89" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="97" width="44" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="75" y="97" width="16" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="9" y="108" width="82" height="0.7" rx="0.5" fill="#C3C9C7"></rect><rect x="58" y="113" width="33" height="3.4" rx="0.5" fill="#56615F"></rect></svg></div></div></span><span><span style="display: block; font-weight: 600; font-size: 15px">Scan 6 Oct, 09:12</span><span class="num" style="display: block; font-size: 12.5px; color: var(--ink3)">3 pp · 09:12</span></span></div><div style="width: 150px; display: flex; flex-direction: column; gap: 10px"><span style="position: relative; display: block; height: 186px"><div style="position: relative; width: 100%; height: 100%"><div style="position: absolute; inset: 0; background: #FFFFFF; border-radius: 3px; box-shadow: var(--pshadow); overflow: hidden"><svg viewBox="0 0 100 130" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" style="display: block"><rect x="14" y="11.7" width="72" height="35" rx="3" fill="#F2F6F5"></rect><rect x="14" y="11.7" width="72" height="6.3" rx="0" fill="#CFE5E0"></rect><rect x="18.3" y="13.1" width="26" height="3.5" rx="0.5" fill="#2D7A71"></rect><rect x="18.3" y="21.5" width="17.3" height="20.3" rx="1.5" fill="#D2E7E3"></rect><rect x="40" y="22.2" width="31.7" height="3.1" rx="0.5" fill="#3C4644"></rect><rect x="40" y="27.8" width="24.5" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="40" y="32.7" width="36" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="40" y="37.6" width="20" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="54.6" width="72" height="35" rx="3" fill="#F2F6F5"></rect><rect x="14" y="54.6" width="72" height="6.3" rx="0" fill="#CFE5E0"></rect><rect x="18.3" y="56" width="26" height="3.5" rx="0.5" fill="#2D7A71"></rect><rect x="18.3" y="64.4" width="17.3" height="20.3" rx="1.5" fill="#D2E7E3"></rect><rect x="40" y="65.1" width="31.7" height="3.1" rx="0.5" fill="#3C4644"></rect><rect x="40" y="70.7" width="24.5" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="40" y="75.6" width="36" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="40" y="80.5" width="20" height="2.4" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="101" width="40" height="2" rx="0.5" fill="#D6DAD8"></rect><rect x="14" y="106.6" width="28" height="2" rx="0.5" fill="#D6DAD8"></rect></svg></div></div></span><span><span style="display: block; font-weight: 600; font-size: 15px">Driving licence</span><span class="num" style="display: block; font-size: 12.5px; color: var(--ink3)">1 p · Sun</span></span></div></div><span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">The first page is the thumbnail. Two or more pages add sheets behind it.</span></div>
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Field and list row</span><div style="height: 48px; border-radius: 16px; background: var(--field); display: flex; align-items: center; gap: 10px; padding: 0 16px; color: var(--ink3); font-size: 15px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.6-3.6"></path></svg>Search text in 214 documents</div>
+        <div style="border-radius: 20px; background: var(--card); border: 1px solid var(--hair)"><div style="display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 16px"><span style="flex: 1"><span style="display: block; font-size: 15px; font-weight: 600">Default filter</span></span><span style="display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--ink3)">Auto<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"></path></svg></span></div></div></div>
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 24px; display: flex; flex-direction: column; gap: 16px"><span style="font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)">Toast</span><div class="glass" style="height: 52px; border-radius: 18px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; font-size: 14px; font-weight: 600">Moved to trash<span style="display: flex; align-items: center; gap: 6px; padding: 0 12px; font-weight: 700"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 0 12h-3"></path></svg>Undo</span></div><span style="font-size: 13.5px; color: var(--ink3); line-height: 1.5">Undo instead of confirmation dialogs. Toasts float, so they are glass.</span></div>
+      </div>
+    </section>
 
-  <section style="position: relative; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px">
-    <div class="glass" style="border-radius: 24px; padding: 8px 24px">
-      <h3 class="disp" style="margin: 16px 0 8px; font-size: 18px; font-weight: 600">Type · Sora + Plus Jakarta Sans</h3>
-      <sc-for list="{{ type }}" as="t" hint-placeholder-count="8">
-        <div style="min-height: 52px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--line)">
-          <span style="width: 150px; flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--ink3)">{{ t.name }} · {{ t.spec }}</span>
-          <span style="font-family: {{ t.family }}; font-size: {{ t.size }}px; line-height: {{ t.lh }}px; font-weight: {{ t.weight }}; letter-spacing: {{ t.track }}px">{{ t.sample }}</span>
-        </div>
-      </sc-for>
-    </div>
-    <div class="glass" style="border-radius: 24px; padding: 8px 24px">
-      <h3 class="disp" style="margin: 16px 0 8px; font-size: 18px; font-weight: 600">Motion and haptics</h3>
-      <sc-for list="{{ motion }}" as="m" hint-placeholder-count="9">
-        <div style="min-height: 52px; padding: 8px 0; box-sizing: border-box; display: flex; gap: 16px; align-items: center; border-bottom: 1px solid var(--line)">
-          <span style="width: 150px; flex: 0 0 auto; font-size: 14px; font-weight: 700">{{ m.name }}</span>
-          <span style="font-size: 13px; line-height: 19px; color: var(--ink2)">{{ m.spec }}</span>
-        </div>
-      </sc-for>
-    </div>
-  </section>
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">05</span><h2 class="ttl" style="margin: 0; font-size: 34px">Motion and haptics</h2></div>
+      <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); overflow: hidden">
+        <div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink3)"><span>Moment</span><span>Motion</span><span>Haptic (Compose)</span></div>
+        <div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Press</span><span style="color: var(--ink2)">Scale to 0.96, 220 ms, ease-out</span><span class="num" style="color: var(--ink2)">None (ContextClick on long-press menus)</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Edges found</span><span style="color: var(--ink2)">Overlay fades in, 120 ms</span><span class="num" style="color: var(--ink2)">SegmentTick</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Edge lock</span><span style="color: var(--ink2)">Stroke pulse; spring stiffness 400, damping 0.7</span><span class="num" style="color: var(--ink2)">Confirm</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Auto-capture</span><span style="color: var(--ink2)">Ring fills while the page holds still, about 0.6 s</span><span class="num" style="color: var(--ink2)">None until capture</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Capture</span><span style="color: var(--ink2)">White flash 140 ms; page flies to the tray, spring 300 / 0.8</span><span class="num" style="color: var(--ink2)">Confirm (heavy)</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Page lands</span><span style="color: var(--ink2)">Tray bumps to 1.14 and settles; counter ticks</span><span class="num" style="color: var(--ink2)">SegmentTick</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Develop</span><span style="color: var(--ink2)">Light bar sweeps the page, 500 ms</span><span class="num" style="color: var(--ink2)">None</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Sheet and dock</span><span style="color: var(--ink2)">Rise 14 px with fade, 600 ms; predictive back follows the finger</span><span class="num" style="color: var(--ink2)">GestureEnd on release</span></div><div style="display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--hair); font-size: 15px"><span style="font-weight: 700">Reduce motion</span><span style="color: var(--ink2)">Every movement becomes a 150 ms cross-fade; the ring and sweep are removed</span><span class="num" style="color: var(--ink2)">Unchanged</span></div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
+        <div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Edge lock</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">Edges search, then snap to the page with a click. The ring around the shutter fills while the page holds still, then it captures.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Into the stack</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">The captured page shrinks into the tray at the bottom left and the counter ticks. Nobody wonders whether it worked.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Develop</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">After capture, a bar of light passes over the photo and leaves the page flat, white and sharp, like a print coming up in the tray.</span></div><div style="border-radius: 24px; background: var(--card); border: 1px solid var(--hair); padding: 20px; display: flex; flex-direction: column; gap: 8px"><span style="font-size: 16px; font-weight: 700">Stack peek</span><span style="font-size: 14px; line-height: 1.5; color: var(--ink3)">Press and hold a document in the library to fan its pages without opening it.</span></div>
+      </div>
+    </section>
 
-  <section style="position: relative; display: flex; flex-direction: column; gap: 20px">
-    <h2 class="disp" style="margin: 0; font-size: 30px; font-weight: 700">Building it on Android</h2>
-    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
-      <sc-for list="{{ android }}" as="a" hint-placeholder-count="6">
-        <div class="glass" style="padding: 22px; border-radius: 22px; display: flex; flex-direction: column; gap: 8px">
-          <span class="disp" style="font-size: 16px; font-weight: 600">{{ a.name }}</span>
-          <span style="font-size: 14px; line-height: 21px; color: var(--ink2)">{{ a.text }}</span>
-        </div>
-      </sc-for>
-    </div>
-  </section>
+    <section style="display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span class="num" style="font-size: 13px; font-weight: 600; color: var(--ink3); letter-spacing: .06em">06</span><h2 class="ttl" style="margin: 0; font-size: 34px">Building it on Android</h2></div>
+      <ul style="margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.55; color: var(--ink2); max-width: 110ch">
+        <li>Glass is Haze 2.0.1 (<code>haze-blur</code>) behind an in-house <code>GlassSurface</code>, on at most four surfaces per screen: dock, Scan orb, resume card or toast, sheet.</li>
+        <li>Three tiers (ADR-0011): Full on Android 13+, Reduced on Android 12, Frosted below Android 12, in battery saver, with reduced transparency, on 3 GB devices, and over the camera. The Glass setting (FR-UX-018) can lower the tier, never raise it.</li>
+        <li>Camera controls always use the frosted tint, never a live blur over the viewfinder.</li>
+        <li>Paper is one pre-baked 256 px tile drawn with an <code>ImageShader</code> in its own static layer. It never animates and never recomposes.</li>
+        <li>Mona Sans ships as a bundled variable TTF in both flavors (downloadable fonts need Google Play services). Titles set <code>wdth</code> 118; numbers use <code>tnum</code>.</li>
+        <li>All signature motion runs in the draw phase (<code>graphicsLayer</code>, <code>drawWithCache</code>). Springs come from Material 3 Expressive <code>MotionScheme</code> (opt-in).</li>
+        <li>Text over glass keeps 4.5:1 contrast; if a background would break it, the surface falls back to Frosted.</li>
+      </ul>
+    </section>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":3400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":4400}}'>
 class Component extends DCLogic {
-  glyphField(w, h, seed) {
-    const chars = ['A','g','R','Q','a','ß','Ж','λ','Ω','ع','अ','文','あ','한','é','&','§','7','K','m','ø','ψ','ש','ক','字','e','S','ñ','?','3','Б','π'];
-    const cw = 150, chh = 170, size = 120;
-    const rows = Math.ceil((h + 80) / chh);
-    const cols = Math.ceil((w + 80) / cw);
-    const out = [];
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        out.push({ c: chars[(row * 7 + col * 5 + seed) % chars.length], x: col * cw - 40 + (row % 2 ? cw / 2 : 0), y: row * chh - 20, cw: cw, s: size });
-      }
-    }
-    return out;
-  }
   renderVals() {
-    const dark = [
-      ['paper', '#16191C', 'canvas + texture'], ['glass', 'linear-gradient(140deg,rgba(255,255,255,.15),rgba(255,255,255,.04))', 'cards, chips, dock'],
-      ['bar', 'rgba(14,18,22,.66)', 'top/bottom bars'], ['rim', 'rgba(255,255,255,.17)', 'glass edge'],
-      ['ink', '#F1F5F4', 'text'], ['ink-3', 'rgba(241,245,244,.6)', 'captions'], ['accent', '#2DD4BF', 'icons, selection'],
-      ['sel', 'rgba(45,212,191,.16)', 'selected fill'], ['teal glass', 'radial-gradient(circle at 25% 10%,rgba(153,246,228,.6),rgba(15,158,146,.28))', 'orb + primary'],
-      ['primary ink', '#FFFFFF', 'text on teal glass']
-    ];
-    const light = [
-      ['paper', '#F1EEE6', 'canvas + texture'], ['glass', 'linear-gradient(140deg,rgba(255,255,255,.8),rgba(255,255,255,.36))', 'cards, chips, dock'],
-      ['bar', 'rgba(255,255,255,.72)', 'top/bottom bars'], ['rim', 'rgba(255,255,255,.95)', 'glass edge'],
-      ['ink', '#14201F', 'text'], ['ink-3', '#56646A', 'captions'], ['accent', '#0E7C72', 'icons, selection'],
-      ['sel', 'rgba(14,124,114,.12)', 'selected fill'], ['teal glass', 'radial-gradient(circle at 25% 10%,rgba(204,251,241,.95),rgba(20,184,166,.58))', 'orb + primary'],
-      ['primary ink', '#063B36', 'text on teal glass']
-    ];
-    const rows = (list) => list.map((r) => ({ k: r[0], v: r[1], use: r[2] }));
-    const recipes = [
-      { name: 'Paper', spec: 'base  #16191C · light #F1EEE6\nfibre relief, light from top-left\ngrain fine, overlay 16% · 22%\nlight top-left glow, corner shade\nfold  one faint crease at 37%' },
-      { name: 'Glass', spec: 'fill  white 15→4% · light 80→36%\nblur  18 dp, saturation 150%\nrim   1 dp white 17% · 95%\ntop   1 dp inner highlight\nicons bare, never boxed' },
-      { name: 'Scan orb + dock', spec: 'orb   80 dp teal glass sphere\nbeam  2 dp sweep, 7 s per turn\ndock  glass, 76 dp, round cut-out\ngap   8 dp ring around the orb\ntabs  glow + dot for current' },
-      { name: 'Tools drawer', spec: 'open  circular reveal from Tools\ntime  650 ms, ease-out\nitems pop in, 30 ms stagger\nbehind blur 6 dp + dim\nclose same path in reverse' }
-    ];
-    const type = [
-      ['Display', 'Sora 32/40', "'Sora'", 32, 40, 700, -0.6, 'Documents'],
-      ['Title', 'Sora 22/28', "'Sora'", 22, 28, 600, -0.2, 'Electricity bill'],
-      ['Section', 'Sora 17/22', "'Sora'", 17, 22, 600, 0, 'Recent'],
-      ['Body L', 'Jakarta 16/24', "'Plus Jakarta Sans'", 16, 24, 400, 0, 'Search documents and text'],
-      ['Body', 'Jakarta 15/22', "'Plus Jakarta Sans'", 15, 22, 400, 0, 'Scanning happens on this phone.'],
-      ['Label', 'Jakarta 14/20', "'Plus Jakarta Sans'", 14, 20, 600, 0, 'Fit under size'],
-      ['Caption', 'Jakarta 12/16', "'Plus Jakarta Sans'", 12, 16, 500, 0, '3 pages · 09:41'],
-      ['Overline', 'Jakarta 11/14', "'Plus Jakarta Sans'", 11, 14, 700, 1, 'IN TEXT · 2']
-    ].map((t) => ({ name: t[0], spec: t[1], family: t[2], size: t[3], lh: t[4], weight: t[5], track: t[6], sample: t[7] }));
-    const motion = [
-      ['Rise', 'Cards enter 16 dp up + fade, 700 ms, staggered 40–60 ms.'],
-      ['Press', 'Scale to 0.95 on touch, spring back (damping 0.8).'],
-      ['Beam', 'Conic sweep around the primary button, 7 s per turn.'],
-      ['Detection', 'White light runs along the page outline every 3.2 s.'],
-      ['Sweep', 'Teal light passes over the page when a filter changes.'],
-      ['Shimmer', 'Moving sheen on anything still processing.'],
-      ['Capture', 'Flash, then the page flies into the tray; badge pops.'],
-      ['Haptics', 'Detected: CLOCK_TICK · Captured: CONFIRM · Snap: SEGMENT_TICK · Drop: GESTURE_END · Error: REJECT'],
-      ['Drawer', 'Tools drawer grows from the Tools tab as a circle; icon turns 90°.'],
-      ['Reduced', 'All of the above become 150 ms fades; beams freeze.']
-    ].map((m) => ({ name: m[0], spec: m[1] }));
-    const android = [
-      { name: 'Glass', text: 'Haze (Compose, Apache-2.0) with RenderEffect blur on Android 12+. On 8–11, no blur: glass fill rises to 18% dark / 85% light so text stays legible.' },
-      { name: 'Paper', text: 'A tileable paper texture per theme (WebP, about 60 KB), drawn once as the window background. No runtime noise or lighting filters on device.' },
-      { name: 'Dock, orb, drawer', text: 'Dock is a custom Shape with the circle subtracted. Orb beam: rotating sweepGradient brush in drawWithContent. Drawer: clip to a circle whose radius animates with a spring.' },
-      { name: 'Camera', text: 'Never blur over the live preview. Camera controls use dark translucent scrims; blur is reserved for app screens.' },
-      { name: 'Performance', text: 'Max three blurred surfaces on screen. Blur radius stays at 14 dp. Baseline profiles cover every animated screen.' },
-      { name: 'Accessibility', text: 'Contrast is checked on the darkest and lightest spots of the paper texture. The orb has a text label for TalkBack; the drawer traps focus while open.' }
-    ];
-    return {
-      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'os light' : 'os',
-      pageGlyphs: this.glyphField(1440, 3400, 3),
-      panels: [
-        { cls: 'os', name: 'Dark', glyphs: this.glyphField(640, 640, 11) },
-        { cls: 'os light', name: 'Light', glyphs: this.glyphField(640, 640, 11) }
-      ],
-      tokenSets: [{ name: 'dark', rows: rows(dark) }, { name: 'light', rows: rows(light) }],
-      recipes, type, motion, android
-    };
+    const theme = this.props.theme ?? 'dark';
+    return { rootClass: 'os' + (theme === 'light' ? ' light' : '') };
   }
 }
 </script>

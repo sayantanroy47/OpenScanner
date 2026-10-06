@@ -1,6 +1,6 @@
 # 0007. Tink + Android Keystore for app-level cryptography
 
-- Status: Accepted
+- Status: Accepted; amended 2026-10-06 (deferred from v1.0)
 - Date: 2026-10-05
 - Related: ARD §15 Security architecture
 
@@ -36,3 +36,14 @@ EncryptedSharedPreferences) has been deprecated, so we need a maintained, misuse
 - **androidx.security-crypto:** deprecated.
 - **Hand-rolled JCA/Keystore code:** error-prone (IV reuse, padding, key handling).
 - **Conscrypt/BoringSSL directly:** lower level than we need.
+
+## Amendment (2026-10-06): deferred from v1.0
+v1.0 is a scanner-only MVP (PRD §13) and no v1.0 feature holds secrets: app lock, cloud tokens, saved
+signatures, the profile data and the vault all arrive in v1.1 or later. So:
+- **Tink, Keystore key wrapping and SQLCipher are deferred from v1.0.** They ship with the first release
+  that needs them (app lock and cloud tokens in v1.1; the vault later). The design above is unchanged.
+- v1.0 relies on app-specific storage (protected by the OS's file-based encryption), `FileProvider`
+  grants, minimal exported components, the signed model manifest and the egress log (ARD §15).
+- Versions for Tink and SQLCipher are pinned when they are adopted. SQLCipher's driver must work with
+  Room 3 ([ADR-0010](0010-room3-fts5-search.md)).
+- Benefit: less native code in the v1.0 APK and less work on the startup path.

@@ -1,6 +1,6 @@
 # 0001. Kotlin, Jetpack Compose, Navigation 3, single-activity UDF
 
-- Status: Accepted
+- Status: Accepted; partly superseded by [0008](0008-metro-di.md) (DI); amended 2026-10-06
 - Date: 2026-10-05
 - Related: ARD §5 Module structure, ARD §6 Presentation architecture
 
@@ -35,3 +35,12 @@ first-class support from Google for Material 3 Expressive, predictive back and a
 - **Kotlin Multiplatform / Compose Multiplatform:** we are Android-only by decision; KMP adds build complexity without benefit now.
 - **Flutter / React Native:** extra runtime and slower startup. Bridging to native camera, imaging and PDF engines would add latency and complexity.
 - **Koin / Metro for DI:** Koin is runtime-resolved (startup cost, late errors); Metro is promising but young. Hilt is the conservative choice.
+
+## Amendment (2026-10-06)
+- **DI:** Metro 1.4.5 replaces Hilt; Hilt 2.60.1 is the fallback. See [ADR-0008](0008-metro-di.md).
+- **Material 3:** pinned at the stable 1.4.0 line. Expressive APIs are used only through a narrow
+  `@OptIn` for `MotionScheme` until they leave experimental. The visual direction is "Quiet glass"
+  (PRD §12), with glass rendered as in [ADR-0011](0011-haze-glass-tiers.md).
+- **Release scope:** v1.0 is the scanner-only MVP. Glance widgets, the Quick Settings tile and the
+  `material3-adaptive` list-detail layouts arrive in v1.1 (PRD §13).
+- Toolchain, SDK levels and versions: [ADR-0013](0013-toolchain-sdk-native-builds.md) and ARD §17.1.
