@@ -106,61 +106,59 @@ rather than half-fixed now.
 
 1. **1.1-05 ktlint** — `openscanner.quality` convention registering `ktlintCheck`/`ktlintFormat` via
    `JavaExec` (ktlint-cli 1.8.0 is in the catalog), `.editorconfig`, then one formatting-only commit.
+   Note the tree currently mixes LF and CRLF and git warns about it on every add; `.editorconfig` plus a
+   `.gitattributes` should settle that in the same change.
 2. **1.1-06 Konsist** — new standalone module `tools/konsist` added to the standalone list in
    `settings.gradle.kts`. Rules: layering from `extra["openscanner.moduleTaxonomy"]`; no `Color(`/hex or
    `FontFamily` outside `core:designsystem`; no `java.net`/`HttpURLConnection` outside `core:security`; no
-   `android.*` in `engine:*:api`; every `EntryInstaller` registered.
-3. **1.1-07 `checkModuleGraph`** — **built and working**, see §5. One real finding is outstanding.
-4. **1.1-08 Lint** — see 2a.
-5. **1.1-09 Licenses** — `licensee` **1.14.1** in `app` with an OSI allowlist (the catalog says 5.0.0, which
+   `android.*` in `engine:*:api`; every `EntryInstaller` is registered.
+3. **1.1-09 Licenses** — `licensee` **1.14.1** in `app` with an OSI allowlist (the catalog says 5.0.0, which
    does not exist); a `checkFossClasspath` task rejecting `com.google.android.gms`, `com.google.mlkit`,
    `com.google.firebase` from `fossReleaseRuntimeClasspath`; commit `gradle/verification-metadata.xml` and
    `renovate.json`.
-6. **1.1-10 SPDX** — add `// SPDX-License-Identifier: AGPL-3.0-or-later` to every source file, and an
+4. **1.1-10 SPDX** — add `// SPDX-License-Identifier: AGPL-3.0-or-later` to every source file, and an
    `spdxCheck` task in `openscanner.quality` that keeps it.
-7. **1.1-11 Screenshot tests** — `openscanner.screenshots` applying Roborazzi, parameterised by
+5. **1.1-11 Screenshot tests** — `openscanner.screenshots` applying Roborazzi, parameterised by
    `ThemeVariant`. Cover Library, Document, Review, Share, Search, Settings sections, Camera chrome (fake
    facade) and the design gallery. Also fix `DesignGalleryScreen.GlassSection`, which ignores
    `GlassSurface`'s `tierOverride` and so draws the same tier three times.
-8. **1.1-12 `verifyAll`** — a root task depending on `assembleFossDebug assemblePlayDebug
-   assembleFossRelease assemblePlayRelease check verifyRoborazzi ktlintCheck checkModuleGraph
-   checkFossClasspath spdxCheck`. Plus `tools/emulator/` documenting the API 26/30/35 x86_64 AVDs. **The CI
-   workflow is deferred by the owner.**
-9. **1.1-13 first `androidTest` source sets** — `core/database` (`MigrationTestHelper` harness) and
+6. **1.1-13 first `androidTest` source sets** — `core/database` (`MigrationTestHelper` harness) and
    `core/data` (`CapturePersistence`, trash).
-10. **1.1-14 database baseline v2** — `fallbackToDestructiveMigrationFrom(1)`, fix the KDoc that claims a
-    1→2 migration exists, and write `docs/database.md`.
-11. **1.1-15 reconciliation bug** — `DocumentDao.allIds()` excludes trashed documents, so
-    `CapturePersistence.reconcileAtStartup()` deletes trashed documents' files. Add
-    `allIdsIncludingTrashed()` and use it.
-12. **1.1-16 remove stand-ins** — delete `Flags.SAMPLE`, `SampleFlagCard`, its strings and the hard-coded
-    `"ml_detection"` key in `AppContainer`; build the **Trash screen** (trashed documents, days left,
-    restore, delete forever with undo — completes FR-LIB-006); build the **Licenses screen** from licensee
-    output (NFR-LEGAL-001); remove `DiagnosticsRoute` and delete `PendingScreen`.
-13. **1.1-17 WorkManager** — `OpenScannerApplication` implements `Configuration.Provider`; the manifest
+7. **1.1-14 database baseline v2** — `fallbackToDestructiveMigrationFrom(1)`, fix the KDoc that claims a
+   1→2 migration exists, and write `docs/database.md`.
+8. **1.1-15 reconciliation bug** — `DocumentDao.allIds()` excludes trashed documents, so
+   `CapturePersistence.reconcileAtStartup()` deletes trashed documents' files. Add
+   `allIdsIncludingTrashed()` and use it.
+9. **1.1-16 remove stand-ins** — delete `Flags.SAMPLE`, `SampleFlagCard`, its strings and the hard-coded
+   `"ml_detection"` key in `AppContainer`; build the **Trash screen** (trashed documents, days left,
+   restore, delete forever with undo — completes FR-LIB-006); build the **Licenses screen** from licensee
+   output (NFR-LEGAL-001); remove `DiagnosticsRoute` and delete `PendingScreen`. The `shell_*` placeholder
+   strings currently in `app` go with the placeholder screens, and the real Trash and Licences strings move
+   into `feature/library/impl` and `feature/settings/impl`.
+10. **1.1-17 WorkManager** — `OpenScannerApplication` implements `Configuration.Provider`; the manifest
     drops `WorkManagerInitializer`; a `WorkerFactory` registry in `core:domain` replaces the static
     `TrashWorkerFactory` bridge.
-14. **1.1-18 `EngineSessions` → `core/common` `EngineMemory`**, so an engine module can register a session
+11. **1.1-18 `EngineSessions` → `core/common` `EngineMemory`**, so an engine module can register a session
     without depending on `app`.
-15. **1.1-19 Metro, full migration** (owner's decision: attempt the complete migration). Add the Metro
+12. **1.1-19 Metro, full migration** (owner's decision: attempt the complete migration). Add the Metro
     runtime to the catalog (`metro-runtime` / `metro-compiler` aliases are already there), create the
     `AppGraph`, and move `EntryInstaller`, `SettingsSection`, `CaptureMode`, `Exporter`, `PipelineStep`,
     `DocumentDetector` and `TextRecognizer` out of `ShellContributions.kt` into `@ContributesIntoSet`
     contributions.
-16. **1.1-20 `newModule`** — `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in `build-logic`,
+13. **1.1-20 `newModule`** — `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in `build-logic`,
     with templates (build file, manifest, package, strings, a test). Must work on Windows and Linux, so no
     shell scripts. Fix the `scripts/new-module` reference in `settings.gradle.kts`.
-17. **1.1-21 native convention** — `openscanner.android.native` with `ndkVersion = "28.2.13676358"`,
+14. **1.1-21 native convention** — `openscanner.android.native` with `ndkVersion = "28.2.13676358"`,
     `externalNativeBuild { cmake }`, ABI filters and `-DOS_NATIVE_SOURCE=ON`, enforcing the
     `openscanner.native` rule (`prebuilt` only in debug; a release build fails). Prove it with
     **libjpeg-turbo 3.2.0** in a new `engine/imaging/codec` exposing `JpegCodec.encode/decode`.
     **NDK 28.2 is not installed** — only 25.1, 26.3 and 27.0 are under `B:\AndroidSDK\Sdk\ndk`.
-18. **1.1-22 eval harness** — standalone `tools/eval` (JVM): a `Corpus` manifest loader, a `Runner`
+15. **1.1-22 eval harness** — standalone `tools/eval` (JVM): a `Corpus` manifest loader, a `Runner`
     interface, JSON and Markdown reports in `build/eval/`, and a `tools/eval/fetch` Gradle task.
     `docs/models.md` (the model register) and `eval/README.md`.
-19. **1.1-23 docs** — PRD §13 release table, ARD §17 (JDK 24), the `jdk 17` text in
+16. **1.1-23 docs** — PRD §13 release table, ARD §17 (JDK 24), the `jdk 17` text in
     `settings.gradle.kts`, DEFERRALS.
-20. **1.1-24 acceptance tests** — FR-LIB-005 rename and details sheet; FR-SEC-009 MediaStore finds no
+17. **1.1-24 acceptance tests** — FR-LIB-005 rename and details sheet; FR-SEC-009 MediaStore finds no
     scans; FR-UX-005 every destructive action shows undo.
 
 ### 2c. Exit checklist
