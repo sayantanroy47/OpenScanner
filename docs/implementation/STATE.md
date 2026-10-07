@@ -374,6 +374,8 @@ rather than half-fixed now.
    **Also still to do in 1.1-09:** `gradle/verification-metadata.xml` (dependency verification) and
    `renovate.json`.
 
+### 2c. Exit checklist
+
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
