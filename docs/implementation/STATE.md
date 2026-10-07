@@ -226,7 +226,39 @@ rather than half-fixed now.
    names the task nor the cache. Read the values into locals inside `register { }` before the action.
    Related: `const val` is illegal in a script-plugin body, so the constants are plain `val`.
 
-### 2c. Exit checklist
+4. **1.1-09 Licences and supply chain — the two gates are in and green.** `licensee` **1.14.1** (the
+   catalog's `5.0.0` does not exist) is applied in `app` with an OSI allowlist, and
+   `checkFossClasspath` resolves the real runtime classpaths and refuses a proprietary Google dependency.
+
+   ```
+   [checkFossClasspath] fossReleaseRuntimeClasspath, fossDebugRuntimeClasspath : 479 components, none proprietary
+   ```
+
+   **The gate was proven to fail, not only to pass.** A temporary
+   `fossImplementation("com.google.android.gms:play-services-basement:18.9.0")` made it fail and name the
+   dependency in *both* classpaths; the line was then removed. A gate that has never failed is a gate
+   nobody should trust, and this one had already been wrong twice (below).
+
+   **Two ways this check was silently useless before it worked.** Both are worth knowing because a gate
+   that passes while checking nothing is worse than no gate at all:
+
+   1. **The aggregate depended on nothing.** The first version registered a task per configuration and an
+      aggregate that found them by name. The derived names did not match, `findByName` returned null, and
+      the aggregate reported success having checked nothing. It is now **one task with both classpaths as
+      its declared inputs**, so there is no name to get wrong.
+   2. **AGP had not created the configurations yet.** Reading `fossReleaseRuntimeClasspath` eagerly from the
+      module's own build script finds neither configuration, and the skip is a `logger.lifecycle`, not an
+      error. Registration is now deferred to `afterEvaluate`, which runs after AGP's own.
+
+   **Allowlist choice, and why it is by name rather than URL.** Only OSI-approved permissive and
+   weak-copyleft licences are allowed, plus the two the native engines carry (MPL-2.0 for MuPDF, Apache-2.0
+   for OpenCV/ONNX Runtime/zxing-cpp). A GPL or AGPL dependency fails here, which is correct: this app is
+   AGPL-3.0-or-later and a differently-licensed engine is a licensing decision, not a build detail. One
+   `allowUrl` entry exists for OpenCV, whose POM declares a GitHub blob URL rather than an SPDX name — a
+   URL no allowlist can predict, so it is an explicit decision recorded in the file.
+
+   **Still to do in 1.1-09:** `gradle/verification-metadata.xml` (dependency verification) and
+   `renovate.json`.
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.

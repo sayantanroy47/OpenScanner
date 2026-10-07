@@ -66,7 +66,7 @@ coroutinesTest = "1.11.0"
 # --- Quality gates ---
 ktlint = "1.8.0"
 konsist = "0.17.3"
-licensee = "5.0.0"
+licensee = "1.14.1"
 dependencyAnalysis = "3.19.2"
 
 # --- Perf ---
@@ -194,4 +194,5 @@ metro = { id = "dev.zacsweers.metro", version.ref = "metro" }
 room3 = { id = "androidx.room3", version.ref = "room3" }
 androidx-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 dependencyanalysis = { id = "com.autonomousapps.dependency-analysis", version.ref = "dependencyAnalysis" }
+licensee = { id = "app.cash.licensee", version.ref = "licensee" }
 roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

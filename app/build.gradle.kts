@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import app.openscanner.buildlogic.catalogDependencies
 import app.openscanner.buildlogic.prepareUnitTests
+import app.openscanner.buildlogic.registerFossClasspathCheck
 
 plugins {
     id("openscanner.android.application")
+    // The licence allowlist (1.1-09). It fails the build on a dependency whose declared licence is not in
+    // the list below, which is what keeps NFR-LEGAL-001 true without anyone re-reading it.
+    alias(libs.plugins.licensee)
 }
 
 android {
@@ -121,3 +125,38 @@ catalogDependencies(
     "compose.ui.test.junit4",
     configuration = "androidTestImplementation",
 )
+
+// The `foss` classpath gate (1.1-09). It lives on `app` because `app` is the only module that resolves a
+// complete `foss` runtime classpath: a module's own classpath says nothing about what the shipped APK
+// contains, which is what ADR-0006 is about.
+registerFossClasspathCheck()
+
+/**
+ * The licence allowlist (NFR-LEGAL-001).
+ *
+ * Only OSI-approved permissive and weak-copyleft licences are listed, plus the two the native engines
+ * carry: MPL-2.0 (MuPDF) and Apache-2.0 (OpenCV, ONNX Runtime, zxing-cpp). A GPL or AGPL dependency would
+ * fail here — which is correct, because this app is AGPL-3.0-or-later itself and a differently-licensed
+ * engine is a licensing decision, not a build detail.
+ *
+ * The list is deliberately built from *names* rather than URLs. A URL is whatever the publisher put in
+ * their POM, and OpenCV's is a GitHub blob link that no allowlist can reasonably predict; a name is the
+ * thing a human verifies.
+ */
+licensee {
+    allow("Apache-2.0")
+    allow("MIT")
+    allow("BSD-2-Clause")
+    allow("BSD-3-Clause")
+    allow("ISC")
+    allow("MPL-2.0")
+    allow("EPL-1.0")
+    allow("EPL-2.0")
+    allow("CC0-1.0")
+    allow("Unlicense")
+    allow("Zlib")
+
+    // A dependency that declares no licence at all is not automatically acceptable: it is a question for a
+    // human. Kept as an explicit opt-in so it is a decision recorded in this file rather than a default.
+    allowUrl("https://github.com/opencv/opencv/blob/master/LICENSE")
+}
