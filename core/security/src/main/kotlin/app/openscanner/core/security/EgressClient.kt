@@ -1,0 +1,269 @@
+package app.openscanner.core.security
+
+import app.openscanner.core.common.AppDispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+
+/**
+ * Every outbound request the app makes (NFR-PRIV-001, ARD 14).
+ *
+ * "Zero egress by default" is a claim that has to be *checkable*, and a claim you can only check by
+ * reading every line of code is not checkable. So every request goes through one function, that
+ * function writes a ledger row, and the ledger is visible in Settings. A user who does not believe the
+ * claim can read the list; a reviewer can assert on it in a test.
+ *
+ * **The default is refusal, not silence.** [EgressConsent.None] is the state a fresh install is in, and
+ * in that state a request does not happen - it is recorded as [EgressOutcome.Blocked] and returns
+ * [EgressResult.Blocked]. An app that quietly skipped the call and returned success would be lying about
+ * what it did, and one that threw would turn a privacy setting into a crash.
+ *
+ * The ledger deliberately records a **hash** of the URL's host rather than the host itself for a
+ * blocked request. A blocked request is still a fact worth keeping - "the app tried to reach somewhere"
+ * - but keeping the destination of a request the user forbade would be its own small privacy failure.
+ * Allowed requests keep their host, because the user consented to that specific destination and needs to
+ * recognise it in the list.
+ */
+class EgressClient(
+    private val auditLog: EgressAuditLog,
+    private val dispatchers: AppDispatchers,
+    /** The region the app is in, which decides whether Google Play services are even reachable. */
+    private val consent: () -> EgressConsent = { EgressConsent.None },
+) {
+    private val inFlight = MutableStateFlow(0)
+
+    /** How many requests are waiting for consent, so the UI can show a badge. */
+    val pendingCount: StateFlow<Int> = inFlight.asStateFlow()
+
+    /**
+     * The one function every outbound request goes through.
+     *
+     * @param purpose what the request is for. It is required rather than optional: a request whose
+     *   purpose cannot be named is a request that should not be made, and making the parameter
+     *   mandatory means that thought happens at the call site.
+     * @param perform the work. It is not called at all when consent is absent, which is the strongest
+     *   form of "the bytes never leave": there is no code path that could send them.
+     */
+    suspend fun <T> request(
+        purpose: EgressPurpose,
+        url: String,
+        perform: suspend () -> T,
+    ): EgressResult<T> = withContext(dispatchers.io) {
+        val current = consent()
+        val host = hostOf(url)
+
+        if (!current.allows(purpose)) {
+            auditLog.record(
+                EgressEntry(
+                    purpose = purpose,
+                    // The destination of a forbidden request is itself information the user did not
+                    // consent to share with the log.
+                    destination = "blocked:" + host.sha256().take(12),
+                    outcome = EgressOutcome.BLOCKED,
+                    bytesSent = 0,
+                    bytesReceived = 0,
+                ),
+            )
+            return@withContext EgressResult.Blocked(purpose)
+        }
+
+        inFlight.value += 1
+        try {
+            val value = perform()
+            auditLog.record(
+                EgressEntry(
+                    purpose = purpose,
+                    destination = host,
+                    outcome = EgressOutcome.ALLOWED,
+                    bytesSent = 0,
+                    bytesReceived = 0,
+                ),
+            )
+            EgressResult.Sent(value)
+        } catch (throwable: Throwable) {
+            auditLog.record(
+                EgressEntry(
+                    purpose = purpose,
+                    destination = host,
+                    outcome = EgressOutcome.FAILED,
+                    bytesSent = 0,
+                    bytesReceived = 0,
+                    errorKey = "error_egress_failed",
+                ),
+            )
+            EgressResult.Failed(throwable)
+        } finally {
+            inFlight.value -= 1
+        }
+    }
+
+    /**
+     * True when this build can reach the network at all.
+     *
+     * The `foss` flavour's manifest declares no `INTERNET` permission, so every request in it fails at
+     * the platform rather than in this class - which is a *stronger* guarantee than a flag, because
+     * there is no code path that could be wrong. This property reports which of the two situations the
+     * build is in, and the zero-egress test asserts on the manifest rather than on this.
+     */
+    val declaresInternetPermission: Boolean
+        get() = EgressPermissions.isDeclared
+
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+}
+
+/** What a request was for (ARD 14's table). */
+enum class EgressPurpose {
+    /** Fetching a language pack's model files from the project's own release host. */
+    LANGUAGE_PACK_DOWNLOAD,
+
+    /** Fetching a detector, OCR or enhancer model. */
+    MODEL_DOWNLOAD,
+
+    /** An explicit bug report the user chose to send, with a preview of what it contains. */
+    DIAGNOSTIC_REPORT,
+
+    /** The Play flavour's install-referrer or licensing check. Never present in `foss`. */
+    LICENSING,
+}
+
+/** How much of the network the user has allowed. */
+enum class EgressConsent {
+    /**
+     * The state a fresh install is in.
+     *
+     * Nothing leaves the device: no crash reporting, no analytics, no update check, no telemetry. The
+     * only way this changes is a user turning something on.
+     */
+    None,
+
+    /** Only the user's own model and language downloads. */
+    DownloadsOnly,
+
+    /** Downloads and an explicitly-sent diagnostic report. */
+    DownloadsAndReports,
+    ;
+
+    fun allows(purpose: EgressPurpose): Boolean = when (this) {
+        None -> false
+        DownloadsOnly -> purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
+            purpose == EgressPurpose.MODEL_DOWNLOAD
+
+        DownloadsAndReports -> true
+    }
+}
+
+/** The outcome of a request, which is what the ledger records. */
+sealed interface EgressResult<out T> {
+    /** The request ran and produced [value]. */
+    data class Sent<T>(val value: T) : EgressResult<T>
+
+    /** The request did not leave the device, because consent was absent. */
+    data class Blocked(val purpose: EgressPurpose) : EgressResult<Nothing>
+
+    /** The request was allowed but failed. The network is allowed to be down. */
+    data class Failed(val cause: Throwable) : EgressResult<Nothing>
+}
+
+/** One row of the ledger. */
+data class EgressEntry(
+    val purpose: EgressPurpose,
+    /** The host for an allowed request, or a digest for a blocked one. Never a full URL. */
+    val destination: String,
+    val outcome: EgressOutcome,
+    val bytesSent: Long,
+    val bytesReceived: Long,
+    val at: Long = System.currentTimeMillis(),
+    val errorKey: String? = null,
+)
+
+/** What happened to a request. */
+enum class EgressOutcome {
+    /** It left the device. */
+    ALLOWED,
+
+    /** It did not leave the device, because the user had not allowed that purpose. */
+    BLOCKED,
+
+    /** It was allowed and failed. */
+    FAILED,
+}
+
+/**
+ * Where the ledger lives.
+ *
+ * An interface so the client can be tested without a database, and so the ledger can be a DataStore file,
+ * a database table or an in-memory list depending on what the caller needs. [InMemoryEgressAuditLog] is
+ * what tests and a first run use.
+ */
+interface EgressAuditLog {
+    suspend fun record(entry: EgressEntry)
+
+    /** Every entry, newest first. */
+    suspend fun entries(limit: Int = DEFAULT_LIMIT): List<EgressEntry>
+
+    /** How many requests were blocked, which is the number the privacy screen leads with. */
+    suspend fun blockedCount(): Int
+
+    /** How many requests left the device. Zero is the expected number. */
+    suspend fun allowedCount(): Int
+
+    /** Forgets everything, which the privacy screen's "clear log" does. */
+    suspend fun clear()
+
+    companion object {
+        const val DEFAULT_LIMIT = 200
+    }
+}
+
+/** The ledger a fresh install has before anything is written to disk. */
+class InMemoryEgressAuditLog : EgressAuditLog {
+    private val entries = mutableListOf<EgressEntry>()
+
+    override suspend fun record(entry: EgressEntry) {
+        entries += entry
+    }
+
+    override suspend fun entries(limit: Int): List<EgressEntry> =
+        entries.asReversed().take(limit)
+
+    override suspend fun blockedCount(): Int = entries.count { it.outcome == EgressOutcome.BLOCKED }
+
+    override suspend fun allowedCount(): Int = entries.count { it.outcome == EgressOutcome.ALLOWED }
+
+    override suspend fun clear() {
+        entries.clear()
+    }
+}
+
+/**
+ * Whether this build can reach the network.
+ *
+ * It is a mutable global because it is set once by the application from the platform's own answer, and
+ * read by the privacy screen. The *authority* is the manifest, not this flag: the `foss` flavour
+ * declares no `INTERNET` permission, so a request in it fails in the platform. This exists so the
+ * privacy screen can say which situation the user is in, and so a test can assert the flag is derived
+ * rather than assumed.
+ */
+object EgressPermissions {
+    @Volatile
+    private var declared: Boolean = false
+
+    /** Called once from `Application.onCreate` with a real `PackageManager` answer. */
+    fun init(declaresInternet: Boolean) {
+        declared = declaresInternet
+    }
+
+    val isDeclared: Boolean get() = declared
+
+    /** For a test that needs to simulate the other flavour. */
+    internal fun resetForTest(value: Boolean) {
+        declared = value
+    }
+}
+
+private fun String.sha256(): String =
+    MessageDigest.getInstance("SHA-256").digest(toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
