@@ -177,6 +177,11 @@ opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 # --- DI (ADR-0008) ---
 metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
 metro-compiler = { module = "dev.zacsweers.metro:compiler", version.ref = "metro" }
+# The AndroidX side of Metro (ADR-0008): `metrox-android` supplies `MetroAppGraph`-style Android glue and
+# the ViewModel factory, `metrox-viewmodel` the `@ContributesViewModel` support. Added in 1.1-19; the
+# runtime and compiler above were already here from the catalog's first pass.
+metrox-android = { module = "dev.zacsweers.metro:metrox-android", version.ref = "metro" }
+metrox-viewmodel = { module = "dev.zacsweers.metro:metrox-viewmodel", version.ref = "metro" }
 
 # --- Quality gates (build-only) ---
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }

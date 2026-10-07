@@ -503,6 +503,62 @@ rather than half-fixed now.
    `ShellEntries` entry **and** its `subclass(DiagnosticsRoute::class)` registration in `EntryInstaller`
    together, or the nav graph refers to a route nothing answers.
 
+9. **1.1-19 Metro — the toolchain is proven; the migration itself is not started.**
+
+   **What was actually in doubt, and is now answered.** ADR-0008's own risk section names the danger:
+   *"a compiler plugin that is tied to Kotlin versions."* This project is on Kotlin **2.4.20** and JDK **24**,
+   and nothing had ever compiled a `@DependencyGraph` here. So the first thing done was to answer that
+   question in isolation, before any of `AppContainer` was touched.
+
+   A throwaway Gradle build under `build/metroprobe` — its own `settings.gradle.kts`, so the repository's
+   module auto-discovery could not see it — applied `dev.zacsweers.metro` **1.4.5** over Kotlin **2.4.20**
+   and compiled a `@DependencyGraph` with a `@Provides` function and a `createGraph<ProbeGraph>()` call:
+
+   ```
+   BUILD SUCCESSFUL
+   ```
+
+   **The plugin resolves from the Gradle Plugin Portal, attaches to Kotlin 2.4.20, and generates the graph.**
+   The probe has been deleted; its result is the point, not its code.
+
+   **Metro adds almost nothing.** `runtime` resolves to `runtime-jvm`, which depends only on
+   `kotlin-stdlib` (2.3.0, upgraded to this project's 2.4.20). No KSP, no annotation processor, no new
+   transitive tree — which is what ADR-0008 predicted and is now measured.
+
+   **The catalog was already most of the way there.** `metro = "1.4.5"`, `metro-runtime`,
+   `metro-compiler` and the `dev.zacsweers.metro` plugin were all present from the catalog's first pass.
+   Only `metrox-android` and `metrox-viewmodel` were missing, and both coordinates are confirmed real on
+   Maven Central (`dev.zacsweers.metro:metrox-android`, `:metrox-viewmodel`), so ADR-0008's naming was
+   accurate.
+
+   **What remains, and the order to do it in.** The migration is large and is not half-done — nothing has
+   been moved:
+
+   1. **A `openscanner.metro` convention plugin** in `build-logic`, putting the plugin marker on
+      build-logic's own classpath (the same lesson as `verifyRoborazzi` in 1.1-11: a convention plugin can
+      only apply a plugin whose marker is on *its* classpath).
+   2. **The `AppGraph`** in `app`, replacing `AppContainer`. ADR-0008: *"The dependency graph (DI root) lives
+      in `app`"* and *"the graph is created lazily"* — nothing eager at startup.
+   3. **Multibindings** for the seven contribution points: `EntryInstaller`, `SettingsSection`,
+      `CaptureMode`, `Exporter`, `PipelineStep`, `DocumentDetector`, `TextRecognizer`, replacing
+      `ShellContributions.kt`'s hand-written lists with `@ContributesIntoSet`.
+   4. **`metrox-viewmodel`** for the per-entry ViewModels ADR-0008 names.
+   5. **Re-point `WorkerRegistry`** at the graph; 1.1-17's registry stays, because WorkManager still
+      constructs workers itself, but the resolvers should read from the graph rather than a global.
+
+   **Three consequences nothing currently accounts for**, each of which will fail a gate when the migration
+   lands:
+
+   - **`gradle/verification-metadata.xml` must be regenerated** (1.1-09's SHA-256 file). Metro brings new
+     artifacts, and dependency verification fails the build for an artifact with no checksum — which is the
+     gate working, not a problem with it.
+   - **`licensee` must be re-run**: `dev.zacsweers.metro` is a new dependency group and must be Apache-2.0 on
+     the `app` allowlist, or `:app:licensee` fails.
+   - **`gradle/libs.versions.toml` needs Metro's version grouped with Kotlin** for Renovate, because
+     ADR-0008 says *"Kotlin and Metro versions move together… a Kotlin upgrade waits for a compatible Metro
+     release."* `renovate.json` currently groups `org.jetbrains.kotlin**` without Metro, so a Kotlin bump
+     could arrive alone and break the build.
+
 ### 2c. Exit checklist
 
 - A fresh clone builds and checks green with only JDK 24 installed.

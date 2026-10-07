@@ -17,8 +17,8 @@
   },
   "packageRules": [
     {
-      "description": "The AGP / Kotlin / KSP trio moves together. A Kotlin compiler plugin, KSP and AGP that disagree about compiler versions do not build, and three separate pull requests would each break the build on the way in. ARD section 17.1 treats these as one pin.",
-      "groupName": "build toolchain (AGP, Kotlin, KSP, Room compiler)",
+      "description": "The AGP / Kotlin / KSP / Metro quartet moves together. A Kotlin compiler plugin, KSP, Metro and AGP that disagree about compiler versions do not build, and separate pull requests would each break the build on the way in. ARD section 17.1 treats these as one pin, and ADR-0008 says explicitly that Kotlin and Metro move together: a Kotlin upgrade waits for a compatible Metro release.",
+      "groupName": "build toolchain (AGP, Kotlin, KSP, Metro, Room compiler)",
       "matchPackageNames": [
         "com.android.tools.build:gradle",
         "com.android.application",
@@ -26,6 +26,7 @@
         "com.android.test",
         "org.jetbrains.kotlin**",
         "com.google.devtools.ksp**",
+        "dev.zacsweers.metro**",
         "androidx.room3**"
       ],
       "groupSlug": "build-toolchain"
