@@ -207,16 +207,34 @@ class CameraViewModel(
     }
 
     fun onAction(action: CameraAction) {
+        // Every entry is braced because four of them need a block. `when-entry-bracing` wants the whole
+        // `when` consistent once any entry is, and the consistency earns its keep here: a reader
+        // scanning the branches should not have to notice which ones carry statements rather than an
+        // expression.
         when (action) {
-            is CameraAction.SelectMode -> state.value = state.value.copy(activeModeId = action.modeId)
+            is CameraAction.SelectMode -> {
+                state.value = state.value.copy(activeModeId = action.modeId)
+            }
 
-            CameraAction.Shutter -> viewModelScope.launch { capture() }
+            CameraAction.Shutter -> {
+                viewModelScope.launch { capture() }
+            }
 
-            is CameraAction.DeletePage -> viewModelScope.launch { deletePage(action.pageId) }
-            is CameraAction.RetakePage -> viewModelScope.launch { deletePage(action.pageId) }
-            is CameraAction.MovePage -> viewModelScope.launch { movePage(action.pageId, action.delta) }
+            is CameraAction.DeletePage -> {
+                viewModelScope.launch { deletePage(action.pageId) }
+            }
 
-            is CameraAction.FocusPage -> state.value = state.value.copy(focusedPageId = action.pageId)
+            is CameraAction.RetakePage -> {
+                viewModelScope.launch { deletePage(action.pageId) }
+            }
+
+            is CameraAction.MovePage -> {
+                viewModelScope.launch { movePage(action.pageId, action.delta) }
+            }
+
+            is CameraAction.FocusPage -> {
+                state.value = state.value.copy(focusedPageId = action.pageId)
+            }
 
             CameraAction.ToggleTorch -> {
                 val session = state.value.session ?: return
@@ -225,26 +243,40 @@ class CameraViewModel(
                 state.value = state.value.copy(session = session.copy(torchOn = enabled))
             }
 
-            CameraAction.ToggleGrid -> state.value = state.value.let { current ->
-                val session = current.session ?: return@let current
-                current.copy(session = session.copy(gridVisible = !session.gridVisible))
+            CameraAction.ToggleGrid -> {
+                state.value = state.value.let { current ->
+                    val session = current.session ?: return@let current
+                    current.copy(session = session.copy(gridVisible = !session.gridVisible))
+                }
             }
 
-            CameraAction.ToggleLevel -> state.value = state.value.let { current ->
-                val session = current.session ?: return@let current
-                current.copy(session = session.copy(levelVisible = !session.levelVisible))
+            CameraAction.ToggleLevel -> {
+                state.value = state.value.let { current ->
+                    val session = current.session ?: return@let current
+                    current.copy(session = session.copy(levelVisible = !session.levelVisible))
+                }
             }
 
-            CameraAction.ToggleShutterSound -> state.value = state.value.let { current ->
-                val session = current.session ?: return@let current
-                current.copy(
-                    session = session.copy(shutterSoundEnabled = !session.shutterSoundEnabled),
-                )
+            CameraAction.ToggleShutterSound -> {
+                state.value = state.value.let { current ->
+                    val session = current.session ?: return@let current
+                    current.copy(
+                        session = session.copy(shutterSoundEnabled = !session.shutterSoundEnabled),
+                    )
+                }
             }
 
-            CameraAction.Finish -> viewModelScope.launch { finish() }
-            CameraAction.Discard -> viewModelScope.launch { discard() }
-            CameraAction.DismissError -> state.value = state.value.copy(lastErrorKey = null)
+            CameraAction.Finish -> {
+                viewModelScope.launch { finish() }
+            }
+
+            CameraAction.Discard -> {
+                viewModelScope.launch { discard() }
+            }
+
+            CameraAction.DismissError -> {
+                state.value = state.value.copy(lastErrorKey = null)
+            }
         }
     }
 

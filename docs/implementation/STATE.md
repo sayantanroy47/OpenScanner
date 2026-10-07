@@ -117,22 +117,30 @@ rather than half-fixed now.
    flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
    rules need the file to settle first, and the second pass is not a no-op for the first.
 
-   What remains, 219 violations across 28 modules:
+   What remains, **203 violations across 28 modules** (219 when this list was first written):
 
    | Count | Rule | Note |
    |---|---|---|
-   | 62 | `when-entry-bracing` | **Needs a hand.** ktlint wants every entry braced as soon as one is, e.g. `FileStore.toOsErrorResult()` where `is IOException -> { … }` is braced and `else -> …` is not. `-F` claims to fix it and does not; a script cannot judge which side to change. |
+   | 50 | `when-entry-bracing` | **Needs a hand.** ktlint wants every entry braced as soon as one is, e.g. `FileStore.toOsErrorResult()` where `is IOException -> { … }` is braced and `else -> …` is not. ktlint claims to auto-correct it and does not. `CameraViewModel.onAction` is done by hand as the worked example — all 15 entries braced, which is also more readable, since a reader scanning the branches no longer has to notice which carry statements. |
    | 29 | `indent` | mechanical but contextual |
-   | 24 | `blank-line-between-when-conditions` | mechanical |
+   | 20 | `blank-line-between-when-conditions` | mechanical |
    | 19 | `no-empty-first-line-in-class-body` | the script's class regex misses `internal class`, generics and `object` under `companion` |
    | 18 | `if-else-wrapping` | stylistic |
    | 17 | `import-ordering` | mechanical |
    | 10 | `annotation` | mechanical |
    | 8 | `max-line-length` | needs a hand |
    | 6 | `statement-wrapping` | stylistic |
-   | 5 each | `kdoc`, `no-consecutive-comments` | needs a hand — these are the "two KDocs in a row" cases, e.g. `core:domain/trash/TrashPurgeWorker.kt:61` |
+   | 5 each | `kdoc`, `no-consecutive-comments` | needs a hand — the "two KDocs in a row" cases, e.g. `core:domain/trash/TrashPurgeWorker.kt:61` |
    | 4 each | `no-blank-line-in-list`, `modifier-list-spacing`, `annotation-spacing`, `binary-expression-wrapping` | mechanical |
    | 1 each | `wrapping`, `filename`, `spacing-between-declarations-with-annotations` | mechanical |
+
+   **A warning about scripting the `when-entry-bracing` pass.** Two attempts were made to automate it and
+   both were reverted, because a block-aware rewrite of Kotlin in PowerShell corrupts the file quietly:
+   the first dropped the whitespace between entries and welded `}}` onto the end of each block, and the
+   second mistook the `let {` lambda inside a `when` subject for the `when` body and rewrote the rest of
+   the file as entries. Both were caught by reading the diff, not by a test. If it is automated again,
+   it needs a real Kotlin parser (or `ktlint`'s own rule engine reachable from a test), not a scanner.
+   Doing it by hand is slow but it is 50 sites, not 500.
 
    `tools/oneshot/ktlint-mechanical.ps1` did the safe text transforms (final newlines, blank first
    lines, consecutive blank lines, blank line before a brace). **It was too eager in one way and
