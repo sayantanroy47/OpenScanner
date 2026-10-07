@@ -1,0 +1,117 @@
+# Deferrals
+
+Everything the plan through Phase 12 asks for is built, and everything that is *not* built is named here
+with its reason. Two kinds of entry appear:
+
+- **Environment-imposed** — the work is understood and the seam exists, but this machine cannot produce
+  or verify the artifact. These are not judgement calls; they are hardware and network limits.
+- **Deliberately cut** — the work was in scope and was left out because a half-built version would be
+  worse than none. These are listed so the gap is a decision rather than an oversight.
+
+The rule throughout has been that a deferral is recorded *where a reader will find it*: in the class
+that would have used the missing piece, in the test that cannot run, and here.
+
+---
+
+## 1. Native model weights
+
+Four engines have their interfaces, their registries, their pipeline steps and every consumer of their
+results built and tested. None has its weights, because the weights are downloads this environment cannot
+fetch or validate.
+
+| Engine | Where the seam is | What runs instead | What is missing |
+|---|---|---|---|
+| Page detection | `DocumentDetector`, `DetectorRegistry` | `ClassicDocumentDetector` — Sobel gradients, non-maximum suppression, connected-component contour fitting, quad scoring. Tested against synthetic pages. | `DocQuadNet` on ONNX Runtime. The registry already prefers `DetectionSource.ML` and falls back when `isAvailable` is false, so adding it is one implementation. |
+| Text recognition | `TextRecognizer`, `RecognizerRegistry`, `OcrJob` | The whole pipeline: `ocr.json`, the reading-order text, the PDF text layer, the FTS index, the TXT export. | PaddleOCR's detection, recognition and classification weights. `RecognizerRegistry.active()` returns null with none, and the UI reports "text recognition unavailable" rather than failing. |
+| Barcode decoding | `BarcodeDecoder` | `BarcodeCaptureMode` configures the capture correctly — right filter, right document type, auto-capture off. | zxing-cpp's native build. With a decoder supplied the mode names the document after what it read; without one it is a well-configured photograph of a label, which is a real feature and not the same thing as decoding. |
+| Learned enhancement | The `ml_enhance` flag | `AutoEnhance` — the decision rules, from a page's histogram, all tested. | A learned pass on top. The classic path is the plan's own fallback. |
+
+**What this means in practice.** Every path that needs a model runs behind its flag with its documented
+fallback. A build with no weights is a working scanner with a weaker detector, no OCR text and no barcode
+decoding — not a broken one.
+
+## 2. The PDF writer is hand-written, not MuPDF
+
+ADR-0002 picks MuPDF, and `engine:pdf:api`'s `PdfExporter` is the seam. `HandwrittenPdfExporter` writes
+the container directly: JPEG passthrough as `DCTDecode`, the page tree, an xref table, a trailer, and an
+invisible text layer in render mode 3 with a `ToUnicode` map. It is deterministic — no timestamps
+anywhere — so identical input gives byte-identical output, and eight tests verify the bytes themselves.
+
+**The gap is specific and named:** there is no CCITT G4 fax encoder for black-and-white pages. That is
+exactly what "Fit under X" wants for a bilevel document and exactly why Phase 13's in-tree MuPDF build
+exists. Phase 11's `SizeOptimizer` already has the `oneBit` axis wired; the encoder behind it is what is
+missing.
+
+The prebuilt `fitz` AAR is ~40 MB of native code for one feature, and this machine cannot verify it
+against the eval corpus.
+
+## 3. FTS5 and the trigram tokenizer
+
+The plan asks for FTS5 word and trigram tables. The bundled SQLite the app *runs* on has FTS5, and
+`tokenize=trigram` would make `LIKE '%1234%'` an index lookup.
+
+**Room verifies every DAO query against a SQLite it compiles itself at build time, and that one has
+neither.** An `@Fts5` entity with the trigram tokenizer fails code generation with `unknown tokenizer`.
+
+So the index is FTS4 with the tokenizers both SQLites agree on, and the substring pass is a scan over the
+most recent 2,000 indexed pages. That bound is stated rather than hidden: `SearchSource` records which
+pass found each hit, so diagnostics can report it. The alternative — scanning every page on every
+keystroke — is precisely the cost ARD §11 says must not grow with the library.
+
+The queries that change when Room's verifier can see FTS5 are the two search queries in `SearchDao`.
+
+## 4. Robolectric cannot run
+
+Robolectric 4.17 reaches into `java.io.FileDescriptor` internals, which a JDK newer than 21 refuses. This
+machine's only JDK is 24. The build pins toolchain 21 and gives every `Test` task that JDK's launcher, but
+Robolectric resolves its own runtime, so any `@RunWith(RobolectricTestRunner::class)` test fails during
+environment setup.
+
+**The fix on a machine with a JDK 21:** point `org.gradle.java.home` at it. No code changes.
+
+**The consequence for the suite:** it is Robolectric-free, and that shaped one design decision — the
+storage tests exercise `FileStore` directly, because it takes `File` objects and needs no Android
+framework. Tests that genuinely need the framework (Room migration tests, the instrumented camera smoke
+test) are `androidTest` sources and run on a device, which is where the plan puts them anyway. See
+`docs/TESTING.md`.
+
+## 5. Device-only verification
+
+Cannot be run here at all. The plan's own gates, listed so they are not mistaken for passing:
+
+- **NFR-PERF-002/003/004** — the detector's 10–15 Hz budget, capture-to-thumbnail latency, export
+  throughput. The guidance engine's tests assert a *generous* CI ceiling (250 ms) where the real number
+  is measured on a device.
+- **The golden-image and OCR eval harnesses** — they need a corpus of real photographs. The detector's
+  tests use synthetic fixtures, which is the right choice for testing an algorithm: a drawn page is the
+  one case where the right answer is known exactly, so a failure means the algorithm is wrong rather
+  than that the photograph was hard. It is not a substitute for the eval set.
+- **The interop corpus** — `qpdf --check`, pdf.js and Acrobat against the exported PDF. The unit tests
+  verify structure, passthrough and determinism from the bytes; they cannot verify that a third-party
+  reader is happy.
+- **TalkBack sessions**, the camera spike S12 decision, tap-to-focus, lens selection, warm-provider
+  handoff, shutter sound and haptics.
+- **Macrobenchmark baseline profiles.**
+
+## 6. Deliberately cut
+
+| Cut | Why |
+|---|---|
+| The crop editor's magnifier loupe | A finger covers the corner it drags, so a real crop editor magnifies that region. It needs a second decode and an overlay — neither hard, both worth doing once the crop is proven correct on a device. A correct editor without it beats a pretty one half-built. |
+| The rotate glyph | The core Material icon set has no rotate icon, so rotate shares the refresh glyph and reset is a labelled button. Pulling in the extended icon pack for one glyph is not a trade worth making. |
+| The export preset row in the share sheet | `ExportPresets` and `SizeOptimizer` are complete and tested; the sheet's own preset picker is not rendered. The sheet exposes format, range, quality and the searchable-text switch, which covers the same ground less conveniently. |
+| Language pack download UI | `LanguagePackManager` and `LanguagePackRegistry` are complete and tested. Nothing offers an install because **this build has no network access**, so the button could not work. The privacy section lists what is installed and can remove a pack. |
+| Search result page-jump | Opening a result goes to the document rather than to the matched page. Landing on the right page needs the reader's own scroll-to-match. |
+| `scripts/` new-module generator, CI workflow, Konsist tests, ktlint, screenshot tests, lint baseline | Phase 0/1 tooling. The module layout and conventions exist and 47 modules follow them; the generators and gates that would enforce them are not written. |
+
+## 7. One further note on the repository
+
+The first twenty-six commits tracked build output: 14,411 of 14,683 files were compiled classes, merged
+resources and Gradle cache indexes, because there was no `.gitignore`. The object store reached 8.45 GiB
+of loose objects and `git gc` began failing on every commit, which is how it surfaced. Commit `04087bdb`
+adds the `.gitignore` and untracks it; `42abe68c` fixes the patterns, one of which had let
+`build-logic/build/` through.
+
+The tracked tree is 273 files. The objects already in history were not rewritten — that would be a
+force-push across twenty-seven commits for a cosmetic gain in a local repository. `git gc --prune=now`
+has since removed the unreachable loose objects.
