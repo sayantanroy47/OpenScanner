@@ -434,7 +434,43 @@ rather than half-fixed now.
      (or the module must set `dexVersion`), and that is a rule to apply from the start rather than to
      discover one failing test at a time.
 
-### 2c. Exit checklist
+7. **1.1-13 the `androidTest` source sets — the device lane works, with 8 green tests.** `core:database`
+   (5) and `core:data` (3) both have real instrumented tests, and `connectedDebugAndroidTest` runs on the
+   AVD. This is the first time anything in this repository has run on a device.
+
+   | Suite | Tests | What they cover |
+   |---|---|---|
+   | `core:database` | 5 | trashed and draft ids are still "known"; the library list still excludes trashed; the baseline is v2 and only v1 may be dropped |
+   | `core:data` | 3 | a trashed document's pages survive reconciliation and are restorable; an orphaned folder is still cleaned up; a `*.tmp` from a kill is swept |
+
+   **The `core:data` test is the end-to-end proof of the 1.1-15 bug**, and it is the one that matters most in
+   this phase: it uses a **real database and real files**, because the bug was that reconciliation compared
+   the folders on disk against an id list that excluded trashed documents. Each half behaved correctly on
+   its own — only the interaction was wrong — so a fake repository or a fake file store would have missed it
+   entirely.
+
+   **It was proven to catch the bug.** Reinstating `WHERE trashedAt IS NULL` fails it with
+   `AssertionError: A trashed document's page file must survive reconciliation: the trash exists so that
+   deleting is reversible, and a file deleted here cannot be restored`. Restoring the fix makes it green
+   again, 3 tests / 0 failures.
+
+   **Three rules for the device lane, all learned by hitting them.** They apply to every later `androidTest`:
+
+   1. **Database tests must run on a device.** `sqlite-bundled` ships only a `.module` and a `.pom` — no jar
+      and no native library — because it is built for Android ABIs. Under Robolectric it fails with
+      `UnsatisfiedLinkError: no sqliteJni in java.library.path`.
+   2. **Use plain identifiers, never backticked names.** Host tests here use `` fun `a page with no text` ``,
+      which Kotlin compiles into synthetic classes whose names contain the spaces, and D8 refuses them:
+      `D8: Space characters in SimpleName '…$a trashed document is still a known id$1' are not allowed prior
+      to DEX version 040`.
+   3. **Build the database through `DatabaseFactory`, not a hand-built builder.** `BundledSQLiteDriver` is an
+      `implementation` dependency of `core:database`, so a test in another module cannot name it — and the
+      factory is what the app uses anyway.
+
+   `MigrationTestHelper` (the other half of 1.1-13) is **not** wired up: it needs `androidx.room3:room3-testing`,
+   which nothing in this project depends on yet, and it has no migration to exercise until a version 3 exists.
+   That is deferred to the phase that adds the first migration, with `docs/database.md` section 4 stating the
+   six-step process it must then follow.
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
