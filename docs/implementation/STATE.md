@@ -6,9 +6,11 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 |
-| **Verified green** | JDK 24 toolchain, Robolectric canary, `core:testing` |
+| **Current phase** | 1.1 Foundations on JDK 24 — **7 of 24 tasks done and verified** |
+| **Last verified** | commit `3ef033c`; `./gradlew checkModuleGraph check :app:lintFossDebug --continue` → BUILD SUCCESSFUL |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
+
+Each verified step is committed, so `git log` is the record of what actually passed.
 
 ---
 
