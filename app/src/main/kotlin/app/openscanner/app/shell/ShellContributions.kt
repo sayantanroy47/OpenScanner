@@ -55,6 +55,7 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         navigator = container.navigator,
         repository = container.documentRepository,
         renderer = container.pageRenderer,
+        filters = container.filterRegistry.all,
     ),
     SendToEntries(
         navigator = container.navigator,

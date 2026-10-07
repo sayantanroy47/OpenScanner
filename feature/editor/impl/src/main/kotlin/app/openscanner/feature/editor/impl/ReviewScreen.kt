@@ -52,6 +52,8 @@ import app.openscanner.core.ui.osViewModel
 fun ReviewScreen(
     documentId: DocumentId,
     startPageId: PageId?,
+    /** The filters the strip offers, supplied by the app so this module needs no registry of its own. */
+    filters: List<app.openscanner.core.domain.filter.FilterSpec>,
     repository: DocumentRepository,
     renderer: PageRenderer,
     onDone: () -> Unit,
@@ -63,6 +65,13 @@ fun ReviewScreen(
         ReviewViewModel(documentId, repository, renderer, startPageId)
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // The appearance is committed and re-rendered only once the user stops changing it. A slider drag
+    // emits a value per frame, and rendering each one would mean a full encode per frame of a gesture.
+    androidx.compose.runtime.LaunchedEffect(state.filter, state.adjustments) {
+        kotlinx.coroutines.delay(APPEARANCE_SETTLE_MS)
+        viewModel.onAction(ReviewAction.Render)
+    }
 
     OsScreen(
         title = stringResource(R.string.os_feature_editor_impl_crop_title),
@@ -110,6 +119,16 @@ fun ReviewScreen(
                         color = OsTheme.colors.accent,
                     )
                 }
+            }
+
+            if (state.hasPages) {
+                EnhancePanel(
+                    filters = filters,
+                    selectedFilterId = state.filter.id,
+                    adjustments = state.adjustments,
+                    onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
+                    onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
+                )
             }
 
             CropToolbar(
@@ -211,4 +230,5 @@ private fun CropToolbar(
         )
     }
 }
-
+/** How long the appearance must stop changing before it is committed and rendered. */
+private const val APPEARANCE_SETTLE_MS = 400L

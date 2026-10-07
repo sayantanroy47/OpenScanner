@@ -17,6 +17,7 @@ import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
@@ -228,6 +229,14 @@ class AppContainer(private val application: Application) {
     val searchProvider: SearchProvider by lazy {
         SearchProvider(database.searchDao(), dispatchers)
     }
+
+    /**
+     * The filters this build has (FR-EDT-004).
+     *
+     * Built from the defaults rather than assembled here, so a filter is a module's contribution and not
+     * an entry in this file. The review screen's strip renders whatever is in it.
+     */
+    val filterRegistry: FilterRegistry by lazy { FilterRegistry.defaults() }
 
     val navigator: AppNavigator by lazy { AppNavigatorImpl() }
 

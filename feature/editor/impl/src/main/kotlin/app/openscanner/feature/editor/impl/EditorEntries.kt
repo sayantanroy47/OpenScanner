@@ -23,6 +23,8 @@ class EditorEntries(
     private val navigator: AppNavigator,
     private val repository: DocumentRepository,
     private val renderer: PageRenderer,
+    /** The filters the review screen's strip offers. */
+    private val filters: List<app.openscanner.core.domain.filter.FilterSpec>,
 ) : EntryInstaller {
     override val order: Int = 80
 
@@ -33,6 +35,7 @@ class EditorEntries(
                 startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
                 repository = repository,
                 renderer = renderer,
+                filters = filters,
                 onDone = { navigator.goTo(DocumentRoute(route.documentId)) },
                 onAddPages = { navigator.goTo(CameraRoute) },
                 onRetake = { navigator.goTo(CameraRoute) },

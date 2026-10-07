@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
@@ -35,6 +37,10 @@ data class ReviewUiState(
     /** True while a render is in flight, so the screen can show progress rather than a stale image. */
     val rendering: Boolean = false,
     val messageKey: String? = null,
+    /** The filter applied to the current page (FR-EDT-004). */
+    val filter: FilterRef = FilterRef(),
+    /** The current page's slider values (FR-EDT-005). */
+    val adjustments: Adjustments = Adjustments(),
 ) {
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
@@ -44,6 +50,15 @@ data class ReviewUiState(
 sealed interface ReviewAction {
     data class SelectPage(val index: Int) : ReviewAction
     data class SetQuad(val quad: Quad) : ReviewAction
+
+    /** Applies a filter; the page is re-rendered so the user sees the result (FR-EDT-004). */
+    data class SetFilter(val filterId: String) : ReviewAction
+
+    /** Changes the sliders. Debounced by the screen, because a drag emits a value per frame. */
+    data class SetAdjustments(val adjustments: Adjustments) : ReviewAction
+
+    /** Re-renders the current page, which is what commits a filter or slider change. */
+    data object Render : ReviewAction
     data object ResetCrop : ReviewAction
     data object ExpandCrop : ReviewAction
     data object RotateClockwise : ReviewAction
@@ -92,6 +107,7 @@ class ReviewViewModel(
         when (action) {
             is ReviewAction.SelectPage -> viewModelScope.launch {
                 commitCrop()
+                commitAppearance()
                 state.value = state.value.copy(currentIndex = action.index)
                 applyPage(state.value.currentPage, render = true)
             }
@@ -99,6 +115,19 @@ class ReviewViewModel(
             is ReviewAction.SetQuad -> state.value = state.value.copy(quad = action.quad)
 
             ReviewAction.ResetCrop -> state.value = state.value.copy(quad = Quad.FULL)
+
+            is ReviewAction.SetFilter -> {
+                state.value = state.value.copy(filter = state.value.filter.copy(id = action.filterId))
+            }
+
+            is ReviewAction.SetAdjustments -> {
+                state.value = state.value.copy(adjustments = action.adjustments)
+            }
+
+            ReviewAction.Render -> viewModelScope.launch {
+                commitAppearance()
+                applyPage(state.value.currentPage, render = true)
+            }
 
             ReviewAction.ExpandCrop -> state.value = state.value.copy(
                 quad = CropEditor.expand(state.value.quad, EXPAND_STEP),
@@ -123,6 +152,24 @@ class ReviewViewModel(
 
             ReviewAction.DismissMessage -> state.value = state.value.copy(messageKey = null)
         }
+    }
+
+    /**
+     * Writes the filter and the adjustments into the page's recipe.
+     *
+     * Separate from [commitCrop] because the two are committed at different moments: the crop is
+     * committed when the user lets go of a handle and moves on, and the appearance when they ask for the
+     * page to be re-rendered - a slider drag emits a value per frame, and writing a recipe file per frame
+     * would be a hundred writes for one gesture.
+     */
+    private suspend fun commitAppearance() {
+        val page = state.value.currentPage ?: return
+        val next = page.recipe.copy(
+            filter = state.value.filter,
+            adjust = state.value.adjustments,
+        )
+        if (page.recipe.filter == next.filter && page.recipe.adjust == next.adjust) return
+        persist(page.recipe, next)
     }
 
     /** Writes the crop into the page's recipe if it actually changed. */
@@ -162,6 +209,8 @@ class ReviewViewModel(
         }
         state.value = state.value.copy(
             quad = page.recipe.quad ?: Quad.FULL,
+            filter = page.recipe.filter,
+            adjustments = page.recipe.adjust,
             imagePath = page.originalPath,
             imageWidth = page.width,
             imageHeight = page.height,
@@ -215,6 +264,7 @@ class ReviewViewModel(
     fun commitAndExit(onDone: () -> Unit) {
         viewModelScope.launch {
             commitCrop()
+            commitAppearance()
             onDone()
         }
     }
