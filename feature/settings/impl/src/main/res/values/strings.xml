@@ -27,6 +27,17 @@
     <string name="os_feature_settings_impl_licenses_title">Open-source licences</string>
     <string name="os_feature_settings_impl_licenses_subtitle">Third-party notices for everything in this build</string>
 
+    <!--
+      The licences screen (NFR-LEGAL-001, 1.1-16). The row above is the About section's link; these are the
+      screen it opens. They arrive in the same change as the screen, because lint's `UnusedResources` fails
+      a string no screen uses.
+    -->
+    <string name="os_feature_settings_impl_licenses_screen_title">Open-source licences</string>
+    <string name="os_feature_settings_impl_licenses_intro">Every library in this build, with the licence it declares. OpenScanner itself is AGPL-3.0-or-later.</string>
+    <string name="os_feature_settings_impl_licenses_empty_title">No notices</string>
+    <string name="os_feature_settings_impl_licenses_empty_message">The licence list is generated at build time. If it is empty, this build was packaged without it.</string>
+    <string name="os_feature_settings_impl_cd_back">Back</string>
+
     <!-- The privacy section: the ledger and the one consent it needs (NFR-PRIV-001). -->
     <string name="os_feature_settings_impl_privacy_title">Privacy</string>
     <string name="os_feature_settings_impl_privacy_subtitle">What this app can reach, and what it has done</string>

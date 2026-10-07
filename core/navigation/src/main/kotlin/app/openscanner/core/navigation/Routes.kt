@@ -35,9 +35,6 @@ data object DesignGalleryRoute : NavKey
 @Serializable
 data object LicensesRoute : NavKey
 
-@Serializable
-data object DiagnosticsRoute : NavKey
-
 /** The trash (FR-LIB-006). */
 @Serializable
 data object TrashRoute : NavKey

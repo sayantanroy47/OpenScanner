@@ -69,8 +69,12 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         repository = container.documentRepository,
         actions = container.documentActions,
     ),
-    SettingsEntries(sections = settingsSections(container)),
-    // The shell's own destinations: design gallery, licences, diagnostics and trash.
+    SettingsEntries(
+        sections = settingsSections(container),
+        navigator = container.navigator,
+    ),
+    // The shell's own destinations: the design gallery and the diagnostics placeholder. Licences and the
+    // trash moved to the modules that own their screens (1.1-16).
     ShellEntries,
 )
 
