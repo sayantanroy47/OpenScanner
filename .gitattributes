@@ -1,0 +1,48 @@
+# Line endings, declared once.
+#
+# Without this, git's `core.autocrlf` decides per machine, and every `git add` on Windows printed
+# "LF will be replaced by CRLF" for files nobody had touched. The repository stores LF; a Windows
+# checkout may present CRLF; a file that must be CRLF or must never be normalised says so below.
+
+* text=auto eol=lf
+
+# ---------------------------------------------------------------------------------------------
+# Binary: never normalise, never diff as text.
+# ---------------------------------------------------------------------------------------------
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.jar binary
+*.aar binary
+*.so binary
+*.zip binary
+*.apk binary
+*.aab binary
+*.keystore binary
+*.jks binary
+
+# ---------------------------------------------------------------------------------------------
+# Windows scripts need CRLF to run.
+# ---------------------------------------------------------------------------------------------
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# ---------------------------------------------------------------------------------------------
+# Generated or vendored: keep out of diffs and out of language statistics.
+# ---------------------------------------------------------------------------------------------
+gradlew text eol=lf
+gradle/wrapper/gradle-wrapper.jar binary
+gradle/verification-metadata.xml text eol=lf
+
+# ---------------------------------------------------------------------------------------------
+# Diff drivers, so a change to a lock file or a license report is readable in review.
+# ---------------------------------------------------------------------------------------------
+*.toml text eol=lf
+*.editorconfig text eol=lf

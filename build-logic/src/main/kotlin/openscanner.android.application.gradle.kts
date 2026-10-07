@@ -7,6 +7,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    // `ktlintCheck` and `ktlintFormat` (1.1-05).
+    id("openscanner.quality")
 }
 
 // The JDK launcher and the Robolectric opens live in `prepareUnitTests()`, which the app module

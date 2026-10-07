@@ -8,6 +8,8 @@ import org.gradle.kotlin.dsl.withType
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.kotlin.plugin.serialization")
+    // `ktlintCheck` and `ktlintFormat` (1.1-05).
+    id("openscanner.quality")
 }
 
 /** JDK 24 compiles it and runs its tests; the bytecode stays at Java 17 (D1). */

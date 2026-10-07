@@ -9,7 +9,6 @@ import kotlin.time.Clock
  * down: the tray's order becomes the document's order when the session finishes.
  */
 class CaptureSessionTest {
-
     private fun page(id: String) = CapturedPage(
         id = PageId(id),
         originalPath = "/tmp/$id.jpg",

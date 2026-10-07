@@ -8,6 +8,7 @@ plugins {
     // first DataStore read rather than at build time.
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.android.library")
+    id("openscanner.quality")
 }
 
 /** Namespace and the shared Android policy; see `openscanner.android.library`. */

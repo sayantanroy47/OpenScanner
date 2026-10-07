@@ -9,7 +9,6 @@ import org.junit.Test
  * must survive the round-trip instead of being dropped (ADR-0014).
  */
 class RecipeCodecTest {
-
     @Test
     fun `a pristine recipe round-trips and hashes stably`() {
         val recipe = Recipe()
@@ -75,6 +74,7 @@ class RecipeCodecTest {
         assertThat(reEncoded).contains("dewarp")
         assertThat(RecipeCodec.decode(reEncoded).ops.single().parameters).containsEntry("amount", "0.5")
     }
+
     @Test
     fun `an unreadable recipe falls back to the original rather than failing`() {
         assertThat(RecipeCodec.decode("not json").isPristine).isTrue()

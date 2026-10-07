@@ -8,6 +8,8 @@ plugins {
     // first DataStore read rather than at build time.
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.android.library")
+    // `ktlintCheck` and `ktlintFormat` (1.1-05), on every module rather than on the ones that remember.
+    id("openscanner.quality")
 }
 
 configureAndroidLibrary(namespace = namespaceFor(path))

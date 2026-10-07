@@ -59,7 +59,18 @@ data class Recipe(
         sb.append("|p").append(pageSize.key())
         sb.append("|f").append(filter.id).append(':').append(filter.strength.rounded())
         sb.append("|a").append(adjust.key())
-        ops.forEachIndexed { i, op -> sb.append("|o").append(i).append(':').append(op.op).append(':').append(op.version).append(':').append(op.parameters.toSortedMap().entries.joinToString(",") { (k, v) -> "$k=$v" }) }
+        ops.forEachIndexed { i, op ->
+            // The parameters are sorted and flattened by hand rather than delegated to `toString`,
+            // because a map's iteration order is not part of its contract and a hash that moved with it
+            // would invalidate every cached render for no reason.
+            val parameters = op.parameters.toSortedMap()
+                .entries
+                .joinToString(",") { (key, value) -> "$key=$value" }
+            sb.append("|o").append(i)
+                .append(':').append(op.op)
+                .append(':').append(op.version)
+                .append(':').append(parameters)
+        }
         unknownOps.forEach { sb.append("|u").append(it.toString().hashCode()) }
         return sb.toString().sha256Hex()
     }

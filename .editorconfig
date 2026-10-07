@@ -1,0 +1,108 @@
+# Every tool that reads this file, and an explicit `unset` means "leave it alone" rather than "assume
+# the default". The order of sections matters: the last matching section wins, so the specific ones
+# come after the general one.
+
+root = true
+
+# ---------------------------------------------------------------------------------------------
+# Everything
+# ---------------------------------------------------------------------------------------------
+[*]
+charset = utf-8
+# LF in the repository, and git normalises on checkout (see .gitattributes). Mixed endings made every
+# `git add` print a warning and put whole files into diffs that changed nothing.
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# ---------------------------------------------------------------------------------------------
+# Kotlin
+#
+# The project's own style, taken from the code that exists rather than from a default: prose wraps
+# near 110 columns, and a trailing comma on the last element of a multi-line argument list or an
+# enum is deliberate — it keeps the diff of adding one more entry to a single line.
+# ---------------------------------------------------------------------------------------------
+[*.{kt,kts}]
+indent_size = 4
+indent_style = space
+max_line_length = 120
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# A wildcard import hides which package a name came from, which is the one thing a reader needs to
+# know about it.
+ij_kotlin_name_count_to_use_star_import = 2147483647
+ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+# `@Composable` functions are named in PascalCase in Compose, and ktlint's function-naming rule would
+# otherwise reject the entire UI layer.
+ktlint_function_naming_ignore_when_annotated_with = Composable, Preview
+
+# ---------------------------------------------------------------------------------------------
+# The wrapping rules, deliberately off.
+#
+# ktlint 1.8's `ktlint_official` style wraps a declaration as soon as it does not fit on one line, and
+# this repository wraps at 120 columns by hand instead. Turning the rules off is a decision, not an
+# oversight, and the reason is the same for all of them: on this codebase they produce a change to
+# roughly every file without changing what any of it does, which would bury the review of everything
+# else in the first formatting commit. There is no formatter override that reproduces hand wrapping.
+#
+# What stays on is everything that catches a real defect or an inconsistency a reader would trip over:
+# a wildcard import, an unused import, trailing whitespace, a missing final newline, a mixed indent, a
+# redundant modifier, a `when` with no `else`, a name that does not match what it is, a blank line
+# where two declarations run together.
+#
+# Re-enable one at a time (delete the line, run `./gradlew ktlintCheck`, look at the diff) if the
+# project wants ktlint to own wrapping. The plan's 1.1-05 chose ktlint as the gate, not as the
+# formatter of record, and this list is the whole of that distinction.
+# ---------------------------------------------------------------------------------------------
+ktlint_standard_function-signature = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-literal = disabled
+ktlint_standard_multiline-expression-wrapping = disabled
+ktlint_standard_parameter-list-wrapping = disabled
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_chain-method-continuation = disabled
+ktlint_standard_chain-wrapping = disabled
+ktlint_standard_blank-line-before-declaration = disabled
+ktlint_standard_spacing-between-declarations-with-comments = disabled
+ktlint_standard_multiline-if-else = disabled
+ktlint_standard_string-template-indent = disabled
+ktlint_standard_comment-wrapping = disabled
+
+# ---------------------------------------------------------------------------------------------
+# Build scripts
+# ---------------------------------------------------------------------------------------------
+[*.gradle.kts]
+max_line_length = 120
+
+# ---------------------------------------------------------------------------------------------
+# Resources and data
+#
+# XML is written by hand here and its elements are long by nature; a wrapped `<string>` is harder to
+# read than a long one. JSON is generated, and a lock file is not read by anyone.
+# ---------------------------------------------------------------------------------------------
+[*.xml]
+max_line_length = off
+indent_size = 4
+insert_final_newline = true
+
+[*.{json,json5}]
+indent_size = 2
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.toml]
+indent_size = 4
+max_line_length = off
+
+[*.md]
+# A Markdown line break is significant, and reformatting a table to 120 columns makes it unreadable in
+# a terminal. The prose is wrapped by hand at about 110.
+max_line_length = off
+trim_trailing_whitespace = false
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[*.{sh,properties,pro}]
+indent_size = 4

@@ -106,10 +106,36 @@ rather than half-fixed now.
 
 ### 2b. Remaining 1.1 tasks, in dependency order
 
-1. **1.1-05 ktlint** — `openscanner.quality` convention registering `ktlintCheck`/`ktlintFormat` via
-   `JavaExec` (ktlint-cli 1.8.0 is in the catalog), `.editorconfig`, then one formatting-only commit.
-   Note the tree currently mixes LF and CRLF and git warns about it on every add; `.editorconfig` plus a
-   `.gitattributes` should settle that in the same change.
+1. **1.1-05 ktlint — set up and measured, violations outstanding.** `openscanner.quality` registers
+   `ktlintCheck` and `ktlintFormat` on every module (via `JavaExec` over `ktlint-cli` 1.8.0 from the
+   catalog, so the CLI version is the pinned one), `.editorconfig` states the style, and `.gitattributes`
+   ends the LF/CRLF noise. **`core:model` is green**, which is the worked example.
+   What remains is 351 violations across 28 modules, measured with `./gradlew ktlintCheck --continue`.
+   By rule:
+
+   | Count | Rule | Kind |
+   |---|---|---|
+   | 82 | `when-entry-bracing` | stylistic; ktlint can rewrite |
+   | 72 | `final-newline` | mechanical, safe to script |
+   | 46 | `no-empty-first-line-in-class-body` | mechanical, safe to script |
+   | 36 | `blank-line-between-when-conditions` | stylistic |
+   | 29 | `indent` | mechanical |
+   | 18 each | `if-else-wrapping`, `import-ordering` | stylistic / mechanical |
+   | 10 | `annotation` | mechanical |
+   | 8 | `max-line-length` | needs a hand |
+   | 6 | `statement-wrapping` | stylistic |
+   | 5 each | `no-consecutive-comments`, `kdoc` | needs a hand |
+   | 4 each | `no-blank-line-in-list`, `no-consecutive-blank-lines` | mechanical |
+   | 3 | `binary-expression-wrapping` | stylistic |
+   | 1 each | `no-blank-line-before-rbrace`, `property-wrapping`, `spacing-between-declarations-with-annotations`, `wrapping`, `filename` | mechanical |
+
+   **`ktlintFormat` does not currently rewrite anything on this repository**, which is the one thing to
+   solve before the violation pass. The command line is right — verified in the task log:
+   `com.pinterest.ktlint.Main --relative --log-level=error --format --experimental <files>` — and ktlint
+   exits 1 reporting the same violations with zero files modified. A direct CLI test outside Gradle was
+   inconclusive because the hand-built classpath was missing `kotlin-stdlib`. So the next step is to run
+   the CLI with `Gradle`'s resolved classpath and `--format` on one file and read its output, rather than
+   guessing at flags.
 2. **1.1-06 Konsist** — new standalone module `tools/konsist` added to the standalone list in
    `settings.gradle.kts`. Rules: layering from `extra["openscanner.moduleTaxonomy"]`; no `Color(`/hex or
    `FontFamily` outside `core:designsystem`; no `java.net`/`HttpURLConnection` outside `core:security`; no
