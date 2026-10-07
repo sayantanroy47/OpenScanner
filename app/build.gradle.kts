@@ -5,6 +5,10 @@ import app.openscanner.buildlogic.registerFossClasspathCheck
 
 plugins {
     id("openscanner.android.application")
+    // The dependency graph (1.1-19, ADR-0008). Applied here and nowhere else, because ADR-0008 says the DI
+    // root lives in `app`; applying Metro to a feature module would let a second `@DependencyGraph` appear
+    // somewhere it does not belong.
+    id("openscanner.metro")
     // The licence allowlist (1.1-09). It fails the build on a dependency whose declared licence is not in
     // the list below, which is what keeps NFR-LEGAL-001 true without anyone re-reading it.
     alias(libs.plugins.licensee)

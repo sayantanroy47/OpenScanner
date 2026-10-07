@@ -32,4 +32,25 @@ dependencies {
     // (1.1-11). A convention plugin can only apply a plugin whose marker is on *this* classpath; the root
     // project's `alias(...) apply false` makes it resolvable to module build scripts, not to this one.
     implementation(libs.roborazzi.plugin)
+    // Metro (1.1-19), by coordinate rather than by plugin marker.
+    //
+    // **Both of the obvious routes fail, and this is the one that works.**
+    //
+    // - `implementation(libs.metro.gradle.plugin)` — the plugin jar on the classpath — makes `kotlin-dsl`
+    //   introspect and *apply* it while generating `plugins {}` accessors, and Metro's plugin needs Kotlin's
+    //   `kotlin` extension, which does not exist at that point:
+    //   `Extension with name 'kotlin' does not exist. Currently registered extension names: [ext, versionCatalogs]`.
+    //   A message about the root project that names neither Metro nor the accessor task. Roborazzi survives
+    //   the same treatment only because its plugin has no such requirement.
+    // - `alias(libs.plugins.metro) apply false` — the marker — is not resolvable here: build-logic's plugin
+    //   repositories do not include the Gradle Plugin Portal, so it fails with
+    //   `Plugin [id: 'dev.zacsweers.metro'] was not found in any of the following sources`.
+    //
+    // So the jar goes on the classpath as a plain dependency, and `openscanner.metro` applies it through
+    // `pluginManager` rather than the `plugins {}` block. That is also *why* it applies it reflectively: a
+    // type-safe accessor is exactly what cannot be generated for this plugin.
+    //
+    // The artifact is published as `gradle-plugin`; the marker would have resolved to
+    // `dev.zacsweers.metro:dev.zacsweers.metro.gradle.plugin`, which is only on the portal.
+    implementation("dev.zacsweers.metro:gradle-plugin:${libs.versions.metro.get()}")
 }
