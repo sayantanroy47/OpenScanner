@@ -19,6 +19,15 @@ class OpenScannerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         app.openscanner.core.flags.BuildFlags.init(this)
+        // The platform's own answer about the network, rather than an assumption: the `foss` flavour
+        // declares no INTERNET permission, so a request in it fails in the platform and the privacy
+        // screen can say which situation the user is in.
+        app.openscanner.core.security.EgressPermissions.init(
+            declaresInternet = packageManager.checkPermission(
+                android.Manifest.permission.INTERNET,
+                packageName,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
         container.prime()
     }

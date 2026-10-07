@@ -10,6 +10,12 @@ import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
+import java.io.File
+import app.openscanner.core.security.EgressAuditLog
+import app.openscanner.core.security.EgressClient
+import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.InMemoryEgressAuditLog
+import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
@@ -162,6 +168,53 @@ class AppContainer(private val application: Application) {
         DetectorRegistry(
             detectors = listOf(ClassicDocumentDetector()),
             preferMl = flagStore.isEnabled("ml_detection"),
+        )
+    }
+
+    /**
+     * The egress ledger, and the policy that decides what may leave.
+     *
+     * The consent is held in memory and defaults to [EgressConsent.None], which is what a fresh install
+     * is: nothing leaves until the user turns something on. Persisting the user's choice is Phase 13's
+     * settings work; what matters here is that the *absence* of a stored choice is refusal rather than
+     * permission.
+     */
+    private val egressConsent = kotlinx.coroutines.flow.MutableStateFlow(EgressConsent.None)
+
+    val egressAuditLog: EgressAuditLog by lazy { InMemoryEgressAuditLog() }
+
+    val egressClient: EgressClient by lazy {
+        EgressClient(egressAuditLog, dispatchers) { egressConsent.value }
+    }
+
+    /** Changes what may leave the device, which only the privacy screen calls. */
+    fun setEgressConsent(consent: EgressConsent) {
+        egressConsent.value = consent
+    }
+
+    val languagePacks: LanguagePackManager by lazy {
+        LanguagePackManager(
+            egress = egressClient,
+            dispatchers = dispatchers,
+            config = object : LanguagePackManager.Config {
+                override fun packDirectory(languageTag: String): File =
+                    File(File(application.filesDir, "models"), languageTag)
+
+                override fun installedTags(): Set<String> =
+                    File(application.filesDir, "models").listFiles()
+                        ?.filter { it.isDirectory }
+                        ?.map { it.name }
+                        ?.toSet()
+                        .orEmpty()
+
+                override suspend fun fetch(url: String): ByteArray {
+                    // No HTTP client is constructed in this build: `foss` declares no INTERNET
+                    // permission, so a fetch would fail in the platform, and the failure is reported
+                    // rather than hidden behind a client that could never work.
+                    error("This build has no network access")
+                }
+            },
+            scope = applicationScope,
         )
     }
 
