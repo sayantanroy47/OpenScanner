@@ -1,0 +1,227 @@
+package app.openscanner.engine.ocr
+
+import app.openscanner.core.model.Point
+
+/**
+ * One recognised word with where it was found (FR-OCR-002).
+ *
+ * The box is in **page-relative fractions**, not pixels, for the same reason a detected quad is: the
+ * preview the recogniser runs on and the full-resolution render the PDF is built from are different
+ * sizes, and a box in pixels would have to be rescaled at every use. Four corners rather than a
+ * rectangle because a photographed page is not axis-aligned even after a warp - a line of text on a
+ * curved page slopes.
+ */
+data class OcrWord(
+    val text: String,
+    /** Corners as fractions of the page, clockwise from the top-left of the text. */
+    val corners: List<Point>,
+    /** 0-1 from the recogniser. */
+    val confidence: Float,
+    /** The line this word belongs to, so a reader can reassemble reading order. */
+    val lineIndex: Int = 0,
+    /** The block (paragraph or column) this word belongs to. */
+    val blockIndex: Int = 0,
+) {
+    /** The axis-aligned box containing the word, as `(left, top, right, bottom)` fractions. */
+    val bounds: FloatArray
+        get() = floatArrayOf(
+            corners.minOf { it.x },
+            corners.minOf { it.y },
+            corners.maxOf { it.x },
+            corners.maxOf { it.y },
+        )
+
+    /** True when the box is a plausible word rather than a degenerate quad. */
+    val hasUsableBox: Boolean
+        get() {
+            val box = bounds
+            return box[2] - box[0] > 1e-4f && box[3] - box[1] > 1e-4f
+        }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is OcrWord) return false
+        return text == other.text &&
+            corners == other.corners &&
+            confidence == other.confidence &&
+            lineIndex == other.lineIndex &&
+            blockIndex == other.blockIndex
+    }
+
+    override fun hashCode(): Int {
+        var result = text.hashCode()
+        result = 31 * result + corners.hashCode()
+        result = 31 * result + confidence.hashCode()
+        result = 31 * result + lineIndex
+        result = 31 * result + blockIndex
+        return result
+    }
+}
+
+/** One recognised line: its words in reading order, which is what the PDF layer draws as a run. */
+data class OcrLine(
+    val words: List<OcrWord>,
+    val blockIndex: Int = 0,
+) {
+    val text: String get() = words.joinToString(" ") { it.text }
+
+    /** The line's own box, which is what a selection highlight uses. */
+    val bounds: FloatArray?
+        get() {
+            if (words.isEmpty()) return null
+            val boxes = words.map { it.bounds }
+            return floatArrayOf(
+                boxes.minOf { it[0] },
+                boxes.minOf { it[1] },
+                boxes.maxOf { it[2] },
+                boxes.maxOf { it[3] },
+            )
+        }
+}
+
+/** A page's recognition result. */
+data class OcrPageResult(
+    val pageId: String,
+    /** Reading order: blocks top to bottom, lines left to right within a block. */
+    val lines: List<OcrLine>,
+    /** The language the recogniser was asked for, as a BCP-47 tag. */
+    val languageTag: String,
+    val engine: String,
+    val engineVersion: String,
+    /** True when a person corrected the text, which stops the next OCR pass overwriting it. */
+    val userEdited: Boolean = false,
+) {
+    val words: List<OcrWord> get() = lines.flatMap { it.words }
+
+    /** The page's text in reading order, which is what the TXT export and the FTS index want. */
+    val text: String get() = lines.joinToString("\n") { it.text }
+
+    /** The mean confidence of the words, or 0 when there are none. */
+    val meanConfidence: Float
+        get() {
+            val all = words
+            if (all.isEmpty()) return 0f
+            return all.sumOf { it.confidence.toDouble() }.toFloat() / all.size
+        }
+
+    /** True when there is nothing to search for or draw. */
+    val isEmpty: Boolean get() = lines.isEmpty()
+
+    companion object {
+        /** The result of a page with no recognisable text, which is not the same as a failure. */
+        fun empty(
+            pageId: String,
+            languageTag: String,
+            engine: String,
+            engineVersion: String,
+        ): OcrPageResult = OcrPageResult(
+            pageId = pageId,
+            lines = emptyList(),
+            languageTag = languageTag,
+            engine = engine,
+            engineVersion = engineVersion,
+        )
+    }
+}
+
+/** What a recogniser needs to do its work. */
+class OcrRequest(
+    /** The page's rendered bytes: the recogniser reads the render, never the original (ARD 7.4). */
+    val jpeg: ByteArray,
+    val pageId: String,
+    /** The BCP-47 tags to try, most preferred first. */
+    val languageTags: List<String>,
+    /** True when the caller only wants the text and not the boxes, which is a cheaper pass. */
+    val textOnly: Boolean = false,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is OcrRequest) return false
+        return jpeg.contentEquals(other.jpeg) &&
+            pageId == other.pageId &&
+            languageTags == other.languageTags &&
+            textOnly == other.textOnly
+    }
+
+    override fun hashCode(): Int {
+        var result = jpeg.contentHashCode()
+        result = 31 * result + pageId.hashCode()
+        result = 31 * result + languageTags.hashCode()
+        result = 31 * result + textOnly.hashCode()
+        return result
+    }
+}
+
+/** What a recogniser returns. */
+sealed interface OcrOutcome {
+    data class Recognised(val result: OcrPageResult) : OcrOutcome
+
+    /**
+     * The page had no text.
+     *
+     * Distinct from [Failed] on purpose: a photograph of a landscape has no text and that is not an
+     * error, so the pipeline records an empty result and moves on rather than retrying or reporting.
+     */
+    data object NoText : OcrOutcome
+
+    data class Failed(val reasonKey: String, val cause: Throwable? = null) : OcrOutcome
+}
+
+/**
+ * Text recognition (ARD 9, FR-OCR-001).
+ *
+ * The interface is the plan's, and it exists so the recogniser can change without touching callers:
+ * v1.0 plans PaddleOCR on ONNX Runtime, and Phase 13 supplies the in-tree native build its models
+ * need. Everything above this line - the OCR job, the searchable PDF, the TXT export, the search
+ * index - talks to this interface only.
+ *
+ * Two properties every implementation must have, because the acceptance criteria measure them:
+ *
+ * - **boxes are page-relative**, so a result found on a preview applies to a full-resolution render;
+ * - **the result is deterministic** for the same bytes and the same language, which is what makes the
+ *   OCR cache key in ARD 7.4 sound.
+ */
+interface TextRecognizer {
+    /** The engine's name, recorded in the result and in every OCR cache key. */
+    val engine: String
+
+    /** The engine's version, part of every OCR cache key (ARD 7.4). */
+    val engineVersion: String
+
+    /** False when this build has no recogniser: no model, no native library, no weights. */
+    val isAvailable: Boolean
+
+    /** The language tags this recogniser can handle. An empty list means "whatever it ships with". */
+    val supportedLanguages: Set<String>
+
+    /** Recognises the text in a page. */
+    suspend fun recognize(request: OcrRequest): OcrOutcome
+}
+
+/**
+ * The recognisers this build has, keyed by engine name.
+ *
+ * A registry for the same reason as the detectors and the exporters: the app has no annotation
+ * processor, and a learned pass that arrives later should be a new entry rather than an edit to the
+ * pipeline.
+ */
+class RecognizerRegistry(private val recognizers: List<TextRecognizer>) {
+    private val byEngine = recognizers.associateBy { it.engine }
+
+    init {
+        require(byEngine.size == recognizers.size) {
+            "Two recognisers share an engine name: ${recognizers.map { it.engine }}"
+        }
+    }
+
+    /** The preferred recogniser: the first available one, in the order the app registered them. */
+    fun active(): TextRecognizer? = recognizers.firstOrNull { it.isAvailable }
+
+    /** True when no recogniser in this build can run, which the UI reports as "OCR unavailable". */
+    val isEmpty: Boolean get() = active() == null
+
+    fun byEngine(name: String): TextRecognizer? = byEngine[name]
+
+    /** Every engine name, for the diagnostics screen. */
+    val engines: List<String> get() = recognizers.map { it.engine }
+}

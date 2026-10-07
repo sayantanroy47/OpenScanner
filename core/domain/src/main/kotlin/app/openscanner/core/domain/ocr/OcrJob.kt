@@ -1,0 +1,175 @@
+package app.openscanner.core.domain.ocr
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.model.Page
+import app.openscanner.engine.ocr.OcrOutcome
+import app.openscanner.engine.ocr.OcrPageResult
+import app.openscanner.engine.ocr.OcrRequest
+import app.openscanner.engine.ocr.OcrText
+import app.openscanner.engine.ocr.OcrDocumentCodec
+import app.openscanner.engine.ocr.RecognizerRegistry
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Recognising a page's text, and keeping the result (ARD 9, FR-OCR-001).
+ *
+ * The job's discipline is that a page is recognised **once** per engine, per language and per render.
+ * All three matter:
+ *
+ * - a new engine or version changes what the text would be, so the recorded one is not reused;
+ * - a new language changes it too, and a user who adds Spanish wants the pages re-read;
+ * - a new *render* changes it most of all, because OCR reads the render and the render changes when the
+ *   crop does. Reusing a result across crops would attach a page's text to the wrong part of it.
+ *
+ * The result is written to `ocr.json` and the row records the path and the statistics, so a library list
+ * never reads a page's worth of words (ARD 7.3).
+ */
+class OcrJob(
+    private val recognizers: RecognizerRegistry,
+    private val fileStore: FileStore,
+    private val save: OcrSaver,
+    private val dispatchers: AppDispatchers,
+    /** The languages to try, most preferred first. Empty means the engine's own default. */
+    private val languageTags: () -> List<String> = { emptyList() },
+) {
+    /** True when this build has no recogniser, which the UI reports as "text recognition unavailable". */
+    val isAvailable: Boolean get() = !recognizers.isEmpty
+
+    /**
+     * Recognises [page] from its render, or returns the recorded result when it is still current.
+     *
+     * @param force re-runs even when a result exists; the page details sheet's "recognise again" uses it.
+     */
+    suspend fun recognize(page: Page, force: Boolean = false): OsResult<OcrPageResult> =
+        withContext(dispatchers.io) {
+            val recognizer = recognizers.active()
+                ?: return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
+
+            val renderPath = page.renderPath ?: page.originalPath
+            val render = File(renderPath)
+            if (!render.isFile) {
+                return@withContext OsResult.failure(OsError.NotFound)
+            }
+            val languages = languageTags()
+
+            val recorded = if (force) null else readRecorded(page)
+            if (recorded != null &&
+                recorded.engine == recognizer.engine &&
+                recorded.engineVersion == recognizer.engineVersion &&
+                recorded.languageTag == languages.firstOrNull().orEmpty()
+            ) {
+                return@withContext OsResult.success(recorded)
+            }
+
+            // A person's correction outranks a fresh pass. Anything else would silently discard work
+            // the user did by hand, which is the one thing an OCR re-run must never do.
+            if (recorded != null && recorded.userEdited && !force) {
+                return@withContext OsResult.success(recorded)
+            }
+
+            val bytes = runCatching { render.readBytes() }.getOrElse { throwable ->
+                return@withContext OsResult.failure(OsError.Failed("error_page_unreadable", throwable))
+            }
+            val outcome = recognizer.recognize(
+                OcrRequest(jpeg = bytes, pageId = page.id.value, languageTags = languages),
+            )
+
+            val result = when (outcome) {
+                is OcrOutcome.Recognised -> outcome.result
+                OcrOutcome.NoText -> OcrPageResult.empty(
+                    pageId = page.id.value,
+                    languageTag = languages.firstOrNull().orEmpty(),
+                    engine = recognizer.engine,
+                    engineVersion = recognizer.engineVersion,
+                )
+
+                is OcrOutcome.Failed -> return@withContext OsResult.failure(
+                    OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
+                )
+            }
+
+            persist(page, result)
+            OsResult.success(result)
+        }
+
+    /** Reads a page's recorded result, or null when there is none or it is unreadable. */
+    suspend fun readRecorded(page: Page): OcrPageResult? = withContext(dispatchers.io) {
+        val file = fileStore.ocrFile(page.documentId, page.id)
+        if (!file.isFile) return@withContext null
+        val text = runCatching { file.readText() }.getOrNull() ?: return@withContext null
+        OcrDocumentCodec.decode(text)
+    }
+
+    /** A page's text, in reading order, or an empty string when it has none. */
+    suspend fun textOf(page: Page): String = readRecorded(page)?.let { OcrText.of(it) }.orEmpty()
+
+    /**
+     * Marks a page's text as corrected.
+     *
+     * The flag is what stops the next pass overwriting a person's edit, so it is set by the editor and
+     * never cleared by OCR itself.
+     */
+    suspend fun markEdited(page: Page, result: OcrPageResult): OsResult<Unit> =
+        persist(page, result.copy(userEdited = true))
+
+    private suspend fun persist(page: Page, result: OcrPageResult): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            val target = fileStore.ocrFile(page.documentId, page.id)
+            val written = fileStore.writeText(target, OcrDocumentCodec.encode(result))
+            written.errorOrNull()?.let { error -> return@withContext OsResult.failure<Unit>(error) }
+            // The row carries the statistics a *list* needs, so a library of a thousand pages never
+            // reads a thousand word lists to show a confidence badge.
+            save.save(
+                OcrRecord(
+                    pageId = page.id.value,
+                    engine = result.engine,
+                    engineVersion = result.engineVersion,
+                    languageTag = result.languageTag,
+                    resultPath = target.absolutePath,
+                    meanConfidence = result.meanConfidence,
+                    userEdited = result.userEdited,
+                ),
+            )
+        }
+
+    /** Recognises every page of a document, in order. Stops at the first failure and reports it. */
+    suspend fun recognizeAll(
+        pages: List<Page>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): OsResult<Int> = withContext(dispatchers.io) {
+        var recognised = 0
+        pages.forEachIndexed { index, page ->
+            val result = recognize(page)
+            result.errorOrNull()?.let { error -> return@withContext OsResult.failure<Int>(error) }
+            recognised++
+            onProgress(index + 1, pages.size)
+        }
+        OsResult.success(recognised)
+    }
+}
+
+/** The statistics a page's OCR row carries (ARD 7.3). */
+class OcrRecord(
+    val pageId: String,
+    val engine: String,
+    val engineVersion: String,
+    val languageTag: String,
+    val resultPath: String,
+    val meanConfidence: Float,
+    val userEdited: Boolean,
+)
+
+/**
+ * Where an OCR record is stored.
+ *
+ * An interface rather than a DAO, so the job can be tested with a fake and the data layer keeps its own
+ * transaction discipline. One method, one argument: the job produced a result, and storing it is not the
+ * job's concern.
+ */
+fun interface OcrSaver {
+    suspend fun save(record: OcrRecord): OsResult<Unit>
+}

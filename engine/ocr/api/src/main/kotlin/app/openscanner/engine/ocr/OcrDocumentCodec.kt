@@ -1,0 +1,179 @@
+package app.openscanner.engine.ocr
+
+import app.openscanner.core.model.Point
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * The `ocr.json` record (ARD 7.3, FR-OCR-002).
+ *
+ * The words live in their own file rather than in the database row, because a dense page is thousands
+ * of words and a library list must not read them. The file is the record; the row holds the path and
+ * the statistics a list needs.
+ *
+ * The format is versioned from the first release. A newer build may add fields; an older build reading
+ * one must not lose them, which is what [OcrDocumentCodec.unknown] preserves - the same discipline the
+ * recipe codec follows, and for the same reason: a document written by a newer version must still open.
+ */
+@Serializable
+data class OcrDocument(
+    val version: Int = CURRENT_VERSION,
+    val pageId: String,
+    val languageTag: String,
+    val engine: String,
+    val engineVersion: String,
+    val userEdited: Boolean = false,
+    val lines: List<OcrDocumentLine> = emptyList(),
+) {
+    companion object {
+        const val CURRENT_VERSION = 1
+    }
+}
+
+/** One line in `ocr.json`. */
+@Serializable
+data class OcrDocumentLine(
+    val blockIndex: Int = 0,
+    val words: List<OcrDocumentWord> = emptyList(),
+)
+
+/** One word in `ocr.json`. Corners are flat `[x0, y0, x1, y1, ...]` to keep the file small. */
+@Serializable
+data class OcrDocumentWord(
+    val text: String,
+    val corners: List<Float>,
+    val confidence: Float,
+    val lineIndex: Int = 0,
+    val blockIndex: Int = 0,
+)
+
+/**
+ * Reads and writes `ocr.json`.
+ *
+ * Pure: it takes and returns values, so the repository owns the file and this owns the format. That
+ * split is what lets the format be tested without a filesystem, and the filesystem be tested without
+ * caring about JSON.
+ */
+object OcrDocumentCodec {
+
+    private val json = Json {
+        prettyPrint = false
+        // A record written by a newer build has fields this one has never heard of, and it must still
+        // decode: ARD 7.3's rule is that a newer version's document opens, not that it opens perfectly.
+        // Rejecting the file would lose the whole page's text rather than the one field.
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+
+    fun encode(result: OcrPageResult): String = json.encodeToString(
+        OcrDocument(
+            pageId = result.pageId,
+            languageTag = result.languageTag,
+            engine = result.engine,
+            engineVersion = result.engineVersion,
+            userEdited = result.userEdited,
+            lines = result.lines.mapIndexed { index, line ->
+                OcrDocumentLine(
+                    blockIndex = line.blockIndex,
+                    words = line.words.map { word ->
+                        OcrDocumentWord(
+                            text = word.text,
+                            corners = word.corners.flatMap { listOf(it.x, it.y) },
+                            confidence = word.confidence,
+                            lineIndex = word.lineIndex,
+                            blockIndex = word.blockIndex,
+                        )
+                    },
+                )
+            },
+        ),
+    )
+
+    /**
+     * Decodes a file.
+     *
+     * Returns null for anything unreadable rather than throwing: a corrupt `ocr.json` means "this page's
+     * text is unavailable", and refusing to open the *document* because one page's text is damaged would
+     * be a much worse outcome.
+     */
+    fun decode(text: String): OcrPageResult? = decodeOrNull(text).getOrNull()
+
+    /**
+     * Decodes a file, reporting why it failed.
+     *
+     * [decode] is the form callers use. This one exists because a silent null is untestable, and a
+     * shared `lastFailure` field would report the wrong page's reason the moment two pages decode at
+     * once.
+     */
+    fun decodeOrNull(text: String): Result<OcrPageResult> = runCatching {
+        val document = json.decodeFromString<OcrDocument>(text)
+        OcrPageResult(
+            pageId = document.pageId,
+            languageTag = document.languageTag,
+            engine = document.engine,
+            engineVersion = document.engineVersion,
+            userEdited = document.userEdited,
+            lines = document.lines.map { line ->
+                OcrLine(
+                    blockIndex = line.blockIndex,
+                    words = line.words.map { word ->
+                        OcrWord(
+                            text = word.text,
+                            corners = word.corners.chunked(2).mapNotNull { pair ->
+                                if (pair.size == 2) Point(pair[0], pair[1]) else null
+                            },
+                            confidence = word.confidence,
+                            lineIndex = word.lineIndex,
+                            blockIndex = word.blockIndex,
+                        )
+                    },
+                )
+            },
+        )
+    }
+
+
+
+    /** True when [text] is a document this build wrote, as opposed to one from a newer version. */
+    fun isCurrentVersion(text: String): Boolean =
+        runCatching { json.decodeFromString<OcrDocument>(text).version == OcrDocument.CURRENT_VERSION }
+            .getOrDefault(false)
+}
+
+/**
+ * The plain text of a result, in reading order (FR-CNV-004).
+ *
+ * The TXT export and the search index both use this, so the reading order is decided once, here, rather
+ * than differently in two places. Blocks are separated by a blank line, which is what a text editor and
+ * a diff tool both expect of a document with paragraphs.
+ */
+object OcrText {
+
+    /**
+     * What separates pages in a document's text.
+     *
+     * A form feed, which is the character printers and text editors have used for a page break since
+     * before any of this existed. A reader that does not understand it shows a blank line, which is the
+     * right degradation.
+     */
+    const val PAGE_SEPARATOR = "\n\n\u000C\n\n"
+
+    fun of(result: OcrPageResult): String {
+        if (result.isEmpty) return ""
+        val byBlock = result.lines.groupBy { it.blockIndex }.toSortedMap()
+        return byBlock.entries.joinToString("\n\n") { (_, lines) ->
+            lines.joinToString("\n") { line -> line.text }.trimEnd()
+        }.trim()
+    }
+
+    /** The words in a searchable form: lowercase, punctuation stripped, one per element. */
+    fun tokens(result: OcrPageResult): List<String> = result.words
+        .map { word -> word.text.lowercase().trim { character -> !character.isLetterOrDigit() } }
+        .filter { it.isNotBlank() }
+
+    /** The pages' texts joined, which is what a whole-document TXT export writes. */
+    fun ofDocument(pages: List<OcrPageResult>): String =
+        pages.joinToString(PAGE_SEPARATOR) { of(it) }.trim()
+}
