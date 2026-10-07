@@ -24,7 +24,7 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
 class IdCardCaptureMode : ConfigOnlyCaptureMode(
     info = CaptureModeInfo(
         id = MODE_ID,
-        titleKey = "capture_mode_id_card",
+        titleKey = "os_capture_idcard_capture_mode_id_card",
         defaultFilterId = FilterIds.ID_CARD,
         defaultDocType = DocumentType.ID_CARD,
         sourceMode = SourceMode.ID_CARD,

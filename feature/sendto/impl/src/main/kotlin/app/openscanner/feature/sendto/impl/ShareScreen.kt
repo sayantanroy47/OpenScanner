@@ -27,13 +27,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,6 +80,17 @@ fun ShareScreen(
         ShareViewModel(documentId, repository, exportDocument, filenameTemplate)
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // The offscreen WebView a print job renders through, held for exactly as long as this screen is
+    // composed. It lives here rather than in a static field because it is a View: a static one would
+    // hold this Activity for the life of the process (lint's StaticFieldLeak).
+    val printView = remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            printView.value?.destroy()
+            printView.value = null
+        }
+    }
 
     // "Save to device" opens the system's create-document picker, so the user chooses the folder and
     // the app never needs a storage permission (FR-SND-001).
@@ -141,10 +155,12 @@ fun ShareScreen(
             state.messageKey?.let { key ->
                 Text(
                     text = stringResource(
-                        if (key == "save_failed") {
-                            R.string.os_feature_sendto_impl_save_failed
-                        } else {
-                            R.string.os_feature_sendto_impl_export_failed
+                        when (key) {
+                            "save_failed" -> R.string.os_feature_sendto_impl_save_failed
+                            // The share button's own precondition. Saying "the export failed" about a
+                            // file that was built correctly would send the user looking for free space.
+                            "no_apps" -> R.string.os_feature_sendto_impl_no_apps
+                            else -> R.string.os_feature_sendto_impl_export_failed
                         },
                     ),
                     color = OsTheme.colors.error,
@@ -193,7 +209,8 @@ fun ShareScreen(
                     text = stringResource(R.string.os_feature_sendto_impl_print),
                     enabled = state.canExport && state.artifact != null,
                     onClick = {
-                        state.artifact?.let { artifact -> printPdf(context, artifact.path) }
+                        val artifact = state.artifact ?: return@OsTextButton
+                        printView.value = printPdf(context, artifact.path)
                     },
                     modifier = Modifier.padding(start = 12.dp),
                 )
@@ -250,8 +267,9 @@ private fun RangeRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.range == app.openscanner.core.domain.export.PageRange.All) {
                 OsChip(
-                    text = stringResource(
-                        R.string.os_feature_sendto_impl_pages_all,
+                    text = pluralStringResource(
+                        R.plurals.os_feature_sendto_impl_pages_all,
+                        state.pageCount,
                         state.pageCount,
                     ),
                     onClick = onClear,
@@ -320,16 +338,22 @@ internal fun copyToUri(
 }
 
 /**
- * Prints a PDF through Android's print framework.
+ * Starts a print job for the PDF at [path] and returns the offscreen `WebView` the job renders
+ * through.
  *
  * `PrintManager` needs a `PrintDocumentAdapter`; `WebView.createPrintDocumentAdapter` is the one the
  * framework provides for a local PDF without writing an adapter by hand, and it gives the user the
  * system's own preview.
+ *
+ * The caller owns the returned view and must keep it alive for as long as the job runs: it is a
+ * `View`, so it holds the Activity's context and may not be parked in a static field, where it would
+ * outlive every screen in the app. Task 1.11-11 replaces this whole path with a `PdfPrintAdapter`
+ * that streams the file and needs no `WebView` at all.
  */
-internal fun printPdf(context: android.content.Context, path: String) {
+internal fun printPdf(context: android.content.Context, path: String): WebView? {
     val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? PrintManager
-        ?: return
-    val webView = WebView(context).apply {
+        ?: return null
+    return WebView(context).apply {
         // The file is the app's own export, so allowing it is not a trust decision.
         settings.allowFileAccess = true
         webViewClient = object : WebViewClient() {
@@ -346,14 +370,7 @@ internal fun printPdf(context: android.content.Context, path: String) {
         }
         loadUrl("file://$path")
     }
-    // The WebView is retained by the print job; keeping a reference is what stops it being collected
-    // before the adapter runs.
-    retainedPrintView = webView
 }
-
-/** Kept so the WebView above outlives the composable that created it. */
-@Volatile
-private var retainedPrintView: WebView? = null
 
 /** The filename template the sheet resolves; kept so the caller can override it later (FR-SND-001). */
 internal val defaultFilenameTemplate: String = FilenameTemplate.DEFAULT

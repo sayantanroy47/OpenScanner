@@ -1,8 +1,6 @@
 import app.openscanner.buildlogic.configureAndroidLibrary
-import app.openscanner.buildlogic.applyUnitTestLauncher
 import app.openscanner.buildlogic.namespaceFor
-import org.gradle.api.tasks.testing.Test
-import org.gradle.kotlin.dsl.withType
+import app.openscanner.buildlogic.prepareLibraryUnitTests
 
 plugins {
     // Every module that uses @Serializable needs this. Without it the annotation compiles, the
@@ -13,9 +11,8 @@ plugins {
 }
 
 configureAndroidLibrary(namespace = namespaceFor(path))
-applyUnitTestLauncher()
 
-tasks.withType<Test>().configureEach {
-    maxHeapSize = "2g"
-    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Dfile.encoding=UTF-8")
-}
+// The host test lane, shared by every library: the JDK launcher, the module opens Robolectric needs
+// on JDK 24 (1.1-02), Android resources for Robolectric, and the test fixtures' dependencies. A
+// module adds its own extra test dependencies on top; it never re-states these.
+prepareLibraryUnitTests()

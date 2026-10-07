@@ -40,9 +40,9 @@ object FilenameTemplate {
                 body.equals("type", true) -> document.docType.id
                 body.equals("mode", true) -> document.sourceMode.id
                 body.equals("pages", true) -> pageCount.toString()
-                body.equals("date", true) -> DATE.format(now)
-                body.equals("time", true) -> TIME.format(now)
-                body.startsWith("date:", true) -> formatPattern(body.substringAfter(':'), now, DATE)
+                body.equals("date", true) -> formatter(DATE_PATTERN).format(now)
+                body.equals("time", true) -> formatter(TIME_PATTERN).format(now)
+                body.startsWith("date:", true) -> formatPattern(body.substringAfter(':'), now)
                 body.equals("counter", true) -> counter.toString()
                 body.startsWith("counter:", true) -> {
                     val width = body.substringAfter(':').toIntOrNull() ?: 0
@@ -55,9 +55,18 @@ object FilenameTemplate {
         return sanitise(resolved)
     }
 
-    private fun formatPattern(pattern: String, now: java.time.LocalDateTime, fallback: DateTimeFormatter): String =
-        runCatching { DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(now) }
-            .getOrDefault(fallback.format(now))
+    /** A user-written pattern that turns out not to be legal falls back to the plain date. */
+    private fun formatPattern(pattern: String, now: java.time.LocalDateTime): String =
+        runCatching { formatter(pattern).format(now) }
+            .getOrDefault(formatter(DATE_PATTERN).format(now))
+
+    /**
+     * Built per call rather than cached in a field: the user can change the system language while the
+     * app is running, and a name stamped in the previous locale would be wrong. Lint's
+     * `ConstantLocale` check exists for exactly this.
+     */
+    private fun formatter(pattern: String): DateTimeFormatter =
+        DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 
     /**
      * Makes a string safe to use as a filename on every filesystem the app might write to: no path
@@ -89,8 +98,8 @@ object FilenameTemplate {
     }
 
     private const val MAX_LENGTH = 120
-    private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault())
-    private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HHmmss", Locale.getDefault())
+    private const val DATE_PATTERN = "yyyy-MM-dd"
+    private const val TIME_PATTERN = "HHmmss"
     private val TOKEN = Regex("""\{([^{}]+)}""")
     private val RESERVED = setOf(
         "CON", "PRN", "AUX", "NUL",

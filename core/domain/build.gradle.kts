@@ -17,12 +17,5 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.androidx.core)
 
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.truth)
-    testImplementation(libs.turbine)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
     testImplementation(libs.work.testing)
 }

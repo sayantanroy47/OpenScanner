@@ -151,7 +151,12 @@ class CameraViewModel(
     }
 
     fun onCameraState(cameraState: CameraState) {
-        state.value = state.value.copy(camera = cameraState)
+        state.value = state.value.copy(
+            camera = cameraState,
+            // A viewfinder that never starts has a reason key and nowhere else to go. Reporting it
+            // through the error banner is what makes a black preview say why it is black.
+            lastErrorKey = (cameraState as? CameraState.Failed)?.reasonKey ?: state.value.lastErrorKey,
+        )
         if (cameraState !is CameraState.Previewing) {
             // A paused viewfinder has no steady hand to report on, and keeping the last verdict would
             // leave "hold still" on screen behind a permission prompt.
@@ -406,7 +411,6 @@ class CameraViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         // The draft stays on disk on purpose: that is what makes the next launch recoverable.
         viewModelScope.launch { facade.stop() }
     }

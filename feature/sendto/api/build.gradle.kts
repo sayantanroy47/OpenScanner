@@ -7,6 +7,6 @@ dependencies {
     api(project(":core:navigation"))
     api(project(":core:ui"))
     api(project(":core:domain"))
-    api(libs.compose.bom)
+    api(platform(libs.compose.bom))
     api(libs.compose.ui)
 }

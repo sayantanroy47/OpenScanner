@@ -28,7 +28,7 @@ class BarcodeCaptureMode(
 ) : ConfigOnlyCaptureMode(
     info = CaptureModeInfo(
         id = MODE_ID,
-        titleKey = "capture_mode_barcode",
+        titleKey = "os_capture_barcode_capture_mode_barcode",
         defaultFilterId = FilterIds.BLACK_AND_WHITE,
         defaultDocType = DocumentType.BARCODE,
         sourceMode = SourceMode.BARCODE,

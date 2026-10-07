@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Feature modules declare no themes; this file exists so the module owns its resource prefix
-         and the lint check for missing resources stays meaningful. -->
-</resources>

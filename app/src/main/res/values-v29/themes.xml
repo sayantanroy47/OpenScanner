@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The API 29 half of `Theme.OpenScanner`: the automatic contrast scrim, which the platform started
+      drawing behind the navigation and status bars in Q, is what would make the transparent bars look
+      tinted. Both attributes are unknown before API 29, so they live in this qualified file instead of
+      the base one (lint's NewApi).
+    -->
+    <style name="Theme.OpenScanner" parent="Theme.OpenScanner.Base">
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+</resources>

@@ -1,13 +1,19 @@
-package app.openscanner.engine.ocr
+package app.openscanner.engine.pdf
 
-import app.openscanner.engine.pdf.PdfWord
+import app.openscanner.engine.ocr.OcrLine
+import app.openscanner.engine.ocr.OcrPageResult
 import kotlin.math.abs
 
 /**
  * Turning recognised words into the PDF's invisible text layer (FR-OCR-004).
  *
+ * This lives in the PDF engine rather than in OCR because it is the *writer's* concern: the PDF
+ * needs text, so the PDF is what depends on the OCR contract, never the other way round. It used to
+ * sit in `engine:ocr:api`, which made the OCR contract depend on the PDF engine to describe its own
+ * output — a direction `checkModuleGraph` now rejects.
+ *
  * The acceptance criterion is that extracted text matches what OCR read with an overlap above 0.8, and
- * that number is decided here rather than in the PDF writer: the writer places a `Tj` run where it is
+ * that number is decided here rather than in the writer: the writer places a `Tj` run where it is
  * told, and getting the run's own extent to match the word's box is this conversion's job.
  *
  * Two decisions worth stating, because both are visible in the extracted text:
@@ -90,6 +96,11 @@ object PdfTextLayer {
      * Exposed because it is the acceptance criterion and a test needs to assert on it. The drawn run's
      * extent is estimated the way the PDF writer lays it out: a Helvetica advance of about half an em
      * per character at the box's own height.
+     *
+     * **This is wrong and is fixed in 1.8-13.** `heightAgreement` compares the word's height with
+     * itself, so it is always 1 and the measure is only the width term. It is left as it is here
+     * because this change is a move and nothing else; 1.8-13 replaces it with a true IoU against the
+     * source word's box, and the test beside it asserts the corrected number.
      */
     fun overlapOf(word: PdfWord): Float {
         val height = word.bottom - word.top

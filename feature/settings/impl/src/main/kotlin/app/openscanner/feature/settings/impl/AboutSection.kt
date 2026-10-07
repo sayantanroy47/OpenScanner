@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.ui.OsSettingsSectionFrame
@@ -76,8 +77,11 @@ private fun openSourceLink(context: android.content.Context) {
         context.startActivity(
             android.content.Intent(
                 android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://github.com/sayantanroy47/OpenScanner"),
+                SOURCE_URL.toUri(),
             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
+
+/** The repository the About section links to; the string row shows the same address. */
+private const val SOURCE_URL = "https://github.com/sayantanroy47/OpenScanner"

@@ -142,12 +142,12 @@ class DocumentActions(
             sourceMode != SourceMode.DOCUMENT -> sourceMode.id.replace('_', ' ')
             else -> "Scan"
         }
-        val stamp = TITLE_STAMP.format(java.time.LocalDateTime.now(ZoneId.systemDefault()))
+        // The pattern is resolved per call rather than cached in a field: the user can change the
+        // system language while the app is running, and a title stamped in the previous locale would
+        // be wrong.
+        val stamp = DateTimeFormatter
+            .ofPattern("d MMM yyyy HH:mm", Locale.getDefault())
+            .format(java.time.LocalDateTime.now(ZoneId.systemDefault()))
         return label.replaceFirstChar { it.uppercase() } + " " + stamp
-    }
-
-    private companion object {
-        val TITLE_STAMP: DateTimeFormatter =
-            DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", Locale.getDefault())
     }
 }

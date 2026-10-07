@@ -2,23 +2,40 @@ plugins {
     id("openscanner.android.compose")
 }
 
+/**
+ * Test fixtures shared by every module's `test` lane (1.1-04).
+ *
+ * Nothing under any module's `src/main` may depend on this module: it exists so a test can get a
+ * dispatcher, a temporary file tree, a clock and a themed screenshot without copying one, not so the
+ * app can ship a fake. `app` and every feature module add it as `testImplementation` only, and the
+ * Konsist layering rule (1.1-06) holds the line.
+ *
+ * Its own dependencies are `api` rather than `implementation` because the fixtures *are* these types:
+ * `OsScreenshotRule` hands out a `ComposeContentTestRule` and `TestDispatchers` implements
+ * `AppDispatchers` over kotlinx-coroutines-test types, so a consumer's test source set must be able
+ * to name every one of them. The convention plugin's `testImplementation` block does not cover
+ * `src/main`, which is why this module states them itself.
+ */
 dependencies {
     api(project(":core:model"))
     api(project(":core:common"))
     api(project(":core:designsystem"))
+    // `TemporaryFileStoreRule` is the only reason this module knows about storage. It is a test-only
+    // module, so this does not put `core:data` on any shipped classpath.
+    api(project(":core:data"))
+
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
-    api(libs.junit)
-    api(libs.kotlin.test)
+    api(libs.compose.ui.test.junit4)
     api(libs.kotlinx.coroutines.test)
-    api(libs.truth)
-    api(libs.turbine)
     api(libs.robolectric)
     api(libs.roborazzi)
     api(libs.roborazzi.compose)
     api(libs.roborazzi.junit.rule)
+    api(libs.junit)
+    api(libs.kotlin.test)
+    api(libs.truth)
     api(libs.androidx.test.core)
-    implementation(libs.compose.ui.test.junit4)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

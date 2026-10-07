@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -95,17 +96,17 @@ fun CameraScreen(
     actions: DocumentActions,
     modes: CaptureModeRegistry,
     facadeFactory: (android.content.Context) -> CameraFacade,
-    /** The page detector, or null when this build has none (FR-CAP-002). */
-    detectors: DetectorRegistry? = null,
     onFinished: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The page detector, or null when this build has none (FR-CAP-002). */
+    detectors: DetectorRegistry? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val sessionTitle = stringResource(
         R.string.os_feature_camera_impl_session_title,
-        TIMESTAMP.format(java.time.LocalDateTime.now(ZoneId.systemDefault())),
+        sessionStamp(),
     )
 
     var hasPermission by remember {
@@ -180,10 +181,11 @@ fun CameraScreen(
         state.lastErrorKey?.let { key ->
             CaptureErrorBanner(
                 message = stringResource(
-                    if (key == "error_persist_page") {
-                        R.string.os_feature_camera_impl_capture_failed
-                    } else {
-                        R.string.os_feature_camera_impl_failed
+                    when (key) {
+                        "error_persist_page" -> R.string.os_feature_camera_impl_capture_failed
+                        // A device with no back camera is not a device to close other apps on.
+                        "camera_unavailable" -> R.string.os_feature_camera_impl_unavailable
+                        else -> R.string.os_feature_camera_impl_failed
                     },
                 ),
                 onDismiss = { viewModel.onAction(CameraAction.DismissError) },
@@ -298,11 +300,11 @@ private fun TopControls(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = if (state.pageCount == 1) {
-                stringResource(R.string.os_feature_camera_impl_page_counter_one)
-            } else {
-                stringResource(R.string.os_feature_camera_impl_page_counter, state.pageCount)
-            },
+            text = pluralStringResource(
+                R.plurals.os_feature_camera_impl_page_counter,
+                state.pageCount,
+                state.pageCount,
+            ),
             color = OsTheme.colors.onGlass,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier
@@ -591,8 +593,15 @@ private fun openAppSettings(context: android.content.Context) {
     }
 }
 
-private val TIMESTAMP: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
+/**
+ * The session's own timestamp, which names the document the session writes into.
+ *
+ * The pattern is resolved per call rather than cached in a field: the user can change the system
+ * language while the app is running, and a session named in the previous locale would be wrong.
+ */
+private fun sessionStamp(): String = DateTimeFormatter
+    .ofPattern("d MMM HH:mm", Locale.getDefault())
+    .format(java.time.LocalDateTime.now(ZoneId.systemDefault()))
 
 /** Unused import guard: the frosted tier is the camera's glass choice (ADR-0011). */
 internal val cameraGlassTier: GlassTier = GlassTier.FROSTED

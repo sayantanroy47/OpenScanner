@@ -1,5 +1,6 @@
 package app.openscanner.core.domain.export
 
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Document
 import kotlinx.coroutines.withContext
@@ -152,7 +153,7 @@ class LongImageExporter(
         val totalWidth = decoded.maxOf { it.width }
         val totalHeight = decoded.sumOf { it.height } + gap * (decoded.size - 1).coerceAtLeast(0)
 
-        val stitched = android.graphics.Bitmap.createBitmap(
+        val stitched = createBitmap(
             totalWidth,
             totalHeight,
             android.graphics.Bitmap.Config.ARGB_8888,

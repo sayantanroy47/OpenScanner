@@ -1,0 +1,158 @@
+package app.openscanner.core.testing
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+// The v2 rule, not the original: v2 drives composition and effects on a `StandardTestDispatcher`, so
+// a screenshot taken after `waitForIdle` shows the resting frame rather than one mid-animation. The
+// original's unconfined dispatcher runs an animation to completion eagerly, which would make the
+// reduce-motion check in 1.2-05 compare two frames that are both already settled.
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.LayoutDirection
+import app.openscanner.core.designsystem.theme.GlassTier
+import app.openscanner.core.designsystem.theme.OpenScannerTheme
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.ThemeMode
+import app.openscanner.core.designsystem.theme.ThemeRegistry
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziRule
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
+import org.robolectric.RuntimeEnvironment
+
+/**
+ * A screenshot test's rules, already wired for the [ThemeVariant] matrix (1.1-04, 1.1-11).
+ *
+ * Every visual test needs the same four things: the variant's device configuration, a Compose host,
+ * Roborazzi capturing the result, and the app theme applied around the content. Assembling that per
+ * test class is how one screen ends up tested in three tiers and another in one, so it is assembled
+ * once here.
+ *
+ * ```kotlin
+ * @get:Rule val shot = OsScreenshotRule(variant)
+ *
+ * @Test fun library() {
+ *     shot.setContent { LibraryScreen(state) }
+ *     shot.capture("library")
+ * }
+ * ```
+ *
+ * [setContent] wraps the content in [OpenScannerTheme] with the variant's mode and tier, provides the
+ * variant's layout direction, and draws the paper background behind it, so no screenshot ever
+ * compares a transparent pixel against a real one.
+ */
+class OsScreenshotRule(
+    private val variant: ThemeVariant = ThemeVariant.of(),
+) {
+
+    /** The Compose host. Exposed so a test can drive the semantics tree before capturing. */
+    val compose: ComposeContentTestRule = createComposeRule()
+
+    /** Roborazzi's rule, which owns the output path and the capture options. */
+    val roborazzi: RoborazziRule = RoborazziRule(
+        options = RoborazziRule.Options(
+            captureType = RoborazziRule.CaptureType.None,
+            outputDirectoryPath = OUTPUT_DIRECTORY,
+            roborazziOptions = RoborazziOptions(
+                compareOptions = RoborazziOptions.CompareOptions(changeThreshold = CHANGE_THRESHOLD),
+            ),
+        ),
+    )
+
+    /**
+     * Applies the variant's device configuration: night mode, layout direction, and the font scale.
+     *
+     * Robolectric owns the configuration, so this runs *outside* Roborazzi's own rules — the qualifier
+     * has to be set before an activity is created, because changing it afterwards recreates one.
+     */
+    private val device: TestRule = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    RuntimeEnvironment.setQualifiers(variant.qualifiers)
+                    RuntimeEnvironment.setFontScale(variant.fontScale)
+                    base.evaluate()
+                }
+            }
+    }
+
+    @get:Rule
+    val rules: RuleChain = RuleChain
+        .outerRule(device)
+        .around(roborazzi)
+        .around(compose)
+
+    /** Sets the content for this variant; see the class comment. */
+    fun setContent(content: @Composable () -> Unit) {
+        compose.setContent {
+            OsScreenshotContent(variant) { content() }
+        }
+    }
+
+    /**
+     * Captures the current frame.
+     *
+     * The file name leads with the variant id and ends with [name], so `library_dark_frosted_rtl` and
+     * `library_light_full` cannot overwrite each other and a failing diff names the variant that
+     * changed.
+     */
+    fun capture(name: String) {
+        compose.onRoot().captureRoboImage(filePath = "${variant.id}_$name.png")
+    }
+
+    companion object {
+        /** `build/screenshots` — what `verifyRoborazzi` reads and writes (1.1-12). */
+        const val OUTPUT_DIRECTORY = "build/screenshots"
+
+        /**
+         * 0.5 % of pixels may differ before a screenshot fails.
+         *
+         * Zero is not achievable: Robolectric's text rasteriser is deterministic for one JVM but not
+         * across JVM versions, and the anti-aliasing on a shape's edge moves by a pixel between them.
+         * The plan's own fidelity check is an eye comparison for exactly this reason (1.2-08); this
+         * threshold is the machine half, and it is tight enough to catch a real layout change.
+         */
+        const val CHANGE_THRESHOLD = 0.005f
+    }
+}
+
+/**
+ * The theme, the layout direction and the paper background a screenshot is drawn on.
+ *
+ * It is public so a test that already owns a `createComposeRule` — an interaction test that also
+ * captures a frame — uses the same wrapper instead of repeating it.
+ */
+@Composable
+fun OsScreenshotContent(
+    variant: ThemeVariant,
+    glassTier: GlassTier = variant.tier,
+    content: @Composable () -> Unit,
+) {
+    val direction = if (variant.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    OpenScannerTheme(
+        themeMode = if (variant.dark) ThemeMode.DARK else ThemeMode.LIGHT,
+        themeFamily = ThemeRegistry.QUIET_GLASS,
+        glassTier = glassTier,
+        forceDark = variant.dark,
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(OsTheme.colors.background),
+            ) {
+                content()
+            }
+        }
+    }
+}

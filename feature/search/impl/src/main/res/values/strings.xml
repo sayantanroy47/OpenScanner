@@ -10,7 +10,10 @@
     <string name="os_feature_search_impl_no_results_subtitle">No page contains “%1$s”. Try fewer words, or a shorter part of a number.</string>
     <string name="os_feature_search_impl_empty_index">No text yet</string>
     <string name="os_feature_search_impl_empty_index_subtitle">Search covers the text recognised on your pages. Scan a document to get started.</string>
-    <string name="os_feature_search_impl_result_count">%1$d results</string>
+    <plurals name="os_feature_search_impl_result_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
     <string name="os_feature_search_impl_badge_title">Title</string>
     <string name="os_feature_search_impl_badge_text">Text</string>
     <string name="os_feature_search_impl_badge_contains">Contains</string>

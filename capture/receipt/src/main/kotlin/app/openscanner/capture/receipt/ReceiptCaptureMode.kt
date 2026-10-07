@@ -28,7 +28,7 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
 class ReceiptCaptureMode : ConfigOnlyCaptureMode(
     info = CaptureModeInfo(
         id = MODE_ID,
-        titleKey = "capture_mode_receipt",
+        titleKey = "os_capture_receipt_capture_mode_receipt",
         defaultFilterId = FilterIds.RECEIPT,
         defaultDocType = DocumentType.RECEIPT,
         sourceMode = SourceMode.RECEIPT,

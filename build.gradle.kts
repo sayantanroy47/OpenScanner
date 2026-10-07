@@ -14,6 +14,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.androidx.baselineprofile) apply false
+    // `checkModuleGraph` and `verifyAll` (M1 plan 1.1-07, 1.1-12), kept in Kotlin with the rest of the
+    // build rather than in this file.
+    id("openscanner.root")
 }
 
 // `openscanner.native = prebuilt | source` (ADR-0013). Each engine moves to `source` in the ROADMAP

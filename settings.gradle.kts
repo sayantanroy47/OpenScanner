@@ -12,12 +12,6 @@ pluginManagement {
     }
 }
 
-plugins {
-    // JDK auto-provisioning (ADR-0013).
-    // Gradle downloads the pinned toolchain into $GRADLE_USER_HOME/jdks on first use.
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-}
-
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {

@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,10 +73,10 @@ class PrivacySection(
     override val searchKeywords: List<String> = listOf("privacy", "network", "egress", "offline", "language")
 
     @Composable
-    override fun title(): String = stringResource(R.string.os_privacy_title)
+    override fun title(): String = stringResource(R.string.os_feature_settings_impl_privacy_title)
 
     @Composable
-    override fun subtitle(): String = stringResource(R.string.os_privacy_subtitle)
+    override fun subtitle(): String = stringResource(R.string.os_feature_settings_impl_privacy_subtitle)
 
     @Composable
     override fun Content(modifier: Modifier) {
@@ -178,23 +179,32 @@ private fun PrivacyContent(
     modifier: Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        // The headline, and the only sentence most users will read.
+        // The headline, and the only sentence most users will read. The two counted sentences are
+        // plurals rather than strings, because "1 requests have left this device" is not a sentence.
         Text(
-            text = stringResource(
-                when {
-                    !state.canReachNetwork -> R.string.os_privacy_status_no_network
-                    state.allowedCount == 0 -> R.string.os_privacy_status_nothing_sent
-                    else -> R.string.os_privacy_status_sent
-                },
-                state.allowedCount,
-            ),
+            text = when {
+                !state.canReachNetwork ->
+                    stringResource(R.string.os_feature_settings_impl_privacy_status_no_network)
+
+                state.allowedCount == 0 -> pluralStringResource(
+                    R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
+                    state.allowedCount,
+                    state.allowedCount,
+                )
+
+                else -> pluralStringResource(
+                    R.plurals.os_feature_settings_impl_privacy_status_sent,
+                    state.allowedCount,
+                    state.allowedCount,
+                )
+            },
             color = if (state.summaryIsStrong) OsTheme.colors.success else OsTheme.colors.warning,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
 
         Text(
-            text = stringResource(R.string.os_privacy_ledger_title),
+            text = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -202,7 +212,7 @@ private fun PrivacyContent(
 
         if (state.entries.isEmpty()) {
             OsListRow(
-                title = stringResource(R.string.os_privacy_ledger_empty),
+                title = stringResource(R.string.os_feature_settings_impl_privacy_ledger_empty),
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -219,13 +229,13 @@ private fun PrivacyContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OsTextButton(
-                text = stringResource(R.string.os_privacy_clear_log),
+                text = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
                 enabled = state.entries.isNotEmpty(),
                 onClick = { onAction(PrivacyAction.ClearLog) },
             )
             Spacer(Modifier.width(8.dp))
             OsTextButton(
-                text = stringResource(R.string.os_privacy_refresh),
+                text = stringResource(R.string.os_feature_settings_impl_privacy_refresh),
                 onClick = { onAction(PrivacyAction.Refresh) },
             )
         }
@@ -233,8 +243,8 @@ private fun PrivacyContent(
         // The consent switches. Downloading is the only purpose a user can have a reason to allow in
         // v1.0, because the only thing the app ever fetches is a model.
         OsSwitchRow(
-            title = stringResource(R.string.os_privacy_allow_downloads),
-            subtitle = stringResource(R.string.os_privacy_allow_downloads_subtitle),
+            title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
+            subtitle = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads_subtitle),
             checked = state.consent != EgressConsent.None,
             // The switch is meaningless in a build that cannot reach the network, and offering it would
             // suggest it could do something.
@@ -251,7 +261,7 @@ private fun PrivacyContent(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            text = stringResource(R.string.os_privacy_packs_title),
+            text = stringResource(R.string.os_feature_settings_impl_privacy_packs_title),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -260,7 +270,7 @@ private fun PrivacyContent(
         val installed = state.packs.filter { it.state == PackState.INSTALLED }
         if (installed.isEmpty()) {
             OsListRow(
-                title = stringResource(R.string.os_privacy_packs_empty),
+                title = stringResource(R.string.os_feature_settings_impl_privacy_packs_empty),
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -278,14 +288,14 @@ private fun LedgerRow(entry: EgressEntry) {
     val (label, colour) = when (entry.outcome) {
         // A blocked request is shown, not hidden: "it tried and was stopped" is a different and more
         // useful fact than "nothing appears here".
-        EgressOutcome.BLOCKED -> stringResource(R.string.os_privacy_outcome_blocked) to OsTheme.colors.inkMuted
-        EgressOutcome.ALLOWED -> stringResource(R.string.os_privacy_outcome_allowed) to OsTheme.colors.warning
-        EgressOutcome.FAILED -> stringResource(R.string.os_privacy_outcome_failed) to OsTheme.colors.inkFaint
+        EgressOutcome.BLOCKED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_blocked) to OsTheme.colors.inkMuted
+        EgressOutcome.ALLOWED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_allowed) to OsTheme.colors.warning
+        EgressOutcome.FAILED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_failed) to OsTheme.colors.inkFaint
     }
     OsListRow(
         title = entry.purpose.name.replace('_', ' ').lowercase()
             .replaceFirstChar { it.uppercase() },
-        subtitle = "${entry.destination} · $label",
+        subtitle = "${entry.destination} Â· $label",
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -312,7 +322,7 @@ private fun PackRow(status: LanguagePackStatus, onRemove: () -> Unit) {
             )
         }
         OsTextButton(
-            text = stringResource(R.string.os_privacy_pack_remove),
+            text = stringResource(R.string.os_feature_settings_impl_privacy_pack_remove),
             onClick = onRemove,
         )
     }

@@ -155,7 +155,7 @@ class LanguagePackManager(
                         // The size is a promise the UI made before the user tapped install.
                         inProgress.value = inProgress.value - languageTag
                         failed.value = failed.value + languageTag
-                            return@withContext PackDownloadResult.Failed("error_pack_too_large")
+                        return@withContext PackDownloadResult.Failed("error_pack_too_large")
                     }
                     if (!checksumMatches(bytes, pack.sha256)) {
                         // A partial model file loaded by a recogniser produces garbage rather than an
@@ -163,13 +163,13 @@ class LanguagePackManager(
                         // every page.
                         inProgress.value = inProgress.value - languageTag
                         failed.value = failed.value + languageTag
-                            return@withContext PackDownloadResult.Failed("error_pack_corrupt")
+                        return@withContext PackDownloadResult.Failed("error_pack_corrupt")
                     }
                     write(pack, bytes) { fraction -> onProgress(fraction) }
                         .errorOrNull()?.let { error ->
                             inProgress.value = inProgress.value - languageTag
                             failed.value = failed.value + languageTag
-                                    return@withContext PackDownloadResult.Failed(error.messageKey)
+                            return@withContext PackDownloadResult.Failed(error.messageKey)
                         }
                     installed.value = installed.value + languageTag
                     inProgress.value = inProgress.value - languageTag

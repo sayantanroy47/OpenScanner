@@ -68,6 +68,10 @@ import app.openscanner.core.ui.OsScreen
  *   read as glass or as a grey box.
  * - **components**: every public component in its states, including disabled and selected, because a
  *   component that only looks right when enabled is half-designed.
+ *
+ * Everything a reader sees is a string resource except the *names* of tokens and type steps, which are
+ * identifiers from the board: translating "displayLarge" into a word would make the board useless as a
+ * reference, so those stay as they are written in the design system's own source.
  */
 @Composable
 fun DesignGalleryScreen(modifier: Modifier = Modifier) {
@@ -114,7 +118,7 @@ private fun ColourSection() {
         "success" to colors.success,
         "warning" to colors.warning,
     )
-    OsSectionHeader("Colour")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_colour))
     // Two per row: a swatch wide enough to judge a tint needs half the width, and a row of nineteen
     // tiny squares tells a reviewer nothing.
     tokens.chunked(2).forEach { pair ->
@@ -147,7 +151,7 @@ private fun ColourSwatch(name: String, colour: Color, modifier: Modifier = Modif
 /** The type scale at its real size. */
 @Composable
 private fun TypeSection() {
-    OsSectionHeader("Type")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_type))
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text("displayLarge", style = MaterialTheme.typography.displayLarge, color = OsTheme.colors.ink)
         Text("headlineMedium", style = MaterialTheme.typography.headlineMedium, color = OsTheme.colors.ink)
@@ -163,15 +167,20 @@ private fun TypeSection() {
 /** The three glass tiers, side by side over a coloured field so the tint is visible. */
 @Composable
 private fun GlassSection() {
-    OsSectionHeader("Glass")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_glass))
     val glassState = rememberGlassState()
+    val tiers = listOf(
+        R.string.glass_full,
+        R.string.glass_reduced,
+        R.string.glass_frosted,
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        listOf("Full", "Reduced", "Frosted").forEach { label ->
+        tiers.forEach { tier ->
             Box(
                 Modifier
                     .weight(1f)
@@ -186,7 +195,7 @@ private fun GlassSection() {
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = label,
+                            text = stringResource(tier),
                             color = OsTheme.colors.onGlass,
                             style = MaterialTheme.typography.labelMedium,
                         )
@@ -200,44 +209,80 @@ private fun GlassSection() {
 /** Every button, including the disabled state. */
 @Composable
 private fun ButtonsSection() {
-    OsSectionHeader("Buttons")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_buttons))
+    val disabled = stringResource(R.string.os_gallery_disabled)
     Column(Modifier.padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OsPrimaryButton(text = "Primary", onClick = {})
+            OsPrimaryButton(text = stringResource(R.string.os_gallery_button_primary), onClick = {})
             Spacer(Modifier.width(10.dp))
-            OsPrimaryButton(text = "Disabled", enabled = false, onClick = {})
+            OsPrimaryButton(text = disabled, enabled = false, onClick = {})
         }
         OsGap(1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OsSecondaryButton(text = "Secondary", onClick = {})
+            OsSecondaryButton(
+                text = stringResource(R.string.os_gallery_button_secondary),
+                onClick = {},
+            )
             Spacer(Modifier.width(10.dp))
-            OsSecondaryButton(text = "Disabled", enabled = false, onClick = {})
+            OsSecondaryButton(text = disabled, enabled = false, onClick = {})
         }
         OsGap(1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OsTextButton(text = "Text", onClick = {})
+            OsTextButton(text = stringResource(R.string.os_gallery_button_text), onClick = {})
             Spacer(Modifier.width(10.dp))
-            OsTextButton(text = "Disabled", enabled = false, onClick = {})
+            OsTextButton(text = disabled, enabled = false, onClick = {})
         }
         OsGap(1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OsIconButton(icon = Icons.Filled.Search, contentDescription = "Search", onClick = {})
-            OsIconButton(icon = Icons.Filled.Add, contentDescription = "Add", onClick = {})
-            OsIconButton(icon = Icons.Filled.Refresh, contentDescription = "Refresh", onClick = {})
-            OsIconButton(icon = Icons.Filled.Close, contentDescription = "Close", onClick = {})
-            OsIconButton(icon = Icons.Filled.Delete, contentDescription = "Delete", onClick = {})
+            OsIconButton(
+                icon = Icons.Filled.Search,
+                contentDescription = stringResource(R.string.os_gallery_cd_search),
+                onClick = {},
+            )
+            OsIconButton(
+                icon = Icons.Filled.Add,
+                contentDescription = stringResource(R.string.os_gallery_cd_add),
+                onClick = {},
+            )
+            OsIconButton(
+                icon = Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.os_gallery_cd_refresh),
+                onClick = {},
+            )
+            OsIconButton(
+                icon = Icons.Filled.Close,
+                contentDescription = stringResource(
+                    app.openscanner.core.ui.R.string.os_core_ui_action_close,
+                ),
+                onClick = {},
+            )
+            OsIconButton(
+                icon = Icons.Filled.Delete,
+                contentDescription = stringResource(
+                    app.openscanner.core.ui.R.string.os_core_ui_action_delete,
+                ),
+                onClick = {},
+            )
             OsIconButton(
                 icon = Icons.Filled.Check,
-                contentDescription = "Disabled",
+                contentDescription = disabled,
                 enabled = false,
                 onClick = {},
             )
         }
         OsGap(1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OsChip(text = "Selected", selected = true, onClick = {})
+            OsChip(
+                text = stringResource(R.string.os_gallery_selected),
+                selected = true,
+                onClick = {},
+            )
             Spacer(Modifier.width(8.dp))
-            OsChip(text = "Unselected", selected = false, onClick = {})
+            OsChip(
+                text = stringResource(R.string.os_gallery_unselected),
+                selected = false,
+                onClick = {},
+            )
         }
     }
 }
@@ -245,35 +290,38 @@ private fun ButtonsSection() {
 /** List rows and dividers. */
 @Composable
 private fun RowsSection() {
-    OsSectionHeader("Rows")
-    OsListRow(title = "Title only", modifier = Modifier.fillMaxWidth())
-    OsDivider()
+    OsSectionHeader(stringResource(R.string.os_gallery_section_rows))
     OsListRow(
-        title = "Title with subtitle",
-        subtitle = "A second line of supporting text",
+        title = stringResource(R.string.os_gallery_row_title_only),
         modifier = Modifier.fillMaxWidth(),
     )
     OsDivider()
     OsListRow(
-        title = "Clickable row",
-        subtitle = "Carries a chevron affordance in the real screens",
+        title = stringResource(R.string.os_gallery_row_title_subtitle),
+        subtitle = stringResource(R.string.os_gallery_row_subtitle),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OsDivider()
+    OsListRow(
+        title = stringResource(R.string.os_gallery_row_clickable),
+        subtitle = stringResource(R.string.os_gallery_row_chevron),
         onClick = {},
         modifier = Modifier.fillMaxWidth(),
     )
     OsDivider()
     OsSwitchRow(
-        title = "Switch on",
-        subtitle = "With an explanation underneath",
+        title = stringResource(R.string.os_gallery_row_switch_on),
+        subtitle = stringResource(R.string.os_gallery_row_switch_subtitle),
         checked = true,
         onCheckedChange = {},
     )
     OsSwitchRow(
-        title = "Switch off",
+        title = stringResource(R.string.os_gallery_row_switch_off),
         checked = false,
         onCheckedChange = {},
     )
     OsSwitchRow(
-        title = "Switch disabled",
+        title = stringResource(R.string.os_gallery_row_switch_disabled),
         checked = true,
         enabled = false,
         onCheckedChange = {},
@@ -283,21 +331,21 @@ private fun RowsSection() {
 /** Banners, empty state and the countdown ring. */
 @Composable
 private fun FeedbackSection() {
-    OsSectionHeader("Feedback")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_feedback))
     OsBanner(
         visible = true,
         modifier = Modifier.padding(horizontal = 20.dp),
     ) {
         Text(
-            text = "An informational banner",
+            text = stringResource(R.string.os_gallery_banner),
             style = MaterialTheme.typography.bodyMedium,
             color = OsTheme.colors.ink,
         )
     }
     OsGap(1)
     OsEmptyState(
-        title = "Empty state",
-        message = "Explains what to do next rather than only that there is nothing here",
+        title = stringResource(R.string.os_gallery_empty_title),
+        message = stringResource(R.string.os_gallery_empty_message),
     )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -313,12 +361,15 @@ private fun FeedbackSection() {
 /** The Scan orb and the dock slot. */
 @Composable
 private fun OrbSection() {
-    OsSectionHeader("Orb")
+    OsSectionHeader(stringResource(R.string.os_gallery_section_orb))
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ScanOrb(onClick = {}, contentDescription = "Scan")
+        ScanOrb(
+            onClick = {},
+            contentDescription = stringResource(R.string.cd_scan_orb),
+        )
     }
 }

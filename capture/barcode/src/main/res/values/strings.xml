@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="capture_mode_barcode">Barcode</string>
+<!--
+  Capture-mode titles (1.7-01).
+
+  These are the strings `BarcodeCaptureMode.titleKey` names. Nothing resolves a mode's `titleKey` yet —
+  the mode picker is 1.7-01 and the camera reaches its artboard, mode switch included, in 1.4-17 — so
+  lint reports them as unused. They are kept rather than deleted because `titleKey` is a live mechanism
+  that is simply not wired up, not a dead one: `core:domain`'s `FilterSpec.titleKey` works the same way
+  and is resolved by `EnhancePanel`.
+
+  The ignore is scoped to this file and carries its own reason, which is why it is here rather than as a
+  global `UnusedResources` disable in the build policy. Delete it with the strings if a later phase
+  decides a mode tile is a drawing rather than a label.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="os_capture_barcode_capture_mode_barcode" tools:ignore="UnusedResources">Barcode</string>
 </resources>

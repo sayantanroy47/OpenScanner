@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -239,17 +240,17 @@ private fun BadgeToneHint.toBadgeTone(): BadgeTone = when (this) {
 /** "12 pages - 4.2 MB - 7 Oct 14:05", the line the library shows under every title. */
 @Composable
 private fun Document.metadataLine(): String {
-    val pages = if (pageCount == 1) {
-        stringResource(R.string.os_feature_library_impl_pages_one, pageCount)
-    } else {
-        stringResource(R.string.os_feature_library_impl_pages_many, pageCount)
-    }
+    val pages = pluralStringResource(
+        R.plurals.os_feature_library_impl_pages,
+        pageCount,
+        pageCount,
+    )
     val context = LocalContext.current
     val size = remember(sizeBytes, context) {
         android.text.format.Formatter.formatShortFileSize(context, sizeBytes)
     }
     val stamp = remember(updatedAt) {
-        METADATA_STAMP.format(
+        metadataStamp().format(
             java.time.LocalDateTime.ofInstant(
                 java.time.Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()),
                 ZoneId.systemDefault(),
@@ -259,7 +260,11 @@ private fun Document.metadataLine(): String {
     return stringResource(R.string.os_feature_library_impl_size_and_pages, pages, "$size - $stamp")
 }
 
-private val METADATA_STAMP: DateTimeFormatter =
+/**
+ * The pattern is resolved per call rather than cached in a field: the user can change the system
+ * language while the app is running, and a date stamped in the previous locale would be wrong.
+ */
+private fun metadataStamp(): DateTimeFormatter =
     DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
 
 /**
@@ -313,8 +318,9 @@ private fun DraftRecoveryBanner(
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            text = stringResource(
-                R.string.os_feature_library_impl_resume_message,
+            text = pluralStringResource(
+                R.plurals.os_feature_library_impl_resume_message,
+                draft.pageCount,
                 draft.title,
                 draft.pageCount,
             ),

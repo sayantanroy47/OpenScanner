@@ -4,9 +4,8 @@ plugins {
 
 dependencies {
     api(project(":core:model"))
-
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.truth)
+    // `PdfTextLayer` turns recognised words into the invisible text layer, so the PDF engine consumes
+    // the OCR contract. The dependency runs this way round on purpose: the writer is what needs text,
+    // and OCR must not have to know a PDF exists (STATE.md §3).
+    api(project(":engine:ocr:api"))
 }

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="os_feature_editor_impl_title">Review</string>
+    <!-- The crop editor's own title: it fills the screen, so the screen is named after the tool. -->
     <string name="os_feature_editor_impl_crop_title">Adjust edges</string>
-    <string name="os_feature_editor_impl_cd_crop">Crop</string>
     <string name="os_feature_editor_impl_cd_rotate">Rotate</string>
     <string name="os_feature_editor_impl_cd_retake">Retake</string>
     <string name="os_feature_editor_impl_cd_delete">Delete page</string>
@@ -15,7 +14,15 @@
     <string name="os_feature_editor_impl_page_of">Page %1$d of %2$d</string>
     <string name="os_feature_editor_impl_empty">No pages yet</string>
     <string name="os_feature_editor_impl_crop_hint">Drag a corner to fit the page</string>
-    <string name="os_feature_editor_impl_all_pages">All pages</string>
-    <string name="os_feature_editor_impl_delete_confirm">Delete this page?</string>
-    <string name="os_feature_editor_impl_cd_close">Close</string>
+
+    <!-- The filter strip and the adjustment sliders (FR-EDT-004, FR-EDT-005). -->
+    <string name="os_feature_editor_impl_adjust">Adjust</string>
+    <string name="os_feature_editor_impl_hide_sliders">Hide sliders</string>
+    <string name="os_feature_editor_impl_reset_adjustments">Reset</string>
+    <string name="os_feature_editor_impl_brightness">Brightness</string>
+    <string name="os_feature_editor_impl_contrast">Contrast</string>
+    <string name="os_feature_editor_impl_detail">Detail</string>
+    <string name="os_feature_editor_impl_remove_shadow">Remove shadow</string>
+    <string name="os_feature_editor_impl_whiten_paper">Whiten paper</string>
+    <string name="os_feature_editor_impl_white_balance">White balance</string>
 </resources>

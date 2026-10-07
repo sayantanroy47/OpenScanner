@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,8 +86,8 @@ fun DocumentScreen(
     repository: DocumentRepository,
     actions: DocumentActions,
     onBack: () -> Unit,
-    onShare: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onShare: () -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     // The route owns the argument; the session carries it to the ViewModel's constructor.
@@ -97,7 +98,11 @@ fun DocumentScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    val pageDeletedMessage = stringResource(R.string.os_feature_document_impl_page_deleted)
+    // The plural for a deleted-page count is resolved from these resources rather than from a
+    // composable call, because the count is known only when the selection bar reports it. It is
+    // `LocalResources` and not `LocalContext.current.resources` so that a configuration change
+    // invalidates the reader and the quantity string cannot go stale (LocalContextResourcesRead).
+    val resources = LocalResources.current
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     var pendingUndo by remember { mutableStateOf<String?>(null) }
 
@@ -135,13 +140,12 @@ fun DocumentScreen(
         },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
-            val pagesDeletedTemplate = stringResource(R.string.os_feature_document_impl_pages_deleted)
             SelectionBar(state = state, onAction = viewModel::onAction) { count ->
-                pendingUndo = if (count == 1) {
-                    pageDeletedMessage
-                } else {
-                    pagesDeletedTemplate.format(count)
-                }
+                pendingUndo = resources.getQuantityString(
+                    R.plurals.os_feature_document_impl_pages_deleted,
+                    count,
+                    count,
+                )
             }
 
             if (state.pages.isEmpty() && !state.loading) {

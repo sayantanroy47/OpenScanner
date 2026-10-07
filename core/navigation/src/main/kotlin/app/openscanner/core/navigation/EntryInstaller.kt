@@ -2,6 +2,7 @@ package app.openscanner.core.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSerializable
+import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -38,7 +39,7 @@ interface EntryInstaller {
 fun OpenScannerNavHost(
     backStack: NavBackStack<NavKey>,
     installers: List<EntryInstaller>,
-    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    modifier: Modifier = Modifier,
 ) {
     NavDisplay(
         backStack = backStack,

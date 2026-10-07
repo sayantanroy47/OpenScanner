@@ -21,7 +21,7 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
 class WhiteboardCaptureMode : ConfigOnlyCaptureMode(
     info = CaptureModeInfo(
         id = MODE_ID,
-        titleKey = "capture_mode_whiteboard",
+        titleKey = "os_capture_whiteboard_capture_mode_whiteboard",
         defaultFilterId = FilterIds.WHITEBOARD,
         defaultDocType = DocumentType.WHITEBOARD,
         sourceMode = SourceMode.WHITEBOARD,

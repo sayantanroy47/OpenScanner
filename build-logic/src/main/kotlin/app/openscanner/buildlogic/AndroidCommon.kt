@@ -1,24 +1,27 @@
 package app.openscanner.buildlogic
 
 import com.android.build.api.dsl.ApplicationExtension
-import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.dsl.Lint
 import org.gradle.api.Project
 import org.gradle.api.artifacts.MinimalExternalModuleDependency
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
-import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 
 /**
  * Android policy shared by every module (ADR-0014).
  *
  * AGP 9 compiles Kotlin itself (`android.enableKotlin`), so no module applies
- * `org.jetbrains.kotlin.android` (ARD Â§17).
+ * `org.jetbrains.kotlin.android` (ARD §17).
  */
 fun Project.configureAndroidLibrary(namespace: String) {
     applyJavaToolchain()
@@ -46,7 +49,10 @@ fun Project.configureAndroidApplication(namespace: String) {
     extensions.configure<ApplicationExtension> {
         this.namespace = namespace
         compileSdk = AndroidConfig.COMPILE_SDK
-        resourcePrefix = resourcePrefixFor(path)
+        // No `resourcePrefix`: lint's `ResourceName` check treats a declared prefix as binding, and
+        // an application legitimately owns names that are not module-scoped — the launcher icon,
+        // `Theme.OpenScanner` and the app's own string table. Library modules still declare one, which
+        // is where a clash between hundreds of modules is actually possible (ADR-0014).
         applyCommonPolicy()
     }
 }
@@ -56,33 +62,21 @@ fun Project.configureAndroidApplication(namespace: String) {
  *
  * Lint treats hard-coded strings as errors (FR-UX-010, NFR-I18N-001), and every warning fails the
  * build, which is what the plan's definition of done requires.
- */
-/**
- * Pins the Kotlin toolchain for a module.
  *
- * Kotlin's `jvmToolchain` sets both the compiler and the test JVM, which is what keeps the unit
- * tests on a JDK Robolectric supports instead of on the one that happens to run Gradle.
+ * AGP 9's `CommonExtension` is an untyped marker interface and no longer carries these members, so
+ * an application and a library each get a two-line overload that delegates to one body. The policy
+ * itself still exists once, which is what keeps an app and a module from drifting apart.
  */
-/**
- * The JDK launcher the unit tests run on.
- *
- * `jvmToolchain` pins compilation, but Gradle still runs `Test` on its own JVM unless the task is
- * given a launcher, and Robolectric only works on a JDK it supports.
- */
-internal fun Project.applyUnitTestLauncher() {
-    val toolchains = extensions.getByType<org.gradle.jvm.toolchain.JavaToolchainService>()
-    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-        javaLauncher.set(
-            toolchains.launcherFor {
-                languageVersion.set(JavaLanguageVersion.of(ANDROID_JAVA_TOOLCHAIN))
-            },
-        )
+internal fun ApplicationExtension.applyCommonPolicy() {
+    compileOptions {
+        sourceCompatibility = AndroidConfig.JAVA_VERSION
+        targetCompatibility = AndroidConfig.JAVA_VERSION
     }
-}
-
-internal fun Project.applyJavaToolchain() {
-    extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
-        jvmToolchain(ANDROID_JAVA_TOOLCHAIN)
+    lint { applyCommonLintPolicy() }
+    packaging {
+        resources {
+            excludes += PACKAGING_EXCLUDES
+        }
     }
 }
 
@@ -91,15 +85,7 @@ internal fun LibraryExtension.applyCommonPolicy() {
         sourceCompatibility = AndroidConfig.JAVA_VERSION
         targetCompatibility = AndroidConfig.JAVA_VERSION
     }
-    lint {
-        error += "HardcodedText"
-        error += "MissingTranslation"
-        error += "UnusedResources"
-        warningsAsErrors = true
-        abortOnError = true
-        checkDependencies = true
-        checkTestSources = true
-    }
+    lint { applyCommonLintPolicy() }
     packaging {
         resources {
             excludes += PACKAGING_EXCLUDES
@@ -107,48 +93,192 @@ internal fun LibraryExtension.applyCommonPolicy() {
     }
 }
 
-internal fun ApplicationExtension.applyCommonPolicy() {
-    compileOptions {
-        sourceCompatibility = AndroidConfig.JAVA_VERSION
-        targetCompatibility = AndroidConfig.JAVA_VERSION
-    }
-    lint {
-        error += "HardcodedText"
-        error += "MissingTranslation"
-        error += "UnusedResources"
-        warningsAsErrors = true
-        abortOnError = true
-        checkDependencies = true
-        checkTestSources = true
-    }
-    packaging {
-        resources {
-            excludes += PACKAGING_EXCLUDES
+/**
+ * The lint policy itself, applied by [applyCommonPolicy].
+ *
+ * The three disabled checks are version-pinning decisions rather than tolerated warnings, which is why
+ * they are turned off here with a reason instead of at each site that reports them:
+ *
+ * - `AndroidGradlePluginVersion` and `NewerVersionAvailable` fire on the mere existence of a newer
+ *   release. `gradle/libs.versions.toml` is the one place a version lives and every re-pin is reviewed
+ *   (ARD §17.1), so a new release on Google Maven is not by itself a reason to move; Renovate proposes
+ *   the update and a person decides.
+ * - `OldTargetApi` is the deliberate gap between [AndroidConfig.COMPILE_SDK], which is the newest
+ *   platform an app may compile against, and [AndroidConfig.TARGET_SDK], which stays on the newest
+ *   *stable* platform: targeting a preview changes runtime behaviour the app has not been tested on.
+ *
+ * Everything else stays on, and the checks the plan names as errors stay errors.
+ */
+private fun Lint.applyCommonLintPolicy() {
+    error += "HardcodedText"
+    error += "MissingTranslation"
+    error += "UnusedResources"
+    warningsAsErrors = true
+    abortOnError = true
+    checkDependencies = true
+    checkTestSources = true
+    disable += "AndroidGradlePluginVersion"
+    disable += "NewerVersionAvailable"
+    disable += "OldTargetApi"
+}
+
+/**
+ * The JDK every module and every test compiles and runs on (D1).
+ *
+ * Gradle itself runs on this JDK; no separate launcher is provisioned and no JDK is downloaded,
+ * because the toolchain is the one that runs the build. Robolectric needs the `--add-opens` flags
+ * [applyUnitTestLauncher] sets, not an older JDK (see `openscanner.android.library`).
+ */
+const val JDK_TOOLCHAIN: Int = 24
+
+/**
+ * Pins the Kotlin toolchain and the JVM target for an Android module.
+ *
+ * `jvmToolchain` sets both the compiler and the test JVM. The bytecode target is stated separately
+ * because Android compiles against Java 17 APIs even when the JDK building it is 24.
+ *
+ * The Android and JVM extensions are handled by two functions rather than one generic one because
+ * `compilerOptions` moved off the common base type in Kotlin 2.4; a shared `KotlinBaseExtension`
+ * receiver no longer resolves it.
+ */
+internal fun Project.applyJavaToolchain() {
+    extensions.configure<KotlinAndroidProjectExtension> {
+        jvmToolchain(JDK_TOOLCHAIN)
+        compilerOptions {
+            jvmTarget.set(AndroidConfig.JVM_TARGET)
         }
     }
 }
 
-private val PACKAGING_EXCLUDES = setOf(
-    "/META-INF/{AL2.0,LGPL2.1}",
-    "/META-INF/DEPENDENCIES",
-    "/META-INF/LICENSE*",
-    "/META-INF/NOTICE*",
-    "META-INF/*.kotlin_module",
+/** The same pin for a pure-Kotlin module; see [applyJavaToolchain]. */
+internal fun Project.applyJvmToolchain() {
+    extensions.configure<KotlinJvmProjectExtension> {
+        jvmToolchain(JDK_TOOLCHAIN)
+        compilerOptions {
+            jvmTarget.set(AndroidConfig.JVM_TARGET)
+        }
+    }
+}
+
+/**
+ * The JDK launcher the unit tests run on, plus the module opens Robolectric needs.
+ *
+ * `jvmToolchain` pins compilation, but Gradle still runs `Test` on its own JVM unless the task is
+ * given a launcher. Both are set here so a module cannot get one without the other.
+ *
+ * The argument list is *set* rather than appended: several convention plugins configure the same
+ * `Test` task, and appending would put every flag on the command line more than once.
+ *
+ * Robolectric 4.17 reflects into `java.io.FileDescriptor` (DEFERRALS §4) and into the text, time and
+ * resource internals listed below. On JDK 24 those packages are strongly encapsulated, so each one
+ * is opened to the unnamed module rather than pinning the build to a JDK the plan retired.
+ */
+internal fun Project.applyUnitTestLauncher() {
+    val toolchains = extensions.getByType<JavaToolchainService>()
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        javaLauncher.set(
+            toolchains.launcherFor {
+                languageVersion.set(JavaLanguageVersion.of(JDK_TOOLCHAIN))
+            },
+        )
+        maxHeapSize = "2g"
+        setJvmArgs(ROBOLECTRIC_JVM_ARGS)
+        // A failing test names itself in the console without opening an HTML report, which matters for
+        // the screenshot lane where the useful output is one line per differing variant.
+        testLogging {
+            events("failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
+
+/**
+ * Everything the host test lane needs, in one call for a module build file.
+ *
+ * An Android module's tests run on [TestDispatchers] from `core:testing` and are screenshot-tested
+ * through Roborazzi, so both come from one place. The resources flag is on because Robolectric
+ * resolves the app's own `R` class rather than the framework's.
+ */
+fun Project.prepareUnitTests() {
+    applyUnitTestLauncher()
+    extensions.configure<ApplicationExtension> {
+        testOptions.unitTests.isIncludeAndroidResources = true
+    }
+    addHostTestDependencies()
+}
+
+/**
+ * The same, for a library module.
+ *
+ * AGP exposes the unit-test options on the library extension and on the application extension, and
+ * on nothing the two share, so there are two entry points even though the body is identical.
+ */
+fun Project.prepareLibraryUnitTests() {
+    applyUnitTestLauncher()
+    extensions.configure<LibraryExtension> {
+        testOptions.unitTests.isIncludeAndroidResources = true
+    }
+    addHostTestDependencies()
+}
+
+private fun Project.addHostTestDependencies() {
+    dependencies {
+        HOST_TEST_ALIASES.forEach { alias ->
+            add("testImplementation", catalog.findAlias(alias) ?: error("Missing alias '$alias'"))
+        }
+    }
+}
+
+private val HOST_TEST_ALIASES = listOf(
+    "junit",
+    "kotlin.test",
+    "kotlinx.coroutines.test",
+    "truth",
+    "turbine",
+    "robolectric",
+    "roborazzi",
+    "roborazzi.compose",
+    "roborazzi.junit.rule",
+    "androidx.test.core",
+)
+
+/**
+ * The `--add-opens` set Robolectric's environment needs on JDK 24.
+ *
+ * Each line names a package Robolectric actually reaches into during sandbox setup or during a
+ * shadowed call: file descriptors, the text codecs, the default time zone and locale, resource
+ * bundles, and the JVM's own instrumentation hooks. ANTLR and ASM, which Robolectric drives, need the
+ * last two.
+ */
+private val ROBOLECTRIC_JVM_ARGS = listOf(
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio.charset=ALL-UNNAMED",
+    "--add-opens=java.base/java.security=ALL-UNNAMED",
+    "--add-opens=java.base/java.text=ALL-UNNAMED",
+    "--add-opens=java.base/java.time=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.jar=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.regex=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.zip=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.x509=ALL-UNNAMED",
+    "-XX:+EnableDynamicAgentLoading",
+    "-Dfile.encoding=UTF-8",
+    "-Djdk.attach.allowAttachSelf=true",
 )
 
 /**
  * Every module sets a `resourcePrefix` so resource names cannot clash across hundreds of modules
  * (ADR-0014). `core:designsystem` -> `os_core_designsystem_`.
  */
-/**
- * The JDK every Android module and its unit tests compile and run on.
- *
- * Robolectric reaches into `FileDescriptor` internals, which a JDK newer than 21 refuses, so the
- * test JVM is pinned rather than inherited from whatever runs Gradle. Gradle provisions it through
- * the foojay resolver; `build-logic` pins the same version for the same reason.
- */
-const val ANDROID_JAVA_TOOLCHAIN: Int = 21
-
 fun resourcePrefixFor(projectPath: String): String =
     projectPath.trimStart(':').replace(':', '_').replace('-', '_').let { "os_${it}_" }
 
@@ -173,6 +303,14 @@ private val JAVA_KEYWORDS = setOf(
     "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
     "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
     "volatile", "while", "true", "false", "null", "var", "record", "sealed", "permits", "yield",
+)
+
+private val PACKAGING_EXCLUDES = setOf(
+    "/META-INF/{AL2.0,LGPL2.1}",
+    "/META-INF/DEPENDENCIES",
+    "/META-INF/LICENSE*",
+    "/META-INF/NOTICE*",
+    "META-INF/*.kotlin_module",
 )
 
 /** The version catalog, reachable from precompiled script plugins and convention functions alike. */
@@ -213,4 +351,3 @@ fun VersionCatalog.findAlias(alias: String): Provider<MinimalExternalModuleDepen
     }
     return null
 }
-

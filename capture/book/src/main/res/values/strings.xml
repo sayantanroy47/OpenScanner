@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="capture_mode_book">Book</string>
-    <string name="capture_mode_book_rtl">Book (right to left)</string>
+<!--
+  Capture-mode titles (1.7-01); see `capture/barcode`'s file for why these are kept while `titleKey` is
+  still unresolved. `BookCaptureMode` names both, choosing by reading direction.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="os_capture_book_capture_mode_book" tools:ignore="UnusedResources">Book</string>
+    <string name="os_capture_book_capture_mode_book_rtl" tools:ignore="UnusedResources">Book (right to left)</string>
 </resources>

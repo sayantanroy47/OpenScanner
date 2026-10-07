@@ -14,11 +14,6 @@ dependencies {
     implementation(libs.coil.core)
     implementation(libs.androidx.core)
 
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.truth)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
-    testImplementation(libs.turbine)
+    // The temporary file tree and the test dispatchers every storage test used to copy (1.1-04).
+    testImplementation(project(":core:testing"))
 }

@@ -1,6 +1,5 @@
 import app.openscanner.buildlogic.AndroidConfig
 import app.openscanner.buildlogic.configureAndroidApplication
-import app.openscanner.buildlogic.applyUnitTestLauncher
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.kotlin.dsl.configure
 
@@ -10,8 +9,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// The JDK launcher and the Robolectric opens live in `prepareUnitTests()`, which the app module
+// calls after it has declared its own `testOptions`, so the module keeps the last word.
 configureAndroidApplication(namespace = "app.openscanner.app")
-applyUnitTestLauncher()
 
 extensions.configure<ApplicationExtension> {
     defaultConfig {

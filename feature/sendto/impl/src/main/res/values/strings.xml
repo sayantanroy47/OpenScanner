@@ -7,20 +7,21 @@
     <string name="os_feature_sendto_impl_format_zip">ZIP</string>
     <string name="os_feature_sendto_impl_format_long_image">Long image</string>
     <string name="os_feature_sendto_impl_pages_title">Pages</string>
-    <string name="os_feature_sendto_impl_pages_all">All %1$d pages</string>
-    <string name="os_feature_sendto_impl_pages_range_hint">e.g. 2-5</string>
+    <plurals name="os_feature_sendto_impl_pages_all">
+        <item quantity="one">The only page</item>
+        <item quantity="other">All %1$d pages</item>
+    </plurals>
+    <!-- An en dash, not a hyphen: this is a page range, and a hyphen between digits reads as a minus. -->
+    <string name="os_feature_sendto_impl_pages_range_hint">e.g. 2&#8211;5</string>
     <string name="os_feature_sendto_impl_size_title">Size</string>
     <string name="os_feature_sendto_impl_size_estimating">Measuring</string>
     <string name="os_feature_sendto_impl_share">Share</string>
-    <string name="os_feature_sendto_impl_share_more">More sharing options</string>
     <string name="os_feature_sendto_impl_save">Save to device</string>
     <string name="os_feature_sendto_impl_print">Print</string>
-    <string name="os_feature_sendto_impl_saved">Saved</string>
     <string name="os_feature_sendto_impl_save_failed">The file could not be saved.</string>
     <string name="os_feature_sendto_impl_export_failed">The export failed. Check that there is free space and try again.</string>
     <string name="os_feature_sendto_impl_no_apps">No app on this device can receive a file.</string>
     <string name="os_feature_sendto_impl_cd_close">Close</string>
-    <string name="os_feature_sendto_impl_cd_preview">Export preview</string>
     <string name="os_feature_sendto_impl_searchable">Searchable text</string>
     <string name="os_feature_sendto_impl_searchable_subtitle">Adds the recognised text so the PDF can be searched and copied</string>
 </resources>

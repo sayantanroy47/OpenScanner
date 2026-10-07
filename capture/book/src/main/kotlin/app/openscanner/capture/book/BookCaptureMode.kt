@@ -35,7 +35,11 @@ open class BookCaptureMode(
 ) : ConfigOnlyCaptureMode(
     info = CaptureModeInfo(
         id = if (rightToLeft) MODE_ID_RTL else MODE_ID,
-        titleKey = if (rightToLeft) "capture_mode_book_rtl" else "capture_mode_book",
+        titleKey = if (rightToLeft) {
+            "os_capture_book_capture_mode_book_rtl"
+        } else {
+            "os_capture_book_capture_mode_book"
+        },
         defaultFilterId = FilterIds.MAGIC_COLOR,
         defaultDocType = DocumentType.BOOK,
         sourceMode = SourceMode.BOOK,

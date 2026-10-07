@@ -1,16 +1,13 @@
 package app.openscanner.core.data
 
-import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.testing.TemporaryFileStoreRule
 import com.google.common.truth.Truth.assertThat
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
@@ -20,24 +17,16 @@ import java.io.File
  * - a write is atomic, so a reader never sees a half-written file;
  * - a leftover `*.tmp` from a killed process is swept, not treated as data;
  * - deleting a page removes its directory, not just its row.
+ *
+ * The temporary tree and the dispatchers come from `core:testing` (1.1-04); this class used to carry
+ * its own copies of both.
  */
 class FileStoreTest {
 
     @get:Rule
-    val temp = TemporaryFolder()
+    val temp = TemporaryFileStoreRule()
 
-    private class TestDispatchers : AppDispatchers {
-        override val main: CoroutineDispatcher = Dispatchers.Unconfined
-        override val io: CoroutineDispatcher = Dispatchers.Unconfined
-        override val default: CoroutineDispatcher = Dispatchers.Unconfined
-        override fun limited(name: String, parallelism: Int): CoroutineDispatcher = Dispatchers.Unconfined
-    }
-
-    private fun store(): FileStore {
-        val files = temp.newFolder("files")
-        val cache = temp.newFolder("cache")
-        return FileStore(files, cache, TestDispatchers())
-    }
+    private fun store(): FileStore = temp.store
 
     @Test
     fun `writing bytes is atomic and returns the content hash`() = runTest {

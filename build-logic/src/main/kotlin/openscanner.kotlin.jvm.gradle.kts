@@ -1,21 +1,17 @@
 import app.openscanner.buildlogic.AndroidConfig
+import app.openscanner.buildlogic.applyJvmToolchain
 import app.openscanner.buildlogic.catalog
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.withType
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
-        freeCompilerArgs.add("-Xjvm-default=all")
-    }
-}
+/** JDK 24 compiles it and runs its tests; the bytecode stays at Java 17 (D1). */
+applyJvmToolchain()
 
 java {
     sourceCompatibility = AndroidConfig.JAVA_VERSION

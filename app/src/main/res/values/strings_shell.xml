@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      The shell's placeholder destinations. Each pair moves to the module that builds the real screen
+      (the Licenses screen in `feature/settings/impl`, the Trash screen in `feature/library/impl`),
+      where the strings will be prefixed with that module's own prefix.
+    -->
     <string name="shell_licenses_title">Open-source licences</string>
     <string name="shell_licenses_intro">OpenScanner is built on the work of others. Every library and model that ships in this build is listed here with its licence.</string>
-    <string name="shell_design_gallery_title">Design gallery</string>
-    <string name="shell_design_gallery_intro">Every component in both themes and all three glass tiers.</string>
     <string name="shell_diagnostics_title">Diagnostics</string>
     <string name="shell_diagnostics_intro">Engine versions, model inventory and job queue state.</string>
-    <string name="shell_debug_drawer_title">Debug</string>
-    <string name="shell_debug_drawer_open">Open debug drawer</string>
-    <string name="shell_debug_build_info">Build information</string>
-    <string name="shell_debug_flags">Feature flags</string>
+    <string name="shell_trash_title">Trash</string>
+    <string name="shell_trash_intro">Deleted documents are kept here for 30 days.</string>
 </resources>

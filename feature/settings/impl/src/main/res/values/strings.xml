@@ -25,36 +25,29 @@
     <string name="os_feature_settings_impl_source_subtitle">github.com/sayantanroy47/OpenScanner</string>
     <string name="os_feature_settings_impl_licenses_title">Open-source licences</string>
     <string name="os_feature_settings_impl_licenses_subtitle">Third-party notices for everything in this build</string>
+
+    <!-- The privacy section: the ledger and the one consent it needs (NFR-PRIV-001). -->
     <string name="os_feature_settings_impl_privacy_title">Privacy</string>
-    <string name="os_feature_settings_impl_offline_title">Works offline</string>
-    <string name="os_feature_settings_impl_offline_subtitle">No network request is made unless you ask for one</string>
-    <string name="os_feature_settings_impl_scans_private_title">Scans stay out of the gallery</string>
-    <string name="os_feature_settings_impl_scans_private_subtitle">Documents live in app storage; sharing is always explicit</string>
-    <string name="os_feature_settings_impl_diagnostics_title">Diagnostics</string>
-    <string name="os_feature_settings_impl_diagnostics_subtitle">Engine versions, model inventory and job queue</string>
-    <string name="os_feature_settings_impl_design_gallery_title">Design gallery</string>
-    <string name="os_feature_settings_impl_design_gallery_subtitle">Every component in both themes and all three glass tiers</string>
-    <string name="os_feature_settings_impl_debug_title">Debug</string>
-    <string name="os_feature_settings_impl_flags_title">Feature flags</string>
-    <string name="os_feature_settings_impl_flags_subtitle">Unfinished work sits behind a flag so it never blocks a testable build</string>
-    <string name="os_feature_settings_impl_build_type_title">Build type</string>
-    <string name="os_feature_settings_impl_language_title">App language</string>
-    <string name="os_feature_settings_impl_language_subtitle">Follows the system language</string>
-    <string name="os_privacy_title">Privacy</string>
-    <string name="os_privacy_subtitle">What this app can reach, and what it has done</string>
-    <string name="os_privacy_status_no_network">This build cannot reach the network: it holds no internet permission, so no request could leave it even if one were made.</string>
-    <string name="os_privacy_status_nothing_sent">Nothing has been sent. %1$d requests have left this device.</string>
-    <string name="os_privacy_status_sent">%1$d requests have left this device. Each one is listed below.</string>
-    <string name="os_privacy_ledger_title">Activity</string>
-    <string name="os_privacy_ledger_empty">No requests have been made.</string>
-    <string name="os_privacy_outcome_blocked">blocked</string>
-    <string name="os_privacy_outcome_allowed">sent</string>
-    <string name="os_privacy_outcome_failed">failed</string>
-    <string name="os_privacy_clear_log">Clear</string>
-    <string name="os_privacy_refresh">Refresh</string>
-    <string name="os_privacy_allow_downloads">Allow model downloads</string>
-    <string name="os_privacy_allow_downloads_subtitle">Language packs are the only thing this app downloads. Text recognition runs on the device.</string>
-    <string name="os_privacy_packs_title">Language packs</string>
-    <string name="os_privacy_packs_empty">No language packs installed.</string>
-    <string name="os_privacy_pack_remove">Remove</string>
+    <string name="os_feature_settings_impl_privacy_subtitle">What this app can reach, and what it has done</string>
+    <string name="os_feature_settings_impl_privacy_status_no_network">This build cannot reach the network: it holds no internet permission, so no request could leave it even if one were made.</string>
+    <plurals name="os_feature_settings_impl_privacy_status_nothing_sent">
+        <item quantity="one">Nothing has been sent. %1$d request has left this device.</item>
+        <item quantity="other">Nothing has been sent. %1$d requests have left this device.</item>
+    </plurals>
+    <plurals name="os_feature_settings_impl_privacy_status_sent">
+        <item quantity="one">%1$d request has left this device. Each one is listed below.</item>
+        <item quantity="other">%1$d requests have left this device. Each one is listed below.</item>
+    </plurals>
+    <string name="os_feature_settings_impl_privacy_ledger_title">Activity</string>
+    <string name="os_feature_settings_impl_privacy_ledger_empty">No requests have been made.</string>
+    <string name="os_feature_settings_impl_privacy_outcome_blocked">blocked</string>
+    <string name="os_feature_settings_impl_privacy_outcome_allowed">sent</string>
+    <string name="os_feature_settings_impl_privacy_outcome_failed">failed</string>
+    <string name="os_feature_settings_impl_privacy_clear_log">Clear</string>
+    <string name="os_feature_settings_impl_privacy_refresh">Refresh</string>
+    <string name="os_feature_settings_impl_privacy_allow_downloads">Allow model downloads</string>
+    <string name="os_feature_settings_impl_privacy_allow_downloads_subtitle">Language packs are the only thing this app downloads. Text recognition runs on the device.</string>
+    <string name="os_feature_settings_impl_privacy_packs_title">Language packs</string>
+    <string name="os_feature_settings_impl_privacy_packs_empty">No language packs installed.</string>
+    <string name="os_feature_settings_impl_privacy_pack_remove">Remove</string>
 </resources>

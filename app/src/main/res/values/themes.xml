@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Quiet glass: the app's own theme, so Material's baseline never shows through. -->
-    <style name="Theme.OpenScanner" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.OpenScanner.Base" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/os_window_background</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:enforceNavigationBarContrast">false</item>
-        <item name="android:enforceStatusBarContrast">false</item>
     </style>
+
+    <!--
+      The theme the manifest names.
+
+      The two contrast attributes that make the transparent bars above stay transparent exist from
+      API 29, so they are added in `values-v29` rather than here: a resource qualifier is how a
+      resource guards an API level, and it keeps an older platform from being handed an attribute it
+      does not know (lint's NewApi).
+    -->
+    <style name="Theme.OpenScanner" parent="Theme.OpenScanner.Base" />
 
     <!-- The splash screen theme; the app switches to Theme.OpenScanner in onCreate (ARD §16). -->
     <style name="Theme.OpenScanner.Splash" parent="Theme.SplashScreen">

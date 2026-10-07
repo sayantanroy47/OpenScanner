@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -103,7 +104,13 @@ fun EnhancePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OsTextButton(
-                text = if (showAdjustments) "Hide sliders" else "Adjust",
+                text = stringResource(
+                    if (showAdjustments) {
+                        R.string.os_feature_editor_impl_hide_sliders
+                    } else {
+                        R.string.os_feature_editor_impl_adjust
+                    },
+                ),
                 onClick = { showAdjustments = !showAdjustments },
             )
             Spacer(Modifier.weight(1f))
@@ -111,7 +118,7 @@ fun EnhancePanel(
             // having to open the sliders to check.
             if (!adjustments.isDefault) {
                 OsTextButton(
-                    text = "Reset",
+                    text = stringResource(R.string.os_feature_editor_impl_reset_adjustments),
                     onClick = { onAdjustmentsChange(Adjustments()) },
                 )
             }
@@ -198,19 +205,19 @@ private fun AdjustmentsSliders(
 ) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         AdjustmentSlider(
-            label = "Brightness",
+            label = stringResource(R.string.os_feature_editor_impl_brightness),
             value = adjustments.brightness,
             range = -AdjustmentLimits.BRIGHTNESS..AdjustmentLimits.BRIGHTNESS,
             onChange = { onChange(AdjustmentLimits.clamp(adjustments.copy(brightness = it))) },
         )
         AdjustmentSlider(
-            label = "Contrast",
+            label = stringResource(R.string.os_feature_editor_impl_contrast),
             value = adjustments.contrast,
             range = -AdjustmentLimits.CONTRAST..AdjustmentLimits.CONTRAST,
             onChange = { onChange(AdjustmentLimits.clamp(adjustments.copy(contrast = it))) },
         )
         AdjustmentSlider(
-            label = "Detail",
+            label = stringResource(R.string.os_feature_editor_impl_detail),
             value = adjustments.detail,
             range = 0f..AdjustmentLimits.DETAIL,
             onChange = { onChange(AdjustmentLimits.clamp(adjustments.copy(detail = it))) },
@@ -218,17 +225,17 @@ private fun AdjustmentsSliders(
         // The three passes that are decisions rather than amounts, so they are switches: "remove the
         // book's shadow" is not something a user wants a slider for.
         OsSwitchRow(
-            title = "Remove shadow",
+            title = stringResource(R.string.os_feature_editor_impl_remove_shadow),
             checked = adjustments.shadowRemoval,
             onCheckedChange = { onChange(adjustments.copy(shadowRemoval = it)) },
         )
         OsSwitchRow(
-            title = "Whiten paper",
+            title = stringResource(R.string.os_feature_editor_impl_whiten_paper),
             checked = adjustments.paperWhitening,
             onCheckedChange = { onChange(adjustments.copy(paperWhitening = it)) },
         )
         OsSwitchRow(
-            title = "White balance",
+            title = stringResource(R.string.os_feature_editor_impl_white_balance),
             checked = adjustments.whiteBalance,
             onCheckedChange = { onChange(adjustments.copy(whiteBalance = it)) },
         )

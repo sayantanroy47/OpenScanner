@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      FR-SND-001 asks whether any app can receive an export *before* offering Share, and on API 30+
+      that question is only answerable for packages the app declares it can see. Without these
+      entries the query returns nothing and the sheet reports "no app can receive a file" on a device
+      with a dozen of them (lint's QueryPermissionsNeeded). Sharing itself is unaffected: the chooser
+      starts an implicit intent, which package visibility never filters.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
+</manifest>

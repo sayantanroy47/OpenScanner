@@ -6,7 +6,6 @@ agp = "9.4.0"
 kotlin = "2.4.20"
 ksp = "2.3.12"
 gradle-min = "9.8.0"
-jdk-toolchain = "17"
 
 # --- Platform ---
 compileSdk = "37"
@@ -58,9 +57,9 @@ turbine = "1.2.1"
 robolectric = "4.17"
 roborazzi = "1.76.0"
 androidxTestCore = "1.7.0"
-androidxTestRunner = "1.8.0"
+androidxTestRunner = "1.7.0"
 androidxTestExtJunit = "1.3.0"
-espresso = "3.8.0"
+espresso = "3.7.0"
 truth = "1.4.5"
 coroutinesTest = "1.11.0"
 
@@ -166,13 +165,19 @@ kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", v
 ksp-gradle-plugin = { module = "com.google.devtools.ksp:symbol-processing-gradle-plugin", version.ref = "ksp" }
 room3-gradle-plugin = { module = "androidx.room3:room3-gradle-plugin", version.ref = "room3" }
 
-# --- Imaging / codes / native (prebuilt AARs until Phase 13 builds from source) ---
-zxing-cpp-android = { module = "io.github.zxing-cpp:android", version.ref = "zxingCpp" }
+# --- Imaging / codes / native ---
+# No prebuilt native AAR is declared here. ADR-0013 builds every native dependency from source in
+# the M1 phase that needs it (1.3-05 ORT, 1.3-06 OpenCV, 1.7-07 zxing-cpp), and an unused alias is
+# an unused dependency the dependency-analysis gate would flag.
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+onnxruntime-desktop = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 
+# --- DI (ADR-0008) ---
+metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
+metro-compiler = { module = "dev.zacsweers.metro:compiler", version.ref = "metro" }
+
 # --- Quality gates (build-only) ---
-konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
 

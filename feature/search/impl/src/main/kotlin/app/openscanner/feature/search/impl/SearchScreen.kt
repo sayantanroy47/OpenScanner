@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -137,7 +138,11 @@ private fun ResultList(
 ) {
     Column(Modifier.fillMaxSize()) {
         Text(
-            text = stringResource(R.string.os_feature_search_impl_result_count, state.results.size),
+            text = pluralStringResource(
+                R.plurals.os_feature_search_impl_result_count,
+                state.results.size,
+                state.results.size,
+            ),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),

@@ -4,17 +4,17 @@ plugins {
 
 group = "app.openscanner.buildlogic"
 
-// The convention-plugin classpath needs a JDK 21 toolchain because some Gradle plugins on it are
-// compiled for Java 21. Modules configured by these plugins still target Java 17.
+// One JDK for everything (D1): Gradle, the convention plugins, every module and every test run on
+// JDK 24. Modules configured by these plugins still emit Java 17 bytecode for Android.
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(24)
     }
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_24
         freeCompilerArgs.add("-Xjvm-default=all")
     }
 }
