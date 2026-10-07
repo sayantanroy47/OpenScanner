@@ -54,7 +54,13 @@ fun ScanOrb(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val morph by animateFloatAsState(
-        targetValue = if (pressed) 0.82f else if (busy) 0.55f else 0f,
+        targetValue = if (pressed) {
+            0.82f
+        } else if (busy) {
+            0.55f
+        } else {
+            0f
+        },
         animationSpec = OsTheme.motion.expressive,
         label = "orbMorph",
     )
@@ -71,7 +77,10 @@ fun ScanOrb(
     Box(
         modifier = modifier
             .size(size)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .orbFill(accent = accent, morph = morph)
             .border(width = 1.dp, color = rim, shape = shape)

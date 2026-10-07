@@ -63,7 +63,10 @@ fun OsPrimaryButton(
     )
     Row(
         modifier = modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
             .background(if (enabled) OsTheme.colors.accent else OsTheme.colors.accentSoft)

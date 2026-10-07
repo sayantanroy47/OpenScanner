@@ -32,9 +32,11 @@ import app.openscanner.core.designsystem.theme.OsTheme
 /**
  * The design system's display components: empty state, page-stack thumbnail, status badge,
  * switch row, segmented control and divider.
+ *
+ * The empty state below is the one the library, search and trash all use (FR-LIB-001). The rest are
+ * here for the same reason it is: a piece of layout several screens share, which none of them should
+ * have to re-invent.
  */
-
-/** The empty state used by the library, search and trash (FR-LIB-001). */
 @Composable
 fun OsEmptyState(
     title: String,

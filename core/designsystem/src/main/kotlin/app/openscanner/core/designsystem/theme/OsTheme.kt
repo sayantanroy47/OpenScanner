@@ -122,35 +122,51 @@ val LocalGlassTier = compositionLocalOf { GlassTier.FULL }
 object OsTheme {
     val spec: OsThemeSpec
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current
 
     val colors: ColorTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.colors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.colors
 
     val type: TypeTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.type
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.type
 
     val shape: ShapeTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.shape
 
     val motion: MotionTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.motion
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.motion
 
     val glass: GlassTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.glass
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.glass
 
     val paper: PaperTokens
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.paper
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.paper
 
     val isDark: Boolean
 
-        @Composable @ReadOnlyComposable get() = LocalOsTheme.current.dark
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalOsTheme.current.dark
 }
 
 /** True when decorative motion should play (FR-UX-001). */

@@ -25,16 +25,6 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 
 /**
- * In-house glass surface (ADR-0011, FR-UX-018).
- *
- * Haze sits *behind* this component so a tier change or a Haze upgrade never reaches a screen. The
- * rules the app follows everywhere:
- *
- * - at most 3–4 glass surfaces per screen (dock, Scan orb, resume card, sheet);
- * - the camera controls always use the frosted tier, over the live viewfinder;
- * - a user's setting can lower the tier, never raise it above what the device supports.
- */
-/**
  * The glass source state, re-exported so a screen can hold it without importing Haze: the whole
  * point of `GlassSurface` is that Haze stays behind one component (ADR-0011).
  */
@@ -52,6 +42,13 @@ fun Modifier.glassSource(state: GlassState): Modifier = hazeSource(state = state
 
 /**
  * One glass surface.
+ *
+ * Haze sits *behind* this component so a tier change or a Haze upgrade never reaches a screen. The
+ * rules the app follows everywhere:
+ *
+ * - at most 3–4 glass surfaces per screen (dock, Scan orb, resume card, sheet);
+ * - the camera controls always use the frosted tier, over the live viewfinder;
+ * - a user's setting can lower the tier, never raise it above what the device supports.
  *
  * @param tierOverride used by the camera controls, which are always frosted.
  * @param colorOverride a tint other than the theme's, e.g. the saffron orb.
