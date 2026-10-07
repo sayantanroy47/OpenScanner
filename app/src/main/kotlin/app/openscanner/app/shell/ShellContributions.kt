@@ -17,6 +17,7 @@ import app.openscanner.feature.document.impl.DocumentEntries
 import app.openscanner.feature.library.impl.LibraryEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
+import app.openscanner.feature.settings.impl.PrivacySection
 import app.openscanner.feature.editor.impl.EditorEntries
 import app.openscanner.feature.search.impl.SearchEntries
 import app.openscanner.feature.sendto.impl.SendToEntries
@@ -95,5 +96,10 @@ fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureMode
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSections(container: AppContainer): List<SettingsSection> = listOf(
     AppearanceSection(container.settingsStoreFactory),
+    PrivacySection(
+        auditLog = container.egressAuditLog,
+        languagePacks = container.languagePacks,
+        onConsentChange = container::setEgressConsent,
+    ),
     AboutSection(),
 )

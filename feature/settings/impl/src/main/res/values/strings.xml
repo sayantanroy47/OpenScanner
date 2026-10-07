@@ -40,4 +40,21 @@
     <string name="os_feature_settings_impl_build_type_title">Build type</string>
     <string name="os_feature_settings_impl_language_title">App language</string>
     <string name="os_feature_settings_impl_language_subtitle">Follows the system language</string>
+    <string name="os_privacy_title">Privacy</string>
+    <string name="os_privacy_subtitle">What this app can reach, and what it has done</string>
+    <string name="os_privacy_status_no_network">This build cannot reach the network: it holds no internet permission, so no request could leave it even if one were made.</string>
+    <string name="os_privacy_status_nothing_sent">Nothing has been sent. %1$d requests have left this device.</string>
+    <string name="os_privacy_status_sent">%1$d requests have left this device. Each one is listed below.</string>
+    <string name="os_privacy_ledger_title">Activity</string>
+    <string name="os_privacy_ledger_empty">No requests have been made.</string>
+    <string name="os_privacy_outcome_blocked">blocked</string>
+    <string name="os_privacy_outcome_allowed">sent</string>
+    <string name="os_privacy_outcome_failed">failed</string>
+    <string name="os_privacy_clear_log">Clear</string>
+    <string name="os_privacy_refresh">Refresh</string>
+    <string name="os_privacy_allow_downloads">Allow model downloads</string>
+    <string name="os_privacy_allow_downloads_subtitle">Language packs are the only thing this app downloads. Text recognition runs on the device.</string>
+    <string name="os_privacy_packs_title">Language packs</string>
+    <string name="os_privacy_packs_empty">No language packs installed.</string>
+    <string name="os_privacy_pack_remove">Remove</string>
 </resources>
