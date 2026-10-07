@@ -18,15 +18,20 @@ import app.openscanner.core.ui.LocalUndoHost
 /**
  * The library's navigation entries (ADR-0014).
  *
- * It receives exactly what its screen needs, so the library depends on core:data, core:domain and
- * core:flags and on no other feature. Adding this module to the build makes the screen reachable;
- * nothing else changes.
+ * It receives exactly what its screens need, so the library depends on `core:data` and `core:domain` and
+ * on no other feature. Adding this module to the build makes the screens reachable; nothing else changes.
+ *
+ * **The trash is registered here rather than in the shell (1.1-16)**, because the trash screen lives in this
+ * module and a route belongs with the screen that answers it. The shell keeps only the destinations no
+ * feature owns.
+ *
+ * `FlagStore` was a constructor parameter until 1.1-16, when the sample card it drove was deleted. It is
+ * gone rather than left unused: a parameter nobody reads is an invitation to assume it matters.
  */
 class LibraryEntries(
     private val navigator: AppNavigator,
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
-    private val flagStore: FlagStore,
 ) : EntryInstaller {
     override val order: Int = 100
 
@@ -39,6 +44,14 @@ class LibraryEntries(
                 onOpenTrash = { navigator.goTo(TrashRoute) },
                 onScan = { navigator.goTo(CameraRoute) },
                 onSearch = { navigator.goTo(SearchRoute) },
+                undoHost = LocalUndoHost.current,
+            )
+        }
+        entry<TrashRoute> {
+            TrashScreen(
+                repository = repository,
+                actions = actions,
+                onBack = { navigator.back() },
                 undoHost = LocalUndoHost.current,
             )
         }

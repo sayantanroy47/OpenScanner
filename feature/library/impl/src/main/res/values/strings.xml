@@ -22,4 +22,24 @@
     </plurals>
     <string name="os_feature_library_impl_size_and_pages">%1$s · %2$s</string>
     <string name="os_feature_library_impl_scan_action">Scan a document</string>
+
+    <!--
+      The trash (FR-LIB-006). These live here rather than in the shell because the screen does: a screen's
+      strings belong with the screen, and the module prefix is what keeps them from colliding with another
+      module's. They arrive in the same change as the screen, because lint's `UnusedResources` fails a
+      string no screen uses.
+    -->
+    <string name="os_feature_library_impl_trash_title">Trash</string>
+    <string name="os_feature_library_impl_trash_empty_title">The trash is empty</string>
+    <string name="os_feature_library_impl_trash_empty_message">Deleted documents stay here for 30 days, then they are removed for good.</string>
+    <string name="os_feature_library_impl_trash_intro">Deleted documents stay here for 30 days, then they are removed for good.</string>
+    <string name="os_feature_library_impl_restore_action">Restore</string>
+    <string name="os_feature_library_impl_delete_forever_action">Delete forever</string>
+    <string name="os_feature_library_impl_restored_message">Document restored</string>
+    <string name="os_feature_library_impl_deleted_forever_message">Document deleted for good</string>
+    <string name="os_feature_library_impl_cd_back">Back</string>
+    <plurals name="os_feature_library_impl_days_left">
+        <item quantity="one">Deleted %1$s · %2$d day left</item>
+        <item quantity="other">Deleted %1$s · %2$d days left</item>
+    </plurals>
 </resources>

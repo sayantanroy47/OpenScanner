@@ -3,13 +3,14 @@
 <resources>
     <!--
       The shell's placeholder destinations. Each pair moves to the module that builds the real screen
-      (the Licenses screen in `feature/settings/impl`, the Trash screen in `feature/library/impl`),
-      where the strings will be prefixed with that module's own prefix.
+      (the Licenses screen in `feature/settings/impl`), where the strings will be prefixed with that
+      module's own prefix.
+
+      The trash's `shell_trash_title` and `shell_trash_intro` were removed in 1.1-16: the screen that
+      answers that route is `TrashScreen` in `feature/library/impl`, and it carries its own strings.
     -->
     <string name="shell_licenses_title">Open-source licences</string>
     <string name="shell_licenses_intro">OpenScanner is built on the work of others. Every library and model that ships in this build is listed here with its licence.</string>
     <string name="shell_diagnostics_title">Diagnostics</string>
     <string name="shell_diagnostics_intro">Engine versions, model inventory and job queue state.</string>
-    <string name="shell_trash_title">Trash</string>
-    <string name="shell_trash_intro">Deleted documents are kept here for 30 days.</string>
 </resources>

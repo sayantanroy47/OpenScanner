@@ -43,7 +43,6 @@ fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> =
         navigator = container.navigator,
         repository = container.documentRepository,
         actions = container.documentActions,
-        flagStore = container.flagStore,
     ),
     CameraEntries(
         navigator = container.navigator,

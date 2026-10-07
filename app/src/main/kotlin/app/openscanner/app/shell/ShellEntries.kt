@@ -21,19 +21,19 @@ import app.openscanner.core.navigation.DesignGalleryRoute
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
-import app.openscanner.core.navigation.TrashRoute
 
 /**
- * The shell's own destinations: the debug design gallery, the licences screen, the diagnostics
- * screen, the trash and the camera fallback.
+ * The shell's own destinations: the debug design gallery, the licences screen and the diagnostics
+ * screen.
  *
- * Only the destinations that have no feature of their own live here. The camera's placeholder used to
- * be registered here too, on the assumption that a later registration replaces an earlier one - it does
- * not: `addEntryProvider` throws `An entry with the same clazz has already been added`, which is what
- * it did once `CameraEntries` landed in Phase 3. A placeholder must be *removed*, not shadowed.
+ * Only destinations that have no feature of their own live here. The camera's placeholder used to be
+ * registered here too, on the assumption that a later registration replaces an earlier one - it does not:
+ * `addEntryProvider` throws `An entry with the same clazz has already been added`, which is what it did
+ * once `CameraEntries` landed in Phase 3. A placeholder must be *removed*, not shadowed.
  *
- * Licences, diagnostics and trash are placeholders: their strings live here until 1.1-16 builds the
- * licences and trash screens in the modules that own them and removes the diagnostics route.
+ * **The trash moved out in 1.1-16**, to `LibraryEntries` alongside the screen that answers it. Licences
+ * and diagnostics are still placeholders: their strings live here until the licences screen is built in
+ * `feature/settings/impl` and the diagnostics route is removed.
  */
 object ShellEntries : EntryInstaller {
     override val order: Int = 10_000
@@ -52,12 +52,6 @@ object ShellEntries : EntryInstaller {
             PendingScreen(
                 title = stringResource(R.string.shell_diagnostics_title),
                 message = stringResource(R.string.shell_diagnostics_intro),
-            )
-        }
-        entry<TrashRoute> {
-            PendingScreen(
-                title = stringResource(R.string.shell_trash_title),
-                message = stringResource(R.string.shell_trash_intro),
             )
         }
     }
