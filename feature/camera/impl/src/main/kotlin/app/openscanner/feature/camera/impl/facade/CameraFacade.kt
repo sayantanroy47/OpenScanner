@@ -159,6 +159,10 @@ class CameraXFacade(
                 zslSupported = false,
             )
         } catch (t: Throwable) {
+            // Logged before being reported. The screen can only show a sentence, and without the throwable
+            // in logcat "the camera could not start" is undiagnosable - which is exactly what it was: a
+            // failure with no record of whether it was a missing camera, a bind conflict or a bad surface.
+            android.util.Log.e("OpenScannerCamera", "CameraX start failed", t)
             CameraStartResult.Failed("camera_start_failed", t)
         }
     }

@@ -32,19 +32,39 @@ class SettingsStoreFactory(
     }
 
     /**
+     * The DataStores already created, keyed by name.
+     *
+     * The cache is not an optimisation, it is a correctness requirement. DataStore enforces exactly one
+     * active instance per file and throws `There are multiple DataStores active for the same file`
+     * otherwise - so calling this twice for one name is not "slightly wasteful", it is a crash. That is
+     * precisely what happened: `MainActivity` created the appearance store to resolve the theme, and
+     * `AppearanceSection` created it again when the user opened Settings, so the app died on the tap.
+     */
+    private val stores = java.util.concurrent.ConcurrentHashMap<String, DataStore<Any?>>()
+
+    /**
      * Creates (or reuses) the store for [name].
+     *
+     * The same `name` always yields the same DataStore, so any number of callers can ask for one
+     * feature's settings. Each caller keeps its own [default], which only differs when two callers
+     * disagree about what an absent file means - and a caller that disagrees is the bug, not the cache.
      *
      * @param name the feature's short name; becomes `settings/<name>.json`.
      */
-    fun <T> create(name: String, serializer: KSerializer<T>, default: T): TypedSettingsStore<T> =
-        TypedSettingsStore(
-            dataStore = DataStoreFactory.create(
-                serializer = JsonSerializer(serializer, default, json),
-                scope = scope,
-                produceFile = { context.dataStoreFile("settings/$name.json") },
-            ),
-            default = default,
-        )
+    @Suppress("UNCHECKED_CAST")
+    fun <T> create(name: String, serializer: KSerializer<T>, default: T): TypedSettingsStore<T> {
+        val existing = stores[name]
+        if (existing != null) return TypedSettingsStore(existing as DataStore<T>, default)
+        val created = DataStoreFactory.create(
+            serializer = JsonSerializer(serializer, default, json),
+            scope = scope,
+            produceFile = { context.dataStoreFile("settings/$name.json") },
+        ) as DataStore<Any?>
+        // putIfAbsent, so two threads racing on one name agree on a single instance rather than each
+        // building one and one of them being discarded after DataStore has already registered it.
+        val winner = stores.putIfAbsent(name, created) ?: created
+        return TypedSettingsStore(winner as DataStore<T>, default)
+    }
 }
 
 /** A settings file with one value; guarded reads never throw on a corrupt or missing file. */

@@ -219,17 +219,24 @@ private fun ViewFinder(
     modifier: Modifier = Modifier,
 ) {
     val previewLabel = stringResource(R.string.os_feature_camera_impl_cd_preview)
-    var started by remember { mutableStateOf(false) }
-    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    val currentOnState by androidx.compose.runtime.rememberUpdatedState(onState)
 
-    LaunchedEffect(previewView, lifecycleOwner) {
-        val view = previewView ?: return@LaunchedEffect
-        if (started) return@LaunchedEffect
-        started = true
-        onState(CameraState.Starting)
+    // The PreviewView the factory created, published outside composition.
+    //
+    // This is a plain holder rather than a Compose state, and the distinction is the whole bug.
+    // `AndroidView` runs its factory during *layout*, and a `mutableStateOf` written from there does not
+    // reliably survive to trigger a `LaunchedEffect` keyed on it - so the effect never fired, `start()`
+    // was never called, and the screen showed a black preview with no error and nothing in the log,
+    // because nothing had failed. A holder plus an explicit trigger from the view's own attach callback
+    // is the structure that actually runs.
+    val holder = remember { PreviewViewHolder() }
+
+    LaunchedEffect(holder) {
+        val view = holder.await() ?: return@LaunchedEffect
+        currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
             is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started ->
-                onState(
+                currentOnState(
                     CameraState.Previewing(
                         sensorOrientationDegrees = result.sensorOrientationDegrees,
                         zoomRatio = 1f,
@@ -239,7 +246,7 @@ private fun ViewFinder(
                 )
 
             is app.openscanner.feature.camera.impl.facade.CameraStartResult.Failed ->
-                onState(CameraState.Failed(result.reasonKey))
+                currentOnState(CameraState.Failed(result.reasonKey))
         }
     }
 
@@ -249,12 +256,29 @@ private fun ViewFinder(
             PreviewView(context).apply {
                 scaleType = PreviewView.ScaleType.FILL_CENTER
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                previewView = this
+                // Bound first: PreviewView needs a surface provider, and `viewPort` is only meaningful
+                // once the view knows which display it is on.
+                holder.publish(this)
             }
         },
     )
 }
 
+/**
+ * A one-shot hand-off of the view the factory created.
+ *
+ * A `CompletableDeferred` rather than a state, because the two sides run in different phases: the factory
+ * publishes during layout and the effect awaits during composition. Whichever arrives second completes.
+ */
+private class PreviewViewHolder {
+    private val deferred = kotlinx.coroutines.CompletableDeferred<androidx.camera.view.PreviewView?>()
+
+    fun publish(view: androidx.camera.view.PreviewView) {
+        if (!deferred.isCompleted) deferred.complete(view)
+    }
+
+    suspend fun await(): androidx.camera.view.PreviewView? = deferred.await()
+}
 /** The top row: close, page counter, torch, grid, level and the shutter-sound toggle. */
 @Composable
 private fun TopControls(
