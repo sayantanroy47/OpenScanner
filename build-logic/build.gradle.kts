@@ -28,4 +28,8 @@ dependencies {
     // Compose compiler + serialization are Kotlin compiler plugins the conventions apply by id.
     implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${libs.versions.kotlin.get()}")
     implementation("org.jetbrains.kotlin:kotlin-serialization:${libs.versions.kotlin.get()}")
+    // Roborazzi, so `openscanner.quality` can apply it by id and every module gets `verifyRoborazzi`
+    // (1.1-11). A convention plugin can only apply a plugin whose marker is on *this* classpath; the root
+    // project's `alias(...) apply false` makes it resolvable to module build scripts, not to this one.
+    implementation(libs.roborazzi.plugin)
 }

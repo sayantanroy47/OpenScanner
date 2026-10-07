@@ -49,6 +49,7 @@ import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.theme.AppType
+import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
 
@@ -170,10 +171,13 @@ private fun TypeSection() {
 private fun GlassSection() {
     OsSectionHeader(stringResource(R.string.os_gallery_section_glass))
     val glassState = rememberGlassState()
+    // The tier and its label together. Passing only the label is what made all three tiles look the same:
+    // `GlassSurface` falls back to the theme's tier when `tierOverride` is null, so the section drew FULL
+    // three times and showed a reviewer that the three tiers were identical.
     val tiers = listOf(
-        R.string.glass_full,
-        R.string.glass_reduced,
-        R.string.glass_frosted,
+        GlassTier.FULL to R.string.glass_full,
+        GlassTier.REDUCED to R.string.glass_reduced,
+        GlassTier.FROSTED to R.string.glass_frosted,
     )
     Row(
         Modifier
@@ -181,7 +185,7 @@ private fun GlassSection() {
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        tiers.forEach { tier ->
+        tiers.forEach { (tier, label) ->
             Box(
                 Modifier
                     .weight(1f)
@@ -193,10 +197,11 @@ private fun GlassSection() {
                 GlassSurface(
                     state = glassState,
                     modifier = Modifier.fillMaxSize(),
+                    tierOverride = tier,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = stringResource(tier),
+                            text = stringResource(label),
                             color = OsTheme.colors.onGlass,
                             style = MaterialTheme.typography.labelMedium,
                         )

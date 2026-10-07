@@ -259,6 +259,56 @@ rather than half-fixed now.
 
    **Still to do in 1.1-09:** `gradle/verification-metadata.xml` (dependency verification) and
    `renovate.json`.
+5. **1.1-11 screenshot tests — infrastructure in place, one Robolectric/Roborazzi blocker outstanding.**
+
+   **Two things fixed and verified:**
+
+   - **`verifyRoborazzi` did not exist anywhere, so `verifyAll` was silently skipping the entire screenshot
+     lane.** `verifyAll` resolves gates by name across all projects and skips an absent one, so a gate that
+     was never registered looked exactly like one that passed — the **third** instance of this failure mode
+     in this phase, after the two in 1.1-09. The Roborazzi plugin is now applied in `openscanner.quality`,
+     so **88 `verifyRoborazzi` tasks** exist. That required `libs.roborazzi.plugin` on **build-logic's own
+     classpath**: a convention plugin can only apply a plugin whose marker is on *its* classpath, and the
+     root project's `alias(...) apply false` makes a plugin resolvable to module build scripts, not to
+     build-logic.
+   - **`DesignGalleryScreen.GlassSection` drew the same tier three times.** It passed only a string label to
+     `GlassSurface` and never `tierOverride`, so all three tiles fell back to the theme's tier — the exact
+     bug the plan names in 1.1-11. Fixed, with each tier carried together with its label so the two cannot
+     drift apart again.
+
+   **The blocker, with everything needed to solve it.** `DesignGalleryScreenshotTest` is parameterised over
+   the whole 16-variant matrix, so every variant is discovered and run: the matrix, the parameterised runner
+   and `verifyRoborazzi` all work. Each variant then fails with:
+
+   ```
+   NullPointerException: Cannot invoke "ConfigurationRegistry.getInSandboxClassLoader(Class)"
+     because "ConfigurationRegistry.instance" is null
+     at org.robolectric.config.ConfigurationRegistry.get
+     at com.github.takahirom.roborazzi.CanScreenshotKt.canScreenshot
+     at com.github.takahirom.roborazzi.RoborazziOptions.<init>
+   ```
+
+   `RoborazziOptions`'s constructor calls `canScreenshot()`, which reads Robolectric's registry. Two fixes
+   were applied and neither was enough:
+
+   1. **`@get:Rule` must be declared `TestRule`.** A property typed `OsScreenshotRule` fails with
+      `InvalidTestClassError: The @Rule 'getScreenshot' must return an implementation of MethodRule or
+      TestRule` — which names the property and not the reason. `OsScreenshotRule.rule: TestRule` exists for
+      this.
+   2. **Build the Roborazzi rule inside the statement, not in the field.** `roborazzi` is `by lazy` and the
+      lazy is first read inside `evaluate()`, because even *building* the chain calls the rule's `apply` and
+      so constructs the lazy.
+
+   Neither helped, so the registry is still null at `evaluate()` time. **The likely cause is classloader
+   scope:** the fixture lives in `core:testing`, a different module from the test, so it may be loaded
+   outside Robolectric's sandbox while the registry is a sandbox-local singleton. **Next step: test that
+   directly** — build `RoborazziOptions` inside the test class itself with an inline `RoborazziRule` and no
+   `core:testing`. If that works, `core:testing` must not own the Roborazzi rule and should own only
+   `ThemeVariant` and the theme wrapper. If it does not work, the problem is version- or
+   configuration-specific and wants a minimal reproduction before anything is built on top of it.
+
+### 2c. Exit checklist
+
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.

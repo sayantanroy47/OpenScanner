@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import app.openscanner.buildlogic.catalog
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
@@ -6,7 +7,15 @@ import org.gradle.api.tasks.JavaExec
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.register
 
-// SPDX-License-Identifier: AGPL-3.0-or-later
+plugins {
+    // Roborazzi, for the screenshot lane (1.1-11). Applied here rather than in `app` because
+    // `verifyRoborazzi` must exist on **every** module that has screenshots: `verifyAll` resolves gates by
+    // name across all projects, so a module without the plugin contributes no `verifyRoborazzi` task and
+    // its screenshots are silently never compared. That is the same silent-skip failure the
+    // `checkFossClasspath` gate hit twice.
+    id("io.github.takahirom.roborazzi")
+}
+
 /**
  * ktlint, as a Gradle task on every module (M1 plan 1.1-05).
  *

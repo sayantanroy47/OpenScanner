@@ -63,16 +63,27 @@ class OsScreenshotRule(
     /** The Compose host. Exposed so a test can drive the semantics tree before capturing. */
     val compose: ComposeContentTestRule = createComposeRule()
 
-    /** Roborazzi's rule, which owns the output path and the capture options. */
-    val roborazzi: RoborazziRule = RoborazziRule(
-        options = RoborazziRule.Options(
-            captureType = RoborazziRule.CaptureType.None,
-            outputDirectoryPath = OUTPUT_DIRECTORY,
-            roborazziOptions = RoborazziOptions(
-                compareOptions = RoborazziOptions.CompareOptions(changeThreshold = CHANGE_THRESHOLD),
+    /**
+     * Roborazzi's rule, which owns the output path and the capture options.
+     *
+     * Built **inside [rule]'s statement**, not here, and that is forced rather than stylistic:
+     * `RoborazziOptions`'s constructor calls `Roborazzi.canScreenshot()`, which reads Robolectric's
+     * `ConfigurationRegistry.instance` — null until the sandbox is up. A `@Rule` property is constructed
+     * before that, so building this eagerly fails with
+     * `NullPointerException: Cannot invoke "ConfigurationRegistry.getInSandboxClassLoader(Class)" because
+     * "ConfigurationRegistry.instance" is null`, thrown from the test class's own constructor.
+     */
+    private val roborazzi: RoborazziRule by lazy {
+        RoborazziRule(
+            options = RoborazziRule.Options(
+                captureType = RoborazziRule.CaptureType.None,
+                outputDirectoryPath = OUTPUT_DIRECTORY,
+                roborazziOptions = RoborazziOptions(
+                    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = CHANGE_THRESHOLD),
+                ),
             ),
-        ),
-    )
+        )
+    }
 
     /**
      * Applies the variant's device configuration: night mode, layout direction, and the font scale.
@@ -91,11 +102,31 @@ class OsScreenshotRule(
             }
     }
 
-    @get:Rule
-    val rules: RuleChain = RuleChain
-        .outerRule(device)
-        .around(roborazzi)
-        .around(compose)
+    /**
+     * The rule a test declares, typed [TestRule] because JUnit validates a `@Rule` property's *declared*
+     * return type: a property typed `OsScreenshotRule` — this class — fails with `InvalidTestClassError:
+     * The @Rule must return an implementation of MethodRule or TestRule`, which names the property and not
+     * the reason.
+     *
+     * The chain is built inside `evaluate`, for the reason given on [roborazzi].
+     */
+    val rule: TestRule = TestRule { base: Statement, _: Description ->
+        object : Statement() {
+            override fun evaluate() {
+                // The lazy is first *read* here, inside `evaluate`, and that placement is the whole point.
+                // Building the chain — even `RuleChain.outerRule(...).around(roborazzi)…` — calls
+                // `roborazzi`'s `apply`, which constructs the lazy, and Robolectric's registry is still
+                // null at that moment. Reading it inside the statement is the first point at which the
+                // sandbox exists.
+                RuleChain
+                    .outerRule(device)
+                    .around(roborazzi)
+                    .around(compose)
+                    .apply(base, Description.EMPTY)
+                    .evaluate()
+            }
+        }
+    }
 
     /** Sets the content for this variant; see the class comment. */
     fun setContent(content: @Composable () -> Unit) {
