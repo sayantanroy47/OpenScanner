@@ -299,15 +299,80 @@ rather than half-fixed now.
       lazy is first read inside `evaluate()`, because even *building* the chain calls the rule's `apply` and
       so constructs the lazy.
 
-   Neither helped, so the registry is still null at `evaluate()` time. **The likely cause is classloader
-   scope:** the fixture lives in `core:testing`, a different module from the test, so it may be loaded
-   outside Robolectric's sandbox while the registry is a sandbox-local singleton. **Next step: test that
-   directly** — build `RoborazziOptions` inside the test class itself with an inline `RoborazziRule` and no
-   `core:testing`. If that works, `core:testing` must not own the Roborazzi rule and should own only
-   `ThemeVariant` and the theme wrapper. If it does not work, the problem is version- or
-   configuration-specific and wants a minimal reproduction before anything is built on top of it.
+   Neither helped, so the registry is still null at `evaluate()` time. **RESOLVED in round 15**, and the
+   cause was neither Roborazzi nor the module boundary — see the resolution note below.
 
-### 2c. Exit checklist
+   **Round 15 resolution, and the three further silent failures behind it.** The cause is the **runner**:
+   `org.junit.runners.Parameterized` constructs each test instance and applies its rules *before*
+   Robolectric builds its sandbox. The fix is `org.robolectric.ParameterizedRobolectricTestRunner`. The
+   classloader hypothesis above was wrong, and a plain `RoborazziProbeTest` (same module, no
+   `core:testing`) passing three tests is what disproved it.
+
+   Three more things were each silently wrong before the lane worked, all now recorded:
+
+   1. **`verifyRoborazzi` did not exist**, so `verifyAll` skipped the whole lane — a gate never registered
+      looked exactly like one that passed. The Roborazzi plugin is applied in `openscanner.quality`, which
+      needs `libs.roborazzi.plugin` on **build-logic's own classpath**: a convention plugin can only apply
+      a plugin whose marker is on *its* classpath, and the root's `alias(...) apply false` reaches module
+      build scripts only.
+   2. **The screenshots landed in the module root**, not a build directory: Roborazzi's
+      `outputDirectoryPath` is relative and a `Test` task's working directory is the module, so eighteen
+      PNGs appeared beside the build script where `git status` would have offered them as untracked.
+      `OsScreenshotRule.capture` now writes the directory into the path explicitly.
+   3. **The baseline could not be committed.** Roborazzi defaults to `build/screenshots`, and `.gitignore`
+      excludes every `build` directory — and **git will not re-include a path whose parent directory is
+      excluded**, so a `!app/build/screenshots/**` rule has no effect because git never descends into
+      `app/build`. `verifyRoborazzi` would therefore have compared each capture against nothing and passed
+      for ever. The baseline now lives in `<module>/src/test/screenshots/`, outside the ignored tree.
+
+   **Verified, including that it can fail.** `recordRoborazziFossDebug` writes the baseline and
+   `verifyRoborazziFossDebug` is green against it; copying a *different* variant's image over one baseline
+   then produced
+   `DesignGalleryScreenshotTest > [dark_frosted] > designGallery[dark_frosted] FAILED — ... is changed.`,
+   naming the file and the variant, with the other seventeen passing.
+
+   **Three screens are covered, 108 baseline images:**
+
+   | Screen | Module | States |
+   |---|---|---|
+   | design gallery | `app` | 1 |
+   | settings | `feature/settings/impl` | sections, empty |
+   | search | `feature/search/impl` | prompt, no results, results |
+
+   **A pattern for each new screen:** `testImplementation(project(":core:testing"))` in the module, a
+   `ParameterizedRobolectricTestRunner` class, `@get:Rule val rule: TestRule get() = screenshot.rule`, then
+   record and verify. Search needed **no SQLite** — its view model takes a `SearchDao`, so a fake DAO is
+   enough, and the fake `WordHitRow`s carry a *real* `matchinfo` blob because the screen decodes it to
+   decide whether to badge a row.
+
+   **The remaining five screens need a decision, because a real repository cannot be used.** A probe
+   (`RoomUnderRobolectricProbeTest`, since removed) opened `DatabaseFactory.createInMemory(context)` under
+   Robolectric and failed with:
+
+   ```
+   java.lang.UnsatisfiedLinkError: no sqliteJni in java.library.path: ...
+   ```
+
+   `BundledSQLiteDriver` is a native SQLite, and the `sqlite-bundled` artifact ships no host-JVM native
+   library — it is built for Android ABIs. So **no test in this repository can use a real
+   `DocumentRepository`**, which is what `LibraryScreen`, `DocumentScreen` and `ReviewScreen` all take, and
+   no existing test attempted it (checked: no test under `core`/`feature` references
+   `inMemoryDatabaseBuilder`, `DatabaseFactory` or `BundledSQLiteDriver`).
+
+   Two honest options, and the choice belongs with the phase that owns those screens:
+
+   - **Fake the repository seam.** `DocumentRepository` and `DocumentActions` are concrete classes, so a
+     fake means extracting an interface for each. That is a real design change with a real benefit — the
+     screens become testable — and it is what most projects do.
+   - **Leave those three to the emulator.** `androidTest` runs on a device with a working SQLite, so the
+     same screenshots can be taken there once 1.1-13's source sets exist. Slower, but no production
+     refactor for a test's sake.
+
+   `CameraScreen` is separable from both: it takes a `CameraFacade`, and a fake facade is the right shape
+   for it regardless.
+
+   **Also still to do in 1.1-09:** `gradle/verification-metadata.xml` (dependency verification) and
+   `renovate.json`.
 
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
