@@ -114,6 +114,10 @@ in the PR. **A milestone cannot ship until every device sign-off in it has passe
 - The verification lanes are green (run locally until CI exists; see input 2): tests, screenshot tests (both themes, three glass tiers, RTL, 200 % font), lint (hard-coded strings
   are errors), ktlint, Konsist architecture tests, the license allowlist and the `foss` classpath gate.
 - New UI has TalkBack labels, targets of at least 48 dp, and AA contrast in every glass tier.
+- **Design fidelity:** every screen the phase adds or changes is compared, in both themes, with the approved design
+  files: its own artboard, or for a screen with no artboard, the closest approved artboard named in the
+  [M1 plan's fidelity table](implementation/M1-scanning.md#design-fidelity) together with the DesignSystem board.
+  Differences are fixed or recorded in the PR. No new artboards are drawn (owner's decision, 2026-10-07).
 - Every string is externalized. Every network call goes through the egress log.
 - Spike results, and any decisions they change, are written into the ARD or an ADR in the same PR.
 - The phase's **Try it** script passes on the emulator, and the APK is attached to the PR.
@@ -130,7 +134,7 @@ several MVP parts exist but are not connected, and Stage A connects them before 
 
 | Milestone | Release | Theme | Phases | Requirements |
 |---|---|---|---|---|
-| **M1 Scanning** | **v1.0** | Complete scanner: real engines, every capture mode, quick entry, Capture pro, clean-up, release-ready | 1.1–1.25 | All 60 P0 + the capture, enhance and scan-OCR P1 items |
+| **M1 Scanning** | **v1.0** | Complete scanner: real engines, every capture mode, quick entry, Capture pro, clean-up, release-ready | 1.1–1.26 | All 60 P0 + the capture, enhance and scan-OCR P1 items |
 | **M2 Organize and send** | v1.1 | Folders and tags, app lock, auto-naming, Drive and auto-export, adaptive layouts | 2.1–2.5 | LIB, SEC, AI, SND, UX (Essentials) |
 | **M3 PDF essentials** | v1.2 | Viewer, annotation, visual signatures, page tools, Tools hub | 3.1–3.6 | VWR 001–008, ANN 001–006, SIG 001–004, PDF tools |
 | **M4 Forms and review** | v1.3 | Forms, Fill & Sign, full review tools, viewer pro | 4.1–4.5 | FRM, ANN 007–013, VWR 009–018 |
@@ -181,10 +185,10 @@ reachable from anywhere. Stage C is Capture pro. Stage D ships.
 
 | Stage | Phases |
 |---|---|
-| **A. Core scanner, for real** | 1.1 Foundations · 1.2 Detection · 1.3 Smart capture · 1.4 Crop and review · 1.5 Enhance · 1.6 Capture modes and barcodes · 1.7 OCR · 1.8 Language packs · 1.9 Search · 1.10 PDF engine and export |
-| **B. Scan from anywhere** | 1.11 Import and share target · 1.12 Quick entry and scan-for-result |
-| **C. Capture pro** | 1.13 Cards and passports · 1.14 Text grab and live translate · 1.15 Stacks and duplex · 1.16 Book pro · 1.17 Splitting, joining, stitching · 1.18 Clean-up tools · 1.19 Photos and ID photos · 1.20 Quality and proofreading · 1.21 Tables · 1.22 Evidence mode · 1.23 Lite tier |
-| **D. Ship** | 1.24 First run and support · 1.25 Release v1.0 |
+| **A. Core scanner, for real** | 1.1 Foundations · 1.2 Quiet glass · 1.3 Detection · 1.4 Smart capture · 1.5 Crop and review · 1.6 Enhance · 1.7 Capture modes and barcodes · 1.8 OCR · 1.9 Language packs · 1.10 Search · 1.11 PDF engine and export |
+| **B. Scan from anywhere** | 1.12 Import and share target · 1.13 Quick entry and scan-for-result |
+| **C. Capture pro** | 1.14 Cards and passports · 1.15 Text grab and live translate · 1.16 Stacks and duplex · 1.17 Book pro · 1.18 Splitting, joining, stitching · 1.19 Clean-up tools · 1.20 Photos and ID photos · 1.21 Quality and proofreading · 1.22 Tables · 1.23 Evidence mode · 1.24 Lite tier |
+| **D. Ship** | 1.25 First run and support · 1.26 Release v1.0 |
 
 ### Stage A: Core scanner, for real
 
@@ -206,7 +210,29 @@ migration tests, trash retention and undo, rename, scans absent from MediaStore.
 **Done when** `./gradlew verifyAll` is green on a fresh clone with only JDK 24 installed, and `grep` finds no placeholder or sample
 code paths in `src/main`.
 
-#### Phase 1.2: Page detection on a real model (L)
+#### Phase 1.2: Quiet glass, for real (L)
+**Feature.** The app looks and moves like the approved prototype: Mona Sans, the paper textures, Saffron used once
+per screen, glass only on what floats, and the full motion vocabulary, all of which turns off with reduce-motion
+and battery saver. Existing screens are brought to their artboards, and a fidelity report makes every later phase
+checkable against the approved design files.
+
+**Requirements.** FR-UX-001, FR-UX-018 · FR-UX-002 (motion; finished with transitions in 1.5) ·
+NFR-A11Y-001 (contrast on glass).
+
+**Closes.** Audit items: Mona Sans not bundled (`TypeTokens` uses the system font), the paper texture asset is
+`null`, motion exists only in a few components, Settings lacks the Scanning and Text recognition sections, and the
+design gallery shows one glass tier three times.
+
+**Tasks.** [M1 plan, Phase 1.2](implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l).
+
+**Verify.** Host: screenshot tests of every screen in both themes and three tiers; reduce-motion screenshots equal
+the resting layout; text on glass ≥ 4.5:1 in every tier. Owner: the fidelity report (screens next to their
+artboards) is signed off.
+
+**Done when** Library, Document, Share, Search and Settings match their artboards in both themes, and every motion in
+the design-system board exists as a reusable, reduce-motion-aware component.
+
+#### Phase 1.3: Page detection on a real model (L)
 **Feature.** Live document detection on a learned model, with tracking between passes. The classic detector
 remains as graceful degradation.
 
@@ -214,7 +240,7 @@ remains as graceful degradation.
 
 **Closes.** Deferral §1, page detection.
 
-**Tasks.** [M1 plan, Phase 1.2](implementation/M1-scanning.md#phase-12-page-detection-on-a-real-model-l).
+**Tasks.** [M1 plan, Phase 1.3](implementation/M1-scanning.md#phase-13-page-detection-on-a-real-model-l).
 
 **Verify.** Eval: ≥ 95 % detection and corner error within tolerance on the eval set, including low-contrast and
 small-document cases. Emulator: the overlay runs on the scene camera; the fallback triggers when the session
@@ -223,7 +249,7 @@ fails. Device sign-off: overlay ≥ 24 fps, detector ≥ 10 Hz after 10 minutes 
 **Done when** the ML detector is the default on every tier that can run it, and the classic detector is reached
 only through tested degradation paths.
 
-#### Phase 1.3: Smart capture, finished (XL)
+#### Phase 1.4: Smart capture, finished (XL)
 **Feature.** The full live-capture experience: auto-capture, spoken guidance, lens and focus control, camera
 controls and the quality gate, all verified against real camera behaviour.
 
@@ -232,14 +258,14 @@ controls and the quality gate, all verified against real camera behaviour.
 
 **Closes.** Deferral §5: tap-to-focus, lens selection, warm-provider handoff, shutter sound, haptics, camera S12.
 
-**Tasks.** [M1 plan, Phase 1.3](implementation/M1-scanning.md#phase-13-smart-capture-finished-xl).
+**Tasks.** [M1 plan, Phase 1.4](implementation/M1-scanning.md#phase-14-smart-capture-finished-xl).
 
 **Verify.** Emulator: CameraX instrumented smoke test on the scene camera, draft recovery after
 `am kill`, TalkBack announcements through the accessibility test framework. Device sign-off: warm orb → preview
 < 700 ms; shutter → cropped preview < 400 ms; A4 at 15 cm sharp with no manual action; a 10-minute session
 ≤ 5 % battery; a blind tester completes a 3-page scan (FR-CAP-005).
 
-#### Phase 1.4: Crop and review, complete (L)
+#### Phase 1.5: Crop and review, complete (L)
 **Feature.** The review screen as designed: a crop editor with a magnifier loupe and edge dragging, perspective
 correction with a paper-size override, and every page operation undoable.
 
@@ -247,12 +273,12 @@ correction with a paper-size override, and every page operation undoable.
 
 **Closes.** Deferral §6: the crop loupe and the rotate glyph.
 
-**Tasks.** [M1 plan, Phase 1.4](implementation/M1-scanning.md#phase-14-crop-and-review-complete-l).
+**Tasks.** [M1 plan, Phase 1.5](implementation/M1-scanning.md#phase-15-crop-and-review-complete-l).
 
 **Verify.** Host: geometry tests and screenshot tests of the loupe. Emulator: drag latency trace ≤ 1 frame; undo
 for every page operation. Device sign-off: the loupe is readable under a thumb on a real screen.
 
-#### Phase 1.5: Enhance, complete (L)
+#### Phase 1.6: Enhance, complete (L)
 **Feature.** Filters, adjustments and automatic orientation that match the export on every API level, with
 orientation coming from a real model.
 
@@ -261,25 +287,25 @@ orientation coming from a real model.
 **Closes.** Deferral §1, learned enhancement (by decision; see below), and the page-orientation weights the MVP's
 test notes listed as missing.
 
-**Tasks.** [M1 plan, Phase 1.5](implementation/M1-scanning.md#phase-15-enhance-complete-l).
+**Tasks.** [M1 plan, Phase 1.6](implementation/M1-scanning.md#phase-16-enhance-complete-l).
 
 **Verify.** Eval: orientation ≥ 98 %; Auto filter ≥ 90 % agreement; preview vs export diff under threshold.
 Emulator: re-edit after restart is pixel-identical (FR-EDT-007). Device sign-off: filter switch < 100 ms and
 sliders ≥ 30 fps on the API 30–32 path.
 
-#### Phase 1.6: Capture modes and barcodes (L)
+#### Phase 1.7: Capture modes and barcodes (L)
 **Feature.** Every v1.0 capture mode works to its acceptance criterion, and QR/barcode mode actually decodes.
 
 **Requirements.** FR-CAP-013, 014, 015, 016, 017, 019 · FR-LIB-001.
 
 **Closes.** Deferral §1, barcode decoding.
 
-**Tasks.** [M1 plan, Phase 1.6](implementation/M1-scanning.md#phase-16-capture-modes-and-barcodes-l).
+**Tasks.** [M1 plan, Phase 1.7](implementation/M1-scanning.md#phase-17-capture-modes-and-barcodes-l).
 
 **Verify.** Host: decoder tests on a symbology corpus (real zxing-cpp built for the host). Eval: the per-mode sets.
 Emulator: mode switch in ≤ 1 swipe; barcode actions. Device sign-off: ID card printed at 100 %.
 
-#### Phase 1.7: On-device OCR (L)
+#### Phase 1.8: On-device OCR (L)
 **Feature.** Real background text recognition for every page: selectable text on the page image, editable text
 and TXT export. The searchable PDF built on this text completes in Phase 1.10.
 
@@ -288,13 +314,13 @@ half) · spikes **S3** (Latin), **S15** (OCR half).
 
 **Closes.** Deferral §1, text recognition.
 
-**Tasks.** [M1 plan, Phase 1.7](implementation/M1-scanning.md#phase-17-on-device-ocr-l).
+**Tasks.** [M1 plan, Phase 1.8](implementation/M1-scanning.md#phase-18-on-device-ocr-l).
 
 **Verify.** Eval: Latin CER ≤ 2 %. Interop: text selectable in pdf.js and `mutool`, boxes matching words.
 Emulator: OCR runs in the background with status badges and retry. Device sign-off: ≤ 1.5 s/page (or re-set
 from S3 data and recorded in the PRD); peak PSS < 300 MB during a 100-page batch on a 3 GB device.
 
-#### Phase 1.8: Language packs and the network (M)
+#### Phase 1.9: Language packs and the network (M)
 **Feature.** OCR in every launch script. The phone's languages pick the engine, low-confidence pages suggest
 a better pack, and packs download or sideload with checksums. The app's first network permission arrives
 together with the egress log and the zero-egress test.
@@ -304,13 +330,13 @@ together with the egress log and the zero-egress test.
 **Closes.** Deferral §6, language pack download UI; the `pending-` placeholder checksums in
 `LanguagePackRegistry`.
 
-**Tasks.** [M1 plan, Phase 1.8](implementation/M1-scanning.md#phase-18-language-packs-and-the-network-m).
+**Tasks.** [M1 plan, Phase 1.9](implementation/M1-scanning.md#phase-19-language-packs-and-the-network-m).
 
 **Verify.** Eval: CER ≤ 5 % per non-Latin script; script detection ≥ 95 %. Emulator: an instrumented zero-egress
 test (fresh install + all core flows → 0 requests) and an egress-log completeness test; a sideload install in
 airplane mode.
 
-#### Phase 1.9: Search on FTS5 (M)
+#### Phase 1.10: Search on FTS5 (M)
 **Feature.** Instant search over titles and page text, with diacritic-insensitive, substring and CJK matching
 across the whole library. A result opens the document **at the matched page**, with the hit highlighted.
 
@@ -318,13 +344,13 @@ across the whole library. A result opens the document **at the matched page**, w
 
 **Closes.** Deferral §3 (FTS5 and trigram) and §6 (search result page-jump).
 
-**Tasks.** [M1 plan, Phase 1.9](implementation/M1-scanning.md#phase-19-search-on-fts5-m).
+**Tasks.** [M1 plan, Phase 1.10](implementation/M1-scanning.md#phase-110-search-on-fts5-m).
 
 **Verify.** Emulator: FTS5 instrumented tests (word, prefix, trigram substring, diacritics, 1–2-character CJK);
 the migration from FTS4 with data; 10 k-page library query < 150 ms (S5) on the emulator as a guide, with device
 sign-off for the budget.
 
-#### Phase 1.10: PDF engine and export, complete (XL)
+#### Phase 1.11: PDF engine and export, complete (XL)
 **Feature.** Export on MuPDF built from source: compact searchable PDFs, true 1-bit CCITT G4 pages for "Fit under
 X", presets in the share sheet, and output verified by third-party readers.
 
@@ -334,7 +360,7 @@ spikes **S1**,
 
 **Closes.** Deferral §2 (hand-written writer, CCITT G4), §6 (export preset row), §5 (interop corpus).
 
-**Tasks.** [M1 plan, Phase 1.10](implementation/M1-scanning.md#phase-110-pdf-engine-and-export-complete-xl).
+**Tasks.** [M1 plan, Phase 1.11](implementation/M1-scanning.md#phase-111-pdf-engine-and-export-complete-xl).
 
 **Verify.** Interop: the whole corpus passes. Eval: prediction within ± 15 %; a 2-page certificate legible at
 200 KB. Emulator: UI test capture → share in ≤ 3 taps; kill during save never corrupts the file. Device sign-off:
@@ -342,150 +368,150 @@ spikes **S1**,
 
 ### Stage B: Scan from anywhere
 
-#### Phase 1.11: Import and share target (M)
+#### Phase 1.12: Import and share target (M)
 **Feature.** Bring any image or PDF into OpenScanner and treat it like a scan.
 
 **Requirements.** FR-CAP-012 (scan side) · FR-INT-001 · FR-EDT-008 (insert from import) · FR-LIB-001 (import
 action on Home).
 
-**Tasks.** [M1 plan, Phase 1.11](implementation/M1-scanning.md#phase-111-import-and-share-target-m).
+**Tasks.** [M1 plan, Phase 1.12](implementation/M1-scanning.md#phase-112-import-and-share-target-m).
 
 **Verify.** Host: decoder tests per format. Emulator: share from the Files app and the Photo Picker; a 50-file
 import without blocking the UI.
 
-#### Phase 1.12: Quick entry and scan-for-result (M)
+#### Phase 1.13: Quick entry and scan-for-result (M)
 **Feature.** Start a scan from the home screen, the Quick Settings, a shortcut, a volume key, or from inside
 another app that asks for a file.
 
 **Requirements.** FR-CAP-001 · FR-UX-007 · FR-INT-002 · NFR-PERF-002 (widget/tile) · spike **S10**.
 
-**Tasks.** [M1 plan, Phase 1.12](implementation/M1-scanning.md#phase-112-quick-entry-and-scan-for-result-m).
+**Tasks.** [M1 plan, Phase 1.13](implementation/M1-scanning.md#phase-113-quick-entry-and-scan-for-result-m).
 
 **Verify.** Emulator: S10 callers (Chrome `<input type=file>`, an `IMAGE_CAPTURE` caller, ODK Collect, Gmail
 attach). Device sign-off: widget/tile → preview < 700 ms warm.
 
 ### Stage C: Capture pro
 
-#### Phase 1.13: Business cards and passports (M)
+#### Phase 1.14: Business cards and passports (M)
 **Feature.** Business-card mode that turns a card into a contact, and passport/MRZ mode that reads and validates
 the machine-readable zone.
 
 **Requirements.** FR-CAP-018, FR-CAP-021 · FR-AI-010.
 
-**Tasks.** [M1 plan, Phase 1.13](implementation/M1-scanning.md#phase-113-business-cards-and-passports-m).
+**Tasks.** [M1 plan, Phase 1.14](implementation/M1-scanning.md#phase-114-business-cards-and-passports-m).
 
 **Verify.** Eval: the card and MRZ sets (synthetic MRZ plus specimen documents). Host: ICAO 9303 parser tests.
 
-#### Phase 1.14: Text grab and live translate (L)
+#### Phase 1.15: Text grab and live translate (L)
 **Feature.** Point at text and copy it, without saving a document; or see it translated live over the camera,
 offline.
 
 **Requirements.** FR-CAP-020 · FR-CAP-029 · FR-OCR-016.
 
-**Tasks.** [M1 plan, Phase 1.14](implementation/M1-scanning.md#phase-114-text-grab-and-live-translate-l).
+**Tasks.** [M1 plan, Phase 1.15](implementation/M1-scanning.md#phase-115-text-grab-and-live-translate-l).
 
 **Verify.** Emulator: text grab on the scene camera; translation offline after the pack is installed. Device
 sign-off: copy ≤ 2 s; overlay frame rate.
 
-#### Phase 1.15: Stacks and duplex (L)
+#### Phase 1.16: Stacks and duplex (L)
 **Feature.** Scan a pile of loose sheets hands-free, double-sided, split into documents by separator sheets.
 
 **Requirements.** FR-CAP-024, FR-CAP-025, FR-CAP-032.
 
-**Tasks.** [M1 plan, Phase 1.15](implementation/M1-scanning.md#phase-115-stacks-and-duplex-l).
+**Tasks.** [M1 plan, Phase 1.16](implementation/M1-scanning.md#phase-116-stacks-and-duplex-l).
 
 **Verify.** Emulator: replayed sheet-swap video sequences. Eval: 10 double-sided sheets → 20 ordered pages with
 blanks removed; a stack with 3 separator sheets → 4 documents.
 
-#### Phase 1.16: Book pro (L)
+#### Phase 1.17: Book pro (L)
 **Feature.** Capture a whole book hands-free with flat pages and no fingers.
 
 **Requirements.** FR-CAP-023 · FR-EDT-010, FR-EDT-011.
 
-**Tasks.** [M1 plan, Phase 1.16](implementation/M1-scanning.md#phase-116-book-pro-l).
+**Tasks.** [M1 plan, Phase 1.17](implementation/M1-scanning.md#phase-117-book-pro-l).
 
 **Verify.** Eval: a 100-page book with < 2 % missed or double pages; straight baselines on curved pages; fingers
 removed without text loss. Device sign-off: hands-free session on a real book (PRD flow F9).
 
-#### Phase 1.17: Splitting, joining and stitching (M)
+#### Phase 1.18: Splitting, joining and stitching (M)
 **Feature.** Several documents in one frame become separate documents; long documents stitch into one page;
 pages move between documents.
 
 **Requirements.** FR-CAP-026, FR-CAP-027 · FR-EDT-019.
 
-**Tasks.** [M1 plan, Phase 1.17](implementation/M1-scanning.md#phase-117-splitting-joining-and-stitching-m).
+**Tasks.** [M1 plan, Phase 1.18](implementation/M1-scanning.md#phase-118-splitting-joining-and-stitching-m).
 
 **Verify.** Eval: ≥ 4 receipts separated in one frame; seamless stitch on the long-receipt set.
 
-#### Phase 1.18: Clean-up tools (L)
+#### Phase 1.19: Clean-up tools (L)
 **Feature.** Repair what the page itself got wrong: creases, faded text, handwriting on a blank form, stains,
 color and grid lines, page size, low light and moiré.
 
 **Requirements.** FR-EDT-009, 012, 013, 014, 015, 016, 017.
 
-**Tasks.** [M1 plan, Phase 1.18](implementation/M1-scanning.md#phase-118-clean-up-tools-l).
+**Tasks.** [M1 plan, Phase 1.19](implementation/M1-scanning.md#phase-119-clean-up-tools-l).
 
 **Verify.** Eval: faded-receipt CER improves; crease MOS ≥ 4; handwriting removed with printed text intact.
 
-#### Phase 1.19: Photos and ID photos (M)
+#### Phase 1.20: Photos and ID photos (M)
 **Feature.** Scan glossy photos without glare, and make passport, visa and ID photos to a country's rules.
 
 **Requirements.** FR-CAP-022 · FR-EDT-020.
 
-**Tasks.** [M1 plan, Phase 1.19](implementation/M1-scanning.md#phase-119-photos-and-id-photos-m).
+**Tasks.** [M1 plan, Phase 1.20](implementation/M1-scanning.md#phase-120-photos-and-id-photos-m).
 
 **Verify.** Eval: glare area reduced ≥ 80 %. Host: output matches each preset (pixels, background).
 
-#### Phase 1.20: Quality and proofreading (M)
+#### Phase 1.21: Quality and proofreading (M)
 **Feature.** The app says which pages need a retake and which words need a look, and re-reads the library when
 OCR gets better.
 
 **Requirements.** FR-CAP-030 · FR-OCR-013, FR-OCR-014.
 
-**Tasks.** [M1 plan, Phase 1.20](implementation/M1-scanning.md#phase-120-quality-and-proofreading-m).
+**Tasks.** [M1 plan, Phase 1.21](implementation/M1-scanning.md#phase-121-quality-and-proofreading-m).
 
 **Verify.** Eval: grades correlate with CER. Emulator: backfill survives a process kill and resumes.
 
-#### Phase 1.21: Tables (M)
+#### Phase 1.22: Tables (M)
 **Feature.** Photograph a table and get a spreadsheet.
 
 **Requirements.** FR-CAP-028 · FR-OCR-012 · FR-CNV-007.
 
-**Tasks.** [M1 plan, Phase 1.21](implementation/M1-scanning.md#phase-121-tables-m).
+**Tasks.** [M1 plan, Phase 1.22](implementation/M1-scanning.md#phase-122-tables-m).
 
 **Verify.** Eval: cell F1 ≥ 0.85 on the table set. Host: the XLSX opens in LibreOffice in CI.
 
-#### Phase 1.22: Evidence mode (M)
+#### Phase 1.23: Evidence mode (M)
 **Feature.** Captures that can prove when and where they were taken, and that they haven't been changed.
 
 **Requirements.** FR-CAP-031 · FR-SEC-005 (the keys this mode needs).
 
-**Tasks.** [M1 plan, Phase 1.22](implementation/M1-scanning.md#phase-122-evidence-mode-m).
+**Tasks.** [M1 plan, Phase 1.23](implementation/M1-scanning.md#phase-123-evidence-mode-m).
 
 **Verify.** Host: tampering with any page fails verification. Emulator: the Keystore key is non-exportable.
 
-#### Phase 1.23: Lite tier (M)
+#### Phase 1.24: Lite tier (M)
 **Feature.** The full scanner on 2–3 GB phones.
 
 **Requirements.** FR-UX-016 · NFR-MEM-001 · NFR-COMPAT-001.
 
-**Tasks.** [M1 plan, Phase 1.23](implementation/M1-scanning.md#phase-123-lite-tier-m).
+**Tasks.** [M1 plan, Phase 1.24](implementation/M1-scanning.md#phase-124-lite-tier-m).
 
 **Verify.** Emulator: a 2 GB AVD runs the core flows. Device sign-off: 3 GB device memory budget.
 
 ### Stage D: Ship
 
-#### Phase 1.24: First run and support (M)
+#### Phase 1.25: First run and support (M)
 **Feature.** A first run that gets someone to their first scan fast, and the tools to diagnose problems without
 any tracking.
 
 **Requirements.** FR-UX-012 · FR-SEC-012 · FR-UX-011 · NFR-PRIV-003.
 
-**Tasks.** [M1 plan, Phase 1.24](implementation/M1-scanning.md#phase-124-first-run-and-support-m).
+**Tasks.** [M1 plan, Phase 1.25](implementation/M1-scanning.md#phase-125-first-run-and-support-m).
 
 **Verify.** UI test: first launch → first saved scan; with no consent, no crash data is stored or sent.
 
-#### Phase 1.25: Release v1.0 (L)
+#### Phase 1.26: Release v1.0 (L)
 **Feature.** OpenScanner v1.0: release-ready, reproducible, signed, and installable as a signed APK and through
 Play internal testing. Public store publication follows when the owner makes the source public.
 
@@ -495,7 +521,7 @@ Play internal testing. Public store publication follows when the owner makes the
 **Closes.** Deferral §5 (baseline profiles, perf gates). Deferral §7 (repository history) is handled when the
 repository goes public; it is not part of this phase.
 
-**Tasks.** [M1 plan, Phase 1.25](implementation/M1-scanning.md#phase-125-release-v10-l).
+**Tasks.** [M1 plan, Phase 1.26](implementation/M1-scanning.md#phase-126-release-v10-l).
 
 **Publishing, when the owner makes the repository public** (not a gate for this phase). MuPDF is AGPL, so any
 public distribution of the APK must come with its corresponding source. Public distribution therefore means
@@ -626,7 +652,7 @@ v1.6.**
 | **9.2 Summarize and ask** (L) | Summaries and grounded Q&A on a document | FR-GEN-004, 005, 006 | Cited key points; tap-to-source answers; "what do I need to do?" and "explain before you sign" with disclaimers | Every answer cites ≥ 1 location (PRD flow F10) |
 | **9.3 Text actions and Spaces** (M) | Define/simplify/translate/proofread selections; ask across a folder | FR-GEN-007, 008 | Selection actions; collection-scoped retrieval | Answers cite documents in the space |
 | **9.4 Voice notes** (M) | Searchable on-device transcription | FR-GEN-009 | On-device speech-to-text; transcripts indexed; also feeds 6.6 voice notes and 4.3 voice comments | Transcripts searchable |
-| **9.5 Translated PDF** (L) | A translated PDF that keeps the layout | FR-CNV-014 | Bergamot (from 1.14) + re-typeset into original boxes using the layout model | Output is a saved, shareable PDF |
+| **9.5 Translated PDF** (L) | A translated PDF that keeps the layout | FR-CNV-014 | Bergamot (from 1.15) + re-typeset into original boxes using the layout model | Output is a saved, shareable PDF |
 
 Cloud handwriting recognition (FR-OCR-010's opt-in part) is switched on in 9.1 through the gateway.
 
@@ -716,31 +742,32 @@ Every entry in [DEFERRALS.md](DEFERRALS.md) and every placeholder found in the M
 
 | Deferral | Item | Closed in | How |
 |---|---|---|---|
-| §1 | Page detection weights (DocQuadNet on ORT) | **1.2** | ORT from source; licensed model; ML detector as default |
-| §1 | Text recognition weights (PaddleOCR det/rec/cls) | **1.7** (Latin), **1.8** (other scripts) | S3 bake-off; bundled Latin; packs with real checksums |
-| §1 | Barcode decoding (zxing-cpp native build) | **1.6** | zxing-cpp from source, JNI decoder |
-| §1 | Learned enhancement (`ml_enhance`, which exists only in docs) | **1.5** (decision), **1.18** if deferred | Ship it if it beats `AutoEnhance`; otherwise build it as FR-EDT-013 |
-| §1 | Page-orientation weights | **1.5** | Orientation classifier on ORT |
-| §2 | Hand-written PDF writer instead of MuPDF; no CCITT G4 | **1.10** | MuPDF from source; G4 for bilevel; hand-written writer removed after its tests are ported |
-| §2 | Prebuilt `fitz` AAR size | **1.10**, **1.25** | Slim from-source build; S8 size gate |
-| §3 | FTS4 instead of FTS5 + trigram; 2,000-page substring bound | **1.9** | FTS5 tables by migration, queries outside Room's verifier |
+| §1 | Page detection weights (DocQuadNet on ORT) | **1.3** | ORT from source; licensed model; ML detector as default |
+| §1 | Text recognition weights (PaddleOCR det/rec/cls) | **1.8** (Latin), **1.9** (other scripts) | S3 bake-off; bundled Latin; packs with real checksums |
+| §1 | Barcode decoding (zxing-cpp native build) | **1.7** | zxing-cpp from source, JNI decoder |
+| §1 | Learned enhancement (`ml_enhance`, which exists only in docs) | **1.6** (decision), **1.19** if deferred | Ship it if it beats `AutoEnhance`; otherwise build it as FR-EDT-013 |
+| §1 | Page-orientation weights | **1.6** | Orientation classifier on ORT |
+| §2 | Hand-written PDF writer instead of MuPDF; no CCITT G4 | **1.11** | MuPDF from source; G4 for bilevel; hand-written writer removed after its tests are ported |
+| §2 | Prebuilt `fitz` AAR size | **1.11**, **1.26** | Slim from-source build; S8 size gate |
+| §3 | FTS4 instead of FTS5 + trigram; 2,000-page substring bound | **1.10** | FTS5 tables by migration, queries outside Room's verifier |
 | §4 | Robolectric fails on the JDK | **1.1** | Stay on JDK 24: upgrade or `--add-opens`; otherwise emulator lane. No JDK 21 |
-| §5 | NFR-PERF-002/003/004 | **1.3**, **1.2**, **1.4/1.5** | Emulator traces in CI + device sign-off; gate at 1.25 |
-| §5 | Golden-image and OCR eval harnesses | **1.1** (harness), **1.2/1.5/1.7** (gates) | Corpus track (§18) |
-| §5 | Interop corpus (qpdf, pdf.js, Acrobat) | **1.10** | qpdf, pdf.js and mutool in CI; Acrobat as owner check |
-| §5 | TalkBack sessions, blind tester | **1.3**, **1.25** | ATF in CI; tester session before ship |
-| §5 | Camera S12, tap-to-focus, lens, warm handoff, shutter sound, haptics | **1.3** | Emulator smoke + device sign-off |
-| §5 | Macrobenchmark baseline profiles | **1.25** | Baseline and Startup Profiles; macrobenchmark gates |
-| §6 | Crop loupe | **1.4** | Region decode, 2.5× loupe |
-| §6 | Rotate glyph | **1.4** | Own vector drawable |
-| §6 | Export preset row in the share sheet | **1.10** | Preset row with predicted size |
-| §6 | Language pack download UI | **1.8** | `INTERNET` + egress log + download/sideload UI |
-| §6 | Search result page-jump | **1.9** | Scroll to page + word highlights |
+| §5 | NFR-PERF-002/003/004 | **1.4**, **1.3**, **1.5/1.6** | Emulator traces in CI + device sign-off; gate at 1.26 |
+| §5 | Golden-image and OCR eval harnesses | **1.1** (harness), **1.3/1.6/1.8** (gates) | Corpus track (§18) |
+| §5 | Interop corpus (qpdf, pdf.js, Acrobat) | **1.11** | qpdf, pdf.js and mutool in CI; Acrobat as owner check |
+| §5 | TalkBack sessions, blind tester | **1.4**, **1.26** | ATF in CI; tester session before ship |
+| §5 | Camera S12, tap-to-focus, lens, warm handoff, shutter sound, haptics | **1.4** | Emulator smoke + device sign-off |
+| §5 | Macrobenchmark baseline profiles | **1.26** | Baseline and Startup Profiles; macrobenchmark gates |
+| §6 | Crop loupe | **1.5** | Region decode, 2.5× loupe |
+| §6 | Rotate glyph | **1.5** | Own vector drawable |
+| §6 | Export preset row in the share sheet | **1.11** | Preset row with predicted size |
+| §6 | Language pack download UI | **1.9** | `INTERNET` + egress log + download/sideload UI |
+| §6 | Search result page-jump | **1.10** | Scroll to page + word highlights |
 | §6 | `scripts/new-module`, CI, Konsist, ktlint, screenshot tests, lint baseline | **1.1** | All built as Gradle tasks with a local `verifyAll` gate; lint runs with no baseline. The CI service itself comes later (input 2) |
 | §7 | Build output in the git history | When the repository goes public (not a phase dependency) | Public repository from rewritten or squashed history; private repository unchanged |
 | Code | `sample_placeholder` flag and library card; shell placeholder destination; tray placeholder icon | **1.1** | Removed |
-| Code | `pending-` placeholder checksums and their acceptance rule | **1.8** | Real SHA-256s; rule deleted |
-| Code | "OCR unavailable" path | **1.7** | Kept only for a script whose pack isn't installed |
+| Design | Mona Sans not bundled; paper texture `null`; motion vocabulary missing; Settings lacks Scanning and Text recognition; gallery shows one glass tier | **1.2** | Quiet glass phase; fidelity check in every later UI phase |
+| Code | `pending-` placeholder checksums and their acceptance rule | **1.9** | Real SHA-256s; rule deleted |
+| Code | "OCR unavailable" path | **1.8** | Kept only for a script whose pack isn't installed |
 
 ---
 
@@ -751,18 +778,19 @@ is where each one reaches its acceptance criterion for real.
 
 | Phase | P0 requirements finished |
 |---|---|
-| 1.1 | FR-UX-001, FR-UX-018, FR-LIB-005, FR-LIB-006, FR-SEC-009, FR-UX-005 |
-| 1.2 | FR-CAP-002 |
-| 1.3 | FR-CAP-003, 004, 005, 006, 007, 008, 009, 010, 011 · FR-UX-004 |
-| 1.4 | FR-EDT-001, 002, 008 · FR-UX-002 |
-| 1.5 | FR-EDT-003, 004, 005, 006, 007 |
-| 1.6 | FR-CAP-013, 014, 015, 016, 017, 019 · FR-LIB-001 |
-| 1.7 | FR-OCR-001, 005, 006 · FR-CNV-004 · FR-LIB-008 |
-| 1.8 | FR-OCR-002, 003 · FR-SEC-002, 003, 008 |
-| 1.9 | FR-OCR-007 · FR-LIB-007 |
-| 1.10 | FR-PDF-005, 008 · FR-SND-001, 002, 004 · FR-CNV-003, 005 · FR-OCR-004 · FR-UX-003 |
-| 1.24 | FR-UX-011 |
-| 1.25 | FR-SEC-001, 007 · FR-UX-006, 009, 010 |
+| 1.1 | FR-LIB-005, FR-LIB-006, FR-SEC-009, FR-UX-005 |
+| 1.2 | FR-UX-001, FR-UX-018 |
+| 1.3 | FR-CAP-002 |
+| 1.4 | FR-CAP-003, 004, 005, 006, 007, 008, 009, 010, 011 · FR-UX-004 |
+| 1.5 | FR-EDT-001, 002, 008 · FR-UX-002 |
+| 1.6 | FR-EDT-003, 004, 005, 006, 007 |
+| 1.7 | FR-CAP-013, 014, 015, 016, 017, 019 · FR-LIB-001 |
+| 1.8 | FR-OCR-001, 005, 006 · FR-CNV-004 · FR-LIB-008 |
+| 1.9 | FR-OCR-002, 003 · FR-SEC-002, 003, 008 |
+| 1.10 | FR-OCR-007 · FR-LIB-007 |
+| 1.11 | FR-PDF-005, 008 · FR-SND-001, 002, 004 · FR-CNV-003, 005 · FR-OCR-004 · FR-UX-003 |
+| 1.25 | FR-UX-011 |
+| 1.26 | FR-SEC-001, 007 · FR-UX-006, 009, 010 |
 
 Total: 60.
 
@@ -772,10 +800,10 @@ Total: 60.
 
 | Track | Starts | Delivers | Feeds |
 |---|---|---|---|
-| **Eval corpora** | Phase 1.1 | Photographs of the owner's own documents taken with any phone (no device connection needed), public-domain and synthetic material, and public datasets whose licenses allow evaluation (checked per dataset). Labelled quads per mode, OCR transcriptions per script, orientation, filter "Auto" labels, tables, MRZ, receipts, books | 1.2–1.21, then every AI phase |
+| **Eval corpora** | Phase 1.1 | Photographs of the owner's own documents taken with any phone (no device connection needed), public-domain and synthetic material, and public datasets whose licenses allow evaluation (checked per dataset). Labelled quads per mode, OCR transcriptions per script, orientation, filter "Auto" labels, tables, MRZ, receipts, books | 1.3–1.22, then every AI phase |
 | **Model licensing** | Phase 1.1 | A register of every model: source, license, training-data license, `foss` eligibility (NFR-LEGAL-002) | Every model phase |
-| **Detector fine-tune** | After 1.2's baseline | In-house fine-tune if the baseline misses 95 % | 1.2 gate, 1.6, 1.17 |
-| **Design review** | Every UI phase | Screenshots compared with the prototype artifact; new screens designed in the prototype first | All |
+| **Detector fine-tune** | After 1.3's baseline | In-house fine-tune if the baseline misses 95 % | 1.3 gate, 1.7, 1.18 |
+| **Design review** | Every UI phase | The fidelity report from Phase 1.2 compares screenshots with the approved artboards and the DesignSystem board. New screens are not drawn first; they follow the closest approved artboard | All |
 | **OAuth verification** | During M1 | Google and Microsoft app verification started early | 2.4, 7.1 |
 | **Docs** | Every phase | ARD/ADR updates, DEFERRALS.md kept current, PRD §13 kept in sync with this plan | All |
 
@@ -787,9 +815,9 @@ Total: 60.
 |---|---|---|---|
 | 1 | ~~Application ID and SPDX identifier~~ | — | **Resolved 2026-10-07:** `AGPL-3.0-or-later`; application ID `app.openscanner` (already in the build) |
 | 2 | When to set up CI, and where it runs | When the owner schedules it | **Decided 2026-10-07: CI comes later.** Until then `verifyAll` and the emulator lane run locally before every merge. Recommendation when it comes: a self-hosted runner on the build machine |
-| 3 | ~~Public host for model packs~~ | — | **Resolved 2026-10-07:** the repository will be made public later and nothing depends on it now; packs download from upstream URLs with pinned checksums (Phase 1.8) |
-| 4 | ~~A physical phone for device sign-off~~ | — | **Resolved 2026-10-07:** the owner's phone. A 3 GB device (or Firebase Test Lab) is still needed only for the Lite-tier sign-off in 1.23 |
-| 5 | Translation platform (PRD open question 11) | 1.25 | Hosted Weblate (libre plan) |
+| 3 | ~~Public host for model packs~~ | — | **Resolved 2026-10-07:** the repository will be made public later and nothing depends on it now; packs download from upstream URLs with pinned checksums (Phase 1.9) |
+| 4 | ~~A physical phone for device sign-off~~ | — | **Resolved 2026-10-07:** the owner's phone. A 3 GB device (or Firebase Test Lab) is still needed only for the Lite-tier sign-off in 1.24 |
+| 5 | Translation platform (PRD open question 11) | 1.26 | Hosted Weblate (libre plan) |
 | 6 | History rewrite vs squashed import | When the owner makes the repository public | Squashed import into a fresh public repository |
 | 7 | Default TSA list and trust anchors (PRD open questions 7–8) | 8.1 | User-configured TSA plus a short list of free public TSAs; EU LOTL + system |
 | 8 | `play` accelerators legal opinion (PRD open question 4; NFR-LEGAL-003) | Before any proprietary engine | Keep `play` OSS-only until reviewed |

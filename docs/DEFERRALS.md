@@ -129,6 +129,7 @@ These items were not deferred on purpose; each one is now a task in
 | Export | `PAGES_FROM_RENDERER = false`: exports use the originals, ignoring crop and filters; quality, size and `oneBit` are not applied; `SizeOptimizer` and `ExportPresets` have no production caller; the PDF text layer is hard-coded to `null` |
 | Export | Grayscale JPEGs are declared `/DeviceRGB`; non-ASCII OCR text becomes `?`; export cache key ignores page content and engine version; `TextExporter` is not registered |
 | Share | Print loads the PDF into a `WebView`, which can't render it; Save has no persisted folder; JPG save writes only the first page; no quality or page-size control (§6 above says otherwise) |
+| Design | Mona Sans is not bundled (`TypeTokens` uses the system font); the paper texture asset is `null`; only a few design-system components animate, so the motion vocabulary of the approved prototype is missing; Settings has no Scanning or Text recognition section |
 | Tests | No `androidTest` source set in any module; no tests for the camera, render pipeline, exporters other than PDF, share or document view models |
 
 ## 7. One further note on the repository

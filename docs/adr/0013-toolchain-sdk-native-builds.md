@@ -67,6 +67,6 @@ then:
   auto-provisioning are removed; Robolectric is made to run on JDK 24, or its tests move to the emulator lane
   ([ROADMAP §2.2](../ROADMAP.md#22-toolchain)).
 - **Timing of the from-source builds:** each native library is built from source in the phase whose feature first
-  needs it (ONNX Runtime in 1.2, zxing-cpp in 1.6, MuPDF in 1.10; OpenCV and libjpeg-turbo with the first imaging
+  needs it (ONNX Runtime in 1.3, zxing-cpp in 1.7, MuPDF in 1.11; OpenCV and libjpeg-turbo with the first imaging
   phase that needs them). The MVP plan's "prebuilt until the release phase" stage is dropped, so no prebuilt native
   AAR ships in any release. The decision itself (from source, in-tree, CMake + NDK 28.2) is unchanged.
