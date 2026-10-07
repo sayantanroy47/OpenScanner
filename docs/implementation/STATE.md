@@ -398,8 +398,43 @@ rather than half-fixed now.
      every screenshot baseline. Security fixes are exempt from the weekly window.
 
 
-### 2c. Exit checklist
+6. **1.1-15 the reconciliation data-loss bug — FIXED and proven, on the emulator.**
 
+   `DocumentDao.allIds()` filtered `trashedAt IS NULL`, and `CapturePersistence.reconcileAtStartup()`
+   deletes every document folder whose row it cannot find. So **a document in the trash looked identical to
+   one that had been deleted**: its files were removed while its row still pointed at them, and restoring it
+   produced a document with no pages. The trash's whole purpose is that deletion is reversible.
+
+   The fix renames the query to `allIdsIncludingTrashed()` with `SELECT id FROM document`, and there is
+   deliberately **no filtered variant left in the DAO** — a query returning "ids to keep" that excludes
+   trashed documents has no correct caller, so leaving one would only invite the same bug back. Its single
+   caller is `DocumentRepository.allDocumentIds()`, whose KDoc *already claimed* it included trashed
+   documents, so the code contradicted its own documentation.
+
+   **Three instrumented tests in `core:database/src/androidTest`, and the bug was reinstated to prove they
+   catch it.** With `WHERE trashedAt IS NULL` put back, `connectedDebugAndroidTest` fails; with the fix, 3
+   tests / 0 failures. A test that has never failed is the same problem as a gate that has never failed.
+
+   | Test | What it pins |
+   |---|---|
+   | `aTrashedDocumentIsStillAKnownId` | the bug itself — was `["live"]`, now `["live", "trashed"]` |
+   | `aDraftIsStillAKnownId` | the same bug by another route: a killed mid-scan session left a draft row, and dropping it deletes pages the user was part-way through |
+   | `theLibraryListStillExcludesTrashedDocuments` | the fix must not widen the *library's* view; `observeRecent` still excludes them |
+
+   **Two things this cost, both worth knowing for 1.1-13.**
+
+   - **It had to run on a device.** `sqlite-bundled` ships only a `.module` and a `.pom` — no jar and no
+     native library — because it is built for Android ABIs. That is the same fact as the round-18
+     `UnsatisfiedLinkError`, now confirmed from the artifact itself rather than from a failure.
+   - **D8 rejects spaces in generated class names.** This project's unit tests use backticked names
+     (`` fun `a page with no text` ``), which Kotlin compiles into synthetic classes whose names contain
+     those spaces:
+     `D8: Space characters in SimpleName 'DocumentDaoTrashTest$a trashed document is still a known id$1' are
+     not allowed prior to DEX version 040`. **Every `androidTest` in 1.1-13 must use plain identifiers**
+     (or the module must set `dexVersion`), and that is a rule to apply from the start rather than to
+     discover one failing test at a time.
+
+### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.

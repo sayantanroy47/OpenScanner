@@ -89,11 +89,17 @@ class DocumentRepository(
     }
 
     /**
-     * Every document id the database knows about, trashed and drafted alike. The startup
-     * reconciliation compares this with the folders on disk to find orphan files (ARD 7.5).
+     * Every document id the database knows about, **trashed and drafted alike**. The startup
+     * reconciliation compares this with the folders on disk to find orphan files (ARD 7.5), so anything
+     * with a row must be in here: a folder that is missing from this set is deleted, and a trashed
+     * document's folder being deleted is data loss rather than cleanup.
+     *
+     * The query behind it excluded trashed documents until 1.1-15, which meant this method returned
+     * something narrower than this paragraph promised. The two now agree, and `DocumentDao` has no
+     * filtered variant for a caller to reach for by mistake.
      */
     suspend fun allDocumentIds(): List<DocumentId> = withContext(dispatchers.io) {
-        documents.allIds().map { id -> DocumentId(id) }
+        documents.allIdsIncludingTrashed().map { id -> DocumentId(id) }
     }
 
     /** Trash entries whose retention has expired; the purge worker uses this (FR-LIB-006). */

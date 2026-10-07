@@ -19,4 +19,9 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    // `ApplicationProvider`, and `runTest` for a DAO test. Neither is inherited from the `test`
+    // configuration: they are separate source sets with separate classpaths.
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.kotlin.test)
 }

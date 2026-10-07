@@ -87,9 +87,25 @@ interface DocumentDao {
     @Query("DELETE FROM document WHERE id = :id")
     suspend fun delete(id: String)
 
-    /** Ids of every live document, used by the startup reconciliation (ARD 7.5). */
-    @Query("SELECT id FROM document WHERE trashedAt IS NULL")
-    suspend fun allIds(): List<String>
+    /**
+     * The ids of every document row, **including trashed ones**, for the startup reconciliation (ARD 7.5).
+     *
+     * The `trashedAt IS NULL` filter that used to be here was a data-loss bug. `CapturePersistence`
+     * reconciles by deleting any document folder whose row has vanished, so a document that is merely in
+     * the trash looked identical to one that had been deleted — and its files were removed while its row
+     * still pointed at them. A restore then produced a document with no pages, and the trash's whole
+     * purpose is that "delete" is reversible for its retention window.
+     *
+     * The name says what it returns, because the difference between this and a "live documents" query is
+     * exactly the thing that is easy to get wrong, and the previous name hid it. A caller that wants the
+     * library's list wants `observeRecent`, not this.
+     *
+     * There is deliberately no filtered variant here. A query that returns "ids to keep" and excludes
+     * trashed documents has no correct caller, so leaving one available would only invite the same bug
+     * back.
+     */
+    @Query("SELECT id FROM document")
+    suspend fun allIdsIncludingTrashed(): List<String>
 }
 
 /** Page access. */
