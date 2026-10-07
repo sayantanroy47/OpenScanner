@@ -12,5 +12,4 @@ dependencies {
     api(project(":core:datastore"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-
 }

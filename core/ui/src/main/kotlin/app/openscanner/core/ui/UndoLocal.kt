@@ -20,6 +20,7 @@ val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
 
 /** The undo host, or null when the screen is rendered outside the shell (previews, tests). */
 val currentUndoHost: UndoHost?
+
     @Composable get() = LocalUndoHost.current
 
 /** Convenience: shows an undo affordance when a shell is present. */

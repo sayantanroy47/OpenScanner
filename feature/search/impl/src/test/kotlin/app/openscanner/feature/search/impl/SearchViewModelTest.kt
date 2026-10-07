@@ -32,7 +32,6 @@ import java.nio.ByteOrder
  * produces one query rather than seven, and that the list does not blank itself on every keystroke.
  */
 class SearchViewModelTest {
-
     /**
      * `viewModelScope` runs on `Dispatchers.Main`, which a plain JVM test has no implementation of, so
      * the test dispatcher is installed as main for the duration. This is the standard shape for a

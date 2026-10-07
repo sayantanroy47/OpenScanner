@@ -106,8 +106,14 @@ sealed interface PageRange {
         if (pageCount <= 0) return emptyList()
         val last = pageCount - 1
         return when (this) {
-            All -> (0..last).toList()
-            is Single -> listOf(index.coerceIn(0, last))
+            All -> {
+                (0..last).toList()
+            }
+
+            is Single -> {
+                listOf(index.coerceIn(0, last))
+            }
+
             is Span -> {
                 val start = (minOf(from, to) - 1).coerceIn(0, last)
                 val end = (maxOf(from, to) - 1).coerceIn(0, last)

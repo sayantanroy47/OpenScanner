@@ -55,7 +55,6 @@ data class OcrDocumentWord(
  * caring about JSON.
  */
 object OcrDocumentCodec {
-
     private val json = Json {
         prettyPrint = false
         // A record written by a newer build has fields this one has never heard of, and it must still
@@ -65,7 +64,6 @@ object OcrDocumentCodec {
         encodeDefaults = true
         explicitNulls = false
     }
-
 
     fun encode(result: OcrPageResult): String = json.encodeToString(
         OcrDocument(
@@ -134,8 +132,6 @@ object OcrDocumentCodec {
         )
     }
 
-
-
     /** True when [text] is a document this build wrote, as opposed to one from a newer version. */
     fun isCurrentVersion(text: String): Boolean =
         runCatching { json.decodeFromString<OcrDocument>(text).version == OcrDocument.CURRENT_VERSION }
@@ -150,7 +146,6 @@ object OcrDocumentCodec {
  * a diff tool both expect of a document with paragraphs.
  */
 object OcrText {
-
     /**
      * What separates pages in a document's text.
      *

@@ -79,6 +79,7 @@ import app.openscanner.core.ui.processingStateLabel
  * recipe state, which is what makes "re-crop without loss" verifiable later.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 fun DocumentScreen(
     documentId: DocumentId,
@@ -364,6 +365,7 @@ private fun PageCell(
 
 /** The details sheet (FR-LIB-005). */
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 private fun DetailsSheet(
     document: Document,
@@ -445,6 +447,7 @@ private fun DetailRow(label: String, value: String) {
 
 /** Rename, as a sheet rather than a dialog: the field is the whole content (FR-LIB-005). */
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 private fun RenameSheet(
     initial: String,

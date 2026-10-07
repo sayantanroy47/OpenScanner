@@ -28,7 +28,6 @@ import kotlin.math.abs
  *   direction: an oversized invisible glyph still selects, an undersized one leaves a gap.
  */
 object PdfTextLayer {
-
     /**
      * The layer for one page, or an empty list when there is nothing to draw.
      *

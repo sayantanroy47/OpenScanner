@@ -9,6 +9,7 @@ import org.junit.Test
  * must survive the round-trip instead of being dropped (ADR-0014).
  */
 class RecipeCodecTest {
+
     @Test
     fun `a pristine recipe round-trips and hashes stably`() {
         val recipe = Recipe()

@@ -27,7 +27,6 @@ import java.util.Locale
  * string literal in the test would pass forever while the manifest gained a permission.
  */
 class ZeroEgressTest {
-
     private class TestDispatchers : AppDispatchers {
         override val main: CoroutineDispatcher = Dispatchers.Unconfined
         override val io: CoroutineDispatcher = Dispatchers.Unconfined
@@ -259,7 +258,6 @@ class ZeroEgressTest {
  * answerable without touching a disk - the OCR language picker asks it on every recomposition.
  */
 class LanguagePackRegistryTest {
-
     private val catalogue = LanguagePackRegistry.defaultCatalogue()
 
     private fun registry(

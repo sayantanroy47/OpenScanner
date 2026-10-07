@@ -12,7 +12,6 @@ import org.junit.Test
  * what the version field and the unknown-field preservation exist for, and it is cheap to check.
  */
 class OcrDocumentCodecTest {
-
     private fun word(
         text: String,
         left: Float,

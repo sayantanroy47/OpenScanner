@@ -16,7 +16,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     ksp(libs.room3.compiler)
 
-
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

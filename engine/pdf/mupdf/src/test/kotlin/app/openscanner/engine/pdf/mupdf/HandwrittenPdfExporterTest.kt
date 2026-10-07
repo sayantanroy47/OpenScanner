@@ -28,7 +28,6 @@ import java.io.File
  * tooling installed. This covers what can be checked in-process.
  */
 class HandwrittenPdfExporterTest {
-
     @get:Rule
     val temp = TemporaryFolder()
 

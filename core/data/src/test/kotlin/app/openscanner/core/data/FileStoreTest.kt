@@ -22,7 +22,6 @@ import java.io.File
  * its own copies of both.
  */
 class FileStoreTest {
-
     @get:Rule
     val temp = TemporaryFileStoreRule()
 

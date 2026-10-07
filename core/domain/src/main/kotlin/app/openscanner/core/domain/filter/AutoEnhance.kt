@@ -25,7 +25,6 @@ import kotlin.math.min
  * for Phase 13 to add a learned pass on top; this is what the plan's classic path does.
  */
 object AutoEnhance {
-
     /** Luminance statistics of a page, which is all the decision needs. */
     data class Stats(
         /** Mean luminance, 0-255. */
@@ -87,10 +86,13 @@ object AutoEnhance {
         }
 
         val contrast = when {
-            stats.contrast < FLAT_PAGE_CONTRAST ->
+            stats.contrast < FLAT_PAGE_CONTRAST -> {
                 ((FLAT_PAGE_CONTRAST - stats.contrast) / FLAT_PAGE_RANGE).coerceIn(0f, MAX_CONTRAST)
+            }
 
-            else -> 0f
+            else -> {
+                0f
+            }
         }
 
         // Paper whitening when the page has no true white in it at all. A page with a decent paper
@@ -217,16 +219,23 @@ object AutoEnhance {
         // contrast and no empty middle - the probe showed one being thresholded without it.
         stats.contrast > BINARY_CONTRAST &&
             stats.midToneFraction < MAX_MID_TONES_FOR_BINARY &&
-            stats.inkFraction < MAX_INK_FOR_BINARY ->
+            stats.inkFraction < MAX_INK_FOR_BINARY -> {
             FilterIds.BLACK_AND_WHITE
+        }
 
         // Dark and low-contrast: a receipt or a faded print.
-        stats.mean < DARK_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> FilterIds.RECEIPT
+        stats.mean < DARK_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> {
+            FilterIds.RECEIPT
+        }
 
         // Bright but flat: a whiteboard or a glossy page.
-        stats.mean > BRIGHT_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> FilterIds.WHITEBOARD
+        stats.mean > BRIGHT_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> {
+            FilterIds.WHITEBOARD
+        }
 
-        else -> FilterIds.MAGIC_COLOR
+        else -> {
+            FilterIds.MAGIC_COLOR
+        }
     }
 
     /** The filter and adjustments a page should carry, as one value. */

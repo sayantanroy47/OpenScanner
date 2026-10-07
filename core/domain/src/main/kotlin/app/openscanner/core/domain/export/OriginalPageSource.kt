@@ -18,7 +18,6 @@ class OriginalPageSource(
     private val pagesOf: suspend (Document) -> List<app.openscanner.core.model.Page>,
     private val dispatchers: AppDispatchers,
 ) : PageSource {
-
     override suspend fun pages(
         document: Document,
         spec: ExportSpec,

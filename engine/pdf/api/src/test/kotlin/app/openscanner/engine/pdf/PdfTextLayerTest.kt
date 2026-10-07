@@ -15,7 +15,6 @@ import org.junit.Test
  * `checkModuleGraph` (1.1-07) rejected the OCR contract depending on the PDF engine.
  */
 class PdfTextLayerTest {
-
     private fun word(
         text: String,
         left: Float,

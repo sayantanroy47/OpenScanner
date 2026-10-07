@@ -19,7 +19,6 @@ import java.security.MessageDigest
  * than loaded, and that the size promise the UI made before the user tapped install is kept.
  */
 class LanguagePackManagerTest {
-
     @get:Rule
     val temp = TemporaryFolder()
 

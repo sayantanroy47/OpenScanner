@@ -19,7 +19,6 @@ import kotlin.math.ln
  * site if the tokenizer constraint ever lifts.
  */
 object MatchInfo {
-
     /**
      * Where each column sits in the blob's per-column arrays.
      *

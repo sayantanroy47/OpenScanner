@@ -86,7 +86,6 @@ enum class CropHandle {
  * neighbour and turning the quad inside out - and both are cheap to get right here.
  */
 object CropEditor {
-
     /**
      * The handle a touch at [position] grabs.
      *

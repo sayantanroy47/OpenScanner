@@ -15,7 +15,6 @@ import androidx.room3.Query
  */
 @Dao
 interface SearchDao {
-
     /**
      * Inserts or replaces a page's index row.
      *

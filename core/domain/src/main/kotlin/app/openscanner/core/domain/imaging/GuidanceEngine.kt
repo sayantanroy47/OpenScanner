@@ -302,11 +302,17 @@ class GuidanceEngine(
 
         // The mean is a soft term: a page of black text on white paper sits high, and that is correct.
         val meanScore = when {
-            mean < config.darkMean -> (mean / config.darkMean).coerceIn(0f, 1f)
-            mean > config.brightMean ->
-                ((255f - mean) / (255f - config.brightMean)).coerceIn(0f, 1f)
+            mean < config.darkMean -> {
+                (mean / config.darkMean).coerceIn(0f, 1f)
+            }
 
-            else -> 1f
+            mean > config.brightMean -> {
+                ((255f - mean) / (255f - config.brightMean)).coerceIn(0f, 1f)
+            }
+
+            else -> {
+                1f
+            }
         }
 
         return min(clippingScore, meanScore)

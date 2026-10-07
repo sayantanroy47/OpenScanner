@@ -36,20 +36,46 @@ object FilenameTemplate {
         val resolved = TOKEN.replace(base) { match ->
             val body = match.groupValues[1]
             when {
-                body.equals("title", true) -> document.title
-                body.equals("type", true) -> document.docType.id
-                body.equals("mode", true) -> document.sourceMode.id
-                body.equals("pages", true) -> pageCount.toString()
-                body.equals("date", true) -> formatter(DATE_PATTERN).format(now)
-                body.equals("time", true) -> formatter(TIME_PATTERN).format(now)
-                body.startsWith("date:", true) -> formatPattern(body.substringAfter(':'), now)
-                body.equals("counter", true) -> counter.toString()
+                body.equals("title", true) -> {
+                    document.title
+                }
+
+                body.equals("type", true) -> {
+                    document.docType.id
+                }
+
+                body.equals("mode", true) -> {
+                    document.sourceMode.id
+                }
+
+                body.equals("pages", true) -> {
+                    pageCount.toString()
+                }
+
+                body.equals("date", true) -> {
+                    formatter(DATE_PATTERN).format(now)
+                }
+
+                body.equals("time", true) -> {
+                    formatter(TIME_PATTERN).format(now)
+                }
+
+                body.startsWith("date:", true) -> {
+                    formatPattern(body.substringAfter(':'), now)
+                }
+
+                body.equals("counter", true) -> {
+                    counter.toString()
+                }
+
                 body.startsWith("counter:", true) -> {
                     val width = body.substringAfter(':').toIntOrNull() ?: 0
                     counter.toString().padStart(width, '0')
                 }
 
-                else -> match.value
+                else -> {
+                    match.value
+                }
             }
         }
         return sanitise(resolved)

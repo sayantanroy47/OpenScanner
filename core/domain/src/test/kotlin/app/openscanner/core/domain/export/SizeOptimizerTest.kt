@@ -17,7 +17,6 @@ import org.junit.Test
  * the user asked for.
  */
 class SizeOptimizerTest {
-
     private class TestDispatchers : AppDispatchers {
         override val main: CoroutineDispatcher = Dispatchers.Unconfined
         override val io: CoroutineDispatcher = Dispatchers.Unconfined

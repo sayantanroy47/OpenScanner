@@ -13,7 +13,6 @@ import org.gradle.api.tasks.TaskProvider
  * the rule set `checkModuleGraph` enforces, written as data so the rule and its message cannot drift.
  */
 object ModuleGraph {
-
     /** Classifies a Gradle project path. Returns null for a project outside the taxonomy. */
     fun kindOf(path: String): String? {
         val segments = path.trimStart(':').split(':')

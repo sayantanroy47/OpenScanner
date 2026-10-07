@@ -8,5 +8,4 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.opencv)
     implementation(libs.onnxruntime.android)
-
 }

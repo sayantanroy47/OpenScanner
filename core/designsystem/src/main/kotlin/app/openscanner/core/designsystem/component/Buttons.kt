@@ -46,7 +46,6 @@ import app.openscanner.core.designsystem.theme.OsTheme
  *
  * Icons are [ImageVector]s because that is what the app's icon set is.
  */
-
 @Composable
 fun OsPrimaryButton(
     text: String,

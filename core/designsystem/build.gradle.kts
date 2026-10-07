@@ -19,7 +19,6 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.lifecycle.runtime.compose)
 
-
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

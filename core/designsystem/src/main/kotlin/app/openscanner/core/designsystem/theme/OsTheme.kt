@@ -121,27 +121,35 @@ val LocalGlassTier = compositionLocalOf { GlassTier.FULL }
 /** `OsTheme.colors.accent` — the only way a component reads a colour (§3.4). */
 object OsTheme {
     val spec: OsThemeSpec
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current
 
     val colors: ColorTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.colors
 
     val type: TypeTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.type
 
     val shape: ShapeTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.shape
 
     val motion: MotionTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.motion
 
     val glass: GlassTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.glass
 
     val paper: PaperTokens
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.paper
 
     val isDark: Boolean
+
         @Composable @ReadOnlyComposable get() = LocalOsTheme.current.dark
 }
 

@@ -106,36 +106,44 @@ rather than half-fixed now.
 
 ### 2b. Remaining 1.1 tasks, in dependency order
 
-1. **1.1-05 ktlint — set up and measured, violations outstanding.** `openscanner.quality` registers
+1. **1.1-05 ktlint — set up, formatter working, 219 violations left.** `openscanner.quality` registers
    `ktlintCheck` and `ktlintFormat` on every module (via `JavaExec` over `ktlint-cli` 1.8.0 from the
    catalog, so the CLI version is the pinned one), `.editorconfig` states the style, and `.gitattributes`
-   ends the LF/CRLF noise. **`core:model` is green**, which is the worked example.
-   What remains is 351 violations across 28 modules, measured with `./gradlew ktlintCheck --continue`.
-   By rule:
+   ends the LF/CRLF noise. **`core:model` is fully green**, and 171 files were reformatted safely —
+   `checkModuleGraph check :app:lintFossDebug` is still BUILD SUCCESSFUL afterwards.
 
-   | Count | Rule | Kind |
+   **The flag is `-F`, not `--format`.** ktlint 1.8 accepts `--format` and rewrites *nothing*, while
+   exiting 1 and printing real violations — so it looks like unfixable violations rather than a dead
+   flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
+   rules need the file to settle first, and the second pass is not a no-op for the first.
+
+   What remains, 219 violations across 28 modules:
+
+   | Count | Rule | Note |
    |---|---|---|
-   | 82 | `when-entry-bracing` | stylistic; ktlint can rewrite |
-   | 72 | `final-newline` | mechanical, safe to script |
-   | 46 | `no-empty-first-line-in-class-body` | mechanical, safe to script |
-   | 36 | `blank-line-between-when-conditions` | stylistic |
-   | 29 | `indent` | mechanical |
-   | 18 each | `if-else-wrapping`, `import-ordering` | stylistic / mechanical |
+   | 62 | `when-entry-bracing` | **Needs a hand.** ktlint wants every entry braced as soon as one is, e.g. `FileStore.toOsErrorResult()` where `is IOException -> { … }` is braced and `else -> …` is not. `-F` claims to fix it and does not; a script cannot judge which side to change. |
+   | 29 | `indent` | mechanical but contextual |
+   | 24 | `blank-line-between-when-conditions` | mechanical |
+   | 19 | `no-empty-first-line-in-class-body` | the script's class regex misses `internal class`, generics and `object` under `companion` |
+   | 18 | `if-else-wrapping` | stylistic |
+   | 17 | `import-ordering` | mechanical |
    | 10 | `annotation` | mechanical |
    | 8 | `max-line-length` | needs a hand |
    | 6 | `statement-wrapping` | stylistic |
-   | 5 each | `no-consecutive-comments`, `kdoc` | needs a hand |
-   | 4 each | `no-blank-line-in-list`, `no-consecutive-blank-lines` | mechanical |
-   | 3 | `binary-expression-wrapping` | stylistic |
-   | 1 each | `no-blank-line-before-rbrace`, `property-wrapping`, `spacing-between-declarations-with-annotations`, `wrapping`, `filename` | mechanical |
+   | 5 each | `kdoc`, `no-consecutive-comments` | needs a hand — these are the "two KDocs in a row" cases, e.g. `core:domain/trash/TrashPurgeWorker.kt:61` |
+   | 4 each | `no-blank-line-in-list`, `modifier-list-spacing`, `annotation-spacing`, `binary-expression-wrapping` | mechanical |
+   | 1 each | `wrapping`, `filename`, `spacing-between-declarations-with-annotations` | mechanical |
 
-   **`ktlintFormat` does not currently rewrite anything on this repository**, which is the one thing to
-   solve before the violation pass. The command line is right — verified in the task log:
-   `com.pinterest.ktlint.Main --relative --log-level=error --format --experimental <files>` — and ktlint
-   exits 1 reporting the same violations with zero files modified. A direct CLI test outside Gradle was
-   inconclusive because the hand-built classpath was missing `kotlin-stdlib`. So the next step is to run
-   the CLI with `Gradle`'s resolved classpath and `--format` on one file and read its output, rather than
-   guessing at flags.
+   `tools/oneshot/ktlint-mechanical.ps1` did the safe text transforms (final newlines, blank first
+   lines, consecutive blank lines, blank line before a brace). **It was too eager in one way and
+   `tools/oneshot/fix-kdoc-annotation-gap.ps1` reverses it**: it inserted a blank line between a KDoc
+   block and its annotation, which detaches documentation from the declaration it documents. Both
+   scripts are idempotent and both are kept as the record of what was done. Do not re-run the first
+   without the second.
+
+   **`verifyAll` now includes `ktlintCheck`** — it resolves gates by name, so it picked up all 42 tasks
+   and its graph grew to 4,135. `verifyAll` therefore fails until these 219 are cleared. That is the
+   gate working, not a regression.
 2. **1.1-06 Konsist** — new standalone module `tools/konsist` added to the standalone list in
    `settings.gradle.kts`. Rules: layering from `extra["openscanner.moduleTaxonomy"]`; no `Color(`/hex or
    `FontFamily` outside `core:designsystem`; no `java.net`/`HttpURLConnection` outside `core:security`; no

@@ -15,7 +15,6 @@ import org.junit.Test
  * screen, which is why they live outside the composable.
  */
 class CropEditorTest {
-
     private val identity = Quad(
         topLeft = Point(0f, 0f),
         topRight = Point(1f, 0f),

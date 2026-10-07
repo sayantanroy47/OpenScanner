@@ -414,7 +414,6 @@ class CameraViewModel(
         // The draft stays on disk on purpose: that is what makes the next launch recoverable.
         viewModelScope.launch { facade.stop() }
     }
-
 }
 
 /** Result of an action that only the screen needs to know about. */

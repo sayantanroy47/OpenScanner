@@ -21,7 +21,6 @@ import kotlin.math.max
  * photograph was hard. The photographed eval set is spike S7's job and belongs on a device.
  */
 class ClassicDocumentDetectorTest {
-
     /**
      * A synthetic frame: a mid-grey field with a lighter rectangle drawn at the given bounds, plus
      * optional noise. The rectangle's edges are the only strong gradients, which is what a page on a

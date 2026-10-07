@@ -20,7 +20,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TestDispatchers(eager: Boolean = false) : AppDispatchers {
-
     private val delegate: TestDispatcher =
         if (eager) UnconfinedTestDispatcher() else StandardTestDispatcher()
 

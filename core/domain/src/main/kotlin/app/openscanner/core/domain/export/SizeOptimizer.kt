@@ -253,7 +253,6 @@ class SizeOptimizer(
  * and a built-in one are the same kind of thing - which is what makes "duplicate and edit" possible.
  */
 object ExportPresets {
-
     /** A named export configuration. */
     data class Preset(
         val id: String,

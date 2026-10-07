@@ -18,7 +18,6 @@ import kotlin.random.Random
  * for, and a false negative makes the feature feel broken. Both are covered explicitly.
  */
 class GuidanceEngineTest {
-
     private val pageQuad = Quad(
         topLeft = Point(0.1f, 0.1f),
         topRight = Point(0.9f, 0.1f),

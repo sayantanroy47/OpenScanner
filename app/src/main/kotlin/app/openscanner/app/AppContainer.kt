@@ -67,7 +67,6 @@ import kotlinx.coroutines.launch
  * own constructor.
  */
 class AppContainer(private val application: Application) {
-
     val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers() }
 
     /** A process-lifetime scope for work that must outlive a screen. */

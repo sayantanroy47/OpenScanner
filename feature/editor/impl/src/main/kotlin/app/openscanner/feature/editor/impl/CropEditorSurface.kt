@@ -193,7 +193,6 @@ fun CropEditorSurface(
     }
 }
 
-
 private val HANDLE_TOUCH_TARGET = 44.dp
 private val HANDLE_RADIUS = 9.dp
 private const val SCRIM_ALPHA = 0.55f

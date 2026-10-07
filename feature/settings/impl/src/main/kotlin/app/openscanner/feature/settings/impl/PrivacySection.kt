@@ -338,5 +338,3 @@ private fun formatBytes(bytes: Long): String = when {
 
 /** How many ledger rows the section shows before the list would push the switches off screen. */
 private const val LEDGER_PREVIEW = 8
-
-

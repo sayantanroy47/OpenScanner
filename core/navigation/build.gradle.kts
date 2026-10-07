@@ -11,5 +11,4 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.navigation3)
     api(libs.androidx.savedstate)
     implementation(libs.kotlinx.serialization.json)
-
 }

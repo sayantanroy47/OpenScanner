@@ -23,7 +23,6 @@ class TrashPurgeWorker(
     context: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-
     /**
      * Runs the purge.
      *

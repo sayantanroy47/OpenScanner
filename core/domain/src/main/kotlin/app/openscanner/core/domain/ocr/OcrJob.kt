@@ -5,11 +5,11 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Page
+import app.openscanner.engine.ocr.OcrDocumentCodec
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrText
-import app.openscanner.engine.ocr.OcrDocumentCodec
 import app.openscanner.engine.ocr.RecognizerRegistry
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,6 +80,7 @@ class OcrJob(
 
             val result = when (outcome) {
                 is OcrOutcome.Recognised -> outcome.result
+
                 OcrOutcome.NoText -> OcrPageResult.empty(
                     pageId = page.id.value,
                     languageTag = languages.firstOrNull().orEmpty(),

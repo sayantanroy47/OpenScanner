@@ -15,7 +15,6 @@ package app.openscanner.core.domain.search
  * makes search-as-you-type work.
  */
 object FtsQuery {
-
     /**
      * Builds the MATCH expression for [input], or null when there is nothing searchable in it.
      *

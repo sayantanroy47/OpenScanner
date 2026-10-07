@@ -15,7 +15,6 @@ import kotlin.math.abs
  * asserting it through a decoded bitmap would test the decoder as much as the rule.
  */
 class AutoEnhanceTest {
-
     /** Builds a plane whose luminance follows [curve], so a histogram is exact by construction. */
     private fun planeOf(width: Int, height: Int, curve: (Int) -> Int): ByteArray =
         ByteArray(width * height) { index -> curve(index).coerceIn(0, 255).toByte() }

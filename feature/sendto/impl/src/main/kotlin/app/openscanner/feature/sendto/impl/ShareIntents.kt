@@ -22,7 +22,6 @@ import java.io.File
  * user's recent targets and their Direct Share shortcuts, which is the whole point of FR-SND-002.
  */
 object ShareIntents {
-
     /** The authority the app's `FileProvider` is declared with in the manifest. */
     private const val AUTHORITY_SUFFIX = ".fileprovider"
 

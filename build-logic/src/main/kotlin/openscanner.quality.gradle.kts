@@ -22,6 +22,12 @@ import org.gradle.kotlin.dsl.register
  *
  * The repository root's `.editorconfig` is the authority on style. ktlint reads it itself, which is
  * why nothing here states a rule.
+ *
+ * **Formatting is `-F`, never `--format`.** ktlint 1.8's own help lists `-F` as the auto-correct flag,
+ * and it accepts `--format` without complaint while rewriting nothing at all — so a task wired with the
+ * long form exits 1 and prints real violations, which reads as a violation that cannot be fixed rather
+ * than as a flag that does not work. That cost an hour once; it is why the flag is spelled out in the
+ * task below as well as here.
  */
 applyKtlint()
 
@@ -73,12 +79,17 @@ private fun Project.registerKtlintTask(
         classpath = ktlint
         // `--relative` keeps the output readable from the repository root; `--log-level=error` keeps it
         // to violations rather than to ktlint's own progress.
+        //
+        // Formatting is `-F`, not `--format`: ktlint 1.8's own help lists `-F` as the auto-correct flag,
+        // and it accepts `--format` without complaint while rewriting nothing at all. A long form that
+        // silently does not format is worse than an unknown flag, because the task still exits 1 and
+        // reads like a violation that cannot be fixed. It is spelled out here so it costs an hour once.
         args(
             buildList {
                 add("--relative")
                 add("--log-level=error")
                 if (formatting) {
-                    add("--format")
+                    add("-F")
                     add("--experimental")
                 }
                 addAll(sources.files.map { it.relativeTo(projectDir).invariantSeparatorsPath })
