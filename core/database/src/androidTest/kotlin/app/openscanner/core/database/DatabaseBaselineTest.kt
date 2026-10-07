@@ -29,7 +29,6 @@ import kotlin.test.assertEquals
  */
 @RunWith(AndroidJUnit4::class)
 class DatabaseBaselineTest {
-
     @Test
     fun theBaselineIsVersionTwo() {
         assertEquals(

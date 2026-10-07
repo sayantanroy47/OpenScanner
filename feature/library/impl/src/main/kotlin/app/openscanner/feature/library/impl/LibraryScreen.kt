@@ -52,7 +52,6 @@ import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
-import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ProcessingState
@@ -76,7 +75,6 @@ import java.util.Locale
 fun LibraryScreen(
     repository: DocumentRepository,
     actions: DocumentActions,
-    flagStore: FlagStore,
     onOpenDocument: (DocumentId) -> Unit,
     onOpenTrash: () -> Unit,
     onScan: () -> Unit,
@@ -84,7 +82,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
 ) {
-    val viewModel = osViewModel { LibraryViewModel(repository, actions, flagStore) }
+    val viewModel = osViewModel { LibraryViewModel(repository, actions) }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
@@ -122,10 +120,6 @@ fun LibraryScreen(
                     onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
-            }
-
-            if (state.sampleCardVisible) {
-                SampleFlagCard(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
 
             if (state.isEmpty) {
@@ -341,28 +335,5 @@ private fun DraftRecoveryBanner(
                 color = OsTheme.colors.inkMuted,
             )
         }
-    }
-}
-
-/** The placeholder the sample flag turns on; proves the drawer to store to UI path end to end. */
-@Composable
-private fun SampleFlagCard(modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OsTheme.shape.card))
-            .background(OsTheme.colors.surfaceRaised)
-            .padding(16.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.os_feature_library_impl_sample_card_title),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = stringResource(R.string.os_feature_library_impl_sample_card_message),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }

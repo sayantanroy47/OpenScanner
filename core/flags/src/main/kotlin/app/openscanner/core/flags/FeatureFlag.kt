@@ -29,14 +29,6 @@ data class FeatureFlag(
  * hard-codes a key.
  */
 object Flags {
-    /** Shows the sample placeholder card; proves the drawer → store → UI path end to end. */
-    val SAMPLE = FeatureFlag(
-        key = "sample_placeholder",
-        default = false,
-        stage = FeatureFlag.Stage.DEV,
-        description = "Shows the sample placeholder card in the library.",
-    )
-
     val AUTO_CAPTURE = FeatureFlag(
         key = "camera_auto_capture",
         default = true,
@@ -66,7 +58,7 @@ object Flags {
     )
 
     val all: List<FeatureFlag> =
-        listOf(SAMPLE, AUTO_CAPTURE, ML_DETECTION, AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
+        listOf(AUTO_CAPTURE, ML_DETECTION, AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
 
     /** The flags that exist in this build: DEV flags are only present in debug builds. */
     val available: List<FeatureFlag> = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }

@@ -5,8 +5,6 @@
     <string name="os_feature_library_impl_search_hint">Search titles and page text</string>
     <string name="os_feature_library_impl_empty_title">No documents yet</string>
     <string name="os_feature_library_impl_empty_message">Tap Scan to capture your first document. Everything stays on this device.</string>
-    <string name="os_feature_library_impl_sample_card_title">Sample card</string>
-    <string name="os_feature_library_impl_sample_card_message">Turned on by the sample feature flag in the debug drawer.</string>
     <string name="os_feature_library_impl_recent_header">Recent</string>
     <string name="os_feature_library_impl_trash_action">Trash</string>
     <string name="os_feature_library_impl_cd_search">Search documents</string>

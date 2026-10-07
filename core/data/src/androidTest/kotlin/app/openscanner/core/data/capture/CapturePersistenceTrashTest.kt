@@ -6,8 +6,8 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
-import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import kotlinx.coroutines.test.runTest
@@ -37,7 +37,6 @@ import kotlin.test.assertTrue
  */
 @RunWith(AndroidJUnit4::class)
 class CapturePersistenceTrashTest {
-
     @get:Rule
     val temp = TemporaryFileStoreRule()
 

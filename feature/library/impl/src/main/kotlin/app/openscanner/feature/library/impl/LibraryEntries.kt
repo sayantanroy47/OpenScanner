@@ -35,7 +35,6 @@ class LibraryEntries(
             LibraryScreen(
                 repository = repository,
                 actions = actions,
-                flagStore = flagStore,
                 onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
                 onOpenTrash = { navigator.goTo(TrashRoute) },
                 onScan = { navigator.goTo(CameraRoute) },

@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
-import app.openscanner.core.flags.FlagStore
-import app.openscanner.core.flags.Flags
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +28,6 @@ data class LibraryUiState(
     val libraryBytes: Long = 0,
     /** A capture session that survived process death, offered for recovery (FR-CAP-011). */
     val recoverableDraft: Document? = null,
-    val sampleCardVisible: Boolean = false,
     /** The document the undo snackbar would restore, if one was just trashed. */
     val lastTrashed: Document? = null,
 ) {
@@ -48,7 +45,6 @@ sealed interface LibraryAction {
 class LibraryViewModel(
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
-    flagStore: FlagStore,
 ) : ViewModel() {
     private val lastTrashed = MutableStateFlow<Document?>(null)
 
@@ -57,7 +53,6 @@ class LibraryViewModel(
         val trashCount: Int,
         val libraryBytes: Long,
         val draft: Document?,
-        val sampleVisible: Boolean,
         val justTrashed: Document?,
     )
 
@@ -65,14 +60,12 @@ class LibraryViewModel(
         repository.observeTrash(),
         repository.observeLibraryBytes(),
         repository.observeDrafts(),
-        flagStore.observe(Flags.SAMPLE.key),
         lastTrashed,
-    ) { trash, totalBytes, drafts, sample, justTrashed ->
+    ) { trash, totalBytes, drafts, justTrashed ->
         Chrome(
             trashCount = trash.size,
             libraryBytes = totalBytes,
             draft = drafts.firstOrNull(),
-            sampleVisible = sample,
             justTrashed = justTrashed,
         )
     }
@@ -87,7 +80,6 @@ class LibraryViewModel(
             trashCount = chromeState.trashCount,
             libraryBytes = chromeState.libraryBytes,
             recoverableDraft = chromeState.draft,
-            sampleCardVisible = chromeState.sampleVisible,
             lastTrashed = chromeState.justTrashed,
         )
     }.stateIn(

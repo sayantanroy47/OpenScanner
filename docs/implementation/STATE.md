@@ -471,6 +471,40 @@ rather than half-fixed now.
    which nothing in this project depends on yet, and it has no migration to exercise until a version 3 exists.
    That is deferred to the phase that adds the first migration, with `docs/database.md` section 4 stating the
    six-step process it must then follow.
+8. **1.1-16 stand-in removal — the deletions are done; the Trash and Licences screens are NOT.**
+
+   **Done and verified.** `Flags.SAMPLE` is deleted (with its entry in `Flags.all`), and so are
+   `SampleFlagCard`, its two strings, `LibraryUiState.sampleCardVisible`, the `sampleVisible` field on
+   `LibraryViewModel.Chrome`, and the flag flow that fed it. Removing that flow left `flagStore` unused by
+   both `LibraryViewModel` and `LibraryScreen`, so **the parameter is gone from the view model, the screen
+   and `LibraryEntries`** — a parameter nobody reads is an invitation to assume it matters. `AppContainer`'s
+   `"ml_detection"` was already `Flags.ML_DETECTION.key`, so the plan's third bullet needed no change.
+
+   `check`, `ktlintCheck`, `spdxCheck`, `checkModuleGraph`, `:app:lintFossDebug` and
+   `:app:checkFossClasspath` are all green after the deletion.
+
+   **Not done, and this is the honest part.** I wrote `TrashScreen` and `LibraryTrashViewModel`, could not
+   get them compiling inside the round's budget, and **reverted both rather than commit code that does not
+   build** — including the strings, which I then had to delete again because lint's `UnusedResources` fails
+   on a string no screen uses. What they hit, so the next attempt starts further along:
+
+   - **`Document.trashedAt` is `kotlin.time.Instant`, not `java.time.Instant`.** `java.time.Duration.between`
+     wants a `Temporal` and rejects it, and `toJavaInstant()` did not resolve on it from this module. Decide
+     the conversion once: convert at the ViewModel boundary and keep `java.time` inside, or stay in
+     `kotlin.time` throughout and use `kotlin.time.Duration`.
+   - **`UndoHost` lives in `core:designsystem`**, not `core:ui`. Its API is
+     `show(message, actionLabel = null, duration)` plus `showUndo(message, undoLabel, onUndo)`, and
+     **`undoLabel` is not nullable** — which is the API telling the truth: a purge cannot be undone, so it
+     calls `show(...)`. That asymmetry, restore is undoable and delete-forever is not, is the design rather
+     than an obstacle.
+   - **Add the screen's strings in the same change as the screen**, or lint fails the build.
+
+   `DiagnosticsRoute` and `PendingScreen` are also still present. Removing the route means deleting the
+   `ShellEntries` entry **and** its `subclass(DiagnosticsRoute::class)` registration in `EntryInstaller`
+   together, or the nav graph refers to a route nothing answers.
+
+### 2c. Exit checklist
+
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
