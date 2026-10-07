@@ -43,7 +43,6 @@ import org.robolectric.annotation.Config
 class DesignGalleryScreenshotTest(
     private val variant: ThemeVariant,
 ) {
-
     private val screenshot = OsScreenshotRule(variant)
 
     /**

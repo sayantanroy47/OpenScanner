@@ -1,0 +1,94 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "timezone": "Asia/Kolkata",
+  "schedule": ["before 6am on monday"],
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "rangeStrategy": "pin",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  },
+  "packageRules": [
+    {
+      "description": "The AGP / Kotlin / KSP trio moves together. A Kotlin compiler plugin, KSP and AGP that disagree about compiler versions do not build, and three separate pull requests would each break the build on the way in. ARD section 17.1 treats these as one pin.",
+      "groupName": "build toolchain (AGP, Kotlin, KSP, Room compiler)",
+      "matchPackageNames": [
+        "com.android.tools.build:gradle",
+        "com.android.application",
+        "com.android.library",
+        "com.android.test",
+        "org.jetbrains.kotlin**",
+        "com.google.devtools.ksp**",
+        "androidx.room3**"
+      ],
+      "groupSlug": "build-toolchain"
+    },
+    {
+      "description": "Compose is versioned by its BOM, so the BOM is the only version to move. Bumping a Compose artifact on its own would fight the platform and resolve to a version the BOM does not name.",
+      "groupName": "compose (BOM)",
+      "matchPackageNames": ["androidx.compose**"],
+      "groupSlug": "compose-bom",
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "AndroidX libraries are released together and tested together; separate pull requests would produce a matrix of half-upgraded combinations nobody asked for.",
+      "groupName": "androidx",
+      "matchPackageNames": ["androidx.**"],
+      "groupSlug": "androidx"
+    },
+    {
+      "description": "A native engine is a licence decision as well as a version bump. MuPDF is AGPL and OpenCV, ONNX Runtime and zxing-cpp are Apache-2.0; the allowlist in app/build.gradle.kts is built from those names, and a change here is a change to NFR-LEGAL-001. Never automerged.",
+      "groupName": "native engines (licence review required)",
+      "matchPackageNames": [
+        "com.microsoft.onnxruntime**",
+        "org.opencv**",
+        "io.github.zxing-cpp**"
+      ],
+      "groupSlug": "native-engines",
+      "automerge": false,
+      "addLabels": ["licence-review"]
+    },
+    {
+      "description": "The quality gates decide whether a build passes, so a bump changes what \"passing\" means. Ktlint in particular has re-enabled and renamed rules between minor versions, which is how the ktlint pass in 1.1-05 ended up doing 351 fixes.",
+      "groupName": "quality gates (ktlint, Konsist, licensee, dependency-analysis)",
+      "matchPackageNames": [
+        "com.pinterest.ktlint**",
+        "com.lemonappdev:konsist",
+        "app.cash.licensee**",
+        "com.autonomousapps**"
+      ],
+      "groupSlug": "quality-gates",
+      "automerge": false,
+      "addLabels": ["build-gates"]
+    },
+    {
+      "description": "Robolectric's sandbox and Roborazzi's baseline are a single unit: the recorded screenshots in each module's src/test/screenshots are tied to the rasteriser the two of them produce. A bump on its own regenerates every baseline, which is a reviewed change rather than a merge.",
+      "groupName": "robolectric + roborazzi (regenerates screenshots)",
+      "matchPackageNames": ["org.robolectric**", "io.github.takahirom.roborazzi**"],
+      "groupSlug": "robolectric-roborazzi",
+      "automerge": false,
+      "addLabels": ["screenshots"]
+    },
+    {
+      "description": "Gradle itself is pinned by the wrapper and by the project's own minimum, and a new Gradle changes the configuration cache and the DSL in ways a patch bump does not suggest.",
+      "matchPackageNames": ["gradle"],
+      "automerge": false
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "description": "A security fix is not held until Monday.",
+    "schedule": ["at any time"],
+    "labels": ["security"]
+  },
+  "ignorePaths": [
+    "**/build/**",
+    "**/src/test/screenshots/**"
+  ]
+}

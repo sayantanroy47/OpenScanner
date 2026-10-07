@@ -374,6 +374,30 @@ rather than half-fixed now.
    **Also still to do in 1.1-09:** `gradle/verification-metadata.xml` (dependency verification) and
    `renovate.json`.
 
+   **Round 19: both are done.**
+
+   - **`gradle/verification-metadata.xml`** — SHA-256 checksums for **940 components**, generated with
+     `./gradlew --write-verification-metadata sha256 <real tasks>`. Two things about it:
+     - **It has to be generated over the real task set, not `help`.** Metadata written from `help` resolves
+       almost nothing, so the file looks complete and then fails on the first genuine build. The task list
+       used was `checkModuleGraph check ktlintCheck spdxCheck :app:licensee :app:checkFossClasspath`.
+     - **It was proven active rather than assumed.** Gradle will happily not re-verify an artifact already in
+       its metadata cache, so a green build proves nothing on its own. Flipping one checksum's last digit and
+       running with `--refresh-dependencies` produced
+       `Dependency verification failed for configuration 'classpath': One artifact failed verification:
+       kotlinx-coroutines-bom-1.8.0.pom`, with an HTML report under
+       `build/reports/dependency-verification/`. Restoring the value made it pass again. That is the fifth
+       gate in this phase that would otherwise have been silently vacuous.
+   - **`renovate.json`** — the pinning policy from ARD §17.1 written as configuration. Renovate opens pull
+     requests rather than merging them, and the rules encode *why* certain bumps are not routine: the
+     AGP/Kotlin/KSP/Room trio moves together (a compiler-plugin mismatch does not build); Compose is
+     versioned by its BOM alone; a native engine is a licence decision, so `onnxruntime`/`opencv`/`zxing-cpp`
+     are never automerged and carry a `licence-review` label; the quality gates decide what "passing" means,
+     and ktlint in particular has renamed and re-enabled rules between minor versions — which is how the
+     1.1-05 pass ended up doing 351 fixes; Robolectric and Roborazzi move together because a bump regenerates
+     every screenshot baseline. Security fixes are exempt from the weekly window.
+
+
 ### 2c. Exit checklist
 
 - A fresh clone builds and checks green with only JDK 24 installed.

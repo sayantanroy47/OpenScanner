@@ -36,7 +36,6 @@ import java.nio.ByteOrder
 class SearchScreenshotTest(
     private val variant: ThemeVariant,
 ) {
-
     private val screenshot = OsScreenshotRule(variant)
 
     /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */

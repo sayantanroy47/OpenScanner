@@ -35,7 +35,6 @@ import org.robolectric.annotation.Config
 class SettingsScreenshotTest(
     private val variant: ThemeVariant,
 ) {
-
     private val screenshot = OsScreenshotRule(variant)
 
     /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */
@@ -77,7 +76,6 @@ class SettingsScreenshotTest(
         private val title: String,
         private val subtitle: String?,
     ) : SettingsSection {
-
         @Composable
         override fun title(): String = title
 
