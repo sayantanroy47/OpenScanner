@@ -3,6 +3,7 @@ package app.openscanner.app
 
 import android.app.Application
 import androidx.work.Configuration
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.flags.BuildFlags
 
@@ -78,8 +79,10 @@ class OpenScannerApplication : Application(), Configuration.Provider {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // Engine sessions release their native resources here (ARD 9, 12.5).
-        EngineSessions.onTrimMemory(level)
+        // Engine sessions release their native resources here (ARD 9, 12.5). The registry lives in
+        // `core:common` rather than here, because an engine module cannot depend on `app` — see
+        // `EngineMemory`'s KDoc for why the version in this file could never be registered with.
+        EngineMemory.onTrimMemory(level)
     }
 
     private fun enableStrictMode() {
@@ -98,24 +101,5 @@ class OpenScannerApplication : Application(), Configuration.Provider {
                 .penaltyLog()
                 .build(),
         )
-    }
-}
-
-/**
- * A registry of engine sessions that must be released under memory pressure (ARD 9, 12.5).
- *
- * An engine registers a release callback when it opens a session; the application calls them all on
- * onTrimMemory. It is a plain object so an engine module can join without depending on app.
- */
-object EngineSessions {
-    private val releasers = mutableListOf<(Int) -> Unit>()
-
-    fun register(release: (Int) -> Unit) {
-        synchronized(releasers) { releasers += release }
-    }
-
-    fun onTrimMemory(level: Int) {
-        val snapshot = synchronized(releasers) { releasers.toList() }
-        snapshot.forEach { releaser -> runCatching { releaser(level) } }
     }
 }
