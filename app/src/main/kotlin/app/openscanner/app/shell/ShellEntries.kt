@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DesignGalleryRoute
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
@@ -25,8 +24,10 @@ import app.openscanner.core.navigation.TrashRoute
  * The shell's own destinations: the debug design gallery, the licences screen, the diagnostics
  * screen, the trash and the camera fallback.
  *
- * The camera's entry is registered first and replaced by the camera feature once it lands, because
- * an entry provider keeps the last registration for a key.
+ * Only the destinations that have no feature of their own live here. The camera's placeholder used to
+ * be registered here too, on the assumption that a later registration replaces an earlier one - it does
+ * not: `addEntryProvider` throws `An entry with the same clazz has already been added`, which is what
+ * it did once `CameraEntries` landed in Phase 3. A placeholder must be *removed*, not shadowed.
  */
 object ShellEntries : EntryInstaller {
     override val order: Int = 10_000
@@ -43,9 +44,6 @@ object ShellEntries : EntryInstaller {
         }
         entry<TrashRoute> {
             PendingScreen("Trash", "Deleted documents are kept here for 30 days.")
-        }
-        entry<CameraRoute> {
-            PendingScreen("Camera", "The viewfinder arrives in Phase 3.")
         }
     }
 }

@@ -22,10 +22,19 @@ import java.util.concurrent.TimeUnit
 class TrashPurgeWorker(
     context: Context,
     params: WorkerParameters,
-    private val actions: DocumentActions,
 ) : CoroutineWorker(context, params) {
 
+    /**
+     * Runs the purge.
+     *
+     * The actions come from [TrashWorkerFactory] rather than a constructor parameter, and that is a
+     * correctness requirement rather than a style choice: WorkManager instantiates a worker by
+     * reflection, looking for exactly `(Context, WorkerParameters)`. A three-argument constructor
+     * cannot be found, and the failure is not at build time - it is a `NoSuchMethodException` logged
+     * when the job first runs, which on a screen the user has to reach to see.
+     */
     override suspend fun doWork(): Result = runCatching {
+        val actions = TrashWorkerFactory.actionsOrNull() ?: return Result.success()
         actions.purgeExpired()
         Result.success()
     }.getOrElse { throwable ->
@@ -105,8 +114,13 @@ object TrashWorkerFactory {
         this.actions = actions
     }
 
-    fun create(context: Context, params: WorkerParameters): TrashPurgeWorker {
-        val installed = actions ?: error("TrashWorkerFactory.install must run before the worker")
-        return TrashPurgeWorker(context, params, installed)
-    }
+    /**
+     * The installed actions, or null when the app has not finished starting.
+     *
+     * Null rather than an error: a worker can be woken by the system before the application has
+     * installed anything - after a reboot, or in a process the user never opened - and returning
+     * "nothing to do" is the correct answer then. Throwing would turn a background schedule into a
+     * crash on a device the user is not even looking at.
+     */
+    fun actionsOrNull(): DocumentActions? = actions
 }
