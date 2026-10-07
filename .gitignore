@@ -1,18 +1,18 @@
 # Build output. Nothing here is source, and everything here changes on every build.
 #
-# This file was missing for the first twenty-five commits, and the cost was measurable: the repository
-# reached 8.45 GiB of loose objects and `git gc` began failing, because every commit stored a fresh copy
-# of every compiled class, every merged resource and every Gradle cache index. A build output is
-# reproducible from the source that produced it, so storing it in the repository stores nothing.
+# This file was missing for the first twenty-six commits, and the cost was measurable: the repository
+# reached 8.45 GiB of loose objects and `git gc` began failing on every commit, because every commit
+# stored a fresh copy of every compiled class, every merged resource and every Gradle cache index. A
+# build output is reproducible from the source that produced it, so storing it stores nothing.
+#
+# Every pattern is written with a leading `**/` or a trailing slash on purpose. `build/` alone matches
+# only a `build` directory at the repository root, which is why the first version of this file let
+# `build-logic/build/` through: its negation for build-logic's *sources* re-included the whole subtree,
+# build output included.
 
 # Gradle
-.gradle/
-build/
-*/build/
+**/.gradle/
 **/build/
-!build-logic/build/
-!build-logic/**/build/
-.kotlin/
 **/.kotlin/
 
 # Android
@@ -22,8 +22,7 @@ build/
 *.dex
 *.class
 local.properties
-.cxx/
-release/
+**/.cxx/
 captures/
 
 # Kotlin and Java compilation
@@ -39,10 +38,6 @@ bin/
 .vscode/
 .fleet/
 
-# Robolectric and test output
-**/build/test-results/
-**/build/reports/
-
 # OS
 .DS_Store
 Thumbs.db
@@ -53,10 +48,13 @@ desktop.ini
 *.keystore
 keystore.properties
 
-# Room's exported schemas are source, not output: they are the record every migration is checked
-# against, so they stay tracked even though they live under a module's schemas directory.
+# Three things look like output and are not. They are re-included after the rules above, which is why
+# the order matters: a negation only wins if it comes last.
+
+# Room's exported schemas are the record every migration is checked against, so they are source.
 !**/schemas/
 !**/schemas/**
 
-# Gradle's wrapper jar is source too: it is how a fresh clone builds without a local Gradle.
+# The Gradle wrapper jar is how a fresh clone builds without a local Gradle.
 !gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
