@@ -25,6 +25,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.work.runtime)
 
+    // The screenshot fixture (1.1-11): `OsScreenshotRule`, `ThemeVariant`, `TestDispatchers`. Test-only,
+    // so it never reaches a shipped classpath, and the Konsist layering rule keeps it that way.
+    testImplementation(project(":core:testing"))
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }
