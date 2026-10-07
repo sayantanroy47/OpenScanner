@@ -22,6 +22,21 @@ data class ExportSpec(
     val maxBytes: Long? = null,
     /** True when a searchable PDF should carry the OCR text layer (FR-OCR-004). */
     val includeTextLayer: Boolean = true,
+    /**
+     * The longest edge a page is rendered to, in pixels.
+     *
+     * One of the three axes the size optimizer owns (FR-PDF-005). It is on the spec rather than on the
+     * renderer because "fit under 5 MB" has to be able to lower it, and a setting the optimizer cannot
+     * reach is a setting it cannot use.
+     */
+    val maxLongEdgePx: Int = DEFAULT_MAX_LONG_EDGE,
+    /**
+     * True to encode pages as one bit per pixel.
+     *
+     * The optimizer's last resort: it is what makes a large text document fit under a small cap, and it
+     * is unusable for a photograph. Off by default for exactly that reason.
+     */
+    val oneBit: Boolean = false,
 ) {
     /**
      * The cache key (ARD 13.1).
@@ -38,11 +53,18 @@ data class ExportSpec(
         builder.append(filename ?: "").append('|')
         builder.append(maxBytes ?: 0).append('|')
         builder.append(if (includeTextLayer) 1 else 0)
+        builder.append('|')
+        builder.append(maxLongEdgePx)
+        builder.append('|')
+        builder.append(if (oneBit) 1 else 0)
         return builder.toString().sha256Hex()
     }
 
     companion object {
         const val DEFAULT_QUALITY = 90
+
+        /** About 200 DPI on A4: a legible scan that is not a 40 MP file. */
+        const val DEFAULT_MAX_LONG_EDGE = 2480
     }
 }
 
