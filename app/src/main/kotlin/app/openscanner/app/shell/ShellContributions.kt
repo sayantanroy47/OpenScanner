@@ -10,6 +10,7 @@ import app.openscanner.capture.idcard.idCardCaptureMode
 import app.openscanner.capture.receipt.receiptCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
@@ -105,5 +106,5 @@ fun settingsSections(container: AppContainer): List<SettingsSection> = listOf(
         languagePacks = container.languagePacks,
         onConsentChange = container::setEgressConsent,
     ),
-    AboutSection(),
+    AboutSection(onOpenLicenses = { container.navigator.goTo(LicensesRoute) }),
 )
