@@ -3,7 +3,7 @@ package app.openscanner.core.domain.imaging
 import app.openscanner.core.common.OsResult
 
 /**
- * One step of the render pipeline (IMPLEMENTATION PLAN 3.3 `PipelineStep`).
+ * One step of the render pipeline (ADR-0014 `PipelineStep`).
  *
  * A step is a named transform with a flag, so the pipeline's output is reproducible from the recipe
  * plus the set of enabled steps and a step that has no model yet can be switched off rather than

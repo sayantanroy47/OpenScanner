@@ -2,7 +2,7 @@
 <resources>
     <!--
       Strings that more than one feature shows. They live here because every feature depends on
-      core:ui; a feature's own strings stay in that feature's module (IMPLEMENTATION_PLAN 3.6).
+      core:ui; a feature's own strings stay in that feature's module (ADR-0014).
     -->
     <string name="os_core_ui_status_idle">Ready</string>
     <string name="os_core_ui_status_queued">Queued</string>

@@ -93,7 +93,7 @@ interface DocumentDetector {
     suspend fun detect(frame: LumaImage): Detection
 }
 
-/** Chooses between the available detectors (IMPLEMENTATION PLAN 3.3). */
+/** Chooses between the available detectors (ADR-0014). */
 class DetectorRegistry(
     private val detectors: List<DocumentDetector>,
     private val preferMl: Boolean,

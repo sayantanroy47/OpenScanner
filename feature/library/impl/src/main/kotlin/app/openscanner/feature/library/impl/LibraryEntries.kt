@@ -15,7 +15,7 @@ import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.ui.LocalUndoHost
 
 /**
- * The library's navigation entries (IMPLEMENTATION PLAN 3.3).
+ * The library's navigation entries (ADR-0014).
  *
  * It receives exactly what its screen needs, so the library depends on core:data, core:domain and
  * core:flags and on no other feature. Adding this module to the build makes the screen reachable;

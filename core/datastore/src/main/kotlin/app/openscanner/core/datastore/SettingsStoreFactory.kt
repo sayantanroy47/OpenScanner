@@ -16,7 +16,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * The typed-DataStore factory (IMPLEMENTATION_PLAN §3.6).
+ * The typed-DataStore factory (ADR-0014).
  *
  * Each feature owns its own file, `settings/<feature>.json`, created through this factory. There is
  * deliberately no single global settings object: a new feature adds a file, not a field.

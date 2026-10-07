@@ -17,7 +17,7 @@ data class FlagSettings(
 }
 
 /**
- * The DataStore-backed [FlagStore] (IMPLEMENTATION_PLAN §3.5).
+ * The DataStore-backed [FlagStore] (ADR-0014).
  *
  * Values are read once at construction and kept in memory, because flags are read on hot paths
  * (camera analysis, filter switching) where a suspending DataStore read is not an option. Writes go

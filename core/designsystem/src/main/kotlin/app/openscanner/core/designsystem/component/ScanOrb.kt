@@ -37,7 +37,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The Scan orb (PRD §12, IMPLEMENTATION_PLAN Phase 1).
+ * The Scan orb (PRD §12).
  *
  * Saffron glass with a shape morph. It is the v1.0 entry point to the camera, so it is the one
  * control that is always present. The morph animates the *shape*, never the blur radius (ARD §6).

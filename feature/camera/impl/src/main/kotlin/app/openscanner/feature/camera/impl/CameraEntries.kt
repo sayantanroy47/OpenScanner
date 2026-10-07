@@ -16,7 +16,7 @@ import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
 
 /**
- * The camera destination (IMPLEMENTATION PLAN 3.3).
+ * The camera destination (ADR-0014).
  *
  * The Scan orb and, from v1.1, the launcher shortcut both arrive here; the route replaces the whole
  * stack so nothing else composes on the way to the viewfinder (ARD 6).
@@ -53,7 +53,7 @@ class CameraEntries(
 }
 
 /**
- * The camera's public contract (IMPLEMENTATION PLAN 3.2).
+ * The camera's public contract (ADR-0014).
  *
  * Another feature opens the viewfinder through this and never through the camera's implementation,
  * so the dependency stays one-directional.

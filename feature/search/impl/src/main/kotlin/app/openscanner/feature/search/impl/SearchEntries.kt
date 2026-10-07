@@ -11,7 +11,7 @@ import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.ui.osViewModel
 
 /**
- * The search destination (IMPLEMENTATION PLAN 3.3).
+ * The search destination (ADR-0014).
  *
  * Opening a result goes to the document rather than to a page, because the extract the user saw is a
  * *page* of it and landing on the document is what lets them find the rest. The page-level jump needs the

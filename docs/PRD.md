@@ -899,7 +899,7 @@ feature-complete. When it comes:
 
 1. ~~Market focus~~: **resolved 2026-10-06**. Global, with no single-country focus (A1).
 2. **Name and trademark:** check "OpenScanner" (an "OpenScan" project exists in 3D scanning). Choose the application ID (e.g. `app.openscanner` or `io.github.sayantanroy47.openscanner`).
-3. **SPDX:** `AGPL-3.0-or-later` (matches MuPDF) or `AGPL-3.0-only`?
+3. ~~**SPDX**~~: **resolved 2026-10-07**. `AGPL-3.0-or-later` (matches MuPDF).
 4. **`play` accelerators:** legal opinion on shipping ML Kit / Gemini Nano with AGPL MuPDF.
 5. **Google Drive in `foss`:** an auth path without Play Services (ARD spike S6).
 6. **Telemetry:** none, or an opt-in privacy-preserving aggregate report (e.g. a local report the user can share)?

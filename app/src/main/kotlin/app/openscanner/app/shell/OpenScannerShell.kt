@@ -39,8 +39,7 @@ import app.openscanner.core.ui.LocalSnackbarHostState
 import app.openscanner.core.ui.LocalUndoHost
 
 /**
- * The app shell: the navigation host, the floating dock and the Scan orb (IMPLEMENTATION_PLAN
- * Phase 1).
+ * The app shell: the navigation host, the floating dock and the Scan orb.
  *
  * The dock has exactly three slots and the orb sits above them so a one-handed user can reach it
  * (FR-UX-004). The dock is the only glass surface on a browsing screen, well inside the 3-4 surface

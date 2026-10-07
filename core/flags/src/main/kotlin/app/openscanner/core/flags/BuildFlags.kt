@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 
 /**
- * The build type (IMPLEMENTATION_PLAN §3.5).
+ * The build type (ADR-0014).
  *
  * DEV flags must really be absent from a release build, so this reads the `debuggable` flag from the
  * application's own manifest rather than a generated constant. That is the same signal the platform

@@ -18,7 +18,7 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
  * **What this mode does today, and what it does not.** It configures the capture: the right filter for a
  * high-contrast label, the right document type, and no auto-capture. It does *not* decode anything,
  * because decoding needs a symbology library whose native build this environment cannot produce (see
- * `docs/TESTING.md`). The seam is [BarcodeDecoder]: when a decoder is supplied the mode uses it and
+ * `docs/DEFERRALS.md` §1). The seam is [BarcodeDecoder]: when a decoder is supplied the mode uses it and
  * names the document after what it read, and with none supplied the mode still works as a well-configured
  * photograph of a label. That is a real feature and an honest gap, and the two are not the same thing.
  */

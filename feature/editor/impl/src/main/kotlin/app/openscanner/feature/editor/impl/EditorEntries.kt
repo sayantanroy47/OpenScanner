@@ -13,7 +13,7 @@ import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
 
 /**
- * The review destination (IMPLEMENTATION PLAN 3.3).
+ * The review destination (ADR-0014).
  *
  * `EditorRoute` carries both the document and the page the user tapped, so tapping page 7 of a
  * twelve-page scan opens page 7 rather than the first one. The page id is nullable in spirit - a

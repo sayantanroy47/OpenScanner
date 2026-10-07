@@ -15,7 +15,7 @@ import org.gradle.kotlin.dsl.withType
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 /**
- * Android policy shared by every module (docs/IMPLEMENTATION_PLAN.md Â§3.10).
+ * Android policy shared by every module (ADR-0014).
  *
  * AGP 9 compiles Kotlin itself (`android.enableKotlin`), so no module applies
  * `org.jetbrains.kotlin.android` (ARD Â§17).
@@ -138,7 +138,7 @@ private val PACKAGING_EXCLUDES = setOf(
 
 /**
  * Every module sets a `resourcePrefix` so resource names cannot clash across hundreds of modules
- * (IMPLEMENTATION_PLAN Â§3.2). `core:designsystem` -> `os_core_designsystem_`.
+ * (ADR-0014). `core:designsystem` -> `os_core_designsystem_`.
  */
 /**
  * The JDK every Android module and its unit tests compile and run on.

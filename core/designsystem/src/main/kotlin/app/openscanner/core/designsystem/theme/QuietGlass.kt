@@ -3,7 +3,7 @@ package app.openscanner.core.designsystem.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Quiet glass — the v1.0 theme family (PRD §12, IMPLEMENTATION_PLAN §3.4).
+ * Quiet glass — the v1.0 theme family (PRD §12, ADR-0015).
  *
  * Two variants of one family: warm graphite dark and warm off-white light. A theme is pure data, so
  * adding a family later is one `ThemeSpec` in one module and no screen changes.
@@ -67,7 +67,7 @@ internal object QuietGlassLight {
 }
 
 /**
- * The theme registry (IMPLEMENTATION_PLAN §3.4). Themes are registered here; the settings UI lists
+ * The theme registry (ADR-0015). Themes are registered here; the settings UI lists
  * whatever is registered, which is why a second family needs no picker code.
  */
 object ThemeRegistry {

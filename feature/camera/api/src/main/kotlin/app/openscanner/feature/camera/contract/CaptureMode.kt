@@ -9,7 +9,7 @@ import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.SourceMode
 
 /**
- * One capture mode (IMPLEMENTATION PLAN 3.3 `CaptureMode`).
+ * One capture mode (ADR-0014 `CaptureMode`).
  *
  * A mode is a *configuration of the one detection pipeline*, never a second pipeline: it changes the
  * detector's priorities, the guide the user sees, the default filter and document type, and the
@@ -121,7 +121,7 @@ interface CaptureContext {
 }
 
 /**
- * The modes available in this build (IMPLEMENTATION PLAN 3.3).
+ * The modes available in this build (ADR-0014).
  *
  * A registry rather than a multibinding, because the app has no annotation processor (see
  * `AppContainer`): the shell hands the list in, and each `capture:*` module contributes one entry.

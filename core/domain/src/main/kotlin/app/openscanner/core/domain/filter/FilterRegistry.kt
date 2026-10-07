@@ -69,7 +69,7 @@ enum class Tone {
 }
 
 /**
- * The filters this build has, keyed by id (IMPLEMENTATION PLAN 3.3 `FilterSpec`).
+ * The filters this build has, keyed by id (ADR-0014 `FilterSpec`).
  *
  * A registry rather than a list at each call site, for the same reason as the capture modes and the
  * exporters: the app has no annotation processor, so a registry plus one app-side entry is what makes

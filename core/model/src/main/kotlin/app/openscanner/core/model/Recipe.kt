@@ -155,7 +155,7 @@ enum class PageFit {
     STRETCH,
 }
 
-/** Which filter a page uses, by registry id (IMPLEMENTATION_PLAN §3.3 `FilterSpec`). */
+/** Which filter a page uses, by registry id (ADR-0014 `FilterSpec`). */
 @Serializable
 data class FilterRef(
     val id: String = FilterIds.AUTO,
@@ -200,7 +200,7 @@ data class Adjustments(
 }
 
 /**
- * One versioned entry in the ordered op list (IMPLEMENTATION_PLAN §3.3 `RecipeOp`).
+ * One versioned entry in the ordered op list (ADR-0014 `RecipeOp`).
  *
  * Each op carries its own type discriminator and version, so `cleanup: [{op: "erase"}]` from the
  * ARD's example and any future op can be added without changing the recipe's core fields.

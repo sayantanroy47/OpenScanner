@@ -20,7 +20,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
  * The shared screen frame: a large title, an optional trailing action and the scrolling body.
  *
  * Every feature screen uses it, so the app's headers stay identical without each feature
- * reimplementing them (IMPLEMENTATION_PLAN §3.2: features talk through core UI only).
+ * reimplementing them (ADR-0014: features talk through core UI only).
  */
 @Composable
 fun OsScreen(

@@ -3,7 +3,7 @@ package app.openscanner.core.designsystem.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Semantic colour roles (IMPLEMENTATION_PLAN §3.4).
+ * Semantic colour roles (ADR-0015).
  *
  * Components read these roles, never hex values; Konsist enforces that (no colour literals outside
  * this package). A theme is therefore pure data and a new theme touches no screen.

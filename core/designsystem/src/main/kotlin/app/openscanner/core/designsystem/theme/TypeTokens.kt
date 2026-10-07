@@ -8,7 +8,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 
 /**
- * Type tokens (IMPLEMENTATION_PLAN §3.4).
+ * Type tokens (ADR-0015).
  *
  * The design calls for Mona Sans as a bundled variable font: a wide cut for titles, tabular figures
  * for numbers. [fontFamily] is the hook where that font is installed — the app ships without the

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
  * Document access (ARD 7.2, 9: the UI observes Room, so there is no event bus).
  *
  * Every query the library, the document screen and the trash need lives here; nothing outside
- * core:data writes to these tables (IMPLEMENTATION_PLAN 3.2).
+ * core:data writes to these tables (ADR-0014).
  */
 @Dao
 interface DocumentDao {

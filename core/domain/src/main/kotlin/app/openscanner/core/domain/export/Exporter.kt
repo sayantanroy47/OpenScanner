@@ -3,7 +3,7 @@ package app.openscanner.core.domain.export
 import app.openscanner.core.model.Document
 
 /**
- * The one way a format leaves the app (IMPLEMENTATION PLAN 3.3 `Exporter`).
+ * The one way a format leaves the app (ADR-0014 `Exporter`).
  *
  * Share, save and print all call this, so a new format is a new module and no screen changes. The
  * implementation owns encoding; the caller owns the pages, because only the caller knows whether the

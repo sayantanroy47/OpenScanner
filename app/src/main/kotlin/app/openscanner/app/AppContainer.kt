@@ -106,7 +106,7 @@ class AppContainer(private val application: Application) {
         CapturePersistence(documentRepository, fileStore, dispatchers)
     }
 
-    /** Every capture mode this build ships (IMPLEMENTATION PLAN 3.3). */
+    /** Every capture mode this build ships (ADR-0014). */
     val captureModes: CaptureModeRegistry by lazy {
         app.openscanner.app.shell.captureModeRegistry()
     }
@@ -117,7 +117,7 @@ class AppContainer(private val application: Application) {
      */
     val pdfExporter: PdfExporter by lazy { HandwrittenPdfExporter(dispatchers) }
 
-    /** Every export format this build can produce (IMPLEMENTATION PLAN 3.3). */
+    /** Every export format this build can produce (ADR-0014). */
     val exporters: ExporterRegistry by lazy {
         ExporterRegistry(
             listOf(
@@ -149,7 +149,7 @@ class AppContainer(private val application: Application) {
      */
     val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers) }
 
-    /** The render pipeline's own steps, in the order ARD 8 fixes (IMPLEMENTATION PLAN 3.3). */
+    /** The render pipeline's own steps, in the order ARD 8 fixes (ADR-0014). */
     val renderPipeline: RenderPipeline by lazy {
         RenderPipeline(
             listOf(

@@ -1,5 +1,5 @@
 // Root build file. All real configuration lives in build-logic convention plugins
-// (docs/IMPLEMENTATION_PLAN.md §3.10); this file only sets build-wide switches and applies the
+// (ADR-0014); this file only sets build-wide switches and applies the
 // build-wide quality plugins.
 
 plugins {
@@ -16,13 +16,13 @@ plugins {
     alias(libs.plugins.androidx.baselineprofile) apply false
 }
 
-// `openscanner.native = prebuilt | source` (IMPLEMENTATION_PLAN §3.7). Phases 4–12 use prebuilt
-// artifacts; Phase 13 flips the default to `source` for release builds.
+// `openscanner.native = prebuilt | source` (ADR-0013). Each engine moves to `source` in the ROADMAP
+// Milestone 1 phase that builds it; no prebuilt native artifact ships in a release.
 val nativeProvider = providers.gradleProperty("openscanner.native").orElse("prebuilt")
 extra["openscanner.native"] = nativeProvider.get()
 
 // ---------------------------------------------------------------------------------------------
-// Auto-wiring (IMPLEMENTATION_PLAN §3.2): `app` depends on every feature impl and plug-in module.
+// Auto-wiring (ADR-0014): `app` depends on every feature impl and plug-in module.
 // The list is computed once, here, from the module set that settings.gradle.kts discovered, so
 // adding a feature needs no edit to app/build.gradle.kts.
 // ---------------------------------------------------------------------------------------------
@@ -34,7 +34,7 @@ extra["openscanner.autoWiredModules"] = project.allprojects
     .sorted()
 
 // ---------------------------------------------------------------------------------------------
-// Module taxonomy (IMPLEMENTATION_PLAN §3.2) — the shape of the whole build, declared as data so
+// Module taxonomy (ADR-0014) — the shape of the whole build, declared as data so
 // the Konsist architecture tests and the module generator read one source of truth.
 // ---------------------------------------------------------------------------------------------
 extra["openscanner.moduleTaxonomy"] = mapOf(

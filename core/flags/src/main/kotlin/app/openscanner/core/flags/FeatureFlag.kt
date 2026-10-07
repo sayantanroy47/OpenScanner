@@ -1,7 +1,7 @@
 package app.openscanner.core.flags
 
 /**
- * A feature flag (IMPLEMENTATION_PLAN §3.5).
+ * A feature flag (ADR-0014).
  *
  * @param stage DEV flags exist only in debug builds and are stripped from release; BETA flags are off
  *   by default and switchable in the debug drawer; STABLE flags are on and are deleted soon after.

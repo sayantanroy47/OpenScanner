@@ -31,7 +31,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 
 /**
  * The design system's display components: empty state, page-stack thumbnail, status badge,
- * switch row, segmented control and divider (IMPLEMENTATION_PLAN Phase 1).
+ * switch row, segmented control and divider.
  */
 
 /** The empty state used by the library, search and trash (FR-LIB-001). */

@@ -24,7 +24,7 @@ import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.SettingsEntries
 
 /**
- * The shell's contribution points (IMPLEMENTATION PLAN 3.2).
+ * The shell's contribution points (ADR-0014).
  *
  * Every feature module publishes its navigation entries, its settings sections and its capture
  * modes; the shell collects them here. `app` is the only module allowed to know every feature, so

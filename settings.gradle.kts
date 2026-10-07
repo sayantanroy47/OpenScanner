@@ -13,7 +13,7 @@ pluginManagement {
 }
 
 plugins {
-    // JDK auto-provisioning (IMPLEMENTATION_PLAN §3.10: JDK 17 toolchain for every module).
+    // JDK auto-provisioning (ADR-0013).
     // Gradle downloads the pinned toolchain into $GRADLE_USER_HOME/jdks on first use.
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -30,12 +30,12 @@ dependencyResolutionManagement {
 rootProject.name = "OpenScanner"
 
 // ---------------------------------------------------------------------------------------------
-// build-logic: convention plugins shared by every module (ARD §17, IMPLEMENTATION_PLAN §3.10).
+// build-logic: convention plugins shared by every module (ARD §17, ADR-0014).
 // ---------------------------------------------------------------------------------------------
 includeBuild("build-logic")
 
 // ---------------------------------------------------------------------------------------------
-// Module auto-discovery (IMPLEMENTATION_PLAN §3.2).
+// Module auto-discovery (ADR-0014).
 //
 // Every folder under core/, engine/, feature/, capture/ that contains a build.gradle.kts is a
 // Gradle module, named after its path with ':' separators. Adding a feature therefore needs no

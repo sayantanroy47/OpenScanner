@@ -25,7 +25,7 @@ android {
 
 dependencies {
     // Core and engine modules are the fixed foundation. Features and plug-ins are discovered
-    // automatically (IMPLEMENTATION_PLAN section 3.2), so a new feature module needs no edit here.
+    // automatically (ADR-0014), so a new feature module needs no edit here.
     listOf(
         ":core:model", ":core:common", ":core:navigation", ":core:flags",
         ":core:designsystem", ":core:ui", ":core:datastore", ":core:database",

@@ -60,3 +60,13 @@ then:
 - **Official OpenCV AAR or other prebuilt native AARs:** too large, and F-Droid rejects prebuilt binaries.
 - **OpenCV 5.0 now:** module churn, a C++17 requirement and a restructured Java API, while both reference
   open-source scanners are still on 4.x.
+
+## Amendment (2026-10-07)
+- **JDK 24** replaces JDK 17 as the toolchain: it runs Gradle, compiles every module and runs every test. Android
+  bytecode stays at `JvmTarget.JVM_17`. The JDK 21 test pin added during the MVP (for Robolectric) and the foojay
+  auto-provisioning are removed; Robolectric is made to run on JDK 24, or its tests move to the emulator lane
+  ([ROADMAP §2.2](../ROADMAP.md#22-toolchain)).
+- **Timing of the from-source builds:** each native library is built from source in the phase whose feature first
+  needs it (ONNX Runtime in 1.2, zxing-cpp in 1.6, MuPDF in 1.10; OpenCV and libjpeg-turbo with the first imaging
+  phase that needs them). The MVP plan's "prebuilt until the release phase" stage is dropped, so no prebuilt native
+  AAR ships in any release. The decision itself (from source, in-tree, CMake + NDK 28.2) is unchanged.

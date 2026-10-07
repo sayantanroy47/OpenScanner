@@ -6,7 +6,7 @@ import org.junit.Test
 /**
  * The recipe is the non-destructive edit model (ADR-0004), so two properties matter more than any
  * other: a round-trip must not change what the user sees, and an op this build does not understand
- * must survive the round-trip instead of being dropped (IMPLEMENTATION_PLAN 3.8).
+ * must survive the round-trip instead of being dropped (ADR-0014).
  */
 class RecipeCodecTest {
 
@@ -55,7 +55,7 @@ class RecipeCodecTest {
         // A newer version may write an op name this build has never heard of. The op type is
         // deliberately open (a string discriminator plus a parameter map), so such an op decodes as
         // a RecipeOp and is re-encoded unchanged. Losing it would silently discard the user's edit
-        // (IMPLEMENTATION_PLAN 3.8).
+        // (ADR-0014).
         val fromNewerVersion = """
             {
               "recipeVersion": 1,

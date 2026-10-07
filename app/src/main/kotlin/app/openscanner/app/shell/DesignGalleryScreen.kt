@@ -52,8 +52,7 @@ import app.openscanner.app.R
 import app.openscanner.core.ui.OsScreen
 
 /**
- * The design-system gallery (IMPLEMENTATION_PLAN Phase 1: "a debug-only design-system gallery that
- * mirrors the prototype's DesignSystem board").
+ * The design-system gallery: a debug-only screen that mirrors the prototype's DesignSystem board.
  *
  * It exists so the design can be *checked* rather than trusted. The plan's own acceptance step is to
  * "compare the gallery side by side with the prototype artifact", which is only possible if the

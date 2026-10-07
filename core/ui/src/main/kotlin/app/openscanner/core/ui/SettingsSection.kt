@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 /**
- * One section of the Settings screen (IMPLEMENTATION_PLAN §3.3).
+ * One section of the Settings screen (ADR-0014).
  *
  * Each feature contributes its own section, so Settings is assembled from contributions and never
  * edited when a feature appears. From v1.1 the same interface carries search keywords so the

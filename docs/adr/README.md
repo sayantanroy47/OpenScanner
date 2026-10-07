@@ -19,7 +19,9 @@ of decision gets a new ADR that supersedes the old one, in full or in part.
 | [0010](0010-room3-fts5-search.md) | Room 3 with FTS5 on the bundled SQLite, and typed DataStore | Accepted |
 | [0011](0011-haze-glass-tiers.md) | Quiet glass on Haze, in three tiers | Accepted |
 | [0012](0012-camera-capture-pipeline.md) | CameraX capture with decoupled detection and latency-first capture | Accepted |
-| [0013](0013-toolchain-sdk-native-builds.md) | Toolchain, SDK levels and from-source native builds | Accepted |
+| [0013](0013-toolchain-sdk-native-builds.md) | Toolchain, SDK levels and from-source native builds | Accepted; amended 2026-10-07 (JDK 24; build timing) |
+| [0014](0014-modules-and-extension-points.md) | Module taxonomy and extension points | Accepted |
+| [0015](0015-theme-engine.md) | Token-based theme engine | Accepted |
 
 ## Template
 

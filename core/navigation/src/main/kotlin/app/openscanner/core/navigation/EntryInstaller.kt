@@ -15,7 +15,7 @@ import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 
 /**
- * The navigation seam (IMPLEMENTATION_PLAN §3.3).
+ * The navigation seam (ADR-0014).
  *
  * Each feature installs its own entries for its own keys; `app` never lists screens, so adding a
  * feature adds no code to the navigation host.

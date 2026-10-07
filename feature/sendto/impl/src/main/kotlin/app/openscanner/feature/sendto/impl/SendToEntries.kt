@@ -11,7 +11,7 @@ import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.AppNavigator
 
 /**
- * The share destination (IMPLEMENTATION PLAN 3.3).
+ * The share destination (ADR-0014).
  *
  * Reached from the document screen and from the library's long-press actions, which is why it takes a
  * document id in its route rather than a document.

@@ -8,7 +8,7 @@ import org.gradle.kotlin.dsl.getByType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 /**
- * Shared Android configuration for every module (ARD §17, docs/IMPLEMENTATION_PLAN.md §3.10).
+ * Shared Android configuration for every module (ARD §17, ADR-0014).
  *
  * SDK levels, Java/Kotlin target and the `foss`/`play` flavor dimension are declared once here and
  * inherited by every module, so a module build file only states what makes it different.
@@ -34,7 +34,7 @@ internal fun Project.version(alias: String): String =
 
 /**
  * The Gradle property `openscanner.native` selects which native provider the engines use
- * (IMPLEMENTATION_PLAN §3.7): `prebuilt` for Phases 4–12, `source` from Phase 13.
+ * (ADR-0013): `prebuilt` until an engine's from-source build lands (ROADMAP Milestone 1), then `source`.
  */
 internal val Project.nativeProvider: String
     get() = (findProperty("openscanner.native") as? String) ?: "prebuilt"

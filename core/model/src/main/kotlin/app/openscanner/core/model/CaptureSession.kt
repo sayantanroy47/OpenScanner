@@ -81,7 +81,7 @@ sealed interface CameraState {
     data class Failed(val reasonKey: String) : CameraState
 }
 
-/** The capture mode a session runs in (IMPLEMENTATION PLAN 3.3 `CaptureMode`). */
+/** The capture mode a session runs in (ADR-0014 `CaptureMode`). */
 data class CaptureModeInfo(
     val id: String,
     val titleKey: String,

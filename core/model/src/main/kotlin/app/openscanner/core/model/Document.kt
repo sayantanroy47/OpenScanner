@@ -17,7 +17,7 @@ enum class DocumentKind {
 
 /**
  * Where a document's pages came from. Drives the default filter, the default document type and
- * which capture-mode post-processing applies (IMPLEMENTATION_PLAN §3.3).
+ * which capture-mode post-processing applies (ADR-0014).
  */
 @Serializable
 enum class SourceMode(val id: String) {

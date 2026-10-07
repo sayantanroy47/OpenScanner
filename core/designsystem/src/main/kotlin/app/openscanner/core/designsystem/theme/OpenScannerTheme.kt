@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The app theme: resolves an [OsThemeSpec] and maps it onto Material 3 so Material components follow
- * our tokens instead of their own defaults (IMPLEMENTATION_PLAN §3.4).
+ * our tokens instead of their own defaults (ADR-0015).
  */
 @Composable
 fun OpenScannerTheme(

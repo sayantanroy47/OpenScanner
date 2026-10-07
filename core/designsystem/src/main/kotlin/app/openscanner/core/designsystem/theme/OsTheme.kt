@@ -7,7 +7,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/** Everything a screen needs to draw itself (IMPLEMENTATION_PLAN §3.4). */
+/** Everything a screen needs to draw itself (ADR-0015). */
 @Immutable
 data class OsThemeSpec(
     val familyId: String,
@@ -56,7 +56,7 @@ data class GlassPolicy(
 /**
  * Turns the user's choices plus the system state into a concrete [OsThemeSpec].
  *
- * Themes are data, so this object never grows a branch per theme (IMPLEMENTATION_PLAN §3.4).
+ * Themes are data, so this object never grows a branch per theme (ADR-0015).
  */
 object ThemeResolver {
     fun resolve(

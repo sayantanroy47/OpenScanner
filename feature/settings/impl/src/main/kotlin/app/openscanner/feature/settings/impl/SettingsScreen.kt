@@ -18,7 +18,7 @@ import app.openscanner.core.ui.SettingsSection
  *
  * It renders whatever [SettingsSection]s the build collected, in their declared order. It knows
  * nothing about any of them, which is what lets a new feature add settings without editing this file
- * (IMPLEMENTATION_PLAN 3.2 "add, don't edit").
+ * (ADR-0014 "add, don't edit").
  */
 @Composable
 fun SettingsScreen(

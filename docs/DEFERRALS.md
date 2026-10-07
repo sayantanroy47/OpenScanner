@@ -1,7 +1,10 @@
 # Deferrals
 
-Everything the plan through Phase 12 asks for is built, and everything that is *not* built is named here
-with its reason. Two kinds of entry appear:
+> **Where each deferral is closed:** [ROADMAP.md §16](ROADMAP.md#16-deferrals-where-each-one-is-closed). Every item
+> below has a named phase in Milestone 1.
+
+Everything the plan through Phase 12 asked for was believed built, and everything that is *not* built is named
+here with its reason. §8 records what a later audit found built but not connected. Two kinds of entry appear:
 
 - **Environment-imposed** — the work is understood and the seam exists, but this machine cannot produce
   or verify the artifact. These are not judgement calls; they are hardware and network limits.
@@ -72,8 +75,7 @@ environment setup.
 **The consequence for the suite:** it is Robolectric-free, and that shaped one design decision — the
 storage tests exercise `FileStore` directly, because it takes `File` objects and needs no Android
 framework. Tests that genuinely need the framework (Room migration tests, the instrumented camera smoke
-test) are `androidTest` sources and run on a device, which is where the plan puts them anyway. See
-`docs/TESTING.md`.
+test) are `androidTest` sources and run on a device, which is where the plan puts them anyway.
 
 ## 5. Device-only verification
 
@@ -103,6 +105,31 @@ Cannot be run here at all. The plan's own gates, listed so they are not mistaken
 | Language pack download UI | `LanguagePackManager` and `LanguagePackRegistry` are complete and tested. Nothing offers an install because **this build has no network access**, so the button could not work. The privacy section lists what is installed and can remove a pack. |
 | Search result page-jump | Opening a result goes to the document rather than to the matched page. Landing on the right page needs the reader's own scroll-to-match. |
 | `scripts/` new-module generator, CI workflow, Konsist tests, ktlint, screenshot tests, lint baseline | Phase 0/1 tooling. The module layout and conventions exist and 47 modules follow them; the generators and gates that would enforce them are not written. |
+
+## 8. Built but not connected (audit of 2026-10-07)
+
+A read-through of the code on 2026-10-07 found pieces that are implemented and unit-tested but not wired into the
+running app, and a few defects. The statement at the top of this file ("everything … is built") was too strong.
+These items were not deferred on purpose; each one is now a task in
+[implementation/M1-scanning.md](implementation/M1-scanning.md).
+
+| Area | Finding |
+|---|---|
+| Camera | `CameraScreen` never calls `facade.setAnalyzer`, so detection, guidance and auto-capture never run on a device. There is no `ImageProxy` → `LumaImage` converter, no quad overlay and no hint text |
+| Camera | The Finish button calls `onFinished` directly, bypassing `CameraAction.Finish`: `onSessionFinished` never runs and the document stays a draft |
+| Camera | `mode.onCaptured` runs before the page is added to the session, so `lastPageId()` throws on the first capture of any non-Document mode |
+| Camera | No mode picker; `CameraRoute` has no arguments and `CameraLauncherImpl` ignores `modeId`; `id_card` vs `idcard` id mismatch |
+| Camera | The detected quad is never persisted, so every page keeps a full-frame crop |
+| Camera | Torch, level, shutter sound and haptics are state flags only; no tap-to-focus, lens choice or warm provider |
+| Drafts | "Resume" promotes the draft instead of reopening it in the camera; no "add pages to a document" route |
+| Review | Nothing navigates to `EditorRoute`, so the review screen can't be reached; the crop is drawn over the already-cropped render |
+| Render | `Recipe.rotation` is never applied; `detail`, `shadowRemoval`, `paperWhitening` and `whiteBalance` are ignored; `AutoEnhance` has no production caller; the `auto` filter is skipped; render cache key omits engine versions |
+| Render | There is no `ml_enhance` flag or step in code (only in docs); the `AGSL_FILTER_PREVIEW` flag is never read; OpenCV and ONNX Runtime are declared but unused |
+| Document | Page grid shows numbers, not thumbnails (nothing writes `thumbPath`); no scrubber, drag-reorder, insert or retake; only delete can be undone |
+| Export | `PAGES_FROM_RENDERER = false`: exports use the originals, ignoring crop and filters; quality, size and `oneBit` are not applied; `SizeOptimizer` and `ExportPresets` have no production caller; the PDF text layer is hard-coded to `null` |
+| Export | Grayscale JPEGs are declared `/DeviceRGB`; non-ASCII OCR text becomes `?`; export cache key ignores page content and engine version; `TextExporter` is not registered |
+| Share | Print loads the PDF into a `WebView`, which can't render it; Save has no persisted folder; JPG save writes only the first page; no quality or page-size control (§6 above says otherwise) |
+| Tests | No `androidTest` source set in any module; no tests for the camera, render pipeline, exporters other than PDF, share or document view models |
 
 ## 7. One further note on the repository
 

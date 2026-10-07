@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 
 /**
- * The single app database (IMPLEMENTATION PLAN 3.6).
+ * The single app database (ADR-0014).
  *
  * One Room 3 database, because the library and search query across features; feature-private state
  * that is never queried with documents goes into that feature's DataStore instead.
@@ -46,7 +46,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     companion object {
         /**
          * Schema version 1. Every later change lands as a migration with a test beside it
-         * (IMPLEMENTATION_PLAN Phase 2: exported schemas and migration tests from the first version).
+         * (ADR-0014: exported schemas and migration tests from the first version).
          */
         /**
          * Schema version 2.

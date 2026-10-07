@@ -3,7 +3,7 @@ package app.openscanner.feature.camera.contract
 import androidx.navigation3.runtime.NavKey
 
 /**
- * The camera's public contract (IMPLEMENTATION PLAN 3.2: features talk through `api` modules only).
+ * The camera's public contract (ADR-0014: features talk through `api` modules only).
  *
  * Another feature that needs to start a capture session - the library's Scan orb, the onboarding
  * explainer, a future quick action - depends on this and not on the camera's implementation. That is

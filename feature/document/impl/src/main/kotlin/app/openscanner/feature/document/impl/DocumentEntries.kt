@@ -14,7 +14,7 @@ import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.ui.LocalUndoHost
 
 /**
- * The document destination (IMPLEMENTATION PLAN 3.3).
+ * The document destination (ADR-0014).
  *
  * The route carries the id, because "which document" is a navigation argument rather than app
  * state. Everything else arrives through the constructor, so app is still the only module that

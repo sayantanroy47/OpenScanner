@@ -7,7 +7,7 @@ import app.openscanner.core.navigation.SettingsRoute
 import app.openscanner.core.ui.SettingsSection
 
 /**
- * The settings destination (IMPLEMENTATION PLAN 3.3).
+ * The settings destination (ADR-0014).
  *
  * The shell passes the collected sections in, so this installer knows the screen and nothing else.
  */
