@@ -5,9 +5,9 @@ import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
@@ -20,8 +20,25 @@ import org.robolectric.annotation.Config
  * The matrix comes from `ThemeVariant.all`: both themes, all three glass tiers, LTR and RTL, and the 200 %
  * font pass. A parameterised runner rather than a loop, so a failure names the variant in the test title
  * instead of leaving one anonymous assertion in a loop of sixteen.
+ *
+ * ## `ParameterizedRobolectricTestRunner`, not `Parameterized`
+ *
+ * This is the whole reason the lane works. Plain `org.junit.runners.Parameterized` constructs each test
+ * instance and applies its rules **before** Robolectric has built its sandbox, so
+ * `RoborazziOptions`'s constructor — which calls `canScreenshot()`, which reads Robolectric's
+ * `ConfigurationRegistry.instance` — fails with
+ *
+ * ```
+ * NullPointerException: Cannot invoke "ConfigurationRegistry.getInSandboxClassLoader(Class)"
+ *   because "ConfigurationRegistry.instance" is null
+ * ```
+ *
+ * That message points at Roborazzi and at the fixture's module, and both are innocent: an unparameterised
+ * test in this same module builds the same `RoborazziOptions` without trouble, and so does a plain
+ * `RuntimeEnvironment` probe. The runner was the only difference. Robolectric ships
+ * `ParameterizedRobolectricTestRunner` for exactly this, and it sets the sandbox up first.
  */
-@RunWith(Parameterized::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
 class DesignGalleryScreenshotTest(
     private val variant: ThemeVariant,
@@ -30,14 +47,14 @@ class DesignGalleryScreenshotTest(
     private val screenshot = OsScreenshotRule(variant)
 
     /**
-     * Typed [org.junit.rules.TestRule], not `OsScreenshotRule`.
+     * Typed [TestRule], not `OsScreenshotRule`.
      *
      * JUnit validates the declared return type of a `@Rule` property, so exposing the fixture itself fails
      * with `InvalidTestClassError: The @Rule must return an implementation of MethodRule or TestRule` --
-     * which names the property and not the reason. `OsScreenshotRule.rule` is the same `RuleChain`.
+     * which names the property and not the reason. `OsScreenshotRule.rule` is the same chain.
      */
     @get:Rule
-    val rule: org.junit.rules.TestRule get() = screenshot.rule
+    val rule: TestRule get() = screenshot.rule
 
     @Test
     fun designGallery() {
@@ -48,7 +65,7 @@ class DesignGalleryScreenshotTest(
     companion object {
         /** Every variant, so the whole matrix is covered by one test method. */
         @JvmStatic
-        @Parameterized.Parameters(name = "{0}")
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun variants(): List<ThemeVariant> = ThemeVariant.all
     }
 }

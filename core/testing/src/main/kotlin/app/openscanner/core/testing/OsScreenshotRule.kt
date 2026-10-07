@@ -138,17 +138,34 @@ class OsScreenshotRule(
     /**
      * Captures the current frame.
      *
-     * The file name leads with the variant id and ends with [name], so `library_dark_frosted_rtl` and
-     * `library_light_full` cannot overwrite each other and a failing diff names the variant that
-     * changed.
+     * The file path leads with the variant id and ends with [name], so `library_dark_frosted_rtl` and
+     * `library_light_full` cannot overwrite each other and a failing diff names the variant that changed.
+     *
+     * **The directory is written into the path rather than left to Roborazzi's `outputDirectoryPath`.**
+     * That option is a *relative* path, and a Gradle `Test` task's working directory is the module — so the
+     * first recorded run wrote eighteen PNGs into `app/`, beside the build script, where nothing looks for
+     * them and where `git status` would have offered them as untracked files. Naming the directory here
+     * removes the dependence on how Roborazzi resolves its context.
      */
     fun capture(name: String) {
-        compose.onRoot().captureRoboImage(filePath = "${variant.id}_$name.png")
+        compose.onRoot().captureRoboImage(filePath = "$OUTPUT_DIRECTORY/${variant.id}_$name.png")
     }
 
     companion object {
-        /** `build/screenshots` — what `verifyRoborazzi` reads and writes (1.1-12). */
-        const val OUTPUT_DIRECTORY = "build/screenshots"
+        /**
+         * Where the baseline lives, and it is deliberately **not** under `build/`.
+         *
+         * Roborazzi's own default is `build/screenshots`, and that does not work here: `.gitignore`
+         * excludes every `build` directory, and git will not re-include a path whose parent directory is
+         * excluded — a `!app/build/screenshots/` rule has no effect because git never descends into
+         * `app/build`. So a baseline under `build/` cannot be committed, and `verifyRoborazzi` would
+         * compare each new capture against nothing and pass for ever. That is the fourth gate in this
+         * phase that would have been silently vacuous, and the only fix is to keep the baseline outside
+         * the ignored tree.
+         *
+         * It sits beside the tests because it is a test fixture: `src/test/screenshots/<variant>_<name>.png`.
+         */
+        const val OUTPUT_DIRECTORY = "src/test/screenshots"
 
         /**
          * 0.5 % of pixels may differ before a screenshot fails.
