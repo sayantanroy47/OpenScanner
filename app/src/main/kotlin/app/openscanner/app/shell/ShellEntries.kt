@@ -5,6 +5,9 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.DesignGalleryRoute
 import app.openscanner.core.navigation.EntryInstaller
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The shell's own destination: the debug design gallery.
@@ -22,7 +25,18 @@ import app.openscanner.core.navigation.EntryInstaller
  *
  * The design gallery stays because it genuinely has no feature: it is a debug view of
  * `core:designsystem`, which owns no navigation of its own.
+ *
+ * ## The first contribution point on Metro (1.1-19)
+ *
+ * This is the pilot for [`ContributesIntoSet`], chosen because it is the **only** `EntryInstaller` with no
+ * dependencies: an `object` whose `install()` touches nothing. Every other one takes an `AppNavigator` plus
+ * a repository, an actions object or a registry, so contributing them means those bindings exist in
+ * `AppGraph` first and Metro is applied to the feature module that owns them. This one proves the mechanism
+ * — that a contributed installer reaches `appContainerEntryInstallers` without that file naming it — without
+ * that pre-work.
  */
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
 object ShellEntries : EntryInstaller {
     override val order: Int = 10_000
 

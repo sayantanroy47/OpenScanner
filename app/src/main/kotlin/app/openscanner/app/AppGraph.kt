@@ -2,8 +2,10 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.core.navigation.EntryInstaller
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
+import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraph
@@ -39,44 +41,42 @@ import kotlinx.coroutines.SupervisorJob
 @DependencyGraph(AppScope::class)
 interface AppGraph {
     /**
-     * The application's coroutine scope.
+     * Every navigation entry the build contributed (ADR-0014).
      *
-     * `SupervisorJob` so one failed child does not cancel the scope: this scope carries the flag-cache prime
-     * and the startup reconciliation, and a failure in either must not stop the other. That is what
-     * [AppContainer] does today, and changing it would be a real behavioural change hidden inside a DI move.
+     * **This replaces a hand-written list, which is the point of the whole migration.** `ShellContributions`
+     * used to name all eight installers explicitly, so adding a feature meant editing two files and a
+     * feature that nobody remembered to add failed silently — its screens simply did not exist. A
+     * `@ContributesIntoSet` contribution is found by the compiler instead.
+     *
+     * `@Multibinds(allowEmpty = true)` rather than a `Set` accessor alone: a build with no contributions
+     * must resolve to an empty set rather than fail to compile, because a graph that cannot be created at
+     * all is a worse failure than one with no destinations.
+     *
+     * The order the shell installs them in is still `EntryInstaller.order`, read by the caller. A `Set` has
+     * no order, and Navigation 3 needs a deterministic one.
      */
-    @Provides
-    @SingleIn(AppScope::class)
-    fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Multibinds(allowEmpty = true)
+    val entryInstallers: Set<EntryInstaller>
 }
-
-/**
- * The application, for the bindings that need a `Context`.
- *
- * **A deliberate shape, and the note exists because the obvious version does not compile.** The first
- * attempt gave the graph a `@DependencyGraph.Factory` taking `@Provides application: Application`, created
- * with `createGraphFactory<AppGraph.Factory>()`, exactly as Metro's `dependency-graphs.md` documents under
- * "Creating factories". **`createGraphFactory` does not resolve from this module**, and the two wrong
- * guesses on the way there both fail misleadingly:
- *
- * - `createGraph<AppGraph.Factory>()` reports
- *   `` `` `createGraph` type argument 'AppGraph.Factory' must be annotated with a `@DependencyGraph` annotation `` ``
- *   — which reads as "your factory is malformed" and actually means "wrong intrinsic".
- * - `createGraph<AppGraph.Factory.Provider>()` does not resolve at all; there is no such generated type.
- *
- * `createGraph` *does* resolve and *does* work, and a graph with no factory inputs is what this app's shape
- * wants anyway: `Application.onCreate` already owns creating the graph, so the `Application` is not an input
- * the graph must be handed — it is the thing handing it over. A holder scoped to the graph keeps it
- * injectable without pretending the graph needs a parameter to exist.
- */
-@SingleIn(AppScope::class)
-class GraphApplicationHolder(@Provides val application: Application)
 
 /**
  * Builds the graph.
  *
  * **Called lazily and never eagerly in `Application.onCreate`**, per ADR-0008: the graph is created when
- * something first needs it, which keeps its cost off the cold-start path (NFR-PERF-001). `OpenScannerApplication`
- * backs it with a `by lazy`, so a process that never reaches a screen never builds a graph at all.
+ * something first needs it, which keeps its cost off the cold-start path (NFR-PERF-001). `OpenScannerShell`
+ * builds it on the path that installs destinations, so a process that never reaches a screen never builds a
+ * graph at all.
+ *
+ * ## A binding this graph deliberately does not have
+ *
+ * The first version provided an application `CoroutineScope` here, on the reasoning that [AppContainer] has
+ * one and the graph would need it as bindings moved. **It was removed, and the reason is the point:** nothing
+ * consumed it, so it was unverifiable — and a `CoroutineScope(SupervisorJob() + Dispatchers.Default)` created
+ * lazily inside a Robolectric test is a scope nobody cancels, which is exactly the shape of a leak that
+ * surfaces later as an unrelated flake.
+ *
+ * It goes back when something needs it, with the test that needs it. A binding added ahead of its consumer
+ * cannot be shown to be correct, and this project has already paid three times in this phase for a thing that
+ * looked wired and was not.
  */
 fun createAppGraph(): AppGraph = createGraph<AppGraph>()
