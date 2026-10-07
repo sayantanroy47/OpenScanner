@@ -237,7 +237,7 @@ private fun ViewFinder(
         val view = holder.await() ?: return@LaunchedEffect
         currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
-            is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started ->
+            is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started -> {
                 currentOnState(
                     CameraState.Previewing(
                         sensorOrientationDegrees = result.sensorOrientationDegrees,
@@ -246,9 +246,11 @@ private fun ViewFinder(
                         torchAvailable = result.torchAvailable,
                     ),
                 )
+            }
 
-            is app.openscanner.feature.camera.impl.facade.CameraStartResult.Failed ->
+            is app.openscanner.feature.camera.impl.facade.CameraStartResult.Failed -> {
                 currentOnState(CameraState.Failed(result.reasonKey))
+            }
         }
     }
 

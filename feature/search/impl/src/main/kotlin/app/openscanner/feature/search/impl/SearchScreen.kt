@@ -176,10 +176,17 @@ private fun ResultRow(
             OsChip(
                 text = stringResource(
                     when {
-                        hit.matchedInTitle -> R.string.os_feature_search_impl_badge_title
-                        hit.source == app.openscanner.core.domain.search.SearchSource.SUBSTRING ->
+                        hit.matchedInTitle -> {
+                            R.string.os_feature_search_impl_badge_title
+                        }
+
+                        hit.source == app.openscanner.core.domain.search.SearchSource.SUBSTRING -> {
                             R.string.os_feature_search_impl_badge_contains
-                        else -> R.string.os_feature_search_impl_badge_text
+                        }
+
+                        else -> {
+                            R.string.os_feature_search_impl_badge_text
+                        }
                     },
                 ),
                 onClick = onOpen,

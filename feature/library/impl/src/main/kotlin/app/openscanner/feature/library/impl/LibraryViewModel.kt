@@ -110,11 +110,17 @@ class LibraryViewModel(
                     lastTrashed.value = null
                 }
 
-                LibraryAction.DismissUndo -> lastTrashed.value = null
+                LibraryAction.DismissUndo -> {
+                    lastTrashed.value = null
+                }
 
-                is LibraryAction.ResumeDraft -> actions.finishDraft(action.id)
+                is LibraryAction.ResumeDraft -> {
+                    actions.finishDraft(action.id)
+                }
 
-                is LibraryAction.DiscardDraft -> actions.purge(action.id)
+                is LibraryAction.DiscardDraft -> {
+                    actions.purge(action.id)
+                }
             }
         }
     }

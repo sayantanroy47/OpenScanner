@@ -121,22 +121,28 @@ class SearchViewModel(
                 queryFlow.value = state.value.query
             }
 
-            is SearchAction.Open -> onOpen(action.documentId)
-
-            is SearchAction.Delete -> viewModelScope.launch {
-                val result = onDelete(DocumentId(action.documentId))
-                if (result.errorOrNull() != null) {
-                    state.value = state.value.copy(messageKey = "error_delete_failed")
-                    return@launch
-                }
-                // The result is removed from the list rather than re-searched: a re-search would move
-                // every other hit under the user's finger, which is worse than a stale count.
-                state.value = state.value.copy(
-                    results = state.value.results.filterNot { it.documentId == action.documentId },
-                )
+            is SearchAction.Open -> {
+                onOpen(action.documentId)
             }
 
-            SearchAction.DismissMessage -> state.value = state.value.copy(messageKey = null)
+            is SearchAction.Delete -> {
+                viewModelScope.launch {
+                    val result = onDelete(DocumentId(action.documentId))
+                    if (result.errorOrNull() != null) {
+                        state.value = state.value.copy(messageKey = "error_delete_failed")
+                        return@launch
+                    }
+                    // The result is removed from the list rather than re-searched: a re-search would move
+                    // every other hit under the user's finger, which is worse than a stale count.
+                    state.value = state.value.copy(
+                        results = state.value.results.filterNot { it.documentId == action.documentId },
+                    )
+                }
+            }
+
+            SearchAction.DismissMessage -> {
+                state.value = state.value.copy(messageKey = null)
+            }
         }
     }
 

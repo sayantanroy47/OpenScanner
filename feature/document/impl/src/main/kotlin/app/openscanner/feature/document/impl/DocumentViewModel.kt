@@ -83,62 +83,99 @@ class DocumentViewModel(
     )
 
     fun onAction(action: DocumentAction) {
+        // Every entry is braced because most of them need a block. `when-entry-bracing` wants the whole
+        // `when` consistent once any entry is, and the consistency earns its keep here: a reader
+        // scanning the branches should not have to notice which ones carry statements rather than an
+        // expression.
         when (action) {
-            DocumentAction.ToggleDetails ->
+            DocumentAction.ToggleDetails -> {
                 screen.update { it.copy(detailsVisible = !it.detailsVisible) }
+            }
 
-            DocumentAction.DismissDetails -> screen.update { it.copy(detailsVisible = false) }
-            DocumentAction.ShowRename -> screen.update { it.copy(renameVisible = true) }
-            DocumentAction.DismissRename -> screen.update { it.copy(renameVisible = false) }
+            DocumentAction.DismissDetails -> {
+                screen.update { it.copy(detailsVisible = false) }
+            }
 
-            is DocumentAction.Rename -> viewModelScope.launch {
-                actions.rename(documentId, action.title)
+            DocumentAction.ShowRename -> {
+                screen.update { it.copy(renameVisible = true) }
+            }
+
+            DocumentAction.DismissRename -> {
                 screen.update { it.copy(renameVisible = false) }
             }
 
-            is DocumentAction.ToggleSelection -> screen.update { current ->
-                val selected = current.selected.toMutableSet()
-                if (!selected.add(action.pageId)) selected.remove(action.pageId)
-                current.copy(selected = selected)
+            is DocumentAction.Rename -> {
+                viewModelScope.launch {
+                    actions.rename(documentId, action.title)
+                    screen.update { it.copy(renameVisible = false) }
+                }
             }
 
-            DocumentAction.ClearSelection -> screen.update { it.copy(selected = emptySet()) }
-
-            DocumentAction.SelectAll -> screen.update { current ->
-                current.copy(selected = current.pages.map { it.id }.toSet())
+            is DocumentAction.ToggleSelection -> {
+                screen.update { current ->
+                    val selected = current.selected.toMutableSet()
+                    if (!selected.add(action.pageId)) selected.remove(action.pageId)
+                    current.copy(selected = selected)
+                }
             }
 
-            DocumentAction.DeleteSelected -> viewModelScope.launch {
-                val ids = screen.value.selected.toList()
-                if (ids.isEmpty()) return@launch
-                lastDeleted = actions.deletePages(ids).getOrNull().orEmpty()
+            DocumentAction.ClearSelection -> {
                 screen.update { it.copy(selected = emptySet()) }
             }
 
-            is DocumentAction.DuplicateSelected -> viewModelScope.launch {
-                action.pageIds.forEach { actions.duplicatePage(it) }
-                screen.update { it.copy(selected = emptySet()) }
+            DocumentAction.SelectAll -> {
+                screen.update { current ->
+                    current.copy(selected = current.pages.map { it.id }.toSet())
+                }
             }
 
-            is DocumentAction.MovePage -> viewModelScope.launch {
-                actions.movePage(documentId, action.pageId, action.delta)
+            DocumentAction.DeleteSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    if (ids.isEmpty()) return@launch
+                    lastDeleted = actions.deletePages(ids).getOrNull().orEmpty()
+                    screen.update { it.copy(selected = emptySet()) }
+                }
             }
 
-            is DocumentAction.RotatePage -> viewModelScope.launch {
-                actions.rotatePage(action.pageId, action.degrees)
+            is DocumentAction.DuplicateSelected -> {
+                viewModelScope.launch {
+                    action.pageIds.forEach { actions.duplicatePage(it) }
+                    screen.update { it.copy(selected = emptySet()) }
+                }
             }
 
-            is DocumentAction.ResetPage -> viewModelScope.launch { actions.resetPage(action.pageId) }
-
-            is DocumentAction.GoToPage -> screen.update { it.copy(currentPageIndex = action.index) }
-
-            DocumentAction.UndoDelete -> viewModelScope.launch {
-                val removed = lastDeleted
-                lastDeleted = emptyList()
-                if (removed.isNotEmpty()) actions.restorePages(removed)
+            is DocumentAction.MovePage -> {
+                viewModelScope.launch {
+                    actions.movePage(documentId, action.pageId, action.delta)
+                }
             }
 
-            DocumentAction.TrashDocument -> viewModelScope.launch { actions.trash(documentId) }
+            is DocumentAction.RotatePage -> {
+                viewModelScope.launch {
+                    actions.rotatePage(action.pageId, action.degrees)
+                }
+            }
+
+            is DocumentAction.ResetPage -> {
+                viewModelScope.launch { actions.resetPage(action.pageId) }
+            }
+
+            is DocumentAction.GoToPage -> {
+                screen.update { it.copy(currentPageIndex = action.index) }
+            }
+
+            DocumentAction.UndoDelete -> {
+                viewModelScope.launch {
+                    val removed = lastDeleted
+                    lastDeleted = emptyList()
+                    if (removed.isNotEmpty()) actions.restorePages(removed)
+                }
+            }
+
+            DocumentAction.TrashDocument -> {
+                viewModelScope.launch { actions.trash(documentId) }
+            }
         }
     }
 

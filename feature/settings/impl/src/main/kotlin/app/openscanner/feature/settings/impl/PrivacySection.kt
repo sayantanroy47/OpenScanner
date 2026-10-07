@@ -135,12 +135,18 @@ class PrivacyViewModel(
     }
 
     fun onAction(action: PrivacyAction) {
+        // Every entry is braced because most of them need a block; see `CameraViewModel.onAction` for
+        // why the consistency is worth having.
         when (action) {
-            PrivacyAction.Refresh -> viewModelScope.launch { refresh() }
+            PrivacyAction.Refresh -> {
+                viewModelScope.launch { refresh() }
+            }
 
-            PrivacyAction.ClearLog -> viewModelScope.launch {
-                auditLog.clear()
-                refresh()
+            PrivacyAction.ClearLog -> {
+                viewModelScope.launch {
+                    auditLog.clear()
+                    refresh()
+                }
             }
 
             is PrivacyAction.SetConsent -> {
@@ -148,12 +154,16 @@ class PrivacyViewModel(
                 mutableState.value = mutableState.value.copy(consent = action.consent)
             }
 
-            is PrivacyAction.InstallPack -> viewModelScope.launch {
-                languagePacks?.install(action.languageTag)
+            is PrivacyAction.InstallPack -> {
+                viewModelScope.launch {
+                    languagePacks?.install(action.languageTag)
+                }
             }
 
-            is PrivacyAction.RemovePack -> viewModelScope.launch {
-                languagePacks?.remove(action.languageTag)
+            is PrivacyAction.RemovePack -> {
+                viewModelScope.launch {
+                    languagePacks?.remove(action.languageTag)
+                }
             }
         }
     }
@@ -183,20 +193,25 @@ private fun PrivacyContent(
         // plurals rather than strings, because "1 requests have left this device" is not a sentence.
         Text(
             text = when {
-                !state.canReachNetwork ->
+                !state.canReachNetwork -> {
                     stringResource(R.string.os_feature_settings_impl_privacy_status_no_network)
+                }
 
-                state.allowedCount == 0 -> pluralStringResource(
-                    R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
-                    state.allowedCount,
-                    state.allowedCount,
-                )
+                state.allowedCount == 0 -> {
+                    pluralStringResource(
+                        R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
+                        state.allowedCount,
+                        state.allowedCount,
+                    )
+                }
 
-                else -> pluralStringResource(
-                    R.plurals.os_feature_settings_impl_privacy_status_sent,
-                    state.allowedCount,
-                    state.allowedCount,
-                )
+                else -> {
+                    pluralStringResource(
+                        R.plurals.os_feature_settings_impl_privacy_status_sent,
+                        state.allowedCount,
+                        state.allowedCount,
+                    )
+                }
             },
             color = if (state.summaryIsStrong) OsTheme.colors.success else OsTheme.colors.warning,
             style = MaterialTheme.typography.bodyMedium,

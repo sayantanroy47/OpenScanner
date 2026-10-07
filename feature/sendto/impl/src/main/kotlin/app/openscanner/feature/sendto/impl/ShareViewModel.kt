@@ -132,13 +132,21 @@ class ShareViewModel(
                 requestRebuild()
             }
 
-            ShareAction.Rebuild -> requestRebuild()
+            ShareAction.Rebuild -> {
+                requestRebuild()
+            }
 
-            is ShareAction.ExportFailed ->
+            is ShareAction.ExportFailed -> {
                 state.value = state.value.copy(messageKey = action.reasonKey, busy = false)
+            }
 
-            ShareAction.DismissMessage -> state.value = state.value.copy(messageKey = null)
-            ShareAction.MarkBusy -> state.value = state.value.copy(busy = true)
+            ShareAction.DismissMessage -> {
+                state.value = state.value.copy(messageKey = null)
+            }
+
+            ShareAction.MarkBusy -> {
+                state.value = state.value.copy(busy = true)
+            }
         }
     }
 

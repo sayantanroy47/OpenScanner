@@ -244,5 +244,7 @@ private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
         }
     }
 
-    else -> OsResult.failure(OsError.Failed("error_unexpected", this))
+    else -> {
+        OsResult.failure(OsError.Failed("error_unexpected", this))
+    }
 }

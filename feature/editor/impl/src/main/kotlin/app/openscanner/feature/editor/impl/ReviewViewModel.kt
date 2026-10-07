@@ -104,17 +104,25 @@ class ReviewViewModel(
     }
 
     fun onAction(action: ReviewAction) {
+        // Every entry is braced because most of them need a block; see `CameraViewModel.onAction` for
+        // why the consistency is worth having.
         when (action) {
-            is ReviewAction.SelectPage -> viewModelScope.launch {
-                commitCrop()
-                commitAppearance()
-                state.value = state.value.copy(currentIndex = action.index)
-                applyPage(state.value.currentPage, render = true)
+            is ReviewAction.SelectPage -> {
+                viewModelScope.launch {
+                    commitCrop()
+                    commitAppearance()
+                    state.value = state.value.copy(currentIndex = action.index)
+                    applyPage(state.value.currentPage, render = true)
+                }
             }
 
-            is ReviewAction.SetQuad -> state.value = state.value.copy(quad = action.quad)
+            is ReviewAction.SetQuad -> {
+                state.value = state.value.copy(quad = action.quad)
+            }
 
-            ReviewAction.ResetCrop -> state.value = state.value.copy(quad = Quad.FULL)
+            ReviewAction.ResetCrop -> {
+                state.value = state.value.copy(quad = Quad.FULL)
+            }
 
             is ReviewAction.SetFilter -> {
                 state.value = state.value.copy(filter = state.value.filter.copy(id = action.filterId))
@@ -124,33 +132,47 @@ class ReviewViewModel(
                 state.value = state.value.copy(adjustments = action.adjustments)
             }
 
-            ReviewAction.Render -> viewModelScope.launch {
-                commitAppearance()
-                applyPage(state.value.currentPage, render = true)
+            ReviewAction.Render -> {
+                viewModelScope.launch {
+                    commitAppearance()
+                    applyPage(state.value.currentPage, render = true)
+                }
             }
 
-            ReviewAction.ExpandCrop -> state.value = state.value.copy(
-                quad = CropEditor.expand(state.value.quad, EXPAND_STEP),
-            )
-
-            ReviewAction.RotateClockwise -> viewModelScope.launch {
-                val page = state.value.currentPage ?: return@launch
-                // Rotation lives in the recipe, not in the file, so it is free and reversible.
-                val rotated = page.recipe.copy(rotation = (page.recipe.rotation + 90) % 360)
-                persist(page.recipe.copy(quad = state.value.quad), rotated)
-                applyPage(state.value.currentPage?.copy(recipe = rotated), render = true)
+            ReviewAction.ExpandCrop -> {
+                state.value = state.value.copy(
+                    quad = CropEditor.expand(state.value.quad, EXPAND_STEP),
+                )
             }
 
-            ReviewAction.CommitCrop -> viewModelScope.launch {
-                commitCrop()
-                applyPage(state.value.currentPage, render = true)
+            ReviewAction.RotateClockwise -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    // Rotation lives in the recipe, not in the file, so it is free and reversible.
+                    val rotated = page.recipe.copy(rotation = (page.recipe.rotation + 90) % 360)
+                    persist(page.recipe.copy(quad = state.value.quad), rotated)
+                    applyPage(state.value.currentPage?.copy(recipe = rotated), render = true)
+                }
             }
 
-            ReviewAction.DeleteCurrent -> viewModelScope.launch { deleteCurrent() }
+            ReviewAction.CommitCrop -> {
+                viewModelScope.launch {
+                    commitCrop()
+                    applyPage(state.value.currentPage, render = true)
+                }
+            }
 
-            is ReviewAction.MoveCurrent -> viewModelScope.launch { moveCurrent(action.direction) }
+            ReviewAction.DeleteCurrent -> {
+                viewModelScope.launch { deleteCurrent() }
+            }
 
-            ReviewAction.DismissMessage -> state.value = state.value.copy(messageKey = null)
+            is ReviewAction.MoveCurrent -> {
+                viewModelScope.launch { moveCurrent(action.direction) }
+            }
+
+            ReviewAction.DismissMessage -> {
+                state.value = state.value.copy(messageKey = null)
+            }
         }
     }
 
