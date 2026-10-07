@@ -182,10 +182,18 @@ fun CameraScreen(
             CaptureErrorBanner(
                 message = stringResource(
                     when (key) {
-                        "error_persist_page" -> R.string.os_feature_camera_impl_capture_failed
+                        "error_persist_page" -> {
+                            R.string.os_feature_camera_impl_capture_failed
+                        }
+
                         // A device with no back camera is not a device to close other apps on.
-                        "camera_unavailable" -> R.string.os_feature_camera_impl_unavailable
-                        else -> R.string.os_feature_camera_impl_failed
+                        "camera_unavailable" -> {
+                            R.string.os_feature_camera_impl_unavailable
+                        }
+
+                        else -> {
+                            R.string.os_feature_camera_impl_failed
+                        }
                     },
                 ),
                 onDismiss = { viewModel.onAction(CameraAction.DismissError) },

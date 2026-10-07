@@ -100,30 +100,41 @@ fun SearchScreen(
             )
 
             when {
-                state.searching && state.results.isEmpty() -> SearchProgress()
-                state.isEmptyResult -> OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_no_results),
-                    message = stringResource(
-                        R.string.os_feature_search_impl_no_results_subtitle,
-                        state.query.trim(),
-                    ),
-                )
+                state.searching && state.results.isEmpty() -> {
+                    SearchProgress()
+                }
 
-                state.isIndexEmpty -> OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_empty_index),
-                    message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
-                )
+                state.isEmptyResult -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_no_results),
+                        message = stringResource(
+                            R.string.os_feature_search_impl_no_results_subtitle,
+                            state.query.trim(),
+                        ),
+                    )
+                }
 
-                state.results.isEmpty() -> OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_prompt),
-                    message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
-                )
+                state.isIndexEmpty -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_empty_index),
+                        message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
+                    )
+                }
 
-                else -> ResultList(
-                    state = state,
-                    onOpen = { viewModel.onAction(SearchAction.Open(it)) },
-                    onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
-                )
+                state.results.isEmpty() -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_prompt),
+                        message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
+                    )
+                }
+
+                else -> {
+                    ResultList(
+                        state = state,
+                        onOpen = { viewModel.onAction(SearchAction.Open(it)) },
+                        onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
+                    )
+                }
             }
         }
     }

@@ -167,7 +167,11 @@ object CropEditor {
             val cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
             if (abs(cross) < 1e-4f) continue
             val current = if (cross > 0f) 1 else -1
-            if (sign == 0) sign = current else if (sign != current) return false
+            if (sign == 0) {
+                sign = current
+            } else if (sign != current) {
+                return false
+            }
         }
         return sign != 0
     }
@@ -214,7 +218,11 @@ internal fun Quad.isConvex(): Boolean {
         val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
         if (abs(cross) < 1e-3f) continue
         val current = if (cross > 0f) 1 else -1
-        if (sign == 0) sign = current else if (sign != current) return false
+        if (sign == 0) {
+            sign = current
+        } else if (sign != current) {
+            return false
+        }
     }
     return true
 }

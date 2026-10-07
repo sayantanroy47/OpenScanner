@@ -117,39 +117,41 @@ rather than half-fixed now.
    flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
    rules need the file to settle first, and the second pass is not a no-op for the first.
 
-   What remains, **70 violations across 28 modules** (351 when the formatter was first made to work,
-   219, 148, 112 and 89 at the end of each subsequent pass):
+   What remains, **43 violations across 28 modules** (351 when the formatter was first made to work,
+   then 219, 148, 112, 89 and 70 at the end of each subsequent pass):
 
    | Count | Rule | Note |
    |---|---|---|
-   | 0 | `when-entry-bracing` | **Done.** Was 62. |
-   | 0 | `import-ordering` | **Done.** Was 17. See the sort rule below — the one that looks trivial and is not. |
-   | 0 | `no-empty-first-line-in-class-body` | **Done.** Was 19. |
-   | 0 | `statement-wrapping` | **Done.** Was 6. |
-   | 0 | `kdoc`, `no-consecutive-comments` | **Done.** Was 5 each, and always as a pair — see below. |
-   | 0 | `max-line-length` | **Done.** Was 8. |
-   | 0 | `annotation` (in `core:designsystem`) | **Done there.** Was 10. **`core:designsystem` is fully green and is the reference module.** |
-   | 29 | `indent` | needs a hand; contextual |
-   | 13 | `if-else-wrapping` | stylistic |
-   | 13 | `blank-line-between-when-conditions` | insert a blank line between `when` conditions once any is multi-line — **but brace the entries in the same edit**, see below |
+   | **29** | `indent` | **the last large one.** Needs a hand; contextual. |
    | 4 | `no-blank-line-in-list` | mechanical |
    | 3 each | `modifier-list-spacing`, `annotation-spacing` | mechanical |
    | 2 | `annotation` | the stacked-annotation case outside the design system |
-   | 1 each | `filename`, `wrapping`, `spacing-between-declarations-with-annotations` | mechanical |
+   | 1 each | `spacing-between-declarations-with-annotations`, `filename` | mechanical |
+
+   Cleared so far, in the order they were done: `when-entry-bracing` (62), `import-ordering` (17),
+   `no-empty-first-line-in-class-body` (19), `statement-wrapping` (6), `kdoc` (5),
+   `no-consecutive-comments` (5), `max-line-length` (8), `blank-line-between-when-conditions` (15),
+   `if-else-wrapping` (18), plus `annotation` inside `core:designsystem`. **`core:designsystem` is fully
+   green and is the reference module.**
 
    **`kdoc` + `no-consecutive-comments` always arrive together, and mark a dangling KDoc** — a
    documentation block that ended up above another one. **Merge its text into the block below; never
-   delete it.** All three instances held real information: `GlassSurface.kt` had the sizing constraints
+   delete it.** All five instances held real information: `GlassSurface.kt` had the sizing constraints
    (at most 3–4 surfaces per screen, camera controls always frosted) orphaned above the `typealias`;
    `Display.kt` had a one-line note separated from the block describing all six components;
    `OpenScannerDatabase.kt` had the obsolete "Schema version 1" block above the current one;
    `TrashPurgeWorker.kt` had `KEEP`'s meaning above `ensureInitialised`; and `LanguagePackManager.kt` had
    the class's own documentation stranded above `DEFAULT_BASE_URL`.
 
-   **`blank-line-between-when-conditions` interacts with `when-entry-bracing`.** Adding the blank line
-   makes a `when` "multi-line", which then requires every entry braced. Fix both in one edit or the
-   second rule fires where the first was satisfied — that happened in `PrivacySection.LedgerRow`, taking
-   the count back up by 3 until the entries were braced too.
+   **`blank-line-between-when-conditions` interacts with `when-entry-bracing`.** Adding the blank lines
+   makes a `when` "multi-line", which then requires every entry braced. Fix both in one edit or the second
+   rule fires where the first was satisfied — that happened twice (in `PrivacySection.LedgerRow` and in
+   `SearchScreen`'s results `when`), each time taking the count back up until the entries were braced too.
+   **The two rules are one edit, always.**
+
+   **`if-else-wrapping` is about `else`, not about `if`.** Every case was the same shape:
+   `if (x) a = b else c = d` on one line, where ktlint wants braces once there is an `else` chain. Three
+   files, ten sites, and each is more readable split.
 
    **How ktlint orders imports** (this cost two attempts; the first *increased* the count from 17 to 49,
    which is how the mistake was caught):

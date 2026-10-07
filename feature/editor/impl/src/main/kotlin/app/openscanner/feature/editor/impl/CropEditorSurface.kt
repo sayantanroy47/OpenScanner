@@ -91,6 +91,7 @@ fun CropEditorSurface(
                             CropHandle.NONE -> {
                                 Unit
                             }
+
                             CropHandle.BODY -> {
                                 // Convert the screen delta into image fractions before clamping, so a
                                 // drag feels the same at every zoom level.

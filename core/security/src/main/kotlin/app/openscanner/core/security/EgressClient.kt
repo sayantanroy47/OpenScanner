@@ -147,11 +147,18 @@ enum class EgressConsent {
     ;
 
     fun allows(purpose: EgressPurpose): Boolean = when (this) {
-        None -> false
-        DownloadsOnly -> purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
-            purpose == EgressPurpose.MODEL_DOWNLOAD
+        None -> {
+            false
+        }
 
-        DownloadsAndReports -> true
+        DownloadsOnly -> {
+            purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
+                purpose == EgressPurpose.MODEL_DOWNLOAD
+        }
+
+        DownloadsAndReports -> {
+            true
+        }
     }
 }
 

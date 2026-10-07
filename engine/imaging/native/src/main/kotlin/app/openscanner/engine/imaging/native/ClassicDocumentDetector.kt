@@ -86,10 +86,16 @@ class ClassicDocumentDetector(
     }
 
     private fun ensureScratch(size: Int) {
-        if (scratchEdges.size < size) scratchEdges = ByteArray(size)
-        else java.util.Arrays.fill(scratchEdges, 0, size, 0)
-        if (scratchLabels.size < size) scratchLabels = IntArray(size)
-        else java.util.Arrays.fill(scratchLabels, 0, size, 0)
+        if (scratchEdges.size < size) {
+            scratchEdges = ByteArray(size)
+        } else {
+            java.util.Arrays.fill(scratchEdges, 0, size, 0)
+        }
+        if (scratchLabels.size < size) {
+            scratchLabels = IntArray(size)
+        } else {
+            java.util.Arrays.fill(scratchLabels, 0, size, 0)
+        }
     }
 
     /**
@@ -405,7 +411,11 @@ internal fun Quad.isConvex(): Boolean {
         val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
         if (abs(cross) < 1e-3f) continue
         val current = if (cross > 0f) 1 else -1
-        if (sign == 0) sign = current else if (sign != current) return false
+        if (sign == 0) {
+            sign = current
+        } else if (sign != current) {
+            return false
+        }
     }
     return true
 }

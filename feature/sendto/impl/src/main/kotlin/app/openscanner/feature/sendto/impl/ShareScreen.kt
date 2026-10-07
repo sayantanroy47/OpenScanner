@@ -156,11 +156,19 @@ fun ShareScreen(
                 Text(
                     text = stringResource(
                         when (key) {
-                            "save_failed" -> R.string.os_feature_sendto_impl_save_failed
+                            "save_failed" -> {
+                                R.string.os_feature_sendto_impl_save_failed
+                            }
+
                             // The share button's own precondition. Saying "the export failed" about a
                             // file that was built correctly would send the user looking for free space.
-                            "no_apps" -> R.string.os_feature_sendto_impl_no_apps
-                            else -> R.string.os_feature_sendto_impl_export_failed
+                            "no_apps" -> {
+                                R.string.os_feature_sendto_impl_no_apps
+                            }
+
+                            else -> {
+                                R.string.os_feature_sendto_impl_export_failed
+                            }
                         },
                     ),
                     color = OsTheme.colors.error,
@@ -295,13 +303,20 @@ private fun RangeRow(
 private fun SizeRow(state: ShareUiState) {
     val context = LocalContext.current
     val label = when {
-        state.estimating -> stringResource(R.string.os_feature_sendto_impl_size_estimating)
-        state.artifact != null -> android.text.format.Formatter.formatShortFileSize(
-            context,
-            state.artifact.sizeBytes,
-        )
+        state.estimating -> {
+            stringResource(R.string.os_feature_sendto_impl_size_estimating)
+        }
 
-        else -> "-"
+        state.artifact != null -> {
+            android.text.format.Formatter.formatShortFileSize(
+                context,
+                state.artifact.sizeBytes,
+            )
+        }
+
+        else -> {
+            "-"
+        }
     }
     OsListRow(
         title = stringResource(R.string.os_feature_sendto_impl_size_title),

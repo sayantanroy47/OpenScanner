@@ -129,15 +129,32 @@ class LanguagePackRegistry(
         .sortedByDescending { it.downloadBytes }
 
     fun stateOf(languageTag: String): PackState = when {
-        inProgress.containsKey(languageTag) -> PackState.DOWNLOADING
-        failed.contains(languageTag) -> PackState.FAILED
-        !installed.contains(languageTag) -> PackState.AVAILABLE
+        inProgress.containsKey(languageTag) -> {
+            PackState.DOWNLOADING
+        }
+
+        failed.contains(languageTag) -> {
+            PackState.FAILED
+        }
+
+        !installed.contains(languageTag) -> {
+            PackState.AVAILABLE
+        }
+
         // A pack can only be usable if the recogniser knows its script. When [supported] is empty the
         // recogniser decides for itself, which is the case for a recogniser that ships with its own
         // models rather than downloading them.
-        supported.isEmpty() -> PackState.INSTALLED
-        supported.contains(languageTag) -> PackState.INSTALLED
-        else -> PackState.UNSUPPORTED
+        supported.isEmpty() -> {
+            PackState.INSTALLED
+        }
+
+        supported.contains(languageTag) -> {
+            PackState.INSTALLED
+        }
+
+        else -> {
+            PackState.UNSUPPORTED
+        }
     }
 
     /** True when at least one pack is usable, which is what the OCR feature is gated on. */
