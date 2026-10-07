@@ -25,8 +25,10 @@ import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
-import app.openscanner.core.domain.trash.TrashWorkerFactory
+import app.openscanner.core.domain.work.WorkerRegistry
+import app.openscanner.core.domain.work.Workers
 import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
@@ -249,9 +251,38 @@ class AppContainer(private val application: Application) {
         DocumentSessionImpl()
     }
 
+    /**
+     * The workers this app can run (1.1-17, ARD-0008).
+     *
+     * **Built here, in `init`, rather than lazily.** `Configuration.Provider` reads this when WorkManager is
+     * first needed, and a lazy value would mean a worker registered only if some earlier screen happened to
+     * touch the container — the kind of ordering dependency whose failure mode is a background job that
+     * silently never runs. Registering during construction removes the question.
+     *
+     * Each worker's resolver comes from the worker's own file, so adding a worker is one line here and one
+     * file there.
+     */
+    val workerRegistry: WorkerRegistry = run {
+        Workers.register(
+            TrashPurgeWorker::class.java,
+            TrashPurgeWorker.resolver { documentActionsOrNull },
+        )
+        Workers.drain()
+    }
+
+    /**
+     * `DocumentActions`, or null before the pieces it needs exist.
+     *
+     * A resolver is called while WorkManager is building a worker, which can happen before the app has
+     * finished starting — after a reboot, or in a process the user never opened. Null means "cannot build
+     * yet", and WorkManager does not run the work, which is the right answer for a purge with nothing to
+     * read.
+     */
+    private val documentActionsOrNull: app.openscanner.core.domain.document.DocumentActions?
+        get() = runCatching { documentActions }.getOrNull()
+
     val trashScheduler: TrashScheduler by lazy {
-        TrashWorkerFactory.install(documentActions)
-        TrashScheduler(application, documentActions)
+        TrashScheduler(application)
     }
 
     /**
@@ -268,12 +299,10 @@ class AppContainer(private val application: Application) {
     fun prime() {
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
         applicationScope.launch {
-            // WorkManager's on-demand initialisation is what keeps a cold start cheap: the scheduler
-            // is only constructed when the app actually has work to schedule (NFR-PERF-001).
-            runCatching {
-                trashScheduler.ensureInitialised()
-                trashScheduler.schedulePeriodic()
-            }
+            // Scheduling is the app's first genuine need for background work, and it is what initialises
+            // WorkManager — on demand, never at process start (ARD 12.5, 16, NFR-PERF-001). The scheduler
+            // initialises internally so there is no way to enqueue work without having done so.
+            runCatching { trashScheduler.schedulePeriodic() }
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }

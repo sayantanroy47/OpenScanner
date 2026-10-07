@@ -59,6 +59,32 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!--
+          WorkManager's own startup initialiser is removed (1.1-17, ARD 12.5 and 16).
+
+          This was believed to be in place and was not: without it, WorkManager auto-initialises itself
+          from a content provider during every process start, so a cold start that runs no background work
+          still paid for constructing WorkManager's internals. That is exactly the cost ARD 16's "no
+          content-provider initializers except profileinstaller" exists to avoid.
+
+          With it removed, `OpenScannerApplication` implements `Configuration.Provider` and supplies the
+          configuration on WorkManager's first use, which the app reaches only when it has work to
+          schedule. `app/proguard-rules.pro` keeps worker class names for the same feature.
+
+          The initialiser is contributed by the WorkManager library's *merged* manifest, so removing it
+          means naming it here with `tools:node="remove"` inside the Startup provider.
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>

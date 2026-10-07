@@ -11,33 +11,35 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.work.WorkerResolver
+import app.openscanner.core.domain.work.Workers
 import java.util.concurrent.TimeUnit
 
 /**
  * Purges trash entries whose 30-day retention has passed (FR-LIB-006).
  *
- * The worker receives [DocumentActions] through its factory, which is set when WorkManager is
- * initialised on demand (ARD 9, 16: no startup content provider). Nothing in the app calls
- * WorkManager before the user actually deletes something.
+ * ## Why the actions arrive through a constructor
+ *
+ * This class used to read them from a static `TrashWorkerFactory`, because WorkManager builds a worker by
+ * reflection and a three-argument constructor cannot be found — the failure was not at build time but a
+ * `NoSuchMethodException` logged when the job first ran, on a screen the user had to reach to see.
+ *
+ * The constraint was real; the conclusion was not. `WorkerRegistry` in `core:domain` now supplies the
+ * factory, so WorkManager asks the app for the worker instead of the worker reaching for a global, and
+ * **this constructor's second parameter is the real one**. It is still not the constructor WorkManager
+ * finds — the factory is what builds it — which is why `app/proguard-rules.pro` keeps worker names.
  */
 class TrashPurgeWorker(
     context: Context,
     params: WorkerParameters,
+    private val actions: DocumentActions,
 ) : CoroutineWorker(context, params) {
-    /**
-     * Runs the purge.
-     *
-     * The actions come from [TrashWorkerFactory] rather than a constructor parameter, and that is a
-     * correctness requirement rather than a style choice: WorkManager instantiates a worker by
-     * reflection, looking for exactly `(Context, WorkerParameters)`. A three-argument constructor
-     * cannot be found, and the failure is not at build time - it is a `NoSuchMethodException` logged
-     * when the job first runs, which on a screen the user has to reach to see.
-     */
     override suspend fun doWork(): Result = runCatching {
-        val actions = TrashWorkerFactory.actionsOrNull() ?: return Result.success()
         actions.purgeExpired()
         Result.success()
-    }.getOrElse { throwable ->
+    }.getOrElse {
+        // A failure that might be transient - a locked database, a file the OS has not released - is worth
+        // retrying; a persistent one must not become an infinite retry loop that drains the user's battery.
         if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     }
 
@@ -45,6 +47,19 @@ class TrashPurgeWorker(
         private const val MAX_ATTEMPTS = 3
         const val UNIQUE_PERIODIC_NAME = "openscanner-trash-purge"
         const val UNIQUE_NOW_NAME = "openscanner-trash-purge-now"
+
+        /**
+         * How this worker joins the registry.
+         *
+         * Kept beside the worker rather than in the app's wiring so that adding a worker is one file. The
+         * resolver returns null while [DocumentActions] is unavailable, and null means "cannot build yet"
+         * — WorkManager will not run the work, which is the correct answer for a purge that has nothing to
+         * read yet. The alternative, throwing, would crash a background schedule on a device nobody is
+         * looking at.
+         */
+        fun resolver(actions: () -> DocumentActions?): WorkerResolver = WorkerResolver { context, params ->
+            actions()?.let { ready -> TrashPurgeWorker(context, params, ready) }
+        }
     }
 }
 
@@ -56,22 +71,25 @@ class TrashPurgeWorker(
  */
 class TrashScheduler(
     private val context: Context,
-    private val actions: DocumentActions,
 ) {
     /**
-     * Initialises WorkManager on demand (ARD 12.5).
+     * Initialises WorkManager on demand (ARD 12.5, 16).
      *
      * The manifest disables WorkManager's own startup initialiser, so a cold start that never needs
-     * background work never pays for constructing its internals. `Configuration.Provider` on the
-     * `Application` supplies the factory, and this call is what makes that legal.
+     * background work never constructs its internals. `Configuration.Provider` on the `Application`
+     * supplies the factory, and this call is what makes that initialization happen — on demand rather
+     * than at process start.
      *
-     * Called once at startup, and `KEEP` means re-launching the app never resets the schedule.
+     * `drain()` must have been called before this. If it has not, `Configuration.Provider` would build a
+     * registry without this worker and the periodic job would enqueue work nothing can construct — which
+     * is why the application registers its workers during `onCreate`, before any screen exists.
      */
-    fun ensureInitialised() {
-        runCatching { androidx.work.WorkManager.getInstance(context) }
+    private fun ensureInitialised() {
+        runCatching { WorkManager.getInstance(context) }
     }
 
     fun schedulePeriodic() {
+        ensureInitialised()
         val request = PeriodicWorkRequestBuilder<TrashPurgeWorker>(1, TimeUnit.DAYS)
             .setConstraints(
                 Constraints.Builder()
@@ -88,7 +106,7 @@ class TrashScheduler(
 
     /** Runs a purge now, e.g. right after the user empties the trash. */
     fun purgeNow() {
-        if (!TrashWorkerFactory.isReady) return
+        ensureInitialised()
         val request = OneTimeWorkRequestBuilder<TrashPurgeWorker>().build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             TrashPurgeWorker.UNIQUE_NOW_NAME,
@@ -96,32 +114,4 @@ class TrashScheduler(
             request,
         )
     }
-}
-
-/**
- * The bridge between the app's composition root and WorkManager.
- *
- * WorkManager builds a worker itself, so the worker's dependencies cannot come from a constructor
- * call the app makes. This factory is installed once with the real [DocumentActions], which keeps
- * `core:domain` free of any dependency on `app`.
- */
-object TrashWorkerFactory {
-    @Volatile
-    private var actions: DocumentActions? = null
-
-    val isReady: Boolean get() = actions != null
-
-    fun install(actions: DocumentActions) {
-        this.actions = actions
-    }
-
-    /**
-     * The installed actions, or null when the app has not finished starting.
-     *
-     * Null rather than an error: a worker can be woken by the system before the application has
-     * installed anything - after a reboot, or in a process the user never opened - and returning
-     * "nothing to do" is the correct answer then. Throwing would turn a background schedule into a
-     * crash on a device the user is not even looking at.
-     */
-    fun actionsOrNull(): DocumentActions? = actions
 }
