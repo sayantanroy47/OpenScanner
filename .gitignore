@@ -30,6 +30,13 @@ captures/
 out/
 bin/
 
+# A JVM that dies writes `hs_err_pid<pid>.log` and `replay_pid<pid>.log` into the *working directory*
+# of whichever task was running, which for this build is a module directory. Fourteen of them were
+# committed by accident once, 78,000 lines of stack frames and heap maps in a commit about ktlint.
+# `*.log` is deliberately not ignored wholesale: a log a test writes on purpose can be a fixture.
+hs_err_pid*.log
+replay_pid*.log
+
 # IDE
 .idea/
 *.iml

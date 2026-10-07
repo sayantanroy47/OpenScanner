@@ -168,8 +168,16 @@ class SizeOptimizerTest {
     fun `a zero or negative cap fails rather than looping`() = runTest {
         val recorder = RecordingEncoder(encoder(1_000))
 
-        val zero = optimizer().fit(ExportSpec(format = ExportFormat.PDF), targetBytes = 0, attempt = recorder.attempt)
-        val negative = optimizer().fit(ExportSpec(format = ExportFormat.PDF), targetBytes = -5, attempt = recorder.attempt)
+        val zero = optimizer().fit(
+            ExportSpec(format = ExportFormat.PDF),
+            targetBytes = 0,
+            attempt = recorder.attempt,
+        )
+        val negative = optimizer().fit(
+            ExportSpec(format = ExportFormat.PDF),
+            targetBytes = -5,
+            attempt = recorder.attempt,
+        )
 
         assertThat(zero).isInstanceOf(SizeOptimizer.FitOutcome.Failed::class.java)
         assertThat(negative).isInstanceOf(SizeOptimizer.FitOutcome.Failed::class.java)

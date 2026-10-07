@@ -504,8 +504,18 @@ private fun GridOverlay(modifier: Modifier = Modifier) {
             for (i in 1..2) {
                 val x = size.width * i / 3f
                 val y = size.height * i / 3f
-                drawLine(color, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke)
+                drawLine(
+                    color = color,
+                    start = androidx.compose.ui.geometry.Offset(x, 0f),
+                    end = androidx.compose.ui.geometry.Offset(x, size.height),
+                    strokeWidth = stroke,
+                )
+                drawLine(
+                    color = color,
+                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                    strokeWidth = stroke,
+                )
             }
         }
     }

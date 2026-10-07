@@ -258,8 +258,13 @@ class MatchInfoTest {
 
     @Test
     fun `a blob with no phrases has no score`() {
-        val empty =
-            blob(phraseCount = 0, columnCount = 4, hits = emptyList(), globalHits = emptyList(), lengths = listOf(1, 1, 1, 1))
+        val empty = blob(
+            phraseCount = 0,
+            columnCount = 4,
+            hits = emptyList(),
+            globalHits = emptyList(),
+            lengths = listOf(1, 1, 1, 1),
+        )
 
         assertThat(MatchInfo.decode(empty)).isEqualTo(Double.MAX_VALUE)
     }

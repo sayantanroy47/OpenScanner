@@ -302,9 +302,20 @@ private fun LedgerRow(entry: EgressEntry) {
     val (label, colour) = when (entry.outcome) {
         // A blocked request is shown, not hidden: "it tried and was stopped" is a different and more
         // useful fact than "nothing appears here".
-        EgressOutcome.BLOCKED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_blocked) to OsTheme.colors.inkMuted
-        EgressOutcome.ALLOWED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_allowed) to OsTheme.colors.warning
-        EgressOutcome.FAILED -> stringResource(R.string.os_feature_settings_impl_privacy_outcome_failed) to OsTheme.colors.inkFaint
+        EgressOutcome.BLOCKED -> {
+            stringResource(R.string.os_feature_settings_impl_privacy_outcome_blocked) to
+                OsTheme.colors.inkMuted
+        }
+
+        EgressOutcome.ALLOWED -> {
+            stringResource(R.string.os_feature_settings_impl_privacy_outcome_allowed) to
+                OsTheme.colors.warning
+        }
+
+        EgressOutcome.FAILED -> {
+            stringResource(R.string.os_feature_settings_impl_privacy_outcome_failed) to
+                OsTheme.colors.inkFaint
+        }
     }
     OsListRow(
         title = entry.purpose.name.replace('_', ' ').lowercase()

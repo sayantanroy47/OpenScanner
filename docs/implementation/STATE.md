@@ -117,32 +117,39 @@ rather than half-fixed now.
    flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
    rules need the file to settle first, and the second pass is not a no-op for the first.
 
-   What remains, **89 violations across 28 modules** (351 when the formatter was first made to work,
-   219 when this list was first written, 148 after the first hand pass, 112 after the second):
+   What remains, **70 violations across 28 modules** (351 when the formatter was first made to work,
+   219, 148, 112 and 89 at the end of each subsequent pass):
 
    | Count | Rule | Note |
    |---|---|---|
-   | 0 | `when-entry-bracing` | **Done.** Was 62. Eleven files braced by hand; each carries a one-line comment saying why the whole `when` is consistent. |
+   | 0 | `when-entry-bracing` | **Done.** Was 62. |
    | 0 | `import-ordering` | **Done.** Was 17. See the sort rule below — the one that looks trivial and is not. |
-   | 0 | `no-empty-first-line-in-class-body` | **Done.** Was 19. The matcher had to key off the opening brace rather than the keyword, because a class header can span lines (`) : Clock() {`). |
-   | 0 | `statement-wrapping` | **Done.** Was 6. Every case was two statements on one line inside a lambda (`{ scaleX = scale; scaleY = scale }`) or an `if`-chain used as a value. |
-   | 0 | `annotation` (in `core:designsystem`) | **Done there.** Was 10. `OsTheme`'s accessors stacked `@Composable @ReadOnlyComposable` on one line before a `get()`; each annotation now has its own line. Two remain elsewhere. |
-   | | | **`core:designsystem` is fully green — a whole module done, so it can be used as the reference.** |
+   | 0 | `no-empty-first-line-in-class-body` | **Done.** Was 19. |
+   | 0 | `statement-wrapping` | **Done.** Was 6. |
+   | 0 | `kdoc`, `no-consecutive-comments` | **Done.** Was 5 each, and always as a pair — see below. |
+   | 0 | `max-line-length` | **Done.** Was 8. |
+   | 0 | `annotation` (in `core:designsystem`) | **Done there.** Was 10. **`core:designsystem` is fully green and is the reference module.** |
    | 29 | `indent` | needs a hand; contextual |
-   | 15 | `blank-line-between-when-conditions` | insert a blank line between `when` conditions once any condition is multi-line |
    | 13 | `if-else-wrapping` | stylistic |
-   | 8 | `max-line-length` | needs a hand |
+   | 13 | `blank-line-between-when-conditions` | insert a blank line between `when` conditions once any is multi-line — **but brace the entries in the same edit**, see below |
    | 4 | `no-blank-line-in-list` | mechanical |
-   | 3 each | `binary-expression-wrapping`, `modifier-list-spacing`, `kdoc`, `no-consecutive-comments`, `annotation-spacing` | the `kdoc`/`no-consecutive-comments` pairs are two KDoc blocks in a row, where the first is dangling and should merge into the one that follows |
-   | 2 | `annotation` | the same stacked-annotation case outside the design system |
+   | 3 each | `modifier-list-spacing`, `annotation-spacing` | mechanical |
+   | 2 | `annotation` | the stacked-annotation case outside the design system |
    | 1 each | `filename`, `wrapping`, `spacing-between-declarations-with-annotations` | mechanical |
 
-   **`kdoc` + `no-consecutive-comments` come as a pair.** A block comment that ends up above another one
-   is a *dangling* KDoc: ktlint rejects it, and the fix is to merge its text into the block that follows
-   rather than delete it. `core:designsystem/glass/GlassSurface.kt` and `component/Display.kt` were both
-   this, and both had a genuinely useful paragraph that belonged on the declaration below — the glass
-   surface's constraints (at most 3–4 surfaces per screen, camera controls always frosted) and the
-   display components' shared purpose.
+   **`kdoc` + `no-consecutive-comments` always arrive together, and mark a dangling KDoc** — a
+   documentation block that ended up above another one. **Merge its text into the block below; never
+   delete it.** All three instances held real information: `GlassSurface.kt` had the sizing constraints
+   (at most 3–4 surfaces per screen, camera controls always frosted) orphaned above the `typealias`;
+   `Display.kt` had a one-line note separated from the block describing all six components;
+   `OpenScannerDatabase.kt` had the obsolete "Schema version 1" block above the current one;
+   `TrashPurgeWorker.kt` had `KEEP`'s meaning above `ensureInitialised`; and `LanguagePackManager.kt` had
+   the class's own documentation stranded above `DEFAULT_BASE_URL`.
+
+   **`blank-line-between-when-conditions` interacts with `when-entry-bracing`.** Adding the blank line
+   makes a `when` "multi-line", which then requires every entry braced. Fix both in one edit or the
+   second rule fires where the first was satisfied — that happened in `PrivacySection.LedgerRow`, taking
+   the count back up by 3 until the entries were braced too.
 
    **How ktlint orders imports** (this cost two attempts; the first *increased* the count from 17 to 49,
    which is how the mistake was caught):

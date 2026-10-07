@@ -13,6 +13,14 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
+ * The project's own release host.
+ *
+ * Not a CDN and not a third party: a pack download is the one network request this app can make, and it
+ * goes to a host the user can read in the ledger.
+ */
+const val DEFAULT_BASE_URL = "https://releases.openscanner.app/packs"
+
+/**
  * Installing and removing language packs (FR-OCR-005, ARD 14).
  *
  * Three properties, and each is a decision rather than an implementation detail:
@@ -33,14 +41,6 @@ import java.security.MessageDigest
  * The class does no work in its constructor and holds no connection: the fetch is a function the caller
  * supplies, which is what makes the whole thing testable without a socket.
  */
-/**
- * The project's own release host.
- *
- * Not a CDN and not a third party: a pack download is the one network request this app can make, and it
- * goes to a host the user can read in the ledger.
- */
-const val DEFAULT_BASE_URL = "https://releases.openscanner.app/packs"
-
 class LanguagePackManager(
     private val egress: EgressClient,
     private val dispatchers: AppDispatchers,

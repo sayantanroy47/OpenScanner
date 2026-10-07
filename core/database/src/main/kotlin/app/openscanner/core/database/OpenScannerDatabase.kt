@@ -45,16 +45,16 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     companion object {
         /**
-         * Schema version 1. Every later change lands as a migration with a test beside it
-         * (ADR-0014: exported schemas and migration tests from the first version).
-         */
-        /**
-         * Schema version 2.
+         * Schema version 2, and the baseline this app ships from.
          *
-         * Version 2 adds the two search indexes (Phase 10). The migration is written by hand rather
-         * than auto-migrated, because an FTS5 virtual table is not something Room can infer: its
-         * `CREATE VIRTUAL TABLE` statement names the tokenizer, and getting that wrong would produce an
-         * index that silently matches nothing.
+         * Nothing below version 2 ever shipped, which is why the version was allowed to move this way
+         * instead of through a migration: version 2 adds the two search indexes (Phase 10), and the
+         * migration for *that* is written by hand rather than auto-migrated, because an FTS5 virtual
+         * table is not something Room can infer — its `CREATE VIRTUAL TABLE` statement names the
+         * tokenizer, and getting that wrong would produce an index that silently matches nothing.
+         *
+         * From here on, every schema change ships a `Migration` and a test beside it (ADR-0014:
+         * exported schemas and migration tests from the first shipped version).
          */
         const val VERSION: Int = 2
 

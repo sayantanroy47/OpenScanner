@@ -201,10 +201,20 @@ class AndroidImageOps(
 
                 val output = Bitmap.createBitmap(sheetWidth, sheetHeight, Bitmap.Config.ARGB_8888)
                 output.eraseColor(android.graphics.Color.WHITE)
-                Canvas(output).drawBitmap(source, null, fitted(source, available, pageSize.fit), Paint(Paint.FILTER_BITMAP_FLAG))
+                val destination = fitted(source, available, pageSize.fit)
+                Canvas(output).drawBitmap(
+                    source,
+                    null,
+                    destination,
+                    Paint(Paint.FILTER_BITMAP_FLAG),
+                )
                 val encoded = encode(output, RENDER_QUALITY)
                 output.recycle()
-                if (encoded == null) fallback(jpeg) else WarpResult(encoded, sheetWidth, sheetHeight)
+                if (encoded == null) {
+                    fallback(jpeg)
+                } else {
+                    WarpResult(encoded, sheetWidth, sheetHeight)
+                }
             } finally {
                 if (!source.isRecycled) source.recycle()
             }
