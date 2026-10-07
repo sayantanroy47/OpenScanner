@@ -155,6 +155,42 @@ rather than half-fixed now.
    `OsResult.success(Unit)` indented one level too deep, which in Kotlin makes it a *continuation of the
    preceding line* rather than a statement. ktlint flagged the indentation; the fix restored a statement.
    Worth noting as the reason `indent` is not cosmetic.
+2. **1.1-06 Konsist — DONE, GREEN.** `tools/konsist` is a standalone module (`:tools:konsist`, added to
+   the standalone list in `settings.gradle.kts`) whose `test` task runs with the repository root as its
+   working directory, which is how `Konsist.scopeFromProduction()` finds every module's source. `check`
+   depends on it, so `./gradlew check` runs the architecture rules.
+
+   **Eight rules, all green:** `only the design system names a colour`, `only the design system names a
+   font family`, `only the security module reaches the network`, `an engine contract does not name an
+   Android type`, `a core module does not name a feature` (all in `LayeringTest`), plus
+   `every EntryInstaller is registered in the shell` and `every navigation key has a serializer`
+   (`RegistrationTest`), plus `the colour exception is still needed`.
+
+   **They are source rules, deliberately, and they complement `checkModuleGraph` rather than repeat it.**
+   The Gradle task proves a module does not *depend* on something it should not; these prove its code does
+   not reach for it anyway. None of a colour literal, a `java.net` import or an unregistered
+   `EntryInstaller` is visible in the dependency graph, and all three survive review because the file
+   containing them looks fine.
+
+   **Two things worth knowing before writing another Konsist rule.**
+
+   - **`moduleOf` has to anchor on the package root, not on `/src/`.** `KoFile.path` is absolute, and on
+     Windows the drive letter is glued to the first directory (`B:/Github Projects/...`) so it cannot be
+     stripped as a segment; a repository under a path containing `/src/` also matches the wrong
+     occurrence. Deriving the module by walking back from `app/openscanner/` to the enclosing `src` and
+     then out to the nearest module root works with no knowledge of where the repository lives. Getting
+     this wrong made every "outside the design system" rule flag the design system itself — expect that
+     failure mode from any path-based Konsist rule.
+   - **Rely on source text, not on Konsist's typed declaration API.** `hasInterfaceNamed` does not exist
+     on `KoClassDeclaration` in the pinned 0.17.3, and the accessor names that do exist are the part of
+     Konsist most likely to move. A regex over the supertype list answers "does this class implement
+     that interface" and keeps working across a version bump.
+   - **`EnhancePanel.swatchColours` genuinely names colours, and the rule allows exactly that one file.**
+     A filter's swatch is a two-sample picture of what the filter does to a *photograph* — the filter's
+     palette, not the app's chrome — so `ColorTokens` is the wrong home for it. Task **1.6-06** replaces
+     those swatches with real downscaled thumbnails, at which point the mapping and the exception both go.
+     The exception is a named allowlist entry, not a suppressed rule, and `the colour exception is still
+     needed` **fails as soon as the file stops naming a colour**, so the entry cannot outlive its reason.
 
 ### 2c. Exit checklist
 
