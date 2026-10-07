@@ -39,17 +39,13 @@ data class OcrFtsEntity(
     @PrimaryKey
     @ColumnInfo(name = "rowid")
     val rowId: Int,
-
     @ColumnInfo(name = "pageId")
     val pageId: String,
-
     @ColumnInfo(name = "documentId")
     val documentId: String,
-
     /** The page's recognised text. FTS indexes it; nothing reads it back verbatim. */
     @ColumnInfo(name = "text")
     val text: String,
-
     /**
      * The document's title.
      *

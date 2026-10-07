@@ -33,18 +33,18 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
 open class BookCaptureMode(
     private val rightToLeft: Boolean,
 ) : ConfigOnlyCaptureMode(
-    info = CaptureModeInfo(
-        id = if (rightToLeft) MODE_ID_RTL else MODE_ID,
-        titleKey = if (rightToLeft) {
-            "os_capture_book_capture_mode_book_rtl"
-        } else {
-            "os_capture_book_capture_mode_book"
-        },
-        defaultFilterId = FilterIds.MAGIC_COLOR,
-        defaultDocType = DocumentType.BOOK,
-        sourceMode = SourceMode.BOOK,
-    ),
-) {
+        info = CaptureModeInfo(
+            id = if (rightToLeft) MODE_ID_RTL else MODE_ID,
+            titleKey = if (rightToLeft) {
+                "os_capture_book_capture_mode_book_rtl"
+            } else {
+                "os_capture_book_capture_mode_book"
+            },
+            defaultFilterId = FilterIds.MAGIC_COLOR,
+            defaultDocType = DocumentType.BOOK,
+            sourceMode = SourceMode.BOOK,
+        ),
+    ) {
     /**
      * Splits the captured spread into two pages.
      *

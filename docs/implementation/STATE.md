@@ -106,136 +106,55 @@ rather than half-fixed now.
 
 ### 2b. Remaining 1.1 tasks, in dependency order
 
-1. **1.1-05 ktlint — set up, formatter working, 219 violations left.** `openscanner.quality` registers
-   `ktlintCheck` and `ktlintFormat` on every module (via `JavaExec` over `ktlint-cli` 1.8.0 from the
-   catalog, so the CLI version is the pinned one), `.editorconfig` states the style, and `.gitattributes`
-   ends the LF/CRLF noise. **`core:model` is fully green**, and 171 files were reformatted safely —
-   `checkModuleGraph check :app:lintFossDebug` is still BUILD SUCCESSFUL afterwards.
+1. **1.1-05 ktlint — DONE, GREEN.** `./gradlew ktlintCheck` is **BUILD SUCCESSFUL with 0 violations**
+   across all 28 modules, and `./gradlew checkModuleGraph check :app:lintFossDebug --continue` is
+   BUILD SUCCESSFUL alongside it. `openscanner.quality` registers `ktlintCheck` and `ktlintFormat` on
+   every module (via `JavaExec` over `ktlint-cli` 1.8.0 from the catalog, so the CLI version is the
+   pinned one), `.editorconfig` states the style, and `.gitattributes` ends the LF/CRLF noise.
+   **`verifyAll` is no longer blocked on ktlint.**
 
    **The flag is `-F`, not `--format`.** ktlint 1.8 accepts `--format` and rewrites *nothing*, while
    exiting 1 and printing real violations — so it looks like unfixable violations rather than a dead
-   flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
-   rules need the file to settle first, and the second pass is not a no-op for the first.
+   flag. That is spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some rules
+   need the file to settle first.
 
-   What remains, **43 violations across 28 modules** (351 when the formatter was first made to work,
-   then 219, 148, 112, 89 and 70 at the end of each subsequent pass):
+   The backlog went 351 → 219 → 148 → 112 → 89 → 70 → 43 → 29 → **0**, in that many passes. What each
+   pass taught, kept because the same rules will come up in every later phase:
 
-   | Count | Rule | Note |
-   |---|---|---|
-   | **29** | `indent` | **the last large one.** Needs a hand; contextual. |
-   | 4 | `no-blank-line-in-list` | mechanical |
-   | 3 each | `modifier-list-spacing`, `annotation-spacing` | mechanical |
-   | 2 | `annotation` | the stacked-annotation case outside the design system |
-   | 1 each | `spacing-between-declarations-with-annotations`, `filename` | mechanical |
+   - **`kdoc` + `no-consecutive-comments` always arrive together and mark a dangling KDoc** — a
+     documentation block stranded above another one. **Merge its text into the block below; never delete
+     it.** All five instances held real information: `GlassSurface.kt` had the sizing constraints (at
+     most 3–4 surfaces per screen, camera controls always frosted) orphaned above the `typealias`;
+     `Display.kt` had a one-line note separated from the block describing all six components;
+     `OpenScannerDatabase.kt` had the obsolete "Schema version 1" block above the current one;
+     `TrashPurgeWorker.kt` had `KEEP`'s meaning above `ensureInitialised`; `LanguagePackManager.kt` had
+     the class's own documentation stranded above `DEFAULT_BASE_URL`.
+   - **`blank-line-between-when-conditions` and `when-entry-bracing` are one edit, always.** Adding the
+     blank lines makes a `when` "multi-line", which then requires every entry braced. Doing them
+     separately takes the count back *up* — it happened twice.
+   - **`import-ordering` is not a sort.** Case-sensitive **ordinal** (not culture-aware: PowerShell's
+     `Sort-Object` puts `draw` before `Modifier`), and in **two tiers**, with `java.`/`javax.`/bare
+     `kotlin.`/aliases last. A whole-line ordinal sort does not achieve that, because `kotlinx.` sorts
+     after `java.` — `kotlinx.coroutines` must stay in tier 0 for `kotlin.time.Clock` to land after it.
+     No comment may sit inside the import block. Getting this wrong took the count from 17 to 49.
+   - **`indent` is mostly one shape: a closing paren indented one level deeper than its opener.** ktlint
+     wants `)` aligned with the `(` it closes, not with the expression inside it. Three files were that,
+     and the fix is mechanical once the shape is recognised.
+   - **`if-else-wrapping` is about `else`, not `if`:** `if (x) a = b else c = d` on one line wants braces
+     once there is an `else` chain.
+   - **`modifier-list-spacing` is a blank line between stacked annotations.** `@OptIn(...)`, blank line,
+     `@Composable` — the blank line goes.
+   - **Do not script anything beyond the two rules that were scripted** (`ktlint-mechanical.ps1` and
+     `ktlint-imports-and-class-body.ps1`, both in `tools/oneshot/`). Two attempts at `when-entry-bracing`
+     were reverted because a block-aware rewrite of Kotlin in PowerShell corrupts the file quietly — the
+     first welded `}}` onto each block, the second mistook a `let {` lambda in a `when` subject for the
+     body and rewrote the rest of the file as entries. **Both were caught by reading the diff, not by a
+     test.** The rules are mechanical to *recognise*, not to rewrite.
 
-   Cleared so far, in the order they were done: `when-entry-bracing` (62), `import-ordering` (17),
-   `no-empty-first-line-in-class-body` (19), `statement-wrapping` (6), `kdoc` (5),
-   `no-consecutive-comments` (5), `max-line-length` (8), `blank-line-between-when-conditions` (15),
-   `if-else-wrapping` (18), plus `annotation` inside `core:designsystem`. **`core:designsystem` is fully
-   green and is the reference module.**
-
-   **`kdoc` + `no-consecutive-comments` always arrive together, and mark a dangling KDoc** — a
-   documentation block that ended up above another one. **Merge its text into the block below; never
-   delete it.** All five instances held real information: `GlassSurface.kt` had the sizing constraints
-   (at most 3–4 surfaces per screen, camera controls always frosted) orphaned above the `typealias`;
-   `Display.kt` had a one-line note separated from the block describing all six components;
-   `OpenScannerDatabase.kt` had the obsolete "Schema version 1" block above the current one;
-   `TrashPurgeWorker.kt` had `KEEP`'s meaning above `ensureInitialised`; and `LanguagePackManager.kt` had
-   the class's own documentation stranded above `DEFAULT_BASE_URL`.
-
-   **`blank-line-between-when-conditions` interacts with `when-entry-bracing`.** Adding the blank lines
-   makes a `when` "multi-line", which then requires every entry braced. Fix both in one edit or the second
-   rule fires where the first was satisfied — that happened twice (in `PrivacySection.LedgerRow` and in
-   `SearchScreen`'s results `when`), each time taking the count back up until the entries were braced too.
-   **The two rules are one edit, always.**
-
-   **`if-else-wrapping` is about `else`, not about `if`.** Every case was the same shape:
-   `if (x) a = b else c = d` on one line, where ktlint wants braces once there is an `else` chain. Three
-   files, ten sites, and each is more readable split.
-
-   **How ktlint orders imports** (this cost two attempts; the first *increased* the count from 17 to 49,
-   which is how the mistake was caught):
-
-   - Case-sensitive **ordinal** comparison, not culture-aware. `Sort-Object` is culture-aware and puts
-     `draw` before `Modifier` and `blur` before `HazeInput`; ordinal puts every capital first, because
-     `'M'` is 0x4D and `'d'` is 0x64.
-   - Two tiers. Tier 0 is everything else; tier 1 is `java.`, `javax.`, bare `kotlin.` and aliased
-     imports. A whole-line ordinal sort does **not** achieve this, because `kotlinx.` sorts after `java.`
-     (`'k'` > `'j'`) — so `kotlinx.coroutines.withContext` must stay in tier 0 for `kotlin.time.Clock` to
-     land after it. That was the `CapturePersistence.kt` case.
-   - No comment may sit inside the import block. `OsScreenshotRule.kt` had a four-line note between two
-     imports; the note moved below the block, where it still explains the choice.
-
-   **Do not script anything beyond these two rules.** Two attempts at `when-entry-bracing` were made and
-   both were reverted, because a block-aware rewrite of Kotlin in PowerShell corrupts the file quietly:
-   the first dropped the whitespace between entries and welded `}}` onto the end of each block, and the
-   second mistook the `let {` lambda inside a `when` subject for the `when` body and rewrote the rest of
-   the file as entries. **Both were caught by reading the diff, not by a test**, which is the whole reason
-   that pass was done by hand. The rules marked "mechanical" above are mechanical to *recognise*, not to
-   rewrite.
-
-   `tools/oneshot/ktlint-mechanical.ps1` did the safe text transforms (final newlines, blank first
-   lines, consecutive blank lines, blank line before a brace). **It was too eager in one way and
-   `tools/oneshot/fix-kdoc-annotation-gap.ps1` reverses it**: it inserted a blank line between a KDoc
-   block and its annotation, which detaches documentation from the declaration it documents. Both
-   scripts are idempotent and both are kept as the record of what was done. Do not re-run the first
-   without the second.
-
-   **`verifyAll` now includes `ktlintCheck`** — it resolves gates by name, so it picked up all 42 tasks
-   and its graph grew to 4,135. `verifyAll` therefore fails until these 219 are cleared. That is the
-   gate working, not a regression.
-2. **1.1-06 Konsist** — new standalone module `tools/konsist` added to the standalone list in
-   `settings.gradle.kts`. Rules: layering from `extra["openscanner.moduleTaxonomy"]`; no `Color(`/hex or
-   `FontFamily` outside `core:designsystem`; no `java.net`/`HttpURLConnection` outside `core:security`; no
-   `android.*` in `engine:*:api`; every `EntryInstaller` is registered.
-3. **1.1-09 Licenses** — `licensee` **1.14.1** in `app` with an OSI allowlist (the catalog says 5.0.0, which
-   does not exist); a `checkFossClasspath` task rejecting `com.google.android.gms`, `com.google.mlkit`,
-   `com.google.firebase` from `fossReleaseRuntimeClasspath`; commit `gradle/verification-metadata.xml` and
-   `renovate.json`.
-4. **1.1-10 SPDX** — add `// SPDX-License-Identifier: AGPL-3.0-or-later` to every source file, and an
-   `spdxCheck` task in `openscanner.quality` that keeps it.
-5. **1.1-11 Screenshot tests** — `openscanner.screenshots` applying Roborazzi, parameterised by
-   `ThemeVariant`. Cover Library, Document, Review, Share, Search, Settings sections, Camera chrome (fake
-   facade) and the design gallery. Also fix `DesignGalleryScreen.GlassSection`, which ignores
-   `GlassSurface`'s `tierOverride` and so draws the same tier three times.
-6. **1.1-13 first `androidTest` source sets** — `core/database` (`MigrationTestHelper` harness) and
-   `core/data` (`CapturePersistence`, trash).
-7. **1.1-14 database baseline v2** — `fallbackToDestructiveMigrationFrom(1)`, fix the KDoc that claims a
-   1→2 migration exists, and write `docs/database.md`.
-8. **1.1-15 reconciliation bug** — `DocumentDao.allIds()` excludes trashed documents, so
-   `CapturePersistence.reconcileAtStartup()` deletes trashed documents' files. Add
-   `allIdsIncludingTrashed()` and use it.
-9. **1.1-16 remove stand-ins** — delete `Flags.SAMPLE`, `SampleFlagCard`, its strings and the hard-coded
-   `"ml_detection"` key in `AppContainer`; build the **Trash screen** (trashed documents, days left,
-   restore, delete forever with undo — completes FR-LIB-006); build the **Licenses screen** from licensee
-   output (NFR-LEGAL-001); remove `DiagnosticsRoute` and delete `PendingScreen`. The `shell_*` placeholder
-   strings currently in `app` go with the placeholder screens, and the real Trash and Licences strings move
-   into `feature/library/impl` and `feature/settings/impl`.
-10. **1.1-17 WorkManager** — `OpenScannerApplication` implements `Configuration.Provider`; the manifest
-    drops `WorkManagerInitializer`; a `WorkerFactory` registry in `core:domain` replaces the static
-    `TrashWorkerFactory` bridge.
-11. **1.1-18 `EngineSessions` → `core/common` `EngineMemory`**, so an engine module can register a session
-    without depending on `app`.
-12. **1.1-19 Metro, full migration** (owner's decision: attempt the complete migration). Add the Metro
-    runtime to the catalog (`metro-runtime` / `metro-compiler` aliases are already there), create the
-    `AppGraph`, and move `EntryInstaller`, `SettingsSection`, `CaptureMode`, `Exporter`, `PipelineStep`,
-    `DocumentDetector` and `TextRecognizer` out of `ShellContributions.kt` into `@ContributesIntoSet`
-    contributions.
-13. **1.1-20 `newModule`** — `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in `build-logic`,
-    with templates (build file, manifest, package, strings, a test). Must work on Windows and Linux, so no
-    shell scripts. Fix the `scripts/new-module` reference in `settings.gradle.kts`.
-14. **1.1-21 native convention** — `openscanner.android.native` with `ndkVersion = "28.2.13676358"`,
-    `externalNativeBuild { cmake }`, ABI filters and `-DOS_NATIVE_SOURCE=ON`, enforcing the
-    `openscanner.native` rule (`prebuilt` only in debug; a release build fails). Prove it with
-    **libjpeg-turbo 3.2.0** in a new `engine/imaging/codec` exposing `JpegCodec.encode/decode`.
-    **NDK 28.2 is not installed** — only 25.1, 26.3 and 27.0 are under `B:\AndroidSDK\Sdk\ndk`.
-15. **1.1-22 eval harness** — standalone `tools/eval` (JVM): a `Corpus` manifest loader, a `Runner`
-    interface, JSON and Markdown reports in `build/eval/`, and a `tools/eval/fetch` Gradle task.
-    `docs/models.md` (the model register) and `eval/README.md`.
-16. **1.1-23 docs** — PRD §13 release table, ARD §17 (JDK 24), the `jdk 17` text in
-    `settings.gradle.kts`, DEFERRALS.
-17. **1.1-24 acceptance tests** — FR-LIB-005 rename and details sheet; FR-SEC-009 MediaStore finds no
-    scans; FR-UX-005 every destructive action shows undo.
+   **One real defect found while indenting.** `LanguagePackManager`'s `remove()` had
+   `OsResult.success(Unit)` indented one level too deep, which in Kotlin makes it a *continuation of the
+   preceding line* rather than a statement. ktlint flagged the indentation; the fix restored a statement.
+   Worth noting as the reason `indent` is not cosmetic.
 
 ### 2c. Exit checklist
 
@@ -246,7 +165,7 @@ rather than half-fixed now.
 
 ---
 
-## 5. The two root gates (1.1-07, 1.1-12)
+## 3. The two root gates (1.1-07, 1.1-12)
 
 Both live in `build-logic/src/main/kotlin/app/openscanner/buildlogic/ProjectGraph.kt`, registered from the
 new `openscanner.root` precompiled script plugin that the root build file applies by id. They are in a

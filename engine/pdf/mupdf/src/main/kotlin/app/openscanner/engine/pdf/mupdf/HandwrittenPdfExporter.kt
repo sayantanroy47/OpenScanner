@@ -105,7 +105,7 @@ class HandwrittenPdfExporter(
                 (
                     "<< /Type /Pages /Count ${pageObjectIds.size} /Kids [" +
                         pageObjectIds.joinToString(" ") { "$it 0 R" } + "] >>"
-                    ).toByteArray(ASCII),
+                ).toByteArray(ASCII),
             )
             // The information dictionary is written before the xref table, because the trailer names
             // its object number. It carries no date: a timestamp would make the same input produce
@@ -133,7 +133,7 @@ class HandwrittenPdfExporter(
                     "/Resources << /XObject << /Im0 $imageId 0 R >> " +
                     "/Font << /F1 $FONT_ID 0 R >> >> " +
                     "/Contents $contentId 0 R >>"
-                ).toByteArray(ASCII)
+            ).toByteArray(ASCII)
 
         private fun imageXObject(page: PdfPageImage): ByteArray = streamObject(
             page.jpeg,
@@ -202,13 +202,13 @@ class HandwrittenPdfExporter(
             (
                 "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " +
                     "/Encoding /WinAnsiEncoding /ToUnicode $TO_UNICODE_ID 0 R >>"
-                ).toByteArray(ASCII)
+            ).toByteArray(ASCII)
 
         private fun fontDescriptor(): ByteArray =
             (
                 "<< /Type /FontDescriptor /FontName /Helvetica /Flags 32 /ItalicAngle 0 " +
                     "/Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 >>"
-                ).toByteArray(ASCII)
+            ).toByteArray(ASCII)
 
         /** The `ToUnicode` CMap: an identity mapping for the printable ASCII range. */
         private fun toUnicodeCMap(): ByteArray {
@@ -271,7 +271,7 @@ class HandwrittenPdfExporter(
                 (
                     "trailer\n<< /Size ${objects.size + 1} /Root $catalogId 0 R " +
                         "/Info $infoId 0 R >>\n"
-                    ).toByteArray(ASCII),
+                ).toByteArray(ASCII),
             )
             out.write("startxref\n$xrefOffset\n%%EOF\n".toByteArray(ASCII))
             return out.toByteArray()

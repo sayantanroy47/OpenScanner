@@ -26,16 +26,16 @@ class BarcodeCaptureMode(
     /** The decoder, or null when this build has none. */
     private val decoder: BarcodeDecoder? = null,
 ) : ConfigOnlyCaptureMode(
-    info = CaptureModeInfo(
-        id = MODE_ID,
-        titleKey = "os_capture_barcode_capture_mode_barcode",
-        defaultFilterId = FilterIds.BLACK_AND_WHITE,
-        defaultDocType = DocumentType.BARCODE,
-        sourceMode = SourceMode.BARCODE,
-        // Read the moment it is complete; see the class comment.
-        supportsAutoCapture = false,
-    ),
-) {
+        info = CaptureModeInfo(
+            id = MODE_ID,
+            titleKey = "os_capture_barcode_capture_mode_barcode",
+            defaultFilterId = FilterIds.BLACK_AND_WHITE,
+            defaultDocType = DocumentType.BARCODE,
+            sourceMode = SourceMode.BARCODE,
+            // Read the moment it is complete; see the class comment.
+            supportsAutoCapture = false,
+        ),
+    ) {
     override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
         val page = context.lastPageId()
         context.setFilter(page, FilterIds.BLACK_AND_WHITE)

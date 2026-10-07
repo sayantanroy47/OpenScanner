@@ -132,7 +132,7 @@ class ClassicDocumentDetector(
                 AREA_WEIGHT * min(1f, area / COMFORTABLE_AREA) +
                 CORNER_WEIGHT * cornerScore +
                 ASPECT_WEIGHT * aspectScore(aspect)
-            ) / (EDGE_WEIGHT + AREA_WEIGHT + CORNER_WEIGHT + ASPECT_WEIGHT)
+        ) / (EDGE_WEIGHT + AREA_WEIGHT + CORNER_WEIGHT + ASPECT_WEIGHT)
     }
 
     /** 1 when the corner is a right angle, 0 at 45 degrees or worse. */

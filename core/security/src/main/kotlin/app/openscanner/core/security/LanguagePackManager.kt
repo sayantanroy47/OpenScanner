@@ -191,7 +191,7 @@ class LanguagePackManager(
             onSuccess = {
                 installed.value = installed.value - languageTag
                 failed.value = failed.value - languageTag
-                    OsResult.success(Unit)
+                OsResult.success(Unit)
             },
             onFailure = { throwable -> OsResult.failure(OsError.Failed("error_pack_remove_failed", throwable)) },
         )

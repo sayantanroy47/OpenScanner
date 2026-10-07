@@ -291,6 +291,7 @@ private class PreviewViewHolder {
 
     suspend fun await(): androidx.camera.view.PreviewView? = deferred.await()
 }
+
 /** The top row: close, page counter, torch, grid, level and the shutter-sound toggle. */
 @Composable
 private fun TopControls(

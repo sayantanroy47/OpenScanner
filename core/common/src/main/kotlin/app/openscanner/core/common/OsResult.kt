@@ -38,8 +38,14 @@ value class OsResult<out T> private constructor(private val value: Any?) {
     fun errorOrNull(): OsError? = (value as? Failure)?.error
 
     fun getOrThrow(): T = when (value) {
-        is Failure -> throw OsException(value.error)
-        else -> @Suppress("UNCHECKED_CAST") (value as T)
+        is Failure -> {
+            throw OsException(value.error)
+        }
+
+        else -> {
+            @Suppress("UNCHECKED_CAST")
+            (value as T)
+        }
     }
 
     inline fun <R> fold(onSuccess: (T) -> R, onFailure: (OsError) -> R): R =
