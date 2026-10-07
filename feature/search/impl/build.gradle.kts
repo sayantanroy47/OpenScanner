@@ -23,6 +23,8 @@ dependencies {
     // The test fakes the DAO rather than the HTTP-less provider, so it needs the DAO's own types. They
     // are an implementation dependency of the module, so a test does not inherit them for free.
     testImplementation(project(":core:database"))
+    // The screenshot fixture (1.1-11): `OsScreenshotRule`, `ThemeVariant`, `TestDispatchers`.
+    testImplementation(project(":core:testing"))
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }
