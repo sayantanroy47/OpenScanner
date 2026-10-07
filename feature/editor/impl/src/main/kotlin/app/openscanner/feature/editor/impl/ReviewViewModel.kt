@@ -81,7 +81,6 @@ class ReviewViewModel(
     private val renderer: PageRenderer,
     private val startPageId: PageId?,
 ) : ViewModel() {
-
     private val state = MutableStateFlow(ReviewUiState())
     val uiState: StateFlow<ReviewUiState> = state.asStateFlow()
 

@@ -33,7 +33,6 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [Build.VERSION_CODES.O])
 class RobolectricCanaryTest {
-
     @Test
     fun `the framework loads on the JDK running the build`() {
         // The exact reflection that failed before the flags were added. Reached directly rather than

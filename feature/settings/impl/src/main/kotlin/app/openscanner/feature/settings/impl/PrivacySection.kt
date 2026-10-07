@@ -19,8 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
@@ -116,7 +116,6 @@ class PrivacyViewModel(
     private val languagePacks: LanguagePackManager?,
     private val onConsentChange: (EgressConsent) -> Unit,
 ) : ViewModel() {
-
     private val mutableState = MutableStateFlow(PrivacyUiState())
     val state: StateFlow<PrivacyUiState> = mutableState.asStateFlow()
 

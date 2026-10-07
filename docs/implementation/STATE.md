@@ -117,33 +117,45 @@ rather than half-fixed now.
    flag. That is now spelled out in `openscanner.quality.gradle.kts`. Run `ktlintFormat` twice: some
    rules need the file to settle first, and the second pass is not a no-op for the first.
 
-   What remains, **148 violations across 28 modules** (219 when this list was first written, 203 after
-   the first hand pass):
+   What remains, **112 violations across 28 modules** (351 when the formatter was first made to work,
+   219 when this list was first written, 148 after the first hand pass):
 
    | Count | Rule | Note |
    |---|---|---|
-   | 0 | `when-entry-bracing` | **Done.** Was 62. `CameraViewModel.onAction`, `DocumentViewModel.onAction`, `ReviewViewModel.onAction` (15/16/14 entries), `PrivacySection` (both its action `when` and the status-text `when`), `ShareViewModel`, `LibraryViewModel`, `SearchViewModel`, `SearchScreen`, `CameraScreen`, `CropEditorSurface` and `FileStore.toOsErrorResult()` are all braced throughout. Each carries a one-line comment saying why the whole `when` is consistent. |
-   | 29 | `indent` | mechanical but contextual |
-   | 19 | `no-empty-first-line-in-class-body` | the mechanical script's class regex misses `internal class`, generic classes and `object` under `companion` |
+   | 0 | `when-entry-bracing` | **Done.** Was 62. Eleven files braced by hand; each carries a one-line comment saying why the whole `when` is consistent. |
+   | 0 | `import-ordering` | **Done.** Was 17. See the sort rule below — it is the one that looks trivial and is not. |
+   | 0 | `no-empty-first-line-in-class-body` | **Done.** Was 19. The matcher had to key off the opening brace rather than the keyword, because a class header can span lines (`) : Clock() {`). |
+   | 29 | `indent` | needs a hand; contextual |
    | 18 | `if-else-wrapping` | stylistic |
-   | 17 | `import-ordering` | mechanical |
-   | 15 | `blank-line-between-when-conditions` | mechanical |
+   | 15 | `blank-line-between-when-conditions` | mechanical to recognise, not to rewrite |
    | 10 | `annotation` | mechanical |
    | 8 | `max-line-length` | needs a hand |
    | 6 | `statement-wrapping` | stylistic |
    | 5 each | `kdoc`, `no-consecutive-comments` | needs a hand — the "two KDocs in a row" cases, e.g. `core:domain/trash/TrashPurgeWorker.kt:61` |
    | 4 | `no-blank-line-in-list` | mechanical |
-   | 3 each | `modifier-list-spacing`, `annotation-spacing`, `binary-expression-wrapping` | mechanical |
-   | 1 each | `wrapping`, `filename`, `spacing-between-declarations-with-annotations` | mechanical |
+   | 3 each | `binary-expression-wrapping`, `annotation-spacing`, `modifier-list-spacing` | mechanical |
+   | 1 each | `spacing-between-declarations-with-annotations`, `wrapping`, `filename` | mechanical |
 
-   **Do not script `when-entry-bracing`.** Two automated attempts were made and both were reverted,
-   because a block-aware rewrite of Kotlin in PowerShell corrupts the file quietly: the first dropped the
-   whitespace between entries and welded `}}` onto the end of each block, and the second mistook the
-   `let {` lambda inside a `when` subject for the `when` body and rewrote the rest of the file as
-   entries. **Both were caught by reading the diff, not by a test** — which is the whole reason this is a
-   hand pass. If it is ever automated, it needs a real Kotlin parser or ktlint's own rule engine
-   reachable from a test, not a character scanner. The same caution applies to the remaining rules: the
-   ones marked "mechanical" here are mechanical to *recognise*, not to rewrite.
+   **How ktlint orders imports** (this cost two attempts; the first *increased* the count from 17 to 49,
+   which is how the mistake was caught):
+
+   - Case-sensitive **ordinal** comparison, not culture-aware. `Sort-Object` is culture-aware and puts
+     `draw` before `Modifier` and `blur` before `HazeInput`; ordinal puts every capital first, because
+     `'M'` is 0x4D and `'d'` is 0x64.
+   - Two tiers. Tier 0 is everything else; tier 1 is `java.`, `javax.`, bare `kotlin.` and aliased
+     imports. A whole-line ordinal sort does **not** achieve this, because `kotlinx.` sorts after `java.`
+     (`'k'` > `'j'`) — so `kotlinx.coroutines.withContext` must stay in tier 0 for `kotlin.time.Clock` to
+     land after it. That was the `CapturePersistence.kt` case.
+   - No comment may sit inside the import block. `OsScreenshotRule.kt` had a four-line note between two
+     imports; the note moved below the block, where it still explains the choice.
+
+   **Do not script anything beyond these two rules.** Two attempts at `when-entry-bracing` were made and
+   both were reverted, because a block-aware rewrite of Kotlin in PowerShell corrupts the file quietly:
+   the first dropped the whitespace between entries and welded `}}` onto the end of each block, and the
+   second mistook the `let {` lambda inside a `when` subject for the `when` body and rewrote the rest of
+   the file as entries. **Both were caught by reading the diff, not by a test**, which is the whole reason
+   that pass was done by hand. The rules marked "mechanical" above are mechanical to *recognise*, not to
+   rewrite.
 
    `tools/oneshot/ktlint-mechanical.ps1` did the safe text transforms (final newlines, blank first
    lines, consecutive blank lines, blank line before a brace). **It was too eager in one way and

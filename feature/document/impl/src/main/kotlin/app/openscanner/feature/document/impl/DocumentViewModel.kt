@@ -58,7 +58,6 @@ class DocumentViewModel(
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
 ) : ViewModel() {
-
     private val screen = MutableStateFlow(DocumentUiState())
 
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */

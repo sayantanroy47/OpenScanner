@@ -53,9 +53,9 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osViewModel
-import app.openscanner.core.model.DocumentId
 import java.io.File
 
 /**

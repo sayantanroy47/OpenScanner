@@ -14,7 +14,6 @@ import java.nio.ByteOrder
  * at worst - the kind of bug that quietly returns the wrong results rather than failing loudly.
  */
 class FtsQueryTest {
-
     @Test
     fun `a single word becomes a quoted term`() {
         assertThat(FtsQuery.of("invoice")).isEqualTo("\"invoice\"*")

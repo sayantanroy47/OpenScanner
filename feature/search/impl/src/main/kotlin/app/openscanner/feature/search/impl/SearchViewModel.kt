@@ -88,7 +88,6 @@ class SearchViewModel(
     /** Called when a result is opened, so the screen can navigate without the view model knowing routes. */
     private val onOpen: (String) -> Unit,
 ) : ViewModel() {
-
     private val state = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = state.asStateFlow()
 

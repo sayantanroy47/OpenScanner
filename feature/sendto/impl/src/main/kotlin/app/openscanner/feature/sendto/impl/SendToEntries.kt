@@ -5,10 +5,10 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ShareRoute
-import app.openscanner.core.navigation.AppNavigator
 
 /**
  * The share destination (ADR-0014).

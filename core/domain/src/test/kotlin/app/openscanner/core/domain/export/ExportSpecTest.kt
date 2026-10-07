@@ -18,7 +18,6 @@ import kotlin.time.Instant
  * export is rebuilt.
  */
 class ExportSpecTest {
-
     @Test
     fun `a page range parses what a user types`() {
         assertThat(PageRange.parse("")).isEqualTo(PageRange.All)

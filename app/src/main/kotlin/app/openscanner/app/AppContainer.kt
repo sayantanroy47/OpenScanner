@@ -10,32 +10,20 @@ import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
-import java.io.File
-import app.openscanner.core.security.EgressAuditLog
-import app.openscanner.core.security.EgressClient
-import app.openscanner.core.security.EgressConsent
-import app.openscanner.core.security.InMemoryEgressAuditLog
-import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.domain.export.ExportDocument
-import app.openscanner.core.domain.filter.FilterRegistry
-import app.openscanner.core.domain.search.SearchProvider
-import app.openscanner.core.domain.imaging.ComposeStep
-import app.openscanner.core.domain.imaging.FilterStep
-import app.openscanner.core.domain.imaging.PageRenderer
-import app.openscanner.core.domain.imaging.RenderPipeline
-import app.openscanner.core.domain.imaging.WarpStep
-import app.openscanner.engine.imaging.DetectorRegistry
-import app.openscanner.engine.imaging.ImageOps
-import app.openscanner.engine.imaging.native.AndroidImageOps
-import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.OriginalPageSource
 import app.openscanner.core.domain.export.PdfDocumentExporter
 import app.openscanner.core.domain.export.ZipExporter
-import app.openscanner.engine.pdf.PdfExporter
-import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
+import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.imaging.ComposeStep
+import app.openscanner.core.domain.imaging.FilterStep
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.trash.TrashWorkerFactory
 import app.openscanner.core.flags.DataStoreFlagStore
@@ -43,6 +31,17 @@ import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
+import app.openscanner.core.security.EgressAuditLog
+import app.openscanner.core.security.EgressClient
+import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.InMemoryEgressAuditLog
+import app.openscanner.core.security.LanguagePackManager
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.native.AndroidImageOps
+import app.openscanner.engine.imaging.native.ClassicDocumentDetector
+import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
@@ -51,6 +50,7 @@ import app.openscanner.feature.document.impl.DocumentSessionImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * The composition root (ARD 5.1, `app`).

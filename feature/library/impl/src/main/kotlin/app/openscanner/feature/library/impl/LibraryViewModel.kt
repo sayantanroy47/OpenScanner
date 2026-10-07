@@ -49,7 +49,6 @@ class LibraryViewModel(
     private val actions: DocumentActions,
     flagStore: FlagStore,
 ) : ViewModel() {
-
     private val lastTrashed = MutableStateFlow<Document?>(null)
 
     /** The parts of the state that are not the document list (combine takes five flows at most). */

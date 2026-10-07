@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openscanner.app.R
 import app.openscanner.core.designsystem.component.CountdownRing
 import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsChip
@@ -48,7 +49,6 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.app.R
 import app.openscanner.core.ui.OsScreen
 
 /**

@@ -14,13 +14,13 @@ import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraEntries
 import app.openscanner.feature.document.impl.DocumentEntries
+import app.openscanner.feature.editor.impl.EditorEntries
 import app.openscanner.feature.library.impl.LibraryEntries
+import app.openscanner.feature.search.impl.SearchEntries
+import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.settings.impl.PrivacySection
-import app.openscanner.feature.editor.impl.EditorEntries
-import app.openscanner.feature.search.impl.SearchEntries
-import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.SettingsEntries
 
 /**

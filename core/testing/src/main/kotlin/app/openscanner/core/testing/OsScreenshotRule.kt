@@ -8,10 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-// The v2 rule, not the original: v2 drives composition and effects on a `StandardTestDispatcher`, so
-// a screenshot taken after `waitForIdle` shows the resting frame rather than one mid-animation. The
-// original's unconfined dispatcher runs an animation to completion eagerly, which would make the
-// reduce-motion check in 1.2-05 compare two frames that are both already settled.
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
@@ -29,6 +25,15 @@ import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import org.robolectric.RuntimeEnvironment
+
+// `createComposeRule` is imported from `junit4.v2` rather than `junit4`: v2 drives composition and
+// effects on a `StandardTestDispatcher`, so a screenshot taken after `waitForIdle` shows the resting
+// frame rather than one mid-animation. The original's unconfined dispatcher runs an animation to
+// completion eagerly, which would make the reduce-motion check in 1.2-05 compare two frames that are
+// both already settled.
+//
+// The note lives here rather than beside the import because ktlint's `import-ordering` rejects a comment
+// inside the import list, and it is right to: the block reads as one sorted run or not at all.
 
 /**
  * A screenshot test's rules, already wired for the [ThemeVariant] matrix (1.1-04, 1.1-11).
@@ -54,7 +59,6 @@ import org.robolectric.RuntimeEnvironment
 class OsScreenshotRule(
     private val variant: ThemeVariant = ThemeVariant.of(),
 ) {
-
     /** The Compose host. Exposed so a test can drive the semantics tree before capturing. */
     val compose: ComposeContentTestRule = createComposeRule()
 

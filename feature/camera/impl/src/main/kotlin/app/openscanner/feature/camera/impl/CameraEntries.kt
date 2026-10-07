@@ -6,10 +6,10 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.navigation.AppNavigator
-import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade

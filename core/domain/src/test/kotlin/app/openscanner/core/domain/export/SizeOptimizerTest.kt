@@ -259,7 +259,6 @@ class SizeOptimizerTest {
 
 /** The built-in presets (FR-PDF-006). */
 class ExportPresetsTest {
-
     @Test
     fun `every preset has a unique id`() {
         val ids = ExportPresets.builtIn().map { it.id }

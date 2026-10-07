@@ -39,7 +39,6 @@ class ClassicDocumentDetector(
     /** Frames larger than this are sampled down first; the quad is scale-invariant. */
     private val maxAnalysisEdge: Int = 640,
 ) : DocumentDetector {
-
     override val source: DetectionSource = DetectionSource.CLASSIC
 
     /** Reused between frames so a 15 Hz loop does not allocate. */

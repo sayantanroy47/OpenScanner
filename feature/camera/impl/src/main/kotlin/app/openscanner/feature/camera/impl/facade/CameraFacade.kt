@@ -88,7 +88,6 @@ class CameraXFacade(
     private val context: Context,
     private val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
 ) : CameraFacade {
-
     private var provider: ProcessCameraProvider? = null
     private var camera: androidx.camera.core.Camera? = null
     private var imageCapture: ImageCapture? = null

@@ -35,7 +35,6 @@ import java.util.Locale
 class HandwrittenPdfExporter(
     private val dispatchers: AppDispatchers,
 ) : PdfExporter {
-
     override val engineVersion: String = PdfEngineVersion.HANDWRITTEN
 
     override suspend fun write(

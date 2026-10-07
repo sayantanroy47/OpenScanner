@@ -4,8 +4,8 @@ import app.openscanner.core.model.CaptureModeInfo
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.PageId
-import app.openscanner.core.model.Quad
 import app.openscanner.core.model.PaperPreset
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
 
 /**

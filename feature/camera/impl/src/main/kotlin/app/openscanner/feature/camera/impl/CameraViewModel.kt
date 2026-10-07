@@ -1,20 +1,17 @@
 package app.openscanner.feature.camera.impl
 
 import androidx.lifecycle.ViewModel
-import app.openscanner.core.domain.imaging.Guidance
-import app.openscanner.core.domain.imaging.GuidanceEngine
-import app.openscanner.core.domain.imaging.GuidanceScores
-import app.openscanner.engine.imaging.Detection
-import app.openscanner.engine.imaging.DetectorRegistry
-import app.openscanner.engine.imaging.LumaImage
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.imaging.Guidance
+import app.openscanner.core.domain.imaging.GuidanceEngine
+import app.openscanner.core.domain.imaging.GuidanceScores
 import app.openscanner.core.model.CameraState
-import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.CaptureSession
+import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
@@ -22,6 +19,9 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
@@ -100,7 +100,6 @@ class CameraViewModel(
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
 ) : ViewModel() {
-
     private val state = MutableStateFlow(
         CameraUiState(
             modes = modes.all,

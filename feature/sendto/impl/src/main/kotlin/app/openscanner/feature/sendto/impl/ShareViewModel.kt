@@ -72,7 +72,6 @@ class ShareViewModel(
     /** The filename template, supplied by the app so this module needs no settings store. */
     private val filenameTemplate: String = FilenameTemplate.DEFAULT,
 ) : ViewModel() {
-
     private val state = MutableStateFlow(ShareUiState())
     val uiState: StateFlow<ShareUiState> = state.asStateFlow()
 

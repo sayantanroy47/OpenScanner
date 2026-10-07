@@ -20,7 +20,6 @@ import java.nio.file.Files
 class TemporaryFileStoreRule(
     private val dispatchers: AppDispatchers = TestDispatchers(eager = true),
 ) : ExternalResource() {
-
     private lateinit var root: File
 
     /** The store under test; valid from `before` until `after`. */

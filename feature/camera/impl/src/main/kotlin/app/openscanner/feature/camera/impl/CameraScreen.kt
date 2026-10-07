@@ -67,13 +67,13 @@ import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
-import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
+import app.openscanner.core.ui.osViewModel
+import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
-import app.openscanner.core.ui.osViewModel
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale

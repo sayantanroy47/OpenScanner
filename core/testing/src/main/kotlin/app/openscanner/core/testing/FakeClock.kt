@@ -20,7 +20,6 @@ class FakeClock(
     start: Instant = DEFAULT_START,
     private val zone: ZoneId = ZoneId.of("UTC"),
 ) : Clock() {
-
     private var current: Instant = start
 
     override fun instant(): Instant = current

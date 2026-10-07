@@ -9,8 +9,8 @@ import android.graphics.RectF
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.EngineVersions
-import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
@@ -44,7 +44,6 @@ class AndroidImageOps(
     /** The width a render targets on the long edge; a review preview uses a fraction of it. */
     private val renderLongEdgePx: Int = DEFAULT_RENDER_LONG_EDGE,
 ) : ImageOps {
-
     override val engineVersion: String = EngineVersions.WARP
 
     /**
