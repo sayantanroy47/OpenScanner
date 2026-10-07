@@ -1,0 +1,142 @@
+# The database
+
+One Room 3 database, `openscanner.db`, owned by `core:database` (ADR-0014). One rather than one per feature
+because the library and search query across features, and feature-private state that is never queried with
+documents goes into that feature's DataStore instead.
+
+**Current version: 2. It is the baseline — nothing below it ever shipped** (plan decision D6).
+
+---
+
+## 1. The migration policy
+
+### The rule
+
+**From version 2 on, every schema change ships a `Migration` and a test beside it.** A version never moves
+on its own. That is the whole policy; the rest of this section is why.
+
+### Why version 1 is not migrated
+
+Version 1 was built during development and never left a development machine, so there is no install to
+migrate. Writing a `Migration(1, 2)` would be writing code with no user, and an unused migration is worse
+than none: it looks like it protects something.
+
+`DatabaseFactory.create` therefore passes `fallbackToDestructiveMigrationFrom(1)`, and that entry exists
+for exactly one situation — a database left by an earlier build on a developer's machine or an emulator is
+recreated rather than failing to open. **No shipped install is below version 2**, so it cannot discard a
+user's library.
+
+It is deliberately **not** a bare `fallbackToDestructiveMigration()`. That form would let *every* future
+version be dropped without a migration, which turns a forgotten migration from a crash in development into
+silent data loss on a user's device.
+
+### What is not tested
+
+`DatabaseBaselineTest` asserts the version and the exact set of droppable versions — the *configuration*
+the fallback fires from. It does **not** open a real version 1 database and watch it be recreated, because
+preparing one on a device needs `PRAGMA user_version = 1` written through `androidx.sqlite`'s suspending
+connection API, and that fixture's own correctness would need checking before it could prove anything.
+
+Two dead ends, recorded so they are not repeated: `androidx.sqlite`'s `SQLiteConnection` has no `exec` (it
+prepares statements), and **JDBC is not available on Android** — `DriverManager.getConnection("jdbc:sqlite:…")`
+fails with `No suitable driver found`.
+
+So the gap is *the fallback firing*, not its configuration. Closing it is worth doing before version 3
+exists, because a wrong `fallbackToDestructiveMigrationFrom` produces "the app will not start after I
+pulled", which is exactly the kind of failure that only appears on someone else's machine.
+
+### Why the schema is exported
+
+`core/database/schemas/1.json` and `2.json` are checked in. They are the record a migration is verified
+against: `MigrationTestHelper` opens the old schema from the JSON and runs the migration forwards, so a
+migration that produces a different schema from the one Room expects fails in a test rather than on a
+device.
+
+Version 1's JSON is kept even though version 1 never shipped, because it is what proves the fallback path
+is the only thing standing between a version 1 file and a recreated database.
+
+### Why there is no auto-migration here
+
+Room can generate an `AutoMigration` for a column addition or a new table, and that is worth using when it
+applies. It does not apply to the search index: an FTS virtual table is not something Room can infer,
+because its `CREATE VIRTUAL TABLE` statement names the tokenizer. Getting that wrong produces an index that
+silently matches nothing — a search that returns no results rather than an error — which is why version 2's
+index is a hand-written entity and why every later change to it must be a hand-written migration.
+
+---
+
+## 2. The tables
+
+| Table | Entity | What it holds |
+|---|---|---|
+| `document` | `DocumentEntity` | One row per document, including drafts and trashed ones |
+| `page` | `PageEntity` | One row per page; `recipe` is the JSON the model serialises |
+| `ocr_result` | `OcrResultEntity` | The OCR record's summary; the words themselves live in `ocr.json` |
+| `version` | `VersionEntity` | A snapshot's manifest, so history is reversible |
+| `export_preset` | `ExportPresetEntity` | Saved export settings |
+| `ocr_fts` | `OcrFtsEntity` | The search index, an FTS4 virtual table |
+
+### Two columns that are easy to get wrong
+
+**`document.trashedAt`** is nullable, and `NULL` means "live". A document in the trash still has a row and
+still has its files — that is the entire point of a trash — so **any query that decides what to keep must
+include trashed documents**. Three bugs of exactly that shape have been found in this repository, the last
+in 1.1-15, where the startup reconciliation deleted every trashed document's files. `DocumentDao` now has
+`allIdsIncludingTrashed` and no filtered variant, because a query returning "ids to keep" that excludes
+trashed documents has no correct caller.
+
+**`page.pageIndex`** rather than `index`, because `index` is reserved in SQLite.
+
+---
+
+## 3. The indexes
+
+| Index | Why |
+|---|---|
+| `document.trashedAt` | The trash list and the retention purge both filter on it |
+| `document.updatedAt` | The library orders by it |
+| `document.processingState` | The library shows in-progress documents separately |
+| `page(documentId, pageIndex)` unique | A page's position in its document, and it must not repeat |
+| `page.documentId` | Every page query filters on it |
+
+---
+
+## 4. Adding a change
+
+1. Change the entity or entities.
+2. Bump `OpenScannerDatabase.VERSION`.
+3. Write the `Migration` and register it in `DatabaseFactory.create`.
+4. Build, which regenerates `schemas/<new version>.json`.
+5. Add a `MigrationTestHelper` test that opens the previous version's schema, runs the migration, and
+   asserts the result validates.
+6. Commit the entity change, the migration, the new schema JSON and the test **together**. A schema JSON
+   committed without its migration describes a database no code can produce.
+
+**A migration test belongs in `androidTest`, not the host lane.** The app uses `BundledSQLiteDriver`, and
+`sqlite-bundled` ships only a Gradle module and a POM — no jar and no native library — because it is built
+for Android ABIs. Under Robolectric it fails with `UnsatisfiedLinkError: no sqliteJni in java.library.path`.
+A JDBC-backed alternative would use a different SQLite from the one the app ships, which is the one thing
+the test must be about.
+
+**Use plain identifiers for `androidTest` method names.** This project's host tests use backticked names
+(`` fun `a page with no text` ``), which Kotlin compiles into synthetic classes whose names contain the
+spaces. D8 rejects those:
+
+```
+D8: Space characters in SimpleName 'DocumentDaoTrashTest$a trashed document is still a known id$1'
+    are not allowed prior to DEX version 040
+```
+
+---
+
+## 5. Where things live
+
+| | |
+|---|---|
+| Entities | `core/database/src/main/kotlin/app/openscanner/core/database/Entities.kt` |
+| Search index entity | `core/database/…/OcrFtsEntity.kt` |
+| DAOs | `core/database/…/` — one file per DAO |
+| Database and factory | `core/database/…/OpenScannerDatabase.kt` |
+| Exported schemas | `core/database/schemas/` |
+| Instrumented tests | `core/database/src/androidTest/` |
+| The repository over the DAOs | `core/data/…/document/DocumentRepository.kt` |

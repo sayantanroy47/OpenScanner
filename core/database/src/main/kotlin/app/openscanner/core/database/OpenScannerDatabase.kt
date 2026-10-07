@@ -46,25 +46,55 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     companion object {
         /**
-         * Schema version 2, and the baseline this app ships from.
+         * Schema version 2, and **the baseline this app ships from** (plan decision D6).
          *
-         * Nothing below version 2 ever shipped, which is why the version was allowed to move this way
-         * instead of through a migration: version 2 adds the two search indexes (Phase 10), and the
-         * migration for *that* is written by hand rather than auto-migrated, because an FTS5 virtual
-         * table is not something Room can infer — its `CREATE VIRTUAL TABLE` statement names the
-         * tokenizer, and getting that wrong would produce an index that silently matches nothing.
+         * Version 1 was built during development and never left this machine, so there is no install to
+         * migrate and no `Migration(1, 2)` to write. Earlier revisions of this comment implied one existed,
+         * which was wrong in a way that mattered: a reader would have looked for it, found nothing, and
+         * concluded something was missing rather than that it was never needed.
          *
-         * From here on, every schema change ships a `Migration` and a test beside it (ADR-0014:
-         * exported schemas and migration tests from the first shipped version).
+         * Version 2 is where the search indexes arrive, and they are why a future migration will be
+         * unavoidable: an FTS virtual table is not something Room can infer, because its
+         * `CREATE VIRTUAL TABLE` statement names the tokenizer, and getting that wrong produces an index
+         * that silently matches nothing. That is also why the schema is exported — `schemas/1.json` and
+         * `schemas/2.json` are the record every later migration is checked against.
+         *
+         * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
+         * after this one may move [VERSION] without both.
          */
         const val VERSION: Int = 2
 
         const val NAME: String = "openscanner.db"
+
+        /**
+         * The versions this build does not migrate, and may therefore drop and recreate.
+         *
+         * Exactly one entry, `1`, and it is a development-install convenience rather than a policy: a
+         * database created by an earlier build on a developer's machine or an emulator is recreated rather
+         * than failing to open, because there is nothing in it worth preserving. **No shipped install is
+         * below version 2**, so this cannot discard a user's library — and if a version 1 ever had shipped,
+         * this line would be exactly how it was silently wiped, which is why it is stated here rather than
+         * left implicit.
+         *
+         * It is deliberately **not** a bare `fallbackToDestructiveMigration()`: that would let every future
+         * version be dropped without a migration, turning a forgotten migration into silent data loss
+         * instead of a crash in development.
+         */
+        val FALLBACK_FROM_VERSIONS: IntArray = intArrayOf(1)
     }
 }
 
-/** Builds the database. Kept out of the graph's way so a test can build its own instance. */
+/**
+ * Builds the database. Kept out of the graph's way so a test can build its own instance.
+ */
 object DatabaseFactory {
+    /**
+     * The app's database.
+     *
+     * The destructive fallback is applied here and **not** in [createInMemory]: an in-memory database is
+     * created from nothing on every run, so there is no version for it to fall back from, and applying the
+     * call there would suggest the two builders differ in policy when the difference is the file.
+     */
     fun create(context: Context, name: String = OpenScannerDatabase.NAME): OpenScannerDatabase =
         Room.databaseBuilder<OpenScannerDatabase>(
             context = context.applicationContext,
@@ -72,6 +102,14 @@ object DatabaseFactory {
         )
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
+            .fallbackToDestructiveMigrationFrom(
+                // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
+                // those it can map. A dev install's database is being thrown away either way, so the
+                // stronger form is the honest one — leaving a table behind would produce a database that
+                // is neither the old schema nor the new one.
+                dropAllTables = true,
+                startVersions = OpenScannerDatabase.FALLBACK_FROM_VERSIONS,
+            )
             .build()
 
     /** An in-memory database for tests; never used by the app. */
