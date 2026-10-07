@@ -23,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
         OcrResultEntity::class,
         VersionEntity::class,
         ExportPresetEntity::class,
+        // The search index. A derived view of the documents, which is why it is its own table: a
+        // corrupted index is dropped and rebuilt without touching a single document.
+        OcrFtsEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -38,12 +41,22 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun exportPresetDao(): ExportPresetDao
 
+    abstract fun searchDao(): SearchDao
+
     companion object {
         /**
          * Schema version 1. Every later change lands as a migration with a test beside it
          * (IMPLEMENTATION_PLAN Phase 2: exported schemas and migration tests from the first version).
          */
-        const val VERSION: Int = 1
+        /**
+         * Schema version 2.
+         *
+         * Version 2 adds the two search indexes (Phase 10). The migration is written by hand rather
+         * than auto-migrated, because an FTS5 virtual table is not something Room can infer: its
+         * `CREATE VIRTUAL TABLE` statement names the tokenizer, and getting that wrong would produce an
+         * index that silently matches nothing.
+         */
+        const val VERSION: Int = 2
 
         const val NAME: String = "openscanner.db"
     }
