@@ -19,6 +19,9 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
+    // The test fakes the DAO rather than the HTTP-less provider, so it needs the DAO's own types. They
+    // are an implementation dependency of the module, so a test does not inherit them for free.
+    testImplementation(project(":core:database"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)

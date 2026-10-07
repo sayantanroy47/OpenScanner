@@ -17,6 +17,7 @@ import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
 import app.openscanner.core.domain.imaging.PageRenderer
@@ -216,6 +217,16 @@ class AppContainer(private val application: Application) {
             },
             scope = applicationScope,
         )
+    }
+
+    /**
+     * The library search (FR-SRCH-001).
+     *
+     * It reads the FTS index the OCR job writes, so a page becomes findable the moment its text is
+     * recognised rather than when a separate indexing pass runs.
+     */
+    val searchProvider: SearchProvider by lazy {
+        SearchProvider(database.searchDao(), dispatchers)
     }
 
     val navigator: AppNavigator by lazy { AppNavigatorImpl() }

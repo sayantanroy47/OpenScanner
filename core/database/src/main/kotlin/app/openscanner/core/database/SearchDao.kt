@@ -125,6 +125,20 @@ class WordHitRow(
         result = 31 * result + matchInfo.contentHashCode()
         return result
     }
+
+    /**
+     * The same row with different match information.
+     *
+     * A named method rather than a `copy`, because "which column matched" is the only thing a caller
+     * ever wants to vary, and naming it says so.
+     */
+    fun withMatchInfo(matchInfo: ByteArray): WordHitRow = WordHitRow(
+        pageId = pageId,
+        documentId = documentId,
+        title = title,
+        snippet = snippet,
+        matchInfo = matchInfo,
+    )
 }
 
 /** One indexed page as the substring pass sees it. */

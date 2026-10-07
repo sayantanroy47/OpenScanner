@@ -43,7 +43,18 @@ class SearchProvider(
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext OsResult.success(emptyList())
 
-            val wordHits = runCatching { wordPass(trimmed, limit) }.getOrElse { emptyList() }
+            // A failure to query is reported rather than swallowed. The first version of this caught the
+            // DAO's exception and returned an empty list, which made a broken index indistinguishable
+            // from a search with no matches - and the screen would have told the user "nothing found"
+            // about a search that never ran.
+            val wordHits = runCatching { wordPass(trimmed, limit) }.getOrElse { throwable ->
+                return@withContext OsResult.failure(
+                    app.openscanner.core.common.OsError.Failed("error_search_failed", throwable),
+                )
+            }
+            // The substring pass is the *extra* pass, so its failure costs the results it would have
+            // found and nothing else: a page the word index already matched is still a correct answer to
+            // the query, and failing the whole search for a fallback would be the wrong trade.
             val substringHits = runCatching { substringPass(trimmed, limit) }.getOrElse { emptyList() }
 
             // A page found by both passes is one result, and the word pass's version wins because it

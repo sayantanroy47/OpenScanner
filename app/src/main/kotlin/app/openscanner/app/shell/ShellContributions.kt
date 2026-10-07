@@ -18,6 +18,7 @@ import app.openscanner.feature.library.impl.LibraryEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.editor.impl.EditorEntries
+import app.openscanner.feature.search.impl.SearchEntries
 import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.SettingsEntries
 
@@ -31,6 +32,11 @@ import app.openscanner.feature.settings.impl.SettingsEntries
  * in [captureModes] plus one module - the camera core does not change.
  */
 fun appContainerEntryInstallers(container: AppContainer): List<EntryInstaller> = listOf(
+    SearchEntries(
+        navigator = container.navigator,
+        searchProvider = container.searchProvider,
+        actions = container.documentActions,
+    ),
     LibraryEntries(
         navigator = container.navigator,
         repository = container.documentRepository,

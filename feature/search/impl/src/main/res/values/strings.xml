@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="os_feature_search_impl_title">Search</string>
+    <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>
+    <string name="os_feature_search_impl_cd_clear">Clear</string>
+    <string name="os_feature_search_impl_cd_delete">Delete document</string>
+    <string name="os_feature_search_impl_prompt">Search your scans</string>
+    <string name="os_feature_search_impl_prompt_subtitle">Find a document by any word on its pages. Text is recognised on the device and never leaves it.</string>
+    <string name="os_feature_search_impl_no_results">Nothing found</string>
+    <string name="os_feature_search_impl_no_results_subtitle">No page contains “%1$s”. Try fewer words, or a shorter part of a number.</string>
+    <string name="os_feature_search_impl_empty_index">No text yet</string>
+    <string name="os_feature_search_impl_empty_index_subtitle">Search covers the text recognised on your pages. Scan a document to get started.</string>
+    <string name="os_feature_search_impl_result_count">%1$d results</string>
+    <string name="os_feature_search_impl_badge_title">Title</string>
+    <string name="os_feature_search_impl_badge_text">Text</string>
+    <string name="os_feature_search_impl_badge_contains">Contains</string>
+</resources>
