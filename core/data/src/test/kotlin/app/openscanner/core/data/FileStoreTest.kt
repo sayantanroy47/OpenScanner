@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data
 
 import app.openscanner.core.data.files.FileStore

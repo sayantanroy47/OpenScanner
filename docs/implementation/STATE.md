@@ -192,8 +192,41 @@ rather than half-fixed now.
      The exception is a named allowlist entry, not a suppressed rule, and `the colour exception is still
      needed` **fails as soon as the file stops naming a colour**, so the entry cannot outlive its reason.
 
-### 2c. Exit checklist
+3. **1.1-10 SPDX — DONE, GREEN.** Every source file states `SPDX-License-Identifier: AGPL-3.0-or-later`,
+   and `spdxCheck` (in `openscanner.quality`, so it runs per module and is already in `verifyAll`) fails
+   any file that does not. 228 headers were added by `tools/oneshot/add-spdx-headers.ps1`; the file is
+   idempotent and is kept as the record.
 
+   **Three comment shapes, and two placement rules that the formats force rather than chose:**
+
+   | Shape | Files |
+   |---|---|
+   | `// SPDX-…` | `.kt`, `.kts` |
+   | `<!-- SPDX-… -->` | `.xml`, `.html` |
+   | `# SPDX-…` | `.pro` (ProGuard) |
+
+   - An **XML** file must carry `<?xml … ?>` first, because a comment cannot precede it — so the check
+     looks within the first three lines, not only at line 1.
+   - A **precompiled script plugin** (`.gradle.kts` under `src/`) must place the identifier *below* its
+     `import` block, because Kotlin requires imports before any other declaration. Putting it on line 1
+     fails to compile with a bare `Syntax error: Name expected`.
+   - `build-logic`'s convention plugins are named `<id>.gradle.kts`, so the file set has to include
+     `**/*.gradle.kts` explicitly; a plain `**/*.kts` pattern misses exactly the files that module
+     contributes.
+
+   **A trap worth knowing: `file.readText().contains(identifier)` is not a sufficient check.** The first
+   pass skipped `openscanner.quality.gradle.kts` because that file *documents* the identifier inside its
+   own KDoc, so a whole-file `contains` reported a header it did not have. Both the script and the task
+   therefore look only at the first few lines.
+
+   **Two configuration-cache traps in a `doLast`, both hit while writing this task.** A `doLast` lambda
+   that closes over a property of a precompiled script plugin captures the *script instance*, which is
+   null when the cache replays the task. The failures read `Cannot read field "SPDX_SEARCH_DEPTH" because
+   "$this" is null` and then `Cannot invoke "Project.getProjectDir()" because "<local4>" is null` — neither
+   names the task nor the cache. Read the values into locals inside `register { }` before the action.
+   Related: `const val` is illegal in a script-plugin body, so the constants are plain `val`.
+
+### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.

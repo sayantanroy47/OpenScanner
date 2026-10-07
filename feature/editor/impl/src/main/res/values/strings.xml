@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <!-- The crop editor's own title: it fills the screen, so the screen is named after the tool. -->
     <string name="os_feature_editor_impl_crop_title">Adjust edges</string>

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import app.openscanner.buildlogic.AndroidConfig
 import app.openscanner.buildlogic.applyJvmToolchain
 import app.openscanner.buildlogic.catalog

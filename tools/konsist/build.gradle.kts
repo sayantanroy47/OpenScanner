@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * The architecture tests (M1 plan 1.1-06, ADR-0014 and ADR-0015).
  *

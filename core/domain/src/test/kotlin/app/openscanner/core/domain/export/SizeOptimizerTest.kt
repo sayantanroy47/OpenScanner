@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.export
 
 import app.openscanner.core.common.AppDispatchers

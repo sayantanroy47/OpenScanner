@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="os_feature_search_impl_title">Search</string>
     <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>

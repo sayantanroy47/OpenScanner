@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.contract
 
 import app.openscanner.core.model.CaptureModeInfo

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # OpenScanner R8 rules.
 #
 # Everything here is a keep rule for something R8 cannot see through: a type the app looks up by
