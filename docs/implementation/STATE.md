@@ -6,9 +6,10 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); **1.2 Quiet glass complete — nine of nine tasks** |
-| **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
+| **Current phase** | **1.1 complete (24 of 24). 1.2 Quiet glass complete (9 of 9).** Next: 1.3 Detection |
+| **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `check` green; `[checkModuleGraph] 62 projects, 268 dependency edges, no violation`; `[checkFossClasspath] 503 components, none proprietary`; **324 screenshot comparisons**, 0 failures; `./gradlew designFidelity` → 7 artboards, 324 baselines indexed |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
+| **Waiting on** | Two *Done when* criteria that are not engineering gates. 1.2's asks for the **owner's sign-off on the fidelity report** — open `build/design-fidelity/index.html`. 1.1's asks for **a fresh clone with only JDK 24 installed**, which has never been run: everything below is verified on one machine |
 
 Each verified step is committed, so `git log` is the record of what actually passed.
 

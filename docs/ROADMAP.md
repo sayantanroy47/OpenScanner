@@ -197,6 +197,16 @@ reachable from anywhere. Stage C is Capture pro. Stage D ships.
 **Feature.** The engineering base that every later phase relies on: one JDK, every gate the MVP skipped, and no
 placeholder code left in the app.
 
+> **Status: tasks complete** — 24 of 24 ([M1 plan](implementation/M1-scanning.md#phase-11-foundations-on-jdk-24-l),
+> [working state](implementation/STATE.md)). The engineering half of *Done when* is met: `./gradlew verifyAll`
+> is green with 186 gates, and no test is skipped because of the JDK. **One criterion has not been exercised —
+> a fresh clone on a machine with only JDK 24 installed.** Everything is verified on the development machine,
+> which has a full toolchain; the fresh-clone run is the real gap and is recorded as such in STATE.md.
+>
+> Two items are deferred with reasons rather than ticked silently: `MigrationTestHelper` (1.1-13) needs a Room
+> migration to exercise and none exists until a version-3 schema lands, and two ViewModels (1.1-19) stay
+> hand-built because their dependencies are per-entry callbacks.
+
 **Requirements.** NFR-MAINT-001, NFR-I18N-001 (lint), FR-UX-001 and FR-UX-018 (screenshot gates); the
 acceptance tests for the MVP features that are already complete: FR-LIB-005, FR-LIB-006, FR-SEC-009 and
 FR-UX-005.
@@ -216,6 +226,23 @@ code paths in `src/main`.
 per screen, glass only on what floats, and the full motion vocabulary, all of which turns off with reduce-motion
 and battery saver. Existing screens are brought to their artboards, and a fidelity report makes every later phase
 checkable against the approved design files.
+
+> **Status: tasks complete** — 9 of 9; **awaiting the owner's sign-off** ([M1 plan](implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l),
+> [working state](implementation/STATE.md)). The three *Verify* criteria that are machine-checkable are met:
+> every screen has screenshot baselines in both themes and three tiers (324 of them), `ContrastTest` holds text
+> on glass at ≥ 4.5:1 in every tier, and `ContrastTest` and `ReduceMotionTest` cover the resting-state and
+> contrast claims — the latter measuring rendered pixels rather than comparing two settled images, because a
+> screenshot cannot show *how* a piece reached its position.
+>
+> **The fidelity report exists and is the sign-off artefact:** `./gradlew designFidelity` writes
+> `build/design-fidelity/index.html`, every artboard beside its baselines. It is deliberately not part of
+> `check`/`verifyAll` — it is reviewed by a person, not asserted by a gate. Building it immediately found a real
+> layout defect in the new Settings section, which is the argument for the task existing at all.
+>
+> **Two board elements are drawn and unavailable rather than omitted, with the reasons in code:** `Copy text` on
+> Document (no recognised text until 1.8) is drawn disabled, and the `Searchable text` status chip is not drawn
+> because a claim nothing has verified is worse than a missing chip. Two Settings rows the board shows (*Torch
+> memory*, *default filter*) are likewise absent because they would write values nothing reads yet.
 
 **Requirements.** FR-UX-001, FR-UX-018 · FR-UX-002 (motion; finished with transitions in 1.5) ·
 NFR-A11Y-001 (contrast on glass).
