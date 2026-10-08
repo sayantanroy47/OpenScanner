@@ -28,6 +28,18 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-08 Lint, no baseline** | Done, green | **0 errors, 0 warnings in all 38 reports** (37 modules + `app:fossDebug`), verified by deleting every lint output directory first so the analysis was real. Policy untouched: `warningsAsErrors`, `abortOnError`, `checkDependencies`, `checkTestSources` and the three `error +=` entries all still on. No `lint-baseline.xml`. No inline `@Suppress`. The only suppressions are three `disable +=` lines with a stated reason, see §2a. |
 | **1.1-12 `verifyAll`** | Registered | One root task; `--dry-run` resolves 4,092 tasks. |
 | Build fixes found on the way | Done | The catalog pinned `androidx.test:runner 1.8.0` and `espresso 3.8.0`, which **do not exist** on Google Maven; they are now 1.7.0 / 3.7.0. The Compose BOM is applied to `test` and `androidTest` as well as `implementation`, without which `ui-test-junit4` resolves with no version. 197 duplicated test-dependency lines across 28 modules moved into `prepareLibraryUnitTests()` / `prepareUnitTests()`. |
+| **1.1-09** Licences and supply chain | **Done** | `licensee` 1.14.1 with an OSI allowlist; `checkFossClasspath` (479 components, none proprietary); `gradle/verification-metadata.xml` for **952 components**; `renovate.json`. Two of the three gates were **vacuous** before they were proven — see §2b item 4. |
+| **1.1-10** SPDX headers | Done, green | `spdxCheck` on every module. Placement rules are per-format: XML needs the declaration first, and a precompiled script plugin needs the identifier **below** its imports. |
+| **1.1-11** Screenshot lane | Lane done, 5 screens | The lane works end to end and **was proven to fail** (a perturbed baseline reports `is changed`). 126 baselines: design gallery (18), settings (36), search (54), licences (36). Five screens are blocked on `DocumentRepository` — see §2b item 5. |
+| **1.1-13** `androidTest` source sets | Mostly done, 8 tests green | 5 in `core:database`, 3 in `core:data`, all on the emulator. `MigrationTestHelper` is deferred — no migration exists to test yet. Three device-lane rules in §2b item 7. |
+| **1.1-14** Database baseline | Done | v2 is the baseline, `fallbackToDestructiveMigrationFrom(1)`, `docs/database.md` written. The KDoc that claimed a 1→2 migration existed is corrected. **The fallback firing is not tested** — the gap is stated in `docs/database.md` §1. |
+| **1.1-15** Reconciliation data loss | **Done, proven** | `allIdsIncludingTrashed()`, no filtered variant left. A trashed document's files used to be deleted while its row still pointed at them. **Proven by reinstating the bug**: the device test fails, then passes. |
+| **1.1-16** Stand-ins and the two screens | Done | `Flags.SAMPLE`, `SampleFlagCard`, `PendingScreen`, `DiagnosticsRoute` all deleted, with the flag plumbing they needed. **Trash screen** built (FR-LIB-006). **Licences screen** built from the licensee bundle (NFR-LEGAL-001). The phase's exit grep for `PendingScreen` is clean. |
+| **1.1-17** WorkManager | Done | `OpenScannerApplication` implements `Configuration.Provider`; `WorkManagerInitializer` **actually removed** (it never had been — verified against the merged manifest); `WorkerRegistry` replaces the static `TrashWorkerFactory`. |
+| **1.1-18** `EngineMemory` | Done | Moved to `core:common`. It had been an `object` in `app` that **nothing could register with**, because an engine cannot depend on `app`. 6 tests. |
+| **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains. See §2b item 9. |
+| **Konsist rules** | **Fixed — they had never checked anything** | `declareImplementationsOf` returned an empty list for every rule since 1.1-06. Fixed in round 34; a non-emptiness assertion now guards it. See §2b item 10. |
+| **`ktlintFormat`** | **Fixed — it was dead** | It passed `--experimental`, removed in ktlint 1.8. Unknown option is fatal, so it exited 1 and rewrote nothing. Proven fixed by introducing a violation and watching it be rewritten. |
 
 ### Measured facts worth keeping
 
@@ -502,8 +514,108 @@ rather than half-fixed now.
    `DiagnosticsRoute` and `PendingScreen` are also still present. Removing the route means deleting the
    `ShellEntries` entry **and** its `subclass(DiagnosticsRoute::class)` registration in `EntryInstaller`
    together, or the nav graph refers to a route nothing answers.
+9. **1.1-19 Metro — 4 of 5 steps done.**
 
-9. **1.1-19 Metro — the toolchain is proven; the migration itself is not started.**
+   **Proven first, before anything was touched.** ADR-0008 names the risk — *"a compiler plugin that is tied
+   to Kotlin versions"* — and this project is on Kotlin **2.4.20** / JDK **24** with no `@DependencyGraph`
+   ever compiled here. A throwaway build under `build/metroprobe` applied `dev.zacsweers.metro` **1.4.5** and
+   compiled a graph: `BUILD SUCCESSFUL`. The probe was then deleted; its result is the point, not its code.
+   Metro adds only `runtime-jvm` and `kotlin-stdlib`.
+
+   | Step | State |
+   |---|---|
+   | `openscanner.metro` convention plugin | Done, verified |
+   | `AppGraph` in `app` | Done, verified |
+   | All 8 installers via `@ContributesIntoSet` | Done, verified |
+   | `WorkerRegistry` reads through the graph | Done, verified |
+   | `metrox-viewmodel` | **Not started** |
+
+   **Four traps, all recorded in the code so they cost nothing again.**
+
+   1. **`kotlin-dsl` applies every plugin on build-logic's classpath** to generate `plugins {}` accessors, and
+      Metro's plugin needs Kotlin's `kotlin` extension, which does not exist then:
+      `Extension with name 'kotlin' does not exist. Currently registered extension names: [ext, versionCatalogs]`
+      — a message about the *root* project that names neither Metro nor the accessor task. Roborazzi survives
+      the same treatment only because its plugin has no such requirement. **So `openscanner.metro` applies
+      Metro through `pluginManager`, not the `plugins {}` block** — that is forced, not stylistic.
+   2. **Metro's plugin marker is not resolvable from build-logic** (no Gradle Plugin Portal there). The jar
+      goes on the classpath by coordinate: `dev.zacsweers.metro:gradle-plugin:1.4.5`.
+   3. **`createGraphFactory` and `createGraph` are not interchangeable.** Metro's docs say
+      `createGraphFactory<AppGraph.Factory>()`; it did **not** resolve while the graph had no factory input,
+      and does once it has one. `createGraph<AppGraph.Factory>()` fails with *"must be annotated with a
+      `@DependencyGraph` annotation"*, which reads as "your factory is malformed" and means "wrong intrinsic".
+   4. **Three constructor shapes Metro cannot bind**, each a real design constraint rather than an obstacle:
+      `DetectorRegistry?` (nullable params need a qualifier), `String` with a default (same), and
+      `List<FilterSpec>` (a `List` parameter is a *multibinding*, so the list is bound explicitly).
+
+   **`ktlint` fights Metro's documented syntax.** Metro writes
+   `class LibraryEntries @Inject constructor(...)`; ktlint rejects it with `Expected newline before
+   annotation`. Putting `@Inject` on its own line satisfies that and then trips `indent`, which wants the body
+   of a class with a multi-line header at **8** rather than 4. Both are satisfied by the shape now in
+   `LibraryEntries.kt` — **no rule suppressed, no `@Suppress`** — and the odd indentation is documented in the
+   KDoc so nobody "fixes" it back into a failure.
+
+   **Three consequences nothing else accounts for**, each of which will fail a gate the moment the next
+   dependency lands: `verification-metadata.xml` must be regenerated (Metro needed **8 then 2** new artifact
+   entries); `:app:licensee` must see `dev.zacsweers.metro` as Apache-2.0; and `renovate.json` must keep
+   Metro in the Kotlin toolchain group, because ADR-0008 says *"a Kotlin upgrade waits for a compatible Metro
+   release"* — it did not, and that is fixed.
+
+10. **The Konsist rules had never checked anything (fixed in round 34).** This is the **sixth** gate in this
+    phase found green while inspecting nothing, and the most serious, because two of the nine rules in
+    `verifyAll` were decorative from 1.1-06 until round 34.
+
+    `declareImplementationsOf` matched a declaration and its supertype with **one regex whose supertype
+    group stops at a line end**. Most installers declare theirs across lines:
+
+    ```kotlin
+    class CameraEntries(
+        private val navigator: AppNavigator,
+    ) : EntryInstaller {
+    ```
+
+    So it matched the head, captured an **empty** supertype, and the `contains` filter dropped it. The only
+    matches it ever produced *with* a non-empty supertype were inside KDoc — where a declaration is on one
+    line — and those were dropped for being comments. **The list was always empty, and an empty list makes
+    `filterNot` return empty, so the rule passed.**
+
+    It would have kept passing after 1.1-19 moved all eight installers to `@ContributesIntoSet`, which is
+    precisely the change the rule existed to catch. What found it was printing the scan's own output:
+    `sample=LibraryEntries|` — a name with an empty supertype. Nothing else in the toolchain would have.
+
+    **The fix scopes the supertype search to each declaration's head** — keyword through opening brace —
+    which is broad enough for a multi-line header and narrow enough to exclude the body. Two false positives
+    appeared the moment it worked, and both are now excluded by requiring a terminator after the name:
+    `DockDestination(val route: NavKey, ...)` (a constructor *property*) and
+    `override fun EntryProviderScope<NavKey>.install()` (a type *argument*).
+
+    **Guarded so it cannot recur silently:** the rule now asserts the scan found at least eight
+    implementations, with the message *"A rule that inspects nothing passes for ever"*.
+
+11. **The one-graph rule, and why it is a rule rather than a comment (round 34).** `OpenScannerShell` built
+    its **own** graph in round 33. Every `@SingleIn(AppScope::class)` binding then existed twice — two
+    navigators, two capture states, two views of the file store. It compiled, ran, and looked correct,
+    because each binding happened to delegate to the same container instance; it would have become a real bug
+    the moment a binding stopped delegating. `the graph is built in exactly one place` now fails on a second
+    call, **and was proven to fail** by reintroducing one.
+
+    Writing that rule needed three exclusions, each learned by hitting it: a **definition**
+    (`fun createAppGraph(`), a **comment**, and a **string literal** — `ShellContributions` contains the
+    sentence ``"…or that `createAppGraph()` was not called at all."`` and a substring check counted it as a
+    call. A comment made the other rule pass; a string made this one fail. Same trap, opposite directions.
+
+12. **`ktlintFormat` was dead (fixed in round 32).** It passed `--experimental`, which ktlint 1.8 removed.
+    An unknown option is fatal, so the task exited 1 and rewrote nothing. Proven fixed by introducing a
+    trailing-space violation and watching the task rewrite the file. Worth noting the task's own KDoc
+    documents the *other* way it silently does nothing (`--format` rewriting nothing) — a second failure mode
+    sat underneath the first for several rounds.
+
+13. **The `EntryInstaller` list is gone.** `ShellContributions.appContainerEntryInstallers` no longer names a
+    single installer: all eight carry `@ContributesIntoSet(AppScope::class)` and `@Inject`, and `app` reads
+    `application.graph.entryInstallers`. `openscanner.metro` is applied to `app` and to the seven feature
+    modules that contribute. This is ADR-0014's "add, don't edit" actually delivered for navigation, which the
+    hand-written list never did.
+
 
    **What was actually in doubt, and is now answered.** ADR-0008's own risk section names the danger:
    *"a compiler plugin that is tied to Kotlin versions."* This project is on Kotlin **2.4.20** and JDK **24**,
