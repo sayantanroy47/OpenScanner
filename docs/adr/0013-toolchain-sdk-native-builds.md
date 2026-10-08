@@ -27,7 +27,7 @@ then:
 ## Decision
 - **Toolchain:** Kotlin 2.4.20 (K2) through **AGP 9.4.0's built-in Kotlin**; convention plugins don't
   apply `org.jetbrains.kotlin.android` and use the new variant DSL only. Gradle 9.8.0 (9.7.1 is the
-  zero-warning fallback), JDK 17, NDK 28.2.13676358. Configuration cache on; Isolated Projects off.
+  zero-warning fallback), **JDK 24**, NDK 28.2.13676358. Configuration cache on; Isolated Projects off.
   KSP2 2.3.12 runs only in `core:database` (Room 3).
 - **SDK levels:** **compileSdk 37, targetSdk 36, minSdk 26.** targetSdk moves to 37 only after the
   portrait-locked camera and review screens are tested under API 37's orientation and resizability rules.

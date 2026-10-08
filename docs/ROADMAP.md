@@ -147,8 +147,9 @@ several MVP parts exist but are not connected, and Stage A connects them before 
 | **M11–M15** | v2.x | Every P2 item | 11.1–15.4 | All P2 |
 | **M16 Pro unlock** | — | One-time purchase on Play | 16.1 | PRD §14 |
 
-The PRD's release numbering moves because Capture pro (old v1.2) is now part of v1.0. The PRD §13 table is
-updated to match when Phase 1.1 lands.
+The PRD's release numbering moves because Capture pro (old v1.2) is now part of v1.0. **The PRD §13 table has
+been updated to match this map** (1.1-23), so the two agree: each PRD row now carries its milestone as well as
+its release number, and the ROADMAP remains the authority if they ever diverge again.
 
 ```mermaid
 flowchart LR

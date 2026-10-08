@@ -842,22 +842,29 @@ in the portal.
 - The first wave after launch is **Essentials** (v1.1): the features moved out of v1.0. **Capture pro**
   follows as v1.2 (decided 2026-10-06).
 
-Priorities map to releases: **P0 = v1.0**, **P1 = v1.1–v1.7**, **P2 = v2+**.
+Priorities map to releases: **P0 = v1.0**, **P1 = v1.1–v1.6**, **P2 = v2+**.
 
-| Release | Theme | Requirements (FR-…) | Exit criteria |
-|---|---|---|---|
-| **v0: Foundations** | Scaffold, CI (both flavors), design system v0, perf harness, eval datasets, spikes S1–S16 ([ARD §22](ARD.md#22-risks-and-phase-0-technical-spikes)) | none (enablers) | Every spike answered; ADRs recorded; budgets measurable in CI |
-| **v1.0: Scanner MVP** | Scanner only: capture → review (crop and enhance on one screen) → OCR → search → share. Every v1.0 capture mode, on-device OCR and search, save, print and share | All **P0** (60: 44 features + 16 cross-cutting UX/security rules) | The capture → review → OCR → search → share loop meets all P0 acceptance criteria and the NFR budgets that apply to v1.0; zero-egress test; F-Droid submission; Play open testing → production |
-| **v1.1: Essentials** | Everything moved out of v1.0: organize (folders, tags, sort, bulk); import and share target; widgets, QS tile, shortcuts, launcher icon; app lock and screenshot blocking; PDF viewer, basic annotation and visual signature; Tools hub with PDF page tools, merge, split, compress, security and image conversions; Drive upload, upload queue, auto-export, email templates; AI classification and auto-naming; adaptive layouts; scan-for-result | CAP 001, 012 · AI 001, 003, 004 · VWR 001, 002, 003, 004, 005, 006, 007, 008 · ANN 001, 002, 003, 004, 005, 006 · PDF 001, 002, 003, 004, 007 · SIG 001, 002, 003, 004 · CNV 001, 002 · OCR 021 · LIB 002, 003, 004, 009 · SND 003, 005, 006, 007 · SEC 004, 005, 006 · UX 007, 008 · INT 001, 002 | Acceptance criteria of these requirements met; NFR-PERF-002 and NFR-PERF-006 met; annotation interop corpus passes; zero-egress test still passes |
-| **v1.2: Capture pro** | Hands-free and messy-paper capture; clean-up; low-end devices | CAP 018, 020, 021, 022, 023, 024, 025, 026, 027, 030 · EDT 009, 010, 011, 012, 013, 014, 015, 016, 017, 019, 020 · OCR 013, 014 · SEC 012 · UX 012, 016 | Capture eval targets met on a 3 GB device |
-| **v1.3: PDF power** | Forms, Fill & Sign, full annotation and review, page tools, conversions | PDF 006, 009, 010, 011, 012, 013, 014, 015, 016, 017, 020, 022 · FRM 001, 002, 003, 004, 005, 006, 007, 008 · SIG 005 · ANN 007, 008, 009, 010, 011, 012, 013 · VWR 009, 010, 011, 012, 013, 014, 015, 016, 017, 018 · EDT 018 · OCR 008, 011, 012, 015 · CAP 028 · CNV 006, 007, 008, 009, 010, 011, 013 · LIB 012 · SEC 013 · UX 014, 015 · WFL 003 | Forms corpus fills correctly; DOCX eval targets; annotation interop corpus passes |
-| **v1.4: Smart organization** | Auto-filing you can trust, extraction, reminders, semantic search, IDs and people | AI 002, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014, 015, 016, 017, 018 · WFL 001, 002 · OCR 009, 010, 016, 017, 018 · LIB 010, 011, 013, 014, 015, 016, 017 · SND 018 · UX 013 · CNV 015 | AI eval targets; suggestion acceptance ≥ 80 % |
-| **v1.5: Connected** | Every destination, self-hosting, automation, enterprise | SND 008, 009, 010, 011, 012, 013, 014, 015, 016, 017 · WFL 004 · CAP 031, 032 · LIB 018, 019 · INT 003, 004, 005, 006 · SEC 014 | Each destination passes contract tests; MDM tested |
-| **v1.6: Trust** | Certificate signing and validation, redaction, archival, vault | SIG 006, 007, 008, 009, 010, 011, 012 · PDF 018, 019, 021, 023 · CNV 012 · SEC 010, 011 · REG-EU 002 | Signing corpus valid in Acrobat + EU DSS; redaction corpus leaks nothing; veraPDF passes |
-| **v1.7: Assistant** | Hybrid generative AI with a privacy firewall | GEN 001, 002, 003, 004, 005, 006, 007, 008, 009 · CAP 029 · CNV 014 | Injection corpus passes; grounding checks |
-| **Regional packs** | Optional, community-driven, any time after v1.4 | REG-IN 001, 002, 003, 004, 005 · REG-EU 001 | Pack-specific acceptance criteria |
-| **v2** | **P2** items, prioritized by community demand | All P2 | — |
-| **Pro unlock** | One-time purchase (§14) | — | Only after the product is feature-complete |
+**The release column below follows the ROADMAP's milestone map, which moved the numbering when Capture pro
+was folded into v1.0** ([ROADMAP §3](ROADMAP.md#3-milestone-map)). Old v1.2 is now part of v1.0, so every
+release after it moves down one: what the table used to call v1.3 is now v1.2, and so on through v1.7, which
+is now v1.6. The *content* of each row is unchanged — only the number it carries. Milestones M11–M15 are the
+v2 line. The ROADMAP's map is the authority; this table is its release-numbered view.
+
+| Release | Milestone | Theme | Requirements (FR-…) | Exit criteria |
+|---|---|---|---|---|
+| **v0: Foundations** | — | Scaffold, CI (both flavors), design system v0, perf harness, eval datasets, spikes S1–S16 ([ARD §22](ARD.md#22-risks-and-phase-0-technical-spikes)) | none (enablers) | Every spike answered; ADRs recorded; budgets measurable in CI |
+| **v1.0: Scanner MVP** | M1 | Complete scanner: real engines, every capture mode, quick entry, Capture pro, clean-up, release-ready. Capture → review (crop and enhance on one screen) → OCR → search → share | All **P0** (60: 44 features + 16 cross-cutting UX/security rules) + the capture, enhance and scan-OCR P1 items | The capture → review → OCR → search → share loop meets all P0 acceptance criteria and the NFR budgets that apply; zero-egress test; F-Droid submission; Play open testing → production |
+| **v1.1: Organize and send** | M2 | Folders and tags, app lock, auto-naming, Drive and auto-export, adaptive layouts; import and share target, widgets, QS tile, shortcuts | CAP 001, 012 · AI 001, 003, 004 · VWR 001, 002, 003, 004, 005, 006, 007, 008 · ANN 001, 002, 003, 004, 005, 006 · PDF 001, 002, 003, 004, 007 · SIG 001, 002, 003, 004 · CNV 001, 002 · OCR 021 · LIB 002, 003, 004, 009 · SND 003, 005, 006, 007 · SEC 004, 005, 006 · UX 007, 008 · INT 001, 002 | Acceptance criteria of these requirements met; NFR-PERF-002 and NFR-PERF-006 met; annotation interop corpus passes; zero-egress test still passes |
+| **v1.2: PDF essentials** | M3 | Viewer, annotation, visual signatures, page tools, Tools hub | VWR 001–008, ANN 001–006, SIG 001–004, PDF tools | Tools work on a corpus; annotation interop corpus passes |
+| **v1.3: Forms and review** | M4 | Forms, Fill & Sign, full annotation and review, viewer pro | PDF 006, 009, 010, 011, 012, 013, 014, 015, 016, 017, 020, 022 · FRM 001, 002, 003, 004, 005, 006, 007, 008 · SIG 005 · ANN 007, 008, 009, 010, 011, 012, 013 · VWR 009, 010, 011, 012, 013, 014, 015, 016, 017, 018 · EDT 018 · OCR 008, 011, 012, 015 · CAP 028 · CNV 006, 007, 008, 009, 010, 011, 013 · LIB 012 · SEC 013 · UX 014, 015 · WFL 003 | Forms corpus fills correctly; DOCX eval targets; annotation interop corpus passes |
+| **v1.4: PDF toolkit and conversions** | M5 | Page workbench, layout OCR, DOCX/PPTX/EPUB, recipes | PDF pro tools, CNV, OCR layout | Conversion eval targets met on the corpus |
+| **v1.5: Smart organization** | M6 | Review inbox, extraction, semantic search, rules, shelves | AI 002, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014, 015, 016, 017, 018 · WFL 001, 002 · OCR 009, 010, 016, 017, 018 · LIB 010, 011, 013, 014, 015, 016, 017 · SND 018 · UX 013 · CNV 015 | AI eval targets; suggestion acceptance ≥ 80 % |
+| **v1.6: Connected** | M7 | Every destination, self-hosting, backup, migration, automation, enterprise | SND 008, 009, 010, 011, 012, 013, 014, 015, 016, 017 · WFL 004 · CAP 031, 032 · LIB 018, 019 · INT 003, 004, 005, 006 · SEC 014 | Each destination passes contract tests; MDM tested |
+| **v1.7: Trust** | M8 | PAdES signing and validation, redaction, archival, vault | SIG 006, 007, 008, 009, 010, 011, 012 · PDF 018, 019, 021, 023 · CNV 012 · SEC 010, 011 · REG-EU 002 | Signing corpus valid in Acrobat + EU DSS; redaction corpus leaks nothing; veraPDF passes |
+| **v1.8: Assistant** | M9 | Hybrid generative AI with a privacy firewall | GEN 001, 002, 003, 004, 005, 006, 007, 008, 009 · CAP 029 · CNV 014 | Injection corpus passes; grounding checks |
+| **Regional packs** | M10 | Optional, community-driven, any time after v1.5 | REG-IN 001, 002, 003, 004, 005 · REG-EU 001 | Pack-specific acceptance criteria |
+| **v2** | M11–M15 | **P2** items, prioritized by community demand | All P2 | — |
+| **Pro unlock** | M16 | One-time purchase (§14) | — | Only after the product is feature-complete |
 
 Each release is a usable product on its own. Within a release, work is ordered by dependency first, then
 by user value. The order of v1.3–v1.7 can change based on beta feedback. Whether Capture pro (v1.2) should

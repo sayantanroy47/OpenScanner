@@ -63,19 +63,35 @@ keystroke — is precisely the cost ARD §11 says must not grow with the library
 
 The queries that change when Room's verifier can see FTS5 are the two search queries in `SearchDao`.
 
-## 4. Robolectric cannot run
+## 4. Robolectric: fixed, and what it still cannot do
 
-Robolectric 4.17 reaches into `java.io.FileDescriptor` internals, which a JDK newer than 21 refuses. This
-machine's only JDK is 24. The build pins toolchain 21 and gives every `Test` task that JDK's launcher, but
-Robolectric resolves its own runtime, so any `@RunWith(RobolectricTestRunner::class)` test fails during
-environment setup.
+**This entry used to say Robolectric cannot run here at all. That is no longer true (1.1-02), and the fix
+was not the one this file predicted.** It said the fix was a JDK 21 — but the same entry records that this
+machine's only JDK is 24, so the advice could not be followed, and the build went on pinning a toolchain 21
+that did not exist.
 
-**The fix on a machine with a JDK 21:** point `org.gradle.java.home` at it. No code changes.
+The real cause is narrower than "a JDK newer than 21": Robolectric 4.17 reflects into `java.io.FileDescriptor`
+internals that the module system closes by default. That is what `--add-opens` is for, and
+`AndroidCommon.kt`'s `ROBOLECTRIC_JVM_ARGS` now opens them for every `Test` task. Robolectric 4.17 is also
+still the newest release, so upgrading was never an option either.
 
-**The consequence for the suite:** it is Robolectric-free, and that shaped one design decision — the
-storage tests exercise `FileStore` directly, because it takes `File` objects and needs no Android
-framework. Tests that genuinely need the framework (Room migration tests, the instrumented camera smoke
-test) are `androidTest` sources and run on a device, which is where the plan puts them anyway.
+**What this unblocked:** `RobolectricCanaryTest` proves the framework loads, a `View` constructs, a
+descriptor-backed stream reads, every `ThemeVariant` qualifier parses and night mode reaches the
+configuration. On top of that the screenshot lane records and verifies **126 baselines** across the design
+gallery, Settings, Search and Licences — all under Robolectric, on JDK 24.
+
+**What still cannot run under Robolectric, and it is a different problem.** The app's SQLite is
+`BundledSQLiteDriver`, and its `sqlite-bundled` artifact ships **only a `.module` and a `.pom`** — no jar and
+no native library — because it is built for Android ABIs. Any test that opens the real database fails with
+`UnsatisfiedLinkError: no sqliteJni in java.library.path`, and a JDBC-backed alternative would use a
+different SQLite from the one the app ships, which is the one thing such a test must be about.
+
+**So database tests run on the emulator**, in the `androidTest` source sets: `core:database` and `core:data`,
+8 tests. That is not a compromise; `docs/database.md` §4 states it as the rule, and the emulator lane is
+where the plan puts those tests anyway. Two further rules learned by hitting them are recorded there too —
+plain identifiers for `androidTest` method names (D8 rejects the spaces Kotlin puts in the synthetic classes
+a backticked name produces), and building the database through `DatabaseFactory` rather than a hand-built
+builder.
 
 ## 5. Device-only verification
 
@@ -104,7 +120,7 @@ Cannot be run here at all. The plan's own gates, listed so they are not mistaken
 | The export preset row in the share sheet | `ExportPresets` and `SizeOptimizer` are complete and tested; the sheet's own preset picker is not rendered. The sheet exposes format, range, quality and the searchable-text switch, which covers the same ground less conveniently. |
 | Language pack download UI | `LanguagePackManager` and `LanguagePackRegistry` are complete and tested. Nothing offers an install because **this build has no network access**, so the button could not work. The privacy section lists what is installed and can remove a pack. |
 | Search result page-jump | Opening a result goes to the document rather than to the matched page. Landing on the right page needs the reader's own scroll-to-match. |
-| `scripts/` new-module generator, CI workflow, Konsist tests, ktlint, screenshot tests, lint baseline | Phase 0/1 tooling. The module layout and conventions exist and 47 modules follow them; the generators and gates that would enforce them are not written. |
+| `scripts/` new-module generator, CI workflow, Konsist tests, ktlint, screenshot tests, lint baseline | **Mostly closed by Phase 1.1.** The generator is now `./gradlew newModule` (1.1-20) rather than a script, so it works on Windows and Linux; Konsist (1.1-06), ktlint (1.1-05), the screenshot lane (1.1-11) and lint with no baseline (1.1-08) all exist and run. **CI itself is still unwritten** — every check is a Gradle task `verifyAll` can hand to a runner, but no runner is configured. |
 
 ## 8. Built but not connected (audit of 2026-10-07)
 
@@ -130,7 +146,7 @@ These items were not deferred on purpose; each one is now a task in
 | Export | Grayscale JPEGs are declared `/DeviceRGB`; non-ASCII OCR text becomes `?`; export cache key ignores page content and engine version; `TextExporter` is not registered |
 | Share | Print loads the PDF into a `WebView`, which can't render it; Save has no persisted folder; JPG save writes only the first page; no quality or page-size control (§6 above says otherwise) |
 | Design | Mona Sans is not bundled (`TypeTokens` uses the system font); the paper texture asset is `null`; only a few design-system components animate, so the motion vocabulary of the approved prototype is missing; Settings has no Scanning or Text recognition section |
-| Tests | No `androidTest` source set in any module; no tests for the camera, render pipeline, exporters other than PDF, share or document view models |
+| Tests | **Partly closed by Phase 1.1.** `androidTest` source sets now exist in `core:database` and `core:data` (8 tests, on the emulator), and the screenshot lane covers the design gallery, Settings, Search and Licences. **Still missing:** tests for the camera, the render pipeline, the exporters other than PDF, share, and the document and library view models. |
 
 ## 7. One further note on the repository
 

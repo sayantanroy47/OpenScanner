@@ -1193,9 +1193,9 @@ each re-pin is a reviewed change.
 |---|---|---|---|---|
 | Language | Kotlin (K2) | 2.4.20 (7 Sep 2026) | Both | Via AGP 9 built-in Kotlin; no `kotlin-android` plugin |
 | Codegen | KSP2 | 2.3.12 (9 Sep 2026) | Both | Room 3 only |
-| Build | Android Gradle Plugin | 9.4.0 (Sep 2026) | Both | Gradle 9.6+, JDK 17, max API 37; `optimization { enable = true }` |
+| Build | Android Gradle Plugin | 9.4.0 (Sep 2026) | Both | Gradle 9.6+, JDK 17 minimum, max API 37; `optimization { enable = true }` |
 | Build | Gradle | 9.8.0 (late Sep 2026); fallback 9.7.1 | Both | Configuration cache on; Isolated Projects off |
-| Build | JDK toolchain / NDK | 17 / 28.2.13676358 (AGP default) | Both | NDK r28+ for 16 KB pages |
+| Build | JDK toolchain / NDK | **24** / 28.2.13676358 (AGP default) | Both | One JDK for Gradle, the build logic and every test ([D1](implementation/M1-scanning.md)). Modules still emit Java 17 bytecode for Android. NDK r28+ for 16 KB pages |
 | Platform | compileSdk / targetSdk / minSdk | 37 / 36 / 26 | Both | targetSdk 37 after orientation/resizability testing |
 | UI | Compose BOM | 2026.09.00 (ui, foundation, runtime, animation 1.12.1, 9 Sep 2026) | Both | Benchmark the SlotTable and lazy cache-window flags before enabling them |
 | UI | Material 3 | 1.4.0 (stable) | Both | `@OptIn` Expressive for `MotionScheme` only; revisit at 1.5.0 stable |
