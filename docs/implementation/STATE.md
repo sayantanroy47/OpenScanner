@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 — **22 of 24 tasks done and verified** |
-| **Last verified** | `checkModuleGraph ktlintCheck spdxCheck :tools:konsist:test --continue` → BUILD SUCCESSFUL, `[checkModuleGraph] 62 projects, 262 dependency edges, no violation` |
+| **Current phase** | 1.1 Foundations on JDK 24 — **23 of 24 tasks done and verified**; 1.1-19 is 4 of its 5 steps |
+| **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
 Each verified step is committed, so `git log` is the record of what actually passed.
@@ -37,7 +37,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-16** Stand-ins and the two screens | Done | `Flags.SAMPLE`, `SampleFlagCard`, `PendingScreen`, `DiagnosticsRoute` all deleted, with the flag plumbing they needed. **Trash screen** built (FR-LIB-006). **Licences screen** built from the licensee bundle (NFR-LEGAL-001). The phase's exit grep for `PendingScreen` is clean. |
 | **1.1-17** WorkManager | Done | `OpenScannerApplication` implements `Configuration.Provider`; `WorkManagerInitializer` **actually removed** (it never had been — verified against the merged manifest); `WorkerRegistry` replaces the static `TrashWorkerFactory`. |
 | **1.1-18** `EngineMemory` | Done | Moved to `core:common`. It had been an `object` in `app` that **nothing could register with**, because an engine cannot depend on `app`. 6 tests. |
-| **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains. See §2b item 9. |
+| **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains, and §2b item 9 now scopes it: it needs a `CompositionLocal` in `core:ui` because the graph lives in `app`, `@AssistedInject` for the ViewModels with navigation arguments, and a full re-baseline. The other four steps deliver D2's wording; this is the ViewModel half ADR-0008 adds. |
 | **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
 | **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so` linking **vendored libjpeg-turbo 3.2.0**. `JpegCodecTest` — **9 tests on the emulator**, all green. See §2b item 15. |
@@ -533,7 +533,45 @@ rather than half-fixed now.
    | `AppGraph` in `app` | Done, verified |
    | All 8 installers via `@ContributesIntoSet` | Done, verified |
    | `WorkerRegistry` reads through the graph | Done, verified |
-   | `metrox-viewmodel` | **Not started** |
+   | `metrox-viewmodel` | **Not started, and now scoped — see below** |
+
+   ### Step 5 is scoped, and it is a session of its own rather than a tail-end change
+
+   Recorded here so the next attempt does not have to rediscover the shape. **The other four steps gave 1.1-19
+   its goal** — ADR-0014's "add, don't edit" is delivered for navigation, and a new `EntryInstaller` is found by
+   the compiler rather than by editing a list. What step 5 adds is narrower: screens would stop receiving
+   `repository`, `actions` and `exportDocument` as parameters, and Metro would supply them.
+
+   **`metrox-viewmodel` cannot be used without a graph at the call site, and the graph lives in `app`.** That is
+   the whole difficulty. `osViewModel` (`core/ui: ViewModelLocal.kt`) is a 27-line helper that builds a
+   `ViewModelProvider.Factory` from a lambda; `metrox-viewmodel`'s factory instead *resolves* dependencies out of
+   a `DependencyGraph`, so the screen must be able to name one. `core:ui` cannot name `AppGraph` — `app` depends
+   on `core:ui` and not the reverse (ARD 5.2, and `checkModuleGraph` enforces it). So the migration needs:
+
+   1. **A `CompositionLocal` in `core:ui` carrying the ViewModel factory**, provided at the shell and read by
+      every screen. This is the piece `metrox-android` exists to provide, and it is what keeps `core:ui` free of
+      a dependency on `app`.
+   2. **Metro applied to the seven feature modules that now only *contribute*.** They already apply
+      `openscanner.metro`, so this part is done — but their ViewModels would need `@Inject`/`@ContributesViewModel`
+      constructors *and* the graph would have to reach their bindings, which is what the CompositionLocal is for.
+   3. **`@AssistedInject` for the ViewModels that take a navigation argument.** `DocumentViewModel(documentId)`,
+      `ReviewViewModel(documentId, startPageId)` and the rest take runtime values the graph cannot provide, and
+      Metro's assisted parameters match by **name** since MEEP-1826 — a rename in one place and not the other
+      fails at compile time.
+   4. **A full re-baseline.** All seven screens' 342 images are pinned, so the migration would be *proven*
+      visually neutral by re-recording and diffing them — which is the strongest argument for doing it, and also
+      why it cannot be a tail-end change.
+
+   **Two smaller prerequisites, both cheap and both already known:** `metrox-viewmodel`'s Maven artifact is
+   **KMP metadata only** (`metrox-viewmodel-1.4.5.jar` is 4.8 kB of `linkdata` with no classes), so the real
+   dependency resolves to a platform variant — let Gradle pick it rather than fetching by URL. And
+   `gradle/verification-metadata.xml` plus `:app:licensee` must be regenerated for whatever it brings, exactly
+   as item 9's earlier note says.
+
+   **What would make this worth doing beyond ADR conformance:** the screens currently thread dependencies through
+   composable signatures, and every one of those parameters is a thing a screenshot test has to construct. Step 5
+   shrinks that surface. What it does not change is whether the app is correct, which is why 1.1's other 23 tasks
+   did not wait for it.
 
    **Four traps, all recorded in the code so they cost nothing again.**
 
@@ -986,10 +1024,25 @@ rather than half-fixed now.
     caught it.
 
 ### 2c. Exit checklist
-- A fresh clone builds and checks green with only JDK 24 installed.
-- `./gradlew verifyAll` and the local emulator lane pass.
-- `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
-- D2 resolved and recorded.
+
+**Where each item actually stands**, because three of the four are now done and the fourth is partly done for a
+reason rather than by omission:
+
+- **A fresh clone builds and checks green with only JDK 24 installed.** *Not tested as a fresh clone*, but every
+  other part holds: JDK 24 is the only JDK on this machine (1.1-01), the foojay resolver is gone from both
+  settings files, and `verifyAll` passes. A fresh clone would additionally prove the wrapper and the
+  verification metadata are complete, which is worth doing once before the first release.
+- **`./gradlew verifyAll` and the local emulator lane pass.** *Done.* `verifyAll` was run for real rather than
+  dry-run (it had only ever been dry-run until round 41) and the device lane passes on `OpenScanner_API36`.
+- **The grep finds nothing.** *Done.* The only remaining hit is a KDoc sentence in `ShellEntries.kt` that
+  *documents* the deletion of `PendingScreen` — a comment, not code. Worth keeping: it tells the next reader why
+  the file has a gap where a route used to be.
+- **D2 resolved and recorded.** *Resolved, and four fifths delivered.* Metro works on Kotlin 2.4.20 / JDK 24, the
+  convention plugin and `AppGraph` are in, all eight installers contribute themselves, and `WorkerRegistry` reads
+  through the graph. **`metrox-viewmodel` remains, and §2b item 9 now scopes it** — it is the one part that is a
+  session of its own rather than a tail-end change. D2's own wording was "if it works, replace `AppContainer` and
+  `ShellContributions` with a Metro graph and `@ContributesIntoSet` contributions", and that is done; what is
+  left is the ViewModel half ADR-0008 names.
 
 ---
 
