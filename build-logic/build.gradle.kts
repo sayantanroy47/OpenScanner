@@ -21,6 +21,12 @@ kotlin {
 }
 
 dependencies {
+    // The module generator is tested (1.1-20). `kotlin-dsl` gives this project a `test` source set but no
+    // test framework, and a generator nobody checks is how a scaffold ships that fails the gates of the
+    // module it just made — which is exactly what the first version of `newModule` did.
+    testImplementation(kotlin("test"))
+    testImplementation(gradleTestKit())
+
     implementation(libs.android.gradle.plugin)
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.ksp.gradle.plugin)

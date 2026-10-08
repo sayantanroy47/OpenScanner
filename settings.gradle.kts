@@ -33,7 +33,8 @@ includeBuild("build-logic")
 //
 // Every folder under core/, engine/, feature/, capture/ that contains a build.gradle.kts is a
 // Gradle module, named after its path with ':' separators. Adding a feature therefore needs no
-// edit to this file: `scripts/new-module` drops the folder in and it is picked up.
+// edit to this file: `./gradlew newModule -Pkind=feature -Pname=<name>` drops the folder in and it
+// is picked up.
 // ---------------------------------------------------------------------------------------------
 val moduleRoots = listOf("core", "engine", "feature", "capture", "destinations")
 
