@@ -44,7 +44,30 @@ each export is its own download with its own licence file.
 | `PP-OCRv5_mobile_rec` | CJK + English recognition | Apache-2.0 | ~16 MB | **Pack** | PaddleOCR |
 | `PP-LCNet_x1_0_textline_ori` | Per-line orientation, higher tier | Apache-2.0 | ~6.7 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori) |
 | Page-corner detector | Document boundary (FR-CAP-002) | **TBD** | TBD | **Candidate** | Not yet chosen — see the gap below |
+| libjpeg-turbo 3.2.0 | JPEG encode/decode (`engine/imaging/codec`, 1.1-21) | **IJG + BSD-3-Clause** | ~1.1 MB source | **Bundled** | [GitHub](https://github.com/libjpeg-turbo/libjpeg-turbo) |
 | fastText `lid.176.ftz` | Language ID for FR-OCR-002 | **CC-BY-SA-3.0** | 917 KB | **Excluded** | See below |
+
+## Native libraries are a second kind of entry, and nothing checks them
+
+`libjpeg-turbo` is the first row here that is not a model. It belongs in the same register because it raises
+the same question — what ships, and under what terms — and because **the build gates cannot see it at all**:
+
+- `licensee` reads the **Gradle dependency graph**. A vendored C library has no POM and no Gradle module.
+- `checkFossClasspath` reads the **runtime classpath**. Same reason.
+- Both therefore pass whether or not the attribution is present.
+
+So it is a manual obligation with no build failure attached, which is why it is recorded in two places: this
+table, and `tools/licenses/vendored.json`.
+
+**That file is the mechanism, not a note.** `app/src/main/assets/licenses.json` — what the Licences screen
+shows — is generated from `licensee`'s report, so a hand-added entry would be lost the next time somebody
+refreshed the bundle. `tools/licenses/vendored.json` is the committed record of vendored dependencies, and
+`tools/licenses/generate-licenses.ps1` appends it to licensee's output. **A vendored library missing from that
+file does not reach the user**, and libjpeg-turbo's IJG licence requires exactly that attribution because this
+app links it statically.
+
+Adding a vendored library is therefore three steps: a row here, an entry in
+`tools/licenses/vendored.json`, and the script.
 
 ## Two entries that need a decision before they ship
 

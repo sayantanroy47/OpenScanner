@@ -79,7 +79,13 @@ fun Project.configureAndroidNative(namespace: String, cmakeDir: String = "src/ma
         defaultConfig {
             externalNativeBuild {
                 cmake {
-                    arguments += listOf("-DOS_NATIVE_SOURCE=${nativeMode()}")
+                    arguments += listOf(
+                        "-DOS_NATIVE_SOURCE=${nativeMode()}",
+                        // The repository root, so a native module can reach `third_party/` without counting
+                        // `../` levels — the first version of the codec's CMakeLists guessed four where five
+                        // were needed, and CMake's error names the path rather than the mistake.
+                        "-DOS_REPO_ROOT=${rootDir.invariantSeparatorsPath}",
+                    )
                 }
             }
             ndk {

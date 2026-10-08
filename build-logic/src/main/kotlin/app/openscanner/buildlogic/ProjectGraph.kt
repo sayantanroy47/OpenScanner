@@ -237,14 +237,24 @@ private fun org.gradle.api.Project.registerVerifyAll() {
         .flatMap { name -> allprojects.mapNotNull { candidate -> candidate.tasks.findByName(name) } }
         .distinctBy { "${it.project.path}:${it.name}" }
 
+    // **The names are computed here, at configuration time, and only strings reach the action.**
+    //
+    // The first version captured the `Task` objects and read `it.project.path` inside `doLast`. Under the
+    // configuration cache the tasks are deserialised into the action as nulls, and the failure is
+    // `Cannot invoke "org.gradle.api.Task.getProject()" because "it" is null` — which names neither
+    // `verifyAll` nor the cache, and only appears on a second run, when the cached entry is replayed.
+    //
+    // It went unnoticed for a whole phase because `verifyAll` had only ever been dry-run: `--dry-run`
+    // resolves the graph without executing the action. It surfaced the first time the gate actually ran.
+    val gateNames = targets.map { "${it.project.path}:${it.name}" }.sorted()
+
     tasks.register("verifyAll") {
         group = "verification"
         description = "Every host-side gate the plan requires before a merge (M1 plan 1.1-12)."
         dependsOn(targets)
         doLast {
-            val names = targets.map { "${it.project.path}:${it.name}" }.sorted()
-            logger.lifecycle("[verifyAll] ${names.size} tasks passed:")
-            names.forEach { logger.lifecycle("  - $it") }
+            logger.lifecycle("[verifyAll] ${gateNames.size} tasks passed:")
+            gateNames.forEach { logger.lifecycle("  - $it") }
         }
     }
 }

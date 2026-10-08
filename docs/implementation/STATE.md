@@ -40,7 +40,8 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains. See §2b item 9. |
 | **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
-| **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so`. `NativeRoundTripTest` — 4 tests on the emulator, all green. **The native side is not libjpeg-turbo**; see §2b item 15. |
+| **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so` linking **vendored libjpeg-turbo 3.2.0**. `JpegCodecTest` — **9 tests on the emulator**, all green. See §2b item 15. |
+| **`verifyAll` (1.1-12)** | **Ran for the first time** | 186 tasks. It had only ever been `--dry-run`, and running it found **two real defects**: `verifyAll`'s own action crashed under the configuration cache, and `proguard-rules.pro` had a malformed rule that failed R8 on both release variants. Both fixed. See §2b item 16. |
 | **1.1-24** Acceptance tests | **1 of 3 done, verified** | **FR-SEC-009** verified on the device: `ScansStayOutOfTheGalleryTest`, 2 tests, and the second exists so the first cannot pass vacuously. FR-LIB-005 (rename + details sheet) and FR-UX-005 (undo-first) are still unwritten. |
 | **Konsist rules** | **Fixed — they had never checked anything** | `declareImplementationsOf` returned an empty list for every rule since 1.1-06. Fixed in round 34; a non-emptiness assertion now guards it. See §2b item 10. |
 | **`ktlintFormat`** | **Fixed — it was dead** | It passed `--experimental`, removed in ktlint 1.8. Unknown option is fatal, so it exited 1 and rewrote nothing. Proven fixed by introducing a violation and watching it be rewritten. |
@@ -755,8 +756,94 @@ rather than half-fixed now.
     There is a second emulator package directory. AGP tolerates it; it is recorded because it is the kind of
     SDK-state oddity that produces a confusing failure later.
 
-### 2c. Exit checklist
+16. **`verifyAll` had never actually run, and running it found two real defects.**
 
+    It was registered in 1.1-12 and reported as green on the strength of a `--dry-run` that resolved 4,092
+    tasks. **A dry run resolves the graph without executing any action**, so neither defect below could
+    appear. The first real run was round 41 and it failed twice.
+
+    **Defect 1 — `verifyAll`'s own action crashed under the configuration cache.**
+
+    ```
+    Execution failed for task ':verifyAll'.
+    > Cannot invoke "org.gradle.api.Task.getProject()" because "it" is null
+    ```
+
+    The action captured `List<Task>` and read `it.project.path` at execution time. The configuration cache
+    deserialises tasks into the action as nulls. The message names neither `verifyAll` nor the cache, and it
+    only appears on the *second* run, when a cached entry is replayed — so a dry run could never have shown
+    it. Fixed by resolving the names at configuration time and passing only strings.
+
+    **Defect 2 — `app/proguard-rules.pro` broke both release builds.**
+
+    ```
+    ERROR: app/proguard-rules.pro:24:21: R8: Expected field or method name
+    ```
+
+    Line 24 was `<1>$$serializer { *; }` inside a rule that had already named the class `<1>$$serializer`, so
+    R8 read it as a member named after the class. It should be `*;`. **This means `assembleFossRelease` and
+    `assemblePlayRelease` had never succeeded in this repository** — no gate had ever built a minified
+    release, which is precisely the variant that ships.
+
+    Both are the same lesson as the six vacuous gates, in a new form: *a gate that has never executed is not
+    a gate.* `verifyAll` now passes with **186 tasks**, including R8 on both flavours.
+
+17. **libjpeg-turbo 3.2.0 is vendored** under `third_party/`, and the vendoring is where the licensing
+    lesson is.
+
+    **The codec is real.** `JpegCodec.encode`/`decode` are libjpeg-turbo's in-memory API, so a JPEG goes from
+    a `ByteArray` to a `ByteArray` with no filesystem. **9 emulator tests**: round trip at four sizes, a
+    quality control that fails if the parameter is ignored, a SOI/EOI magic-number check, a gradient error
+    bound that a channel swap would break, and rejection of garbage and truncation with libjpeg's own
+    message. `flatColoursSurviveAlmostExactly` exists because a flat colour is where a stride or channel
+    error is *not* hidden by compression noise.
+
+    **Upstream's `CMakeLists.txt` refuses `add_subdirectory`** in a `FATAL_ERROR`. So this project compiles
+    the sources directly, which is why `third_party/CMakeLists.txt` is ours and upstream's is kept as
+    `CMakeLists.upstream.txt` — it is the record of the `JPEG_SOURCES` list ours derives from. Three
+    generated headers (`jconfig.h`, `jconfigint.h`, `jversion.h`) are written out under `platform/` rather
+    than configured.
+
+    **What the linker taught, and the guesses it corrected.** The wrapper sources come in 8/12/16-bit
+    variants and it is not obvious which are needed:
+
+    - The 8-bit ones are the library.
+    - **The 12-bit ones are mandatory**, because `jcinit.c` dispatches on `data_precision` with *no*
+      preprocessor guard around its `<= 12` branch.
+    - **The 16-bit ones are mandatory too**, and the reason is not the encoder: `jcinit.c`'s 16-bit branch
+      *is* guarded by `C_LOSSLESS_SUPPORTED`, which is undefined, so the first attempt omitted them — and the
+      link failed on `j16init_color_deconverter` from **`jdmaster.c`**, the decoder. Reading the decoder's
+      dispatch, not the encoder's, is what settles the list.
+    - The `wrapper/*.c` files `#include "../<name>.c"` for the real implementation, so those sources must be
+      present even though they are not compiled directly. Deleting them as "unused" fails with
+      `fatal error: '../jccolor.c' file not found`.
+    - `platform/` must be a **PUBLIC** include directory: `jpeglib.h` includes `jconfig.h` from there, so
+      every consumer — including the JNI bridge — needs it. `PRIVATE` fails inside `jpeglib.h`, naming
+      neither the directory nor the target.
+
+    **SIMD is off, deliberately.** It is NASM assembly for x86 and hand-written NEON for arm64, and wiring it
+    is a separate change from vendoring. The C paths are bit-exact with the assembly ones — upstream's test
+    suite requires that — so what is lost is speed, not correctness.
+
+18. **The licence gap the build gates cannot see, and why it nearly shipped.**
+
+    `licensee` reads the **Gradle dependency graph**; `checkFossClasspath` reads the **runtime classpath**. A
+    vendored C library compiled by CMake has neither, so **both gates pass whether or not its attribution is
+    present.** libjpeg-turbo's IJG licence requires the notice because this app links it statically, so this
+    was a real compliance gap with no build failure attached — and the Licences screen, generated from
+    `licensee`'s report, did not list it.
+
+    Fixed by making the bundle generation reproducible rather than hand-refreshed:
+    `tools/licenses/vendored.json` is the committed record of vendored dependencies, and
+    `tools/licenses/generate-licenses.ps1` appends it to licensee's output.
+
+    **Proven by corrupting the bundle and regenerating it byte-for-byte**, because a generator nobody runs is
+    the same failure this file keeps recording. The bundle went from 240 to **241 entries**, and the Licences
+    screenshot test now renders the libjpeg-turbo row so the path is visible rather than assumed.
+
+    `tools/` is now `konsist/`, `eval/`, `licenses/` and the four one-shot ktlint scripts.
+
+### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.

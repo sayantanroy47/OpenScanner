@@ -1,0 +1,21 @@
+[
+  {
+    "group": "third_party",
+    "name": "libjpeg-turbo",
+    "version": "3.2.0",
+    "title": "libjpeg-turbo",
+    "scm": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+    "licences": [
+      {
+        "id": "IJG",
+        "name": "Independent JPEG Group License",
+        "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/README.ijg"
+      },
+      {
+        "id": "BSD-3-Clause",
+        "name": "BSD 3-Clause \"New\" or \"Revised\" License",
+        "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/LICENSE.md"
+      }
+    ]
+  }
+]

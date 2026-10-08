@@ -28,6 +28,19 @@ if(NOT DEFINED OS_NATIVE_SOURCE)
 endif()
 message(STATUS "os_codec: OS_NATIVE_SOURCE=${OS_NATIVE_SOURCE}")
 
+# libjpeg-turbo 3.2.0, vendored under `third_party/`.
+#
+# The path comes from `-DOS_REPO_ROOT`, which `openscanner.android.native` passes, rather than from counting
+# `../` levels here: the correct number depends on how deep this module sits, and the first version of this
+# file guessed four where five were needed. CMake's error named the path but not the mistake.
+#
+# Its build file is `CMakeLists.android.txt` because upstream's own `CMakeLists.txt` sits beside it and
+# refuses to be used as a subproject — so this names ours explicitly rather than shadowing theirs.
+add_subdirectory(
+    "${OS_REPO_ROOT}/third_party/libjpeg-turbo"
+    "${CMAKE_CURRENT_BINARY_DIR}/libjpeg-turbo"
+)
+
 add_library(os_codec SHARED
     codec_probe.c
 )
@@ -44,6 +57,8 @@ target_compile_definitions(os_codec PRIVATE OS_NATIVE_SOURCE="${OS_NATIVE_SOURCE
 target_link_options(os_codec PRIVATE "-Wl,-z,max-page-size=16384")
 
 target_compile_options(os_codec PRIVATE -Wall -Wextra -Werror)
+
+target_link_libraries(os_codec jpeg)
 
 find_library(log-lib log)
 target_link_libraries(os_codec ${log-lib})

@@ -108,6 +108,29 @@ class LicensesScreenshotTest(
                     ),
                 ),
             ),
+            LicenseEntry(
+                group = "third_party",
+                name = "libjpeg-turbo",
+                version = "3.2.0",
+                title = "libjpeg-turbo",
+                scmUrl = "https://github.com/libjpeg-turbo/libjpeg-turbo",
+                licenses = listOf(
+                    // A **vendored** native library, and the reason this entry is in the screenshot test:
+                    // `licensee` reads the Gradle graph and cannot see a CMake-built dependency, so its
+                    // attribution reaches the user only through `tools/licenses/vendored.json`. Rendering
+                    // it here is what makes that path visible rather than assumed.
+                    License(
+                        spdxId = "IJG",
+                        name = "Independent JPEG Group License",
+                        url = "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/README.ijg",
+                    ),
+                    License(
+                        spdxId = "BSD-3-Clause",
+                        name = "BSD 3-Clause \"New\" or \"Revised\" License",
+                        url = "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/LICENSE.md",
+                    ),
+                ),
+            ),
         )
     }
 }

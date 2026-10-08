@@ -21,7 +21,7 @@
 }
 -if @kotlinx.serialization.Serializable class **
 -keep, allowshrinking, allowobfuscation class <1>$$serializer {
-    <1>$$serializer { *; }
+    *;
 }
 
 # ---------------------------------------------------------------------------------------------

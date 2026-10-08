@@ -1,0 +1,42 @@
+libjpeg-turbo 3.2.0
+===================
+
+Source:  https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz
+SHA-256: 6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e
+Fetched: 2026-10-08 for M1 task 1.1-21
+
+What was removed from the upstream tarball, and why
+---------------------------------------------------
+doc/ fuzz/ jna/ release/ sharedlib/ test/ testimages/ win/
+    Documentation, fuzzing harnesses, the Java binding, packaging scripts, the test
+    suite and its images, and the Windows build files. None is compiled by this
+    project, and together they were most of the 8.8 MB.
+
+src/spng/
+    libspng, used only by the cjpeg and djpeg *programs* to write PNG. The library
+    this module builds does not use it, and its licence differs from libjpeg-turbo's.
+
+src/{cjpeg,djpeg,jpegtran,rdjpgcom,wrjpgcom,tjbench,transupp,...}.c
+    The command-line programs and their helpers. This module links the libjpeg API,
+    not the tools.
+
+What was added
+--------------
+platform/jconfig.h, platform/jconfigint.h
+    Upstream generates these from `.in` templates with its own CMake configure step.
+    This project builds the sources directly (upstream's CMakeLists.txt refuses
+    `add_subdirectory`), so both are written out for Android: 8-bit samples, no SIMD,
+    arithmetic coding enabled. See each file for why each setting is what it is.
+
+Licence
+-------
+IJG (see README.ijg) for the libjpeg API, and Modified BSD-3-Clause (see LICENSE.md)
+for the build system. Both are OSI-approved and compatible with this project's
+AGPL-3.0-or-later. `:app:licensee` must list both; the Licences screen shows them.
+What was renamed
+----------------
+CMakeLists.txt -> CMakeLists.upstream.txt
+    CMake looks for that exact name when a directory is added as a subproject, and upstream's file refuses
+    to be one. So this project's build file takes the name, and upstream's is kept beside it: it is the
+    record of the `JPEG_SOURCES` list our CMakeLists.txt was derived from, which is what a future upgrade
+    must re-derive. Deleting it would make the next version bump an archaeology exercise.
