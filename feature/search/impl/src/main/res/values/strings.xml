@@ -18,4 +18,9 @@
     <string name="os_feature_search_impl_badge_title">Title</string>
     <string name="os_feature_search_impl_badge_text">Text</string>
     <string name="os_feature_search_impl_badge_contains">Contains</string>
+    <string name="os_feature_search_impl_filter_all">All</string>
+    <string name="os_feature_search_impl_filter_titles">Titles</string>
+    <string name="os_feature_search_impl_filter_text">Text</string>
+    <string name="os_feature_search_impl_in_titles">In titles</string>
+    <string name="os_feature_search_impl_in_text">In text</string>
 </resources>

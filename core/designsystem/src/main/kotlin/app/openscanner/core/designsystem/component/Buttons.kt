@@ -232,7 +232,28 @@ fun OsIconButton(
     }
 }
 
-/** A pill chip; `selected` fills it with the accent's soft tint. */
+/**
+ * A pill chip; `selected` fills it.
+ *
+ * ## Why selection has a tone (M1 task 1.2-07)
+ *
+ * The design board fills a **selected filter chip with ink on paper**, not with Saffron — the same rule the
+ * library screen follows for its empty-state button, and for the same reason: Saffron marks the one action a
+ * screen is *for*, and on Search that is nothing in particular while the user is choosing a filter. A chip row
+ * is a set of peers, and filling one peer with the accent makes it look like the screen's primary action.
+ *
+ * [ChipTone.ACCENT] remains the default because it is what the gallery and the older call sites expect;
+ * [ChipTone.INK] is what a *filter* row wants.
+ */
+enum class ChipTone {
+    /** Selected fill is the accent's soft tint with an accent border. */
+    ACCENT,
+
+    /** Selected fill is ink with paper text — the board's filter row. */
+    INK,
+}
+
+/** A pill chip; `selected` fills it according to [tone], and `leading` adds an icon. */
 @Composable
 fun OsChip(
     text: String,
@@ -241,16 +262,43 @@ fun OsChip(
     selected: Boolean = false,
     enabled: Boolean = true,
     leading: ImageVector? = null,
+    tone: ChipTone = ChipTone.ACCENT,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val inkTone = tone == ChipTone.INK
+    val background = when {
+        !selected -> Color.Transparent
+        inkTone -> OsTheme.colors.ink
+        else -> OsTheme.colors.accentSoft
+    }
+    val border = when {
+        !selected -> OsTheme.colors.outline
+        inkTone -> OsTheme.colors.ink
+        else -> OsTheme.colors.accent
+    }
+    // **The two tones differ in the unselected case as well, and that is not an oversight.** An unselected
+    // accent chip's label has always been `inkMuted` — a de-emphasised peer beside an accent-filled one. The ink
+    // tone uses `ink` for unselected, because on a filter row where *selection is the ink fill*, a label that
+    // also brightened when chosen would report the same change twice.
+    //
+    // The first version of this refactor collapsed both to `inkMuted`, and the camera's `Grid` and `Close`
+    // baselines failed. That is what a baseline is for, and worth recording: it caught a two-token difference
+    // nobody would have seen in review.
+    val contentColor = when {
+        !enabled -> OsTheme.colors.inkFaint
+        selected && inkTone -> OsTheme.colors.paper
+        selected -> OsTheme.colors.accent
+        inkTone -> OsTheme.colors.ink
+        else -> OsTheme.colors.inkMuted
+    }
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 36.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) OsTheme.colors.accentSoft else Color.Transparent)
+            .background(background)
             .border(
                 width = 1.dp,
-                color = if (selected) OsTheme.colors.accent else OsTheme.colors.outline,
+                color = border,
                 shape = RoundedCornerShape(percent = 50),
             )
             .clickable(
@@ -264,12 +312,12 @@ fun OsChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
-            Icon(leading, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(16.dp))
+            Icon(leading, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text = text,
-            color = if (selected) OsTheme.colors.accent else OsTheme.colors.inkMuted,
+            color = contentColor,
             style = MaterialTheme.typography.labelMedium,
         )
     }

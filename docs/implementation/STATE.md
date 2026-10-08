@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **eight of nine tasks**; only 1.2-07's Document/Share/Search artboard pass remains |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **eight of nine tasks done**; 1.2-07's Document and Share artboard pass remains |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1461,6 +1461,24 @@ constructed inside the composition — advances past the debounce, and **asserts
 prompt. `searchWithResults` claimed to show results and showed the prompt. Both now assert their own
 precondition, because **a screenshot test whose subject did not render is worse than no test — it looks like
 coverage.**
+
+**Then the Search screen itself, to its artboard.** Two differences the report made obvious and neither was
+cosmetic:
+
+- **The `All · Titles · Text` filter row was missing entirely.** It is UI state rather than a view-model action,
+  because every result already carries `matchedInTitle` — making it a re-query would grow the provider a
+  parameter that only changes how rows are displayed, and would cost a database round trip per filter tap. The
+  honest consequence, recorded in the code: with a filter active the count says how many rows are *shown*, not
+  how many matched.
+- **The board groups by `In titles` / `In text` headings**, and it draws those headings **only when both kinds
+  are present** — with a filter active only one kind can appear, so a heading would be a label on everything.
+
+**`OsChip` gained `ChipTone`, because the board's selected filter is ink and not Saffron** — the same rule the
+library's empty-state button follows. Refactoring it produced a **real regression that the baselines caught**:
+collapsing the two tones' unselected label colour to one value turned the camera's `Grid` and `Close` chips from
+`ink` to `inkMuted`, and three `cameraUnavailable` baselines failed on a two-token difference no reviewer would
+have seen. The tones now differ in the unselected case as well, deliberately, and the camera baselines were left
+untouched.
 
 ---
 

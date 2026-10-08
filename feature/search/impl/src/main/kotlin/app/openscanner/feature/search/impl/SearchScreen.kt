@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -34,7 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -141,33 +146,113 @@ fun SearchScreen(
     }
 }
 
-/** The results, newest-rank-first within each badge group. */
+/**
+ * Which results the list shows.
+ *
+ * ## Why this is UI state and not a view-model action (M1 task 1.2-07)
+ *
+ * The artboard's row is `All · Titles · Text`, and every result already carries `matchedInTitle` — so the
+ * filter is a *view* of data the screen holds, not a new query. Making it a re-query would mean the provider
+ * grew a parameter that only changes how rows are displayed, and it would make a filter tap cost a database
+ * round trip.
+ *
+ * The consequence to be honest about: with a filter active the count line says how many rows are *shown*, not
+ * how many matched. The board's own copy ("4 results · titles and text") describes the unfiltered case, so the
+ * count reads `n results` when filtered and the plural line is unchanged otherwise.
+ */
+private enum class ResultFilter { ALL, TITLES, TEXT }
+
+/** The results, grouped the way the board groups them. */
 @Composable
 private fun ResultList(
     state: SearchUiState,
     onOpen: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
+    var filter by remember { mutableStateOf(ResultFilter.ALL) }
+
+    val matches = when (filter) {
+        ResultFilter.ALL -> state.results
+        ResultFilter.TITLES -> state.results.filter { it.matchedInTitle }
+        ResultFilter.TEXT -> state.results.filter { !it.matchedInTitle }
+    }
+    // The board separates the two kinds, and it does so with **headings rather than per-row badges** when both
+    // are present. With a filter active only one kind can appear, so a heading would be a label on everything
+    // — which is why the headings are conditional rather than always drawn.
+    val titleMatches = matches.filter { it.matchedInTitle }
+    val textMatches = matches.filter { !it.matchedInTitle }
+    val showHeadings = filter == ResultFilter.ALL && titleMatches.isNotEmpty() && textMatches.isNotEmpty()
+
     Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // `ChipTone.INK`, not the default accent: the board fills the chosen filter with ink, because a
+            // filter row is a set of peers and an accent-filled peer reads as the screen's primary action.
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_filter_all),
+                onClick = { filter = ResultFilter.ALL },
+                selected = filter == ResultFilter.ALL,
+                tone = ChipTone.INK,
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_filter_titles),
+                onClick = { filter = ResultFilter.TITLES },
+                selected = filter == ResultFilter.TITLES,
+                tone = ChipTone.INK,
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_filter_text),
+                onClick = { filter = ResultFilter.TEXT },
+                selected = filter == ResultFilter.TEXT,
+                tone = ChipTone.INK,
+            )
+        }
         Text(
             text = pluralStringResource(
                 R.plurals.os_feature_search_impl_result_count,
-                state.results.size,
-                state.results.size,
+                matches.size,
+                matches.size,
             ),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
         LazyColumn(Modifier.fillMaxSize()) {
-            items(state.results, key = { it.pageId + it.documentId }) { hit ->
-                ResultRow(
-                    hit = hit,
-                    onOpen = { onOpen(hit.documentId) },
-                    onDelete = { onDelete(hit.documentId) },
-                )
+            if (showHeadings) {
+                item(key = "header-titles") {
+                    ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles))
+                }
+            }
+            items(titleMatches, key = { it.pageId + it.documentId }) { hit ->
+                ResultRow(hit = hit, onOpen = { onOpen(hit.documentId) }, onDelete = { onDelete(hit.documentId) })
+            }
+            if (showHeadings) {
+                item(key = "header-text") {
+                    ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text))
+                }
+            }
+            items(textMatches, key = { it.pageId + it.documentId }) { hit ->
+                ResultRow(hit = hit, onOpen = { onOpen(hit.documentId) }, onDelete = { onDelete(hit.documentId) })
             }
         }
+    }
+}
+
+/** The board's `In titles` / `In text` divider label. */
+@Composable
+private fun ResultGroupHeader(text: String) {
+    Column(Modifier.fillMaxWidth()) {
+        OsDivider()
+        Text(
+            text = text,
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
     }
 }
 
