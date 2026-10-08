@@ -27,10 +27,10 @@ each export is its own download with its own licence file.
 |---|---|---|---|---|---|
 | `PP-LCNet_x1_0_doc_ori` | Whole-page 0/90/180/270 orientation (FR-EDT-003) | Apache-2.0 | ~6.75 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori) |
 | `PP-LCNet_x0_25_textline_ori` | Per-line 0/180 orientation | Apache-2.0 | ~0.99 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x0_25_textline_ori) |
-| `PP-OCRv5_mobile_det` | Text detection | Apache-2.0 | ~4.7 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_detection.html) |
+| `PP-OCRv5_mobile_det` | Text detection | Apache-2.0 | ~4.7 MB | **Bundled** (`a4316859...e61d`) | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) |
 | `PP-OCRv6_tiny_det` | Text detection | Apache-2.0 | ~1.9 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
 | `PP-OCRv6_small_det` | Text detection | Apache-2.0 | ~9.6 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
-| `latin_PP-OCRv5_mobile_rec` | Latin-script recognition | Apache-2.0 | ~14 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_recognition.html) |
+| `latin_PP-OCRv5_mobile_rec` | Latin-script recognition (836-character dictionary with accents) | Apache-2.0 | ~7.7 MB | **Bundled** (`78881130...1498`) | [HF](https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx) |
 | `PP-OCRv6_tiny_rec` | Recognition, 49 languages | Apache-2.0 | ~4.4 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec) |
 | `PP-OCRv6_small_rec` | Recognition, 50 languages | Apache-2.0 | ~20.4 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec) |
 | `cyrillic_PP-OCRv5_mobile_rec` | Cyrillic recognition | Apache-2.0 | ~7.7 MB | **Pack** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_recognition.html) |
@@ -153,6 +153,35 @@ Training: 6,500 steps of 96 samples, AdamW with a one-cycle schedule, about 70 m
 **What would move the number.** The input is 192 px, so one pixel is 0.5 % of the frame and the 2 % criterion is four
 pixels; the model's median error is two. A 256 px input, a second refinement pass on a crop around each corner, or real
 photographs added to the generator's output (task 1.3-13) are the three levers, in that order of cost.
+
+## OCR measurements (`PP-OCRv5` mobile detector + Latin recogniser, M1 1.8)
+
+Both files are PaddlePaddle's own ONNX exports, bundled unmodified and hash-checked when loaded
+(`PaddleRecognizer.DETECTOR_SPEC`, `RECOGNISER_SPEC`). The dictionary is the one in the recogniser's `inference.yml`,
+written out one character per line by `tools/ocr/extract_dict.py`. The engine around them is our own Kotlin: DB
+post-processing without OpenCV (`DbPostProcessor`), CTC greedy decoding with character positions (`CtcRecogniser`), and
+the XY-cut reading order (`engine/ocr/api: ReadingOrder`).
+
+Measured on the host through ONNX Runtime (`OcrFixtureTest`), over six A4 pages at 200 dpi that
+`tools/ocr/make_fixtures.py` renders from known text in four system fonts:
+
+| Page | Character error rate |
+|---|---|
+| Prose, serif (Georgia 38 px) | 0.0 % |
+| Prose, sans (Arial), turned 1.2 degrees, blurred, noisy, lit from one side | 0.0 % |
+| Accents and currency (Calibri): umlauts, cedilla, acute, grave, euro, Polish letters | 0.0 % |
+| Two columns of prose | 0.0 %, left column read before the right |
+| Small print (Arial 25 px, about 9 pt) | 0.0 % |
+| Receipt (Courier, narrow, wide label/figure gaps), turned and noisy | 0.0 % |
+
+Time on the host: 0.5 - 1.6 s per page. On the Android emulator (x86_64, one thread) a page takes several seconds; no phone
+has been measured, so the plan's 1.5 s/page sign-off is **open**.
+
+**What this does not say.** These are rendered pages, so the text is clean by construction and the fonts are the machine's;
+they are not photographs of paper, handwriting, or other scripts. The plan's gate (Latin CER <= 2 % on the eval corpus)
+needs a photographed corpus that does not exist yet, and until it does this number is evidence the engine works, not a
+claim about what users will see. The Latin dictionary covers the accented letters of western, central and northern
+Europe, Turkish, Vietnamese and others; Cyrillic, Greek, Arabic, Indic, Thai, Korean and CJK need the packs of task 1.9.
 
 ## Orientation measurements (`doc_orientation_v1`, M1 1.6)
 

@@ -5,13 +5,16 @@ import androidx.compose.runtime.Composable
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.feature.document.impl.viewer.PageViewerScreen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -57,6 +60,14 @@ class DocumentEntries
                     // The page id is the *screen's* to supply — it is the one that knows which page the user is
                     // looking at — so this lambda receives it rather than inventing one.
                     onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
+                    onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
+                )
+            }
+            entry<PageViewerRoute> { route ->
+                PageViewerScreen(
+                    documentId = DocumentId(route.documentId),
+                    startPageId = PageId(route.pageId),
+                    onBack = { navigator.back() },
                 )
             }
         }
@@ -69,12 +80,14 @@ private fun DocumentScreenHost(
     onBack: () -> Unit,
     onShare: () -> Unit,
     onEdit: (String) -> Unit,
+    onReadText: (String) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
         onShare = onShare,
         onEdit = onEdit,
+        onReadText = onReadText,
         undoHost = LocalUndoHost.current,
     )
 }

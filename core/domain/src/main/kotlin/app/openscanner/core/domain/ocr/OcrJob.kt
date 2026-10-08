@@ -58,10 +58,14 @@ class OcrJob(
             val languages = languageTags()
 
             val recorded = if (force) null else readRecorded(page)
-            if (recorded != null &&
+            // A result is of the render it was read from: when the crop, the turn or the filter changed since, the
+            // render is newer than the text and the text no longer describes it.
+            val current =
+                recorded != null && fileStore.ocrFile(page.documentId, page.id).lastModified() >= render.lastModified()
+            if (recorded != null && current &&
                 recorded.engine == recognizer.engine &&
                 recorded.engineVersion == recognizer.engineVersion &&
-                recorded.languageTag == languages.firstOrNull().orEmpty()
+                (languages.isEmpty() || recorded.languageTag in languages)
             ) {
                 return@withContext OsResult.success(recorded)
             }
@@ -134,23 +138,31 @@ class OcrJob(
                     resultPath = target.absolutePath,
                     meanConfidence = result.meanConfidence,
                     userEdited = result.userEdited,
+                    text = result.text,
                 ),
             )
         }
 
-    /** Recognises every page of a document, in order. Stops at the first failure and reports it. */
+    /**
+     * Recognises every page of a document, in order, **and carries on past a page that fails**: one unreadable page
+     * must not leave the other ninety-nine without text. The result is the count of pages read, or - when some failed -
+     * the first failure, after every page has had its turn, so a retry knows there is something to retry.
+     */
     suspend fun recognizeAll(
         pages: List<Page>,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): OsResult<Int> = withContext(dispatchers.io) {
         var recognised = 0
+        var firstFailure: OsError? = null
         pages.forEachIndexed { index, page ->
-            val result = recognize(page)
-            result.errorOrNull()?.let { error -> return@withContext OsResult.failure<Int>(error) }
-            recognised++
+            val error = recognize(page).errorOrNull()
+            if (error == null)
+                recognised++
+            else if (firstFailure == null)
+                firstFailure = error
             onProgress(index + 1, pages.size)
         }
-        OsResult.success(recognised)
+        firstFailure?.let { OsResult.failure<Int>(it) } ?: OsResult.success(recognised)
     }
 }
 
@@ -163,6 +175,8 @@ class OcrRecord(
     val resultPath: String,
     val meanConfidence: Float,
     val userEdited: Boolean,
+    /** The page's text in reading order, which the search index is made from. */
+    val text: String = "",
 )
 
 /**

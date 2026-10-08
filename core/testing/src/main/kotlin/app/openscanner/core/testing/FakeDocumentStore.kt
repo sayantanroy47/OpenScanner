@@ -5,10 +5,16 @@ import app.openscanner.core.database.BarcodeScanDao
 import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.IndexedPageRow
+import app.openscanner.core.database.OcrFtsEntity
+import app.openscanner.core.database.OcrResultDao
+import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.VersionDao
 import app.openscanner.core.database.VersionEntity
+import app.openscanner.core.database.WordHitRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -66,6 +72,10 @@ class FakeDocumentStore {
     private val pageRows = LinkedHashMap<String, PageEntity>()
     private val versionEntities = LinkedHashMap<String, VersionEntity>()
     private val barcodeScanRows = LinkedHashMap<String, BarcodeScanEntity>()
+    private val searchRows = ArrayList<IndexedRow>()
+    private val ocrRows = LinkedHashMap<String, OcrResultEntity>()
+
+    private data class IndexedRow(val pageId: String, val documentId: String, val text: String, val title: String)
     private val barcodeScansFlow = MutableStateFlow<List<BarcodeScanEntity>>(emptyList())
 
     private val documentsFlow = MutableStateFlow<List<DocumentEntity>>(emptyList())
@@ -79,6 +89,15 @@ class FakeDocumentStore {
 
     /** The `version` table. */
     val versions: VersionDao = FakeVersionDao()
+
+    /** The search index: the rows `OcrStore` and `DocumentRepository` write, readable by a test. */
+    val search: SearchDao = FakeSearchDao()
+
+    /** The `ocr_result` table. */
+    val ocrResults: OcrResultDao = FakeOcrResultDao()
+
+    /** The rows of the fake search index, as `(pageId, documentId, text, title)`, in insertion order. */
+    val indexedRows: List<List<String>> get() = searchRows.map { listOf(it.pageId, it.documentId, it.text, it.title) }
 
     /** The `barcode_scan` table. */
     val barcodeScans: BarcodeScanDao = FakeBarcodeScanDao()
@@ -387,6 +406,62 @@ class FakeDocumentStore {
             val surplus = barcodeScanRows.values.sortedByDescending { it.scannedAt }.drop(keep)
             surplus.forEach { barcodeScanRows.remove(it.id) }
             publishScans()
+        }
+    }
+
+    private inner class FakeSearchDao : SearchDao {
+        override suspend fun index(row: OcrFtsEntity) {
+            searchRows.removeAll { it.pageId == row.pageId }
+            searchRows += IndexedRow(row.pageId, row.documentId, row.text, row.title)
+        }
+
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String) {
+            searchRows += IndexedRow(pageId, documentId, text, title)
+        }
+
+        override suspend fun retitle(documentId: String, title: String) {
+            searchRows.replaceAll { if (it.documentId == documentId) it.copy(title = title) else it }
+        }
+
+        override suspend fun unindexPage(pageId: String) {
+            searchRows.removeAll { it.pageId == pageId }
+        }
+
+        override suspend fun unindexDocument(documentId: String) {
+            searchRows.removeAll { it.documentId == documentId }
+        }
+
+        override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> =
+            error("The fake index does not rank; a test about ranking runs on the device")
+
+        override suspend fun recentPages(limit: Int): List<IndexedPageRow> =
+            searchRows.asReversed().take(limit).map { IndexedPageRow(it.pageId, it.documentId, it.title, it.text) }
+
+        override suspend fun indexedPageCount(): Int = searchRows.size
+
+        override suspend fun indexedDocumentCount(): Int = searchRows.map { it.documentId }.toSet().size
+
+        override suspend fun clear() {
+            searchRows.clear()
+        }
+
+        override suspend fun indexedTextOf(pageId: String): String? =
+            searchRows.firstOrNull { it.pageId == pageId }?.text
+
+        override suspend fun hasPage(pageId: String): Int = searchRows.count { it.pageId == pageId }
+    }
+
+    private inner class FakeOcrResultDao : OcrResultDao {
+        override suspend fun forPage(pageId: String): OcrResultEntity? = ocrRows[pageId]
+
+        override fun observeForPage(pageId: String): Flow<OcrResultEntity?> = MutableStateFlow(ocrRows[pageId])
+
+        override suspend fun upsert(result: OcrResultEntity) {
+            ocrRows[result.pageId] = result
+        }
+
+        override suspend fun deleteForPage(pageId: String) {
+            ocrRows.remove(pageId)
         }
     }
 }

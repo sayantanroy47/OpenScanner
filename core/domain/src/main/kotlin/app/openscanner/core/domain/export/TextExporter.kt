@@ -20,8 +20,8 @@ import java.io.File
  */
 class TextExporter(
     private val dispatchers: AppDispatchers,
-    /** The recognised text of a page, or null when it has none. */
-    private val textOf: suspend (pageIndex: Int) -> String?,
+    /** The recognised text of a page of [document], or null when it has none. */
+    private val textOf: suspend (document: Document, pageIndex: Int) -> String?,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.TXT
 
@@ -33,7 +33,7 @@ class TextExporter(
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
 
-        val texts = pages.mapNotNull { page -> textOf(page.index)?.takeIf { it.isNotBlank() } }
+        val texts = pages.mapNotNull { page -> textOf(document, page.index)?.takeIf { it.isNotBlank() } }
         if (texts.isEmpty()) {
             // Not a failure: a document with no recognised text has no text to export, and a blank file
             // would be a worse answer than saying so.

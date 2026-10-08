@@ -124,8 +124,21 @@ class PdfTextLayerTest {
         )
 
         PdfTextLayer.of(result).forEach { placed ->
-            assertThat(PdfTextLayer.overlapOf(placed)).isAtLeast(0.8f)
+            val source = result.words.first { it.text == placed.text }
+            assertThat(PdfTextLayer.overlapOf(placed, source)).isAtLeast(0.8f)
         }
+    }
+
+    @Test
+    fun `the overlap is a true intersection over union against the source box`() {
+        val source = word("box", 0.2f, 0.2f, 0.4f, 0.3f)
+        val exact = PdfWord("box", 0.2f, 0.2f, 0.4f, 0.3f, 1f)
+        val half = PdfWord("box", 0.2f, 0.2f, 0.4f, 0.25f, 1f)
+        val elsewhere = PdfWord("box", 0.6f, 0.6f, 0.8f, 0.7f, 1f)
+
+        assertThat(PdfTextLayer.overlapOf(exact, source)).isWithin(1e-4f).of(1f)
+        assertThat(PdfTextLayer.overlapOf(half, source)).isWithin(1e-4f).of(0.5f)
+        assertThat(PdfTextLayer.overlapOf(elsewhere, source)).isEqualTo(0f)
     }
 
     @Test

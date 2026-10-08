@@ -25,6 +25,25 @@ interface SearchDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun index(row: OcrFtsEntity)
 
+    /**
+     * Adds a page's row with the next free rowid.
+     *
+     * An `INSERT ... SELECT` because the rowid has to be unique and an index row must never replace another page's: a
+     * rowid derived from a hash of the page id would collide for one page in many thousands, and a collision here
+     * silently drops a page from search. The caller removes the page's old row first, so re-indexing leaves one row.
+     */
+    @Query(
+        """
+        INSERT INTO ocr_fts(rowid, pageId, documentId, text, title)
+        SELECT COALESCE(MAX(rowid), 0) + 1, :pageId, :documentId, :text, :title FROM ocr_fts
+        """,
+    )
+    suspend fun addPage(pageId: String, documentId: String, text: String, title: String)
+
+    /** Gives every indexed page of a document its new title, which is what a rename does. */
+    @Query("UPDATE ocr_fts SET title = :title WHERE documentId = :documentId")
+    suspend fun retitle(documentId: String, title: String)
+
     /** Removes a page's row. */
     @Query("DELETE FROM ocr_fts WHERE pageId = :pageId")
     suspend fun unindexPage(pageId: String)

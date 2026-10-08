@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
@@ -92,6 +93,7 @@ class DocumentViewModel(
     @Assisted private val documentId: DocumentId,
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
+    private val ocr: OcrJob,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -117,6 +119,13 @@ class DocumentViewModel(
     }
 
     private val screen = MutableStateFlow(DocumentUiState())
+
+    /** The recognised text of the page the screen is on, or an empty string when it has none (M1 1.8-10). */
+    suspend fun currentPageText(): String {
+        val pages = state.value.pages
+        val page = pages.getOrNull(state.value.currentPageIndex) ?: return ""
+        return ocr.textOf(page)
+    }
 
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */
     private var lastDeleted: List<Page> = emptyList()

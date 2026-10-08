@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -8,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -127,6 +132,8 @@ fun DocumentScreen(
      * edit, and the entry that installed it owns where that goes.
      */
     onEdit: (pageId: String) -> Unit = {},
+    /** Opens the page viewer on a page, where its text can be selected and corrected (M1 1.8-09). */
+    onReadText: (pageId: String) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -141,6 +148,10 @@ fun DocumentScreen(
     // invalidates the reader and the quantity string cannot go stale (LocalContextResourcesRead).
     val resources = LocalResources.current
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val noTextMessage = stringResource(R.string.os_feature_document_impl_copy_no_text)
+    val copiedMessage = stringResource(R.string.os_feature_document_impl_copy_done)
     var pendingUndo by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(pendingUndo) {
@@ -221,12 +232,23 @@ fun DocumentScreen(
                     onEdit = {
                         state.pages.getOrNull(state.currentPageIndex)?.let { onEdit(it.id.value) }
                     },
-                    // `Copy text` is drawn **disabled** rather than hidden: it copies the current page's
-                    // recognised text, which this screen has no access to until Phase 1.8. A visibly
-                    // unavailable control is honest; a missing one leaves a layout gap to be rediscovered, and
-                    // a TalkBack user is told it is unavailable rather than finding nothing.
-                    onCopyText = {},
-                    copyTextEnabled = false,
+                    onReadText = {
+                        state.pages.getOrNull(state.currentPageIndex)?.let { onReadText(it.id.value) }
+                    },
+                    // The current page's recognised text (M1 1.8-10); a page with none says so instead of copying
+                    // an empty string, which would look like it worked.
+                    onCopyText = {
+                        scope.launch {
+                            val text = viewModel.currentPageText()
+                            if (text.isBlank()) {
+                                undoHost?.show(noTextMessage)
+                            } else {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("OpenScanner", text)))
+                                undoHost?.show(copiedMessage)
+                            }
+                        }
+                    },
+                    copyTextEnabled = true,
                     onDelete = { viewModel.onAction(DocumentAction.TrashDocument) },
                 )
             }
@@ -358,10 +380,12 @@ private fun formatBytes(bytes: Long): String {
  * honest — the control is visibly present, visibly unavailable, and a TalkBack user is told so rather than
  * finding nothing. A hidden action would leave a gap in the layout for the next phase to rediscover.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DocumentActionBar(
     onShare: () -> Unit,
     onEdit: () -> Unit,
+    onReadText: () -> Unit,
     onCopyText: () -> Unit,
     onDelete: () -> Unit,
     copyTextEnabled: Boolean,
@@ -372,14 +396,20 @@ private fun DocumentActionBar(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp),
     ) {
-        Row(
+        // A flow, not a row: four text actions do not fit side by side on a narrow phone, and a row squeezes the last
+        // one into a column of single letters. The flow wraps whole buttons onto a second line instead.
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.Center,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_action_edit),
                 onClick = onEdit,
+            )
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_action_read_text),
+                onClick = onReadText,
             )
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_action_copy_text),

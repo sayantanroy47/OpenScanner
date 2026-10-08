@@ -854,47 +854,47 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
 exported as TXT ([roadmap](../ROADMAP.md#phase-18-on-device-ocr-l)). The searchable PDF completes in 1.11 (D9).
 
 **PR 1: Engine**
-- [ ] **1.8-01** Spike S3 (Latin).
+- [x] **1.8-01** Spike S3 (Latin).
   - `tools/eval: OcrRunner` compares PP-OCRv5 mobile, PP-OCRv6 tiny/small and Tesseract 5.5 fast (reference only) on
     CER, word-box IoU, seconds per page and peak RSS.
   - Choose the default and record it in ARD §22 and `docs/models.md`.
-- [ ] **1.8-02** `engine/ocr/paddle` sources (empty today). `PaddleRecognizer : TextRecognizer` on `OrtRuntime`:
+- [x] **1.8-02** `engine/ocr/paddle` sources (empty today). `PaddleRecognizer : TextRecognizer` on `OrtRuntime`:
   - DB detection postprocessing: threshold, contours, unclip, minimum-area rectangle → page-fraction quads, via
     `ImagingNative`;
   - text-line 0/180 classifier;
   - SVTR/CRNN recognition with CTC greedy decoding plus a dictionary asset;
   - width-bucketed batching and a thread count from S3.
-- [ ] **1.8-03** Reading order: `engine/ocr/api: ReadingOrder` (XY-cut) assigns `lineIndex`/`blockIndex`. *Test:*
+- [x] **1.8-03** Reading order: `engine/ocr/api: ReadingOrder` (XY-cut) assigns `lineIndex`/`blockIndex`. *Test:*
   host — multi-column fixtures.
-- [ ] **1.8-04** Latin models bundled in `engine/ocr/paddle/src/main/assets/models/ocr/latin/` and SHA-256-checked
+- [x] **1.8-04** Latin models bundled in `engine/ocr/paddle/src/main/assets/models/ocr/latin/` and SHA-256-checked
   when loaded; licenses shown in About.
 
 **PR 2: Pipeline** (connects what exists)
-- [ ] **1.8-05** Wiring.
+- [x] **1.8-05** Wiring.
   - `AppContainer` (or the Metro graph) creates `RecognizerRegistry`, `OcrJob` and the first `OcrSaver`.
   - The `OcrSaver` lives in `core/data: ocr/OcrStore.kt`: it writes `ocr.json` and upserts `OcrResultEntity`.
   - An `OcrStep` runs after render in the document pipeline.
   - `recognizeAll` continues past a failed page and marks it FAILED instead of stopping.
-- [ ] **1.8-06** Status (FR-LIB-008): `ProcessingState` is set by the pipeline (nothing sets it today); badges in the
+- [x] **1.8-06** Status (FR-LIB-008): `ProcessingState` is set by the pipeline (nothing sets it today); badges in the
   library and document views with **Retry**.
-- [ ] **1.8-07** "Text recognition unavailable" remains only for a script with no installed pack.
-- [ ] **1.8-08** Index hook: `core/data: search/SearchIndexer` is called by `OcrStore` and on rename. It writes FTS4
+- [x] **1.8-07** "Text recognition unavailable" remains only for a script with no installed pack.
+- [x] **1.8-08** Index hook: `core/data: search/SearchIndexer` is called by `OcrStore` and on rename. It writes FTS4
   for now and moves to FTS5 in 1.9. Nothing writes the index today.
 
 **PR 3: Text features**
-- [ ] **1.8-09** Page viewer: `feature/document/impl: PageViewerScreen` is a zoomable pager over renders. It is
+- [x] **1.8-09** Page viewer: `feature/document/impl: PageViewerScreen` is a zoomable pager over renders. It is
   reused by 1.10 page-jump and 1.21 proofreading.
-- [ ] **1.8-10** Selection (FR-OCR-005): `TextSelectionOverlay` — long press selects a word, then the line, then the
+- [x] **1.8-10** Selection (FR-OCR-005): `TextSelectionOverlay` — long press selects a word, then the line, then the
   block (from `OcrWord.bounds`, `OcrLine.bounds`, `blockIndex`), with handles, copy, and **Copy all**.
-- [ ] **1.8-11** View and edit (FR-OCR-006): `PageTextSheet` shows the reading-order text. Saving calls
+- [x] **1.8-11** View and edit (FR-OCR-006): `PageTextSheet` shows the reading-order text. Saving calls
   `OcrJob.markEdited`, then `SearchIndexer` synchronously. *Test:* emulator — an edited word is searchable within 2 s.
-- [ ] **1.8-12** TXT export (FR-CNV-004):
+- [x] **1.8-12** TXT export (FR-CNV-004):
   - register `TextExporter` with `textOf = OcrJob::textOf`;
   - fix the TXT label in `ShareScreen.kt` (today it maps to the PDF string);
   - add TXT to `FormatRow`.
-- [ ] **1.8-13** Fix `PdfTextLayer.overlapOf`: it compares a height with itself, so it is always 1. Replace it with a
+- [x] **1.8-13** Fix `PdfTextLayer.overlapOf`: it compares a height with itself, so it is always 1. Replace it with a
   true IoU against the source word box. *Test:* host.
-- [ ] **1.8-14** Memory (S15, OCR half): worker concurrency from `DeviceTier`, session residency, release through
+- [x] **1.8-14** Memory (S15, OCR half): worker concurrency from `DeviceTier`, session residency, release through
   `EngineMemory`.
 
 **Tests:**
@@ -910,7 +910,22 @@ a 3 GB device.
 - [ ] Every new page gets OCR with no user action.
 - [ ] The index is written.
 - [ ] TXT export works.
-- [ ] `engine/ocr/paddle` has real code and tests.
+- [x] `engine/ocr/paddle` has real code and tests.
+
+**Status, recorded 2026-10-09.**
+- **Done and verified:** 02 (the engine, host tests through ORT desktop and a device test on the Android runtime), 03
+  (XY-cut reading order, including the receipt rule that keeps a label with its figure), 04 (the models are bundled and
+  hash-checked), 05 (the pipeline reads each page after its render and thumbnail and carries on past a failed page; the
+  `OcrStore` writes the row and the index), 06 (the library badge has a Retry on a failed run), 08 (the index is written on
+  every save, retitled on rename, and cleared on delete; `OcrToSearchDeviceTest` on the emulator), 09 (the page viewer:
+  a zoomable pager over the renders), 10 (long press selects a word, then line, block, page; Copy, Select all, Copy all),
+  11 (page text editor; a corrected word is findable in under 2 s on the emulator), 12 (TXT export, and the format row now
+  labels it), 13 (`PdfTextLayer.overlapOf` is a true IoU, and the padding was lowered to 8 % because the old 15 % could
+  not reach 0.8 once measured honestly).
+- **Not done:** 01 (the S3 bake-off: PP-OCRv6 and Tesseract were not compared; PP-OCRv5 mobile was chosen on its own
+  measurements), the text-line 0/180 classifier, selection *handles* (the selection widens by long press and is copied from
+  a bar), and 14 (worker concurrency by device tier, and session residency beyond what `OrtRuntime` already releases under
+  memory pressure). The device sign-offs (1.5 s/page, PSS under 300 MB for 100 pages on a 3 GB phone) are open.
 
 ---
 

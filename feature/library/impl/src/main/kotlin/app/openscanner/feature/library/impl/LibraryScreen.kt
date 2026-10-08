@@ -185,6 +185,7 @@ fun LibraryScreen(
                             document = document,
                             onClick = { onOpenDocument(document.id) },
                             onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                            onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
                             modifier = Modifier.riseIn(index = position),
                         )
                     }
@@ -200,6 +201,7 @@ private fun DocumentRow(
     document: Document,
     onClick: () -> Unit,
     onTrash: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // The interaction source is hoisted so both the press scale and the page-stack fan read the *same*
@@ -238,10 +240,20 @@ private fun DocumentRow(
             )
             if (document.processingState != ProcessingState.IDLE) {
                 Spacer(Modifier.height(6.dp))
-                StatusBadge(
-                    text = stringResource(document.processingState.statusLabelRes()),
-                    tone = document.processingState.badgeTone().toBadgeTone(),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(
+                        text = stringResource(document.processingState.statusLabelRes()),
+                        tone = document.processingState.badgeTone().toBadgeTone(),
+                    )
+                    // A run that failed offers another go: what failed is the text of some page or a render, and the
+                    // pipeline keeps whatever succeeded, so a retry starts where the last run stopped.
+                    if (document.processingState == ProcessingState.FAILED) {
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_library_impl_retry_action),
+                            onClick = onRetry,
+                        )
+                    }
+                }
             }
         }
         Icon(

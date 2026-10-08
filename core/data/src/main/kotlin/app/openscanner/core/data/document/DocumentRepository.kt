@@ -9,6 +9,7 @@ import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.VersionDao
 import app.openscanner.core.database.VersionEntity
 import app.openscanner.core.model.Document
@@ -48,6 +49,11 @@ class DocumentRepository(
      * because a screenshot of "saved 8:29 PM" is a baseline that fails an hour later.
      */
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /**
+     * The search index, kept in step with the documents (M1 1.8-08): a rename gives the indexed pages the new title, and
+     * a delete takes them out. Null where no index exists, as in a test that is not about search.
+     */
+    private val search: SearchDao? = null,
 ) {
     // ---------------------------------------------------------------- reads
 
@@ -151,7 +157,10 @@ class DocumentRepository(
     }
 
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.rename(id.value, title.trim(), now()) }
+        runCatching {
+            documents.rename(id.value, title.trim(), now())
+            search?.retitle(id.value, title.trim())
+        }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_rename", it)) })
     }
 
@@ -195,6 +204,7 @@ class DocumentRepository(
     suspend fun purge(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.delete(id.value)
+            search?.unindexDocument(id.value)
             fileStore.deleteDocument(id)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_purge", it)) })
     }
@@ -278,6 +288,7 @@ class DocumentRepository(
         runCatching {
             val entity = pages.byId(pageId.value) ?: return@runCatching
             pages.delete(pageId.value)
+            search?.unindexPage(pageId.value)
             fileStore.deletePage(DocumentId(entity.documentId), pageId)
             resequence(DocumentId(entity.documentId))
             refreshCounters(DocumentId(entity.documentId))

@@ -40,7 +40,9 @@ class ExportDocument(
                 return@runCatching OsResult.failure(OsError.Failed("export_format_unavailable"))
             }
             val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec))
-            val cached = cachedArtifact(document, spec, cacheKey)
+            // The text of a document is not in the page renders its key is made of, and a person can correct it between
+            // two exports, so a text export is always made fresh: it is small, and a stale one would be a wrong answer.
+            val cached = if (spec.format == ExportFormat.TXT) null else cachedArtifact(document, spec, cacheKey)
             if (!force && cached != null) return@runCatching OsResult.success(cached)
 
             val pages = pageSource.pages(document, spec, rendered = true)

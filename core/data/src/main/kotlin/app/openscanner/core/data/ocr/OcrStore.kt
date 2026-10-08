@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.data.ocr
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.database.DocumentDao
+import app.openscanner.core.database.OcrResultDao
+import app.openscanner.core.database.OcrResultEntity
+import app.openscanner.core.database.PageDao
+import app.openscanner.core.database.SearchDao
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+
+/**
+ * What the database keeps about a page's recognised text (ARD 7.3, M1 1.8-05, 1.8-08).
+ *
+ * Two things change together when a page has text: the row that records which engine read it and how sure it was, and
+ * the search index. Doing them in one place is what makes "the index is written" a property rather than a hope: there
+ * is no way to record a page's text without indexing it, and none to edit it without re-indexing, because both go through
+ * [save].
+ *
+ * The words themselves are not here. They live in the page's `ocr.json` (the job writes it), because a dense page is
+ * thousands of words and a library list must not read them; the row holds the path and the numbers a list needs.
+ */
+class OcrStore(
+    private val results: OcrResultDao,
+    private val search: SearchDao,
+    private val pages: PageDao,
+    private val documents: DocumentDao,
+    private val dispatchers: AppDispatchers,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
+    /**
+     * Records a page's recognition and indexes its [text].
+     *
+     * A page that no longer exists - deleted while its text was being read - is a quiet success: there is nothing to
+     * attach the row to, and failing the whole pipeline over a page the user already removed would be wrong.
+     */
+    suspend fun save(
+        pageId: String,
+        engine: String,
+        engineVersion: String,
+        languageTag: String,
+        resultPath: String,
+        meanConfidence: Float,
+        userEdited: Boolean,
+        text: String,
+    ): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val page = pages.byId(pageId) ?: return@runCatching
+            results.upsert(
+                OcrResultEntity(
+                    pageId = pageId,
+                    engine = engine,
+                    engineVersion = engineVersion,
+                    lang = languageTag,
+                    resultPath = resultPath,
+                    meanConfidence = meanConfidence,
+                    userEdited = userEdited,
+                    createdAt = now(),
+                ),
+            )
+            index(pageId, page.documentId, text)
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_ocr_save", it)) })
+    }
+
+    /** Re-indexes one page with [text], leaving exactly one row for it. */
+    suspend fun index(pageId: String, documentId: String, text: String) {
+        search.unindexPage(pageId)
+        if (text.isBlank()) return
+        val title = documents.byId(documentId)?.title.orEmpty()
+        search.addPage(pageId = pageId, documentId = documentId, text = text, title = title)
+    }
+
+    /** Takes a page out of the index (it was deleted, or its text was cleared). */
+    suspend fun remove(pageId: String) = withContext(dispatchers.io) {
+        search.unindexPage(pageId)
+        results.deleteForPage(pageId)
+    }
+}

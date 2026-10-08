@@ -69,6 +69,8 @@ class SearchViewModelTest {
             private set
 
         override suspend fun index(row: app.openscanner.core.database.OcrFtsEntity) = Unit
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String) = Unit
+        override suspend fun retitle(documentId: String, title: String) = Unit
         override suspend fun unindexPage(pageId: String) = Unit
         override suspend fun unindexDocument(documentId: String) = Unit
 

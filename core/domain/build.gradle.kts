@@ -23,4 +23,14 @@ dependencies {
     testImplementation(project(":core:testing"))
 
     testImplementation(libs.work.testing)
+
+    // The device lane: a page's text through the real Room database and its FTS index to a search hit. Neither the
+    // bundled SQLite nor FTS has a host-JVM build, so this is checked where the app runs (M1 1.8-08, 1.8-11).
+    androidTestImplementation(project(":core:testing"))
+    androidTestImplementation(project(":core:database"))
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.kotlin.test)
 }

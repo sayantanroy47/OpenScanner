@@ -44,6 +44,9 @@ sealed interface LibraryAction {
     data object UndoTrash : LibraryAction
     data object DismissUndo : LibraryAction
     data class DiscardDraft(val id: DocumentId) : LibraryAction
+
+    /** Runs the render, thumbnail and text steps again for a document whose last run failed (FR-LIB-008). */
+    data class Retry(val id: DocumentId) : LibraryAction
 }
 
 /**
@@ -134,6 +137,10 @@ class LibraryViewModel(
 
                 LibraryAction.DismissUndo -> {
                     lastTrashed.value = null
+                }
+
+                is LibraryAction.Retry -> {
+                    actions.reprocess(action.id)
                 }
 
                 is LibraryAction.DiscardDraft -> {

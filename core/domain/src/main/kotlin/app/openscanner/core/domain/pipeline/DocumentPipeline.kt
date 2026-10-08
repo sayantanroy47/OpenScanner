@@ -29,6 +29,8 @@ class DocumentPipeline(
     private val thumbnails: ThumbnailWriter,
     /** Turns pages upright; null when this build has no orientation model (FR-EDT-003). */
     private val orientation: OrientationStage? = null,
+    /** Reads each page's text once it is rendered; null when this build has no OCR (M1 1.8-05). */
+    private val text: PageTextStage? = null,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
@@ -42,6 +44,17 @@ class DocumentPipeline(
                 is PageOutcome.Worked -> worked++
                 PageOutcome.UpToDate -> Unit
                 is PageOutcome.Failed -> failure = failure ?: outcome.error
+            }
+            // The text comes after the render and the thumbnail, so the library shows the page before it is read, and a
+            // page whose text fails still has both. Every page is tried: one failure must not leave the rest unread.
+            val stage = text
+            if (stage != null) {
+                val fresh = repository.page(page.id)
+                if (fresh != null) {
+                    // Run it whatever happened before: `failure ?: run(...)` would skip the pages after the first failure.
+                    val error = stage.run(fresh).errorOrNull()
+                    if (failure == null) failure = error
+                }
             }
         }
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)

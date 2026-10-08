@@ -241,7 +241,13 @@ fun ShareScreen(
 /** The format segmented control; unavailable formats are simply absent (FR-SND-001). */
 @Composable
 private fun FormatRow(selected: ExportFormat, onSelect: (ExportFormat) -> Unit) {
-    val options = listOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE)
+    val options = listOf(
+        ExportFormat.PDF,
+        ExportFormat.JPG,
+        ExportFormat.ZIP,
+        ExportFormat.LONG_IMAGE,
+        ExportFormat.TXT,
+    )
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
             text = stringResource(R.string.os_feature_sendto_impl_format_title).uppercase(),
@@ -259,7 +265,7 @@ private fun FormatRow(selected: ExportFormat, onSelect: (ExportFormat) -> Unit) 
                         ExportFormat.JPG -> R.string.os_feature_sendto_impl_format_jpg
                         ExportFormat.ZIP -> R.string.os_feature_sendto_impl_format_zip
                         ExportFormat.LONG_IMAGE -> R.string.os_feature_sendto_impl_format_long_image
-                        ExportFormat.TXT -> R.string.os_feature_sendto_impl_format_pdf
+                        ExportFormat.TXT -> R.string.os_feature_sendto_impl_format_txt
                     },
                 )
             },

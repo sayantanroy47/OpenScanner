@@ -9,6 +9,7 @@ import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
@@ -20,6 +21,7 @@ import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
 import app.openscanner.core.domain.export.RenderedPageSource
+import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.ComposeStep
@@ -32,7 +34,9 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
@@ -64,6 +68,8 @@ import app.openscanner.engine.imaging.ml.PageCornerModel
 import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.engine.ml.onnx.OrtRuntime
+import app.openscanner.engine.ocr.RecognizerRegistry
+import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
@@ -118,6 +124,66 @@ class AppContainer(private val application: Application) {
             versions = database.versionDao(),
             fileStore = fileStore,
             dispatchers = dispatchers,
+            search = database.searchDao(),
+        )
+    }
+
+    /**
+     * The text recogniser: PaddleOCR's PP-OCRv5 mobile models on ONNX Runtime, from the assets (M1 1.8-02). Its only
+     * entry in the registry today; the packs of 1.9 add the other scripts as more entries.
+     */
+    val recognizerRegistry: RecognizerRegistry by lazy {
+        RecognizerRegistry(
+            listOf(
+                PaddleRecognizer(
+                    runtime = ortRuntime,
+                    dispatchers = dispatchers,
+                    readFile = { path -> application.assets.open(path).use { it.readBytes() } },
+                ),
+            ),
+        )
+    }
+
+    /**
+     * The languages text is read in, most preferred first: the phone's own, then English as the Latin-script fallback.
+     * The recogniser takes the first it can read; the packs of task 1.9 widen what it can, and a smarter choice (from
+     * what the page itself looks like) comes with them.
+     */
+    private fun recognitionLanguages(): List<String> {
+        val locales = application.resources.configuration.locales
+        return (0 until locales.size()).map { locales[it].toLanguageTag() } + "en"
+    }
+
+    /** Records a page's text and indexes it for search (M1 1.8-05, 1.8-08). */
+    val ocrStore: OcrStore by lazy {
+        OcrStore(
+            results = database.ocrResultDao(),
+            search = database.searchDao(),
+            pages = database.pageDao(),
+            documents = database.documentDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** Reads a page's text and keeps the result; the pipeline, the page text sheet and TXT export all use it. */
+    val ocrJob: OcrJob by lazy {
+        OcrJob(
+            recognizers = recognizerRegistry,
+            fileStore = fileStore,
+            save = { record ->
+                ocrStore.save(
+                    pageId = record.pageId,
+                    engine = record.engine,
+                    engineVersion = record.engineVersion,
+                    languageTag = record.languageTag,
+                    resultPath = record.resultPath,
+                    meanConfidence = record.meanConfidence,
+                    userEdited = record.userEdited,
+                    text = record.text,
+                )
+            },
+            dispatchers = dispatchers,
+            languageTags = ::recognitionLanguages,
         )
     }
 
@@ -141,6 +207,7 @@ class AppContainer(private val application: Application) {
             renderer = pageRenderer,
             thumbnails = PlatformThumbnailWriter(documentRepository),
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
+            text = OcrPageTextStage(ocrJob),
         )
     }
 
@@ -179,6 +246,9 @@ class AppContainer(private val application: Application) {
                 JpegExporter(dispatchers),
                 ZipExporter(dispatchers),
                 LongImageExporter(dispatchers),
+                TextExporter(dispatchers) { document, index ->
+                    documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.textOf(it) }
+                },
             ),
         )
     }

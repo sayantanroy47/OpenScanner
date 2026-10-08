@@ -181,3 +181,8 @@ deletes it says so.
 | 1.7-08 | Reading small or distant codes | Live reading uses the 640 x 480 analysis stream; a higher-resolution stream for this mode is not built |
 | 1.7-09 | A screenshot of the history screen, and a setting to turn the history off | The log can be cleared and each entry deleted |
 | 1.7-07 | Vendored native libraries on the Licences screen | `licensee` reads Maven POMs; libjpeg-turbo, zxing-cpp and its libzueci and librscpp are not Maven components. NFR-LEGAL-001 needs a hand-written entry before release (task 1.26) |
+| 1.8-01 | The S3 spike: PP-OCRv6 tiny/small and Tesseract compared with PP-OCRv5 mobile | Only v5 mobile was measured. The rows for the others in `docs/models.md` stay candidates |
+| 1.8-02 | The per-line 0/180 orientation classifier | The page's own orientation is settled first (1.6-09); a page of upside-down lines on an upright sheet is rare |
+| 1.8-10 | Draggable selection handles | Long press widens the selection by word, line, block and page; Copy, Select all and Copy all are in the bar |
+| 1.8-14 | OCR worker concurrency by device tier | Pages are read one at a time, in order, which is the memory-safe default |
+| 1.8-11 | Edited text keeps boxes only when the line count is unchanged | A larger edit keeps the text and the search, and loses the highlight boxes |

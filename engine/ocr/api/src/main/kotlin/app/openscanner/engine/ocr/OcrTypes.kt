@@ -25,12 +25,17 @@ data class OcrWord(
 ) {
     /** The axis-aligned box containing the word, as `(left, top, right, bottom)` fractions. */
     val bounds: FloatArray
-        get() = floatArrayOf(
-            corners.minOf { it.x },
-            corners.minOf { it.y },
-            corners.maxOf { it.x },
-            corners.maxOf { it.y },
-        )
+        get() = if (corners.isEmpty()) {
+            // A word whose text was corrected by hand may have lost its place on the page; it has no box, not a wrong one.
+            floatArrayOf(0f, 0f, 0f, 0f)
+        } else {
+            floatArrayOf(
+                corners.minOf { it.x },
+                corners.minOf { it.y },
+                corners.maxOf { it.x },
+                corners.maxOf { it.y },
+            )
+        }
 
     /** True when the box is a plausible word rather than a degenerate quad. */
     val hasUsableBox: Boolean

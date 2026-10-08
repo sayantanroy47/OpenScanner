@@ -50,11 +50,16 @@ class DocumentPipelineTest {
     }
     private val thumbnailsMade = mutableListOf<PageId>()
 
+    private val textRead = mutableListOf<PageId>()
+    private var textFailsFor = emptySet<PageId>()
+    private var textStage: PageTextStage? = null
+
     private fun pipeline(): DocumentPipeline {
         val renderer = PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers)
         return DocumentPipeline(
             repository = repository,
             renderer = renderer,
+            text = textStage,
             thumbnails = ThumbnailWriter { page, _ ->
                 thumbnailsMade += page.id
                 val file = temp.store.thumbFile(page.documentId, page.id).apply {
@@ -102,6 +107,55 @@ class DocumentPipelineTest {
             assertThat(page.thumbPath).isNotNull()
         }
         assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
+    }
+
+    @Test
+    fun the_text_of_each_page_is_read_after_its_render_exists() = runTest {
+        val (id, pages) = documentWithPages(3)
+        textStage = PageTextStage { page ->
+            // The render and the thumbnail are on the page by the time its text is read.
+            assertThat(page.renderPath).isNotNull()
+            assertThat(page.thumbPath).isNotNull()
+            textRead += page.id
+            OsResult.success(Unit)
+        }
+
+        pipeline().process(id)
+
+        assertThat(textRead).containsExactlyElementsIn(pages).inOrder()
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
+    }
+
+    @Test
+    fun a_page_whose_text_fails_leaves_the_document_failed_but_every_page_is_still_tried() = runTest {
+        val (id, pages) = documentWithPages(3)
+        textFailsFor = setOf(pages[1])
+        textStage = PageTextStage { page ->
+            textRead += page.id
+            if (page.id in
+                textFailsFor
+            )
+                OsResult.failure(app.openscanner.core.common.OsError.Failed("ocr_failed"))
+            else
+                OsResult.success(Unit)
+        }
+
+        val outcome = pipeline().process(id)
+
+        assertThat(outcome.errorOrNull()?.messageKey).isEqualTo("ocr_failed")
+        assertThat(textRead).containsExactlyElementsIn(pages)
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.FAILED)
+        // The renders and thumbnails the failure did not touch are all there for a retry to keep.
+        repository.pages(id).forEach { assertThat(it.renderPath).isNotNull() }
+    }
+
+    @Test
+    fun a_build_with_no_text_stage_renders_exactly_as_before() = runTest {
+        val (id, _) = documentWithPages(2)
+        textStage = null
+
+        assertThat(pipeline().process(id).getOrNull()).isEqualTo(2)
+        assertThat(textRead).isEmpty()
     }
 
     @Test

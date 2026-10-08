@@ -58,6 +58,21 @@
     <string name="os_feature_document_impl_action_share">Share</string>
     <string name="os_feature_document_impl_action_edit">Edit</string>
     <string name="os_feature_document_impl_action_copy_text">Copy text</string>
+    <string name="os_feature_document_impl_action_read_text">Text</string>
+    <string name="os_feature_document_impl_copy_no_text">This page has no recognised text yet.</string>
+    <string name="os_feature_document_impl_copy_done">Text copied.</string>
+    <string name="os_feature_document_impl_viewer_title">Page %1$d of %2$d</string>
+    <string name="os_feature_document_impl_cd_page_image">Page picture. Press and hold to select text.</string>
+    <string name="os_feature_document_impl_viewer_reading">Reading this page&#8230;</string>
+    <string name="os_feature_document_impl_viewer_no_text">No text was found on this page.</string>
+    <string name="os_feature_document_impl_viewer_hint">Press and hold a word to select it.</string>
+    <string name="os_feature_document_impl_viewer_copy">Copy</string>
+    <string name="os_feature_document_impl_viewer_clear">Clear</string>
+    <string name="os_feature_document_impl_viewer_select_all">Select all</string>
+    <string name="os_feature_document_impl_viewer_copy_all">Copy all</string>
+    <string name="os_feature_document_impl_viewer_edit">Edit text</string>
+    <string name="os_feature_document_impl_viewer_editor_title">Page text</string>
+    <string name="os_feature_document_impl_viewer_save">Save</string>
     <string name="os_feature_document_impl_cd_scrubber">Go to page</string>
     <string name="os_feature_document_impl_scrubber_position">%1$d / %2$d</string>
 </resources>

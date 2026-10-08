@@ -59,6 +59,10 @@ data class DocumentRoute(val documentId: String) : NavKey
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey
 
+/** One document's pages with the text on them: select, copy and correct (FR-OCR-005, FR-OCR-006). */
+@Serializable
+data class PageViewerRoute(val documentId: String, val pageId: String) : NavKey
+
 /** What the barcode mode has read, newest first, with clear (M1 1.7-09). */
 @Serializable
 data object BarcodeHistoryRoute : NavKey
