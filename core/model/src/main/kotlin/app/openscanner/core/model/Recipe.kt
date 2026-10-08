@@ -30,6 +30,15 @@ data class Recipe(
     val capturedQuad: Quad? = null,
     /** 0, 90, 180 or 270 (FR-EDT-003). */
     val rotation: Int = 0,
+    /**
+     * A small extra turn, in degrees clockwise, that levels the text lines (FR-EDT-003, M1 1.6-10). The deskew estimate
+     * writes it; it is applied after the quarter turn, and it is zero for a page with no lines to find.
+     */
+    val straighten: Float = 0f,
+    /** Who set [rotation]; the orientation model only ever writes while this is [RotationSource.AUTO]. */
+    val rotationSource: RotationSource = RotationSource.AUTO,
+    /** True once the orientation model has looked at this page, so it is not asked again (FR-EDT-003). */
+    val orientationChecked: Boolean = false,
     val pageSize: PageSize = PageSize(),
     val filter: FilterRef = FilterRef(),
     val adjust: Adjustments = Adjustments(),
@@ -60,7 +69,7 @@ data class Recipe(
     fun contentHash(): String {
         val sb = StringBuilder(128)
         sb.append("v").append(recipeVersion)
-        sb.append("|r").append(rotation)
+        sb.append("|r").append(rotation).append('/').append(straighten)
         quad?.let { sb.append("|q").append(it.contentHash()) }
         sb.append("|p").append(pageSize.key())
         sb.append("|f").append(filter.id).append(':').append(filter.strength.rounded())
@@ -281,4 +290,14 @@ object RecipeCodec {
         val merged = JsonObject(root + mapOf("ops" to JsonArray(knownOps + recipe.unknownOps)))
         return json.encodeToString(JsonObject.serializer(), merged)
     }
+}
+
+/** Who decided a page's rotation (FR-EDT-003): a person's choice is never overwritten by a model's guess. */
+@Serializable
+enum class RotationSource {
+    /** The orientation model, or nobody yet. */
+    AUTO,
+
+    /** The user turned the page. */
+    USER,
 }

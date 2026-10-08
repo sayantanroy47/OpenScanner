@@ -179,9 +179,18 @@ fun ReviewScreen(
                     filters = filters,
                     selectedFilterId = state.filter.id,
                     adjustments = state.adjustments,
+                    swatches = state.swatches,
                     onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
                     onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
                 )
+                if (state.pageCount > 1) {
+                    OsTextButton(
+                        color = OsTheme.colors.ink,
+                        text = stringResource(R.string.os_feature_editor_impl_apply_to_all),
+                        onClick = { viewModel.onAction(ReviewAction.ApplyLookToAll) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
                 if (state.paperSheetOpen) {
                     PaperSheet(
                         current = state.currentPage?.recipe?.pageSize ?: PageSize(),

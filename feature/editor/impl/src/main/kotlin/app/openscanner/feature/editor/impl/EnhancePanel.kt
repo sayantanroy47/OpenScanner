@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +38,8 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.filter.AdjustmentLimits
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.Adjustments
+import app.openscanner.core.model.FilterIds
+import app.openscanner.core.ui.PageThumbnail
 
 /**
  * The filter strip and the adjustment sliders (FR-EDT-004, FR-EDT-005).
@@ -48,10 +49,8 @@ import app.openscanner.core.model.Adjustments
  * do the work twice.
  *
  * The strip is built from [FilterSpec] values rather than from a hard-coded row of names, which is what
- * makes a filter a module rather than an edit here. Each swatch is the filter's *tone* drawn as a pair of
- * colours rather than a rendered thumbnail: rendering nine thumbnails would mean nine image passes on
- * every recomposition, and a swatch that says "this one is grey" and "this one is black and white" is
- * what the user is actually choosing between.
+ * makes a filter a module rather than an edit here. Each swatch is the page itself with the filter on it: the view model
+ * makes them once per crop, off the main thread, and this panel only draws the files (M1 1.6-06).
  *
  * The sliders are clamped by [AdjustmentLimits], the same object the recipe is clamped by, so the UI
  * cannot produce a value the model would reject.
@@ -61,6 +60,7 @@ fun EnhancePanel(
     filters: List<FilterSpec>,
     selectedFilterId: String,
     adjustments: Adjustments,
+    swatches: Map<String, String>,
     onFilterSelected: (String) -> Unit,
     onAdjustmentsChange: (Adjustments) -> Unit,
     modifier: Modifier = Modifier,
@@ -80,6 +80,7 @@ fun EnhancePanel(
             items(filters, key = { it.id }) { filter ->
                 FilterSwatch(
                     spec = filter,
+                    swatch = swatches[filter.id],
                     selected = filter.id == selectedFilterId,
                     onClick = {
                         // Picking a filter applies the adjustments it implies, so a user who chooses
@@ -137,16 +138,17 @@ fun EnhancePanel(
 @Composable
 private fun FilterSwatch(
     spec: FilterSpec,
+    swatch: String?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val (top, bottom) = swatchColours(spec)
+    val filterName = stringResource(filterTitle(spec.id))
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(64.dp)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = spec.id }
+            .semantics { contentDescription = filterName }
             .padding(vertical = 4.dp),
     ) {
         Box(
@@ -156,48 +158,23 @@ private fun FilterSwatch(
                 .background(if (selected) OsTheme.colors.accent else OsTheme.colors.surfaceRaised),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
+            // The page itself with this filter on it, made by the engine the export uses (1.6-06); paper until it exists.
+            PageThumbnail(
+                path = swatch,
+                contentDescription = null,
+                modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(top),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .background(bottom),
-                )
-            }
+                    .clip(CircleShape),
+            )
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = spec.id.replace('_', ' '),
+            text = filterName,
             color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
         )
     }
-}
-
-/**
- * The two colours that stand for a filter.
- *
- * A pair rather than a rendered thumbnail: nine image passes on every recomposition would be visible
- * jank, and what a user is choosing between is a direction - "grey", "black and white", "brighter" -
- * which two colours say exactly.
- */
-private fun swatchColours(spec: FilterSpec): Pair<Color, Color> = when (spec.tone) {
-    app.openscanner.core.domain.filter.Tone.IDENTITY -> Color(0xFFE8E4DC) to Color(0xFF4A4A4A)
-    app.openscanner.core.domain.filter.Tone.MAGIC_COLOR -> Color(0xFFFDFCF8) to Color(0xFF3A3A3A)
-    app.openscanner.core.domain.filter.Tone.GRAYSCALE -> Color(0xFFD8D8D8) to Color(0xFF5A5A5A)
-    app.openscanner.core.domain.filter.Tone.BLACK_AND_WHITE -> Color(0xFFFFFFFF) to Color(0xFF000000)
-    app.openscanner.core.domain.filter.Tone.LIGHTEN -> Color(0xFFFFFDF4) to Color(0xFF6A6A6A)
-    app.openscanner.core.domain.filter.Tone.ECO -> Color(0xFFEFF3E8) to Color(0xFF46503C)
-    app.openscanner.core.domain.filter.Tone.WHITEBOARD -> Color(0xFFFFFFFF) to Color(0xFF2F2F2F)
-    app.openscanner.core.domain.filter.Tone.RECEIPT -> Color(0xFFF2EDE2) to Color(0xFF2A2A2A)
-    app.openscanner.core.domain.filter.Tone.ID_CARD -> Color(0xFFEAF0FA) to Color(0xFF35406B)
 }
 
 /** The three sliders, plus the three switches that are not amounts. */
@@ -276,4 +253,18 @@ private fun AdjustmentSlider(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** The label of a filter, from its id; a filter this build has no name for shows a generic one rather than nothing. */
+private fun filterTitle(id: String): Int = when (id) {
+    FilterIds.ORIGINAL -> R.string.os_feature_editor_impl_filter_original
+    FilterIds.MAGIC_COLOR -> R.string.os_feature_editor_impl_filter_magic_color
+    FilterIds.GRAYSCALE -> R.string.os_feature_editor_impl_filter_grayscale
+    FilterIds.BLACK_AND_WHITE -> R.string.os_feature_editor_impl_filter_black_and_white
+    FilterIds.LIGHTEN -> R.string.os_feature_editor_impl_filter_lighten
+    FilterIds.ECO -> R.string.os_feature_editor_impl_filter_eco
+    FilterIds.WHITEBOARD -> R.string.os_feature_editor_impl_filter_whiteboard
+    FilterIds.RECEIPT -> R.string.os_feature_editor_impl_filter_receipt
+    FilterIds.ID_CARD -> R.string.os_feature_editor_impl_filter_id_card
+    else -> R.string.os_feature_editor_impl_filter_other
 }

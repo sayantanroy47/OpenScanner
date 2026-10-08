@@ -9,6 +9,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.ProcessingState
+import app.openscanner.core.model.RotationSource
 
 /**
  * Turns a document's recipes into files: render, then thumbnail (M1 decision D5, 1.5-03).
@@ -26,6 +27,8 @@ class DocumentPipeline(
     private val repository: DocumentRepository,
     private val renderer: PageRenderer,
     private val thumbnails: ThumbnailWriter,
+    /** Turns pages upright; null when this build has no orientation model (FR-EDT-003). */
+    private val orientation: OrientationStage? = null,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
@@ -45,7 +48,8 @@ class DocumentPipeline(
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
     }
 
-    private suspend fun processPage(page: Page): PageOutcome {
+    private suspend fun processPage(original: Page): PageOutcome {
+        val page = settleOrientation(original)
         val key = renderer.renderKey(page, page.recipe)
         // The page already carries this render's key in its engine version and has a thumbnail: nothing to do.
         val current = page.engineVersion == versionFor(key) && page.thumbPath != null
@@ -56,6 +60,30 @@ class DocumentPipeline(
         val thumbnail = thumbnails.write(page, rendered.path)
         if (thumbnail == null) return PageOutcome.Failed(OsError.Failed("error_thumbnail_failed"))
         return PageOutcome.Worked
+    }
+
+    /**
+     * Gives the page its upright turn, once.
+     *
+     * Only while the rotation is still the model's to set (`AUTO`) and has not been looked at: a user's own turn is
+     * never overwritten, and a page the model has already judged is not judged again on every render. The check
+     * renders the page with no rotation first, because the turn has to be judged on the page as it is cropped.
+     */
+    private suspend fun settleOrientation(page: Page): Page {
+        val stage = orientation
+        val recipe = page.recipe
+        val mine = recipe.rotationSource == RotationSource.AUTO && !recipe.orientationChecked
+        if (stage == null || !stage.isAvailable || !mine) return page
+        val flat = renderer.render(page.copy(recipe = recipe.copy(rotation = 0))).getOrNull() ?: return page
+        val bytes = runCatching { java.io.File(flat.path).readBytes() }.getOrNull() ?: return page
+        val decision = stage.decide(bytes)
+        val settled = recipe.copy(
+            rotation = decision.quarterTurn ?: recipe.rotation,
+            straighten = decision.straighten ?: recipe.straighten,
+            orientationChecked = true,
+        )
+        repository.updateRecipe(page.id, settled)
+        return page.copy(recipe = settled)
     }
 
     /** The page's `engineVersion` column after a render: which engines made it, so a build change shows up. */

@@ -45,7 +45,7 @@ data class ExportSpec(
      * Hand-rolled rather than `hashCode()`, so it stays stable across releases and processes: an
      * export cache whose keys move would re-encode files for no reason.
      */
-    fun cacheKey(): String {
+    fun cacheKey(content: String = ""): String {
         val builder = StringBuilder(96)
         builder.append(format.id).append('|')
         builder.append(pageRange.key()).append('|')
@@ -58,6 +58,8 @@ data class ExportSpec(
         builder.append(maxLongEdgePx)
         builder.append('|')
         builder.append(if (oneBit) 1 else 0)
+        // What the pages are right now: an edit changes this, and with it the key, so a stale export is never reused.
+        builder.append('|').append(content)
         return builder.toString().sha256Hex()
     }
 

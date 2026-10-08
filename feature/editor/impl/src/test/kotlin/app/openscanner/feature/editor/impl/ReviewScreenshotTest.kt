@@ -5,11 +5,13 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeImageOps
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -94,7 +96,10 @@ class ReviewScreenshotTest(
         // factory through the same seam the shell uses. The ViewModel is the real one.
         val factory = TestViewModelFactory(
             ReviewViewModel::class to {
-                ReviewViewModel(documentId, page.id, repository, renderer, PageOperations(repository)) { _, _ -> null }
+                ReviewViewModel(
+                    documentId, page.id, repository, renderer, PageOperations(repository), { _, _ -> null },
+                    FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers), FilterRegistry.defaults().all,
+                )
                     .also { created = it }
             },
         )

@@ -154,6 +154,19 @@ Training: 6,500 steps of 96 samples, AdamW with a one-cycle schedule, about 70 m
 pixels; the model's median error is two. A 256 px input, a second refinement pass on a crop around each corner, or real
 photographs added to the generator's output (task 1.3-13) are the three levers, in that order of cost.
 
+## Orientation measurements (`doc_orientation_v1`, M1 1.6)
+
+`doc_orientation_v1.onnx` is PaddleOCR's `PP-LCNet_x1_0_doc_ori` (Apache-2.0) as published, bundled at 6.8 MB. It takes a
+224 px centre crop and answers 0/90/180/270. The app feeds it luminance replicated into three channels.
+
+| Measure | Result |
+|---|---|
+| Correct turn, 64 rendered test pages (16 pages x 4 turns, several type styles) | 61 / 64 (95 %) |
+| Plan target | >= 98 % on the eval corpus - **not met, and not measured on photographs** |
+
+The model's confidence gates the decision (`OrientationStage.minConfidence`): a page it is unsure of is left as it is.
+A person's rotation always wins (`RotationSource.USER`).
+
 ## Running ONNX Runtime on the host on Windows
 
 ONNX Runtime's desktop build needs the Microsoft C++ runtime at **14.40 or newer**. The runtime DLLs that ship inside a

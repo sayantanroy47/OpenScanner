@@ -14,9 +14,14 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RotationSource
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.imaging.PageAnalysis
+import app.openscanner.engine.imaging.PageOrientation
+import app.openscanner.engine.imaging.PageOrientationClassifier
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -143,5 +148,81 @@ class DocumentPipelineTest {
     fun a_document_with_no_pages_is_left_alone() = runTest {
         val document = repository.create(title = "Empty", isDraft = false)
         assertThat(pipeline().process(document.id).getOrNull()).isEqualTo(0)
+    }
+
+    // ---------------------------------------------------------------- orientation
+
+    private class FakeClassifier(var answer: PageOrientation?) : PageOrientationClassifier {
+        var asked = 0
+        override suspend fun classify(page: LumaImage): PageOrientation? {
+            asked++
+            return answer
+        }
+    }
+
+    private fun orientedPipeline(classifier: FakeClassifier): DocumentPipeline {
+        val renderer = PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers)
+        val stage = OrientationStage(
+            analyse = { PageAnalysis(8, 8, ByteArray(64), ByteArray(64), ByteArray(64)) },
+            classifier = classifier,
+        )
+        return DocumentPipeline(
+            repository,
+            renderer,
+            { page, _ ->
+                temp.store.thumbFile(page.documentId, page.id).path.also { repository.setThumbnail(page.id, it) }
+            },
+            stage,
+        )
+    }
+
+    @Test
+    fun a_page_the_model_says_is_sideways_is_turned_upright_once() = runTest {
+        val (id, pages) = documentWithPages(1)
+        val classifier = FakeClassifier(PageOrientation(turnedClockwise = 90, confidence = 0.97f))
+
+        orientedPipeline(classifier).process(id)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.rotation).isEqualTo(270)
+        assertThat(recipe.orientationChecked).isTrue()
+        assertThat(recipe.rotationSource).isEqualTo(RotationSource.AUTO)
+
+        orientedPipeline(classifier).process(id)
+        assertThat(classifier.asked).isEqualTo(1)
+    }
+
+    @Test
+    fun a_page_the_user_turned_is_never_turned_back() = runTest {
+        val (id, pages) = documentWithPages(1)
+        repository.updateRecipe(
+            pages[0],
+            repository.page(pages[0])!!.recipe.copy(rotation = 90, rotationSource = RotationSource.USER),
+        )
+        val classifier = FakeClassifier(PageOrientation(turnedClockwise = 180, confidence = 0.99f))
+
+        orientedPipeline(classifier).process(id)
+
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(90)
+        assertThat(classifier.asked).isEqualTo(0)
+    }
+
+    @Test
+    fun an_unsure_model_leaves_the_page_alone_but_does_not_ask_again() = runTest {
+        val (id, pages) = documentWithPages(1)
+        val classifier = FakeClassifier(PageOrientation(turnedClockwise = 90, confidence = 0.5f))
+
+        orientedPipeline(classifier).process(id)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.rotation).isEqualTo(0)
+        assertThat(recipe.orientationChecked).isTrue()
+    }
+
+    @Test
+    fun an_upright_page_stays_as_it_is() = runTest {
+        val (id, pages) = documentWithPages(1)
+        orientedPipeline(FakeClassifier(PageOrientation(turnedClockwise = 0, confidence = 0.99f))).process(id)
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(0)
     }
 }

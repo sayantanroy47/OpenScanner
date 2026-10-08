@@ -41,7 +41,7 @@ class PageRenderer(
             val target = fileStore.renderFile(page.documentId, page.id, key)
             if (!preview && target.isFile && target.length() > 0) {
                 return@withContext OsResult.success(
-                    RenderedPage(target.absolutePath, page.width, page.height, cached = true, key),
+                    RenderedPage(target.absolutePath, page.width, page.height, cached = true, key, autoOf(target)),
                 )
             }
 
@@ -64,6 +64,9 @@ class PageRenderer(
 
             val written = fileStore.writeAtomically(target, output.jpeg)
             written.errorOrNull()?.let { error -> return@withContext OsResult.failure<RenderedPage>(error) }
+            // What Auto chose is part of the render, so it is stored beside it and a cache hit can report it too.
+            val auto = output.engines[FilterStep.AUTO_KEY]
+            if (auto != null) autoFile(target).writeText(auto)
             OsResult.success(
                 RenderedPage(
                     path = target.absolutePath,
@@ -71,6 +74,7 @@ class PageRenderer(
                     heightPx = if (output.heightPx > 0) output.heightPx else page.height,
                     cached = false,
                     key = key,
+                    autoFilterId = auto,
                 ),
             )
         }
@@ -97,6 +101,12 @@ class PageRenderer(
 
     private fun renderingEngines(): Map<String, String> =
         pipeline.activeSteps().associate { it.id to it.engineVersion() }
+
+    private fun autoFile(render: File) = File(render.parentFile, render.name + ".auto")
+
+    private fun autoOf(render: File): String? = autoFile(render).takeIf {
+        it.isFile
+    }?.readText()?.takeIf { it.isNotBlank() }
 
     /** True when a render for this recipe already exists, without producing one. */
     fun hasRender(page: Page, recipe: Recipe): Boolean =
@@ -127,4 +137,6 @@ data class RenderedPage(
     /** True when this call found an existing render rather than producing one. */
     val cached: Boolean,
     val key: String,
+    /** The concrete filter `Auto` picked for this page, or null when the page's filter was chosen by the user. */
+    val autoFilterId: String? = null,
 )

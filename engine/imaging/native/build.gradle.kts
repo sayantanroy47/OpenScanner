@@ -6,6 +6,7 @@ plugins {
 dependencies {
     api(project(":engine:imaging:api"))
     implementation(project(":core:common"))
+    implementation(project(":engine:imaging:filters"))
     implementation(libs.kotlinx.coroutines.android)
 }
 

@@ -3,7 +3,10 @@ package app.openscanner.core.domain.document
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.pipeline.ProcessingRequester
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
@@ -165,5 +168,28 @@ class PageOperationsTest {
     fun an_operation_on_a_page_that_is_gone_fails_cleanly() = runTest {
         assertThat(operations.rotate(Ids.page(), 90).isSuccess).isFalse()
         assertThat(operations.delete(Ids.page()).isSuccess).isFalse()
+    }
+
+    @Test
+    fun one_look_for_every_page_is_one_undo_that_restores_each_pages_own_look() = runTest {
+        val (id, pages) = document(3)
+        val oldLook = FilterRef(id = FilterIds.GRAYSCALE)
+        repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(filter = oldLook))
+
+        val token = operations.applyLook(
+            pages,
+            FilterRef(id = FilterIds.WHITEBOARD),
+            Adjustments(shadowRemoval = true),
+        ).getOrNull()!!
+        repository.pages(id).forEach {
+            assertThat(it.recipe.filter.id).isEqualTo(FilterIds.WHITEBOARD)
+            assertThat(it.recipe.adjust.shadowRemoval).isTrue()
+        }
+
+        token.undo()
+
+        assertThat(repository.page(pages[0])!!.recipe.filter.id).isEqualTo(FilterIds.AUTO)
+        assertThat(repository.page(pages[1])!!.recipe.filter).isEqualTo(oldLook)
+        assertThat(repository.page(pages[2])!!.recipe.filter.id).isEqualTo(FilterIds.AUTO)
     }
 }

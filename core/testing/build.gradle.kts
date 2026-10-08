@@ -28,6 +28,8 @@ dependencies {
     // `DocumentRepository` can name every method and both entity types without repeating this
     // dependency (1.1-24).
     api(project(":core:database"))
+    // `FakeImageOps` implements `ImageOps`, so a consumer that builds a `FilterStep` or `FilterSwatches` can name it.
+    api(project(":engine:imaging:api"))
     // `TestViewModelFactory` extends `MetroViewModelFactory`, so a consumer's test source set must be
     // able to name it (1.1-19). `api` for the same reason the other fixtures are: the type is handed out.
     api(libs.metrox.viewmodel)

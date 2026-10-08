@@ -23,6 +23,7 @@
     <string name="os_feature_editor_impl_full">Full</string>
     <string name="os_feature_editor_impl_paper">Paper</string>
     <string name="os_feature_editor_impl_apply">Apply</string>
+    <string name="os_feature_editor_impl_apply_to_all">Apply this look to every page</string>
     <string name="os_feature_editor_impl_paper_auto">As scanned</string>
     <string name="os_feature_editor_impl_paper_a4">A4</string>
     <string name="os_feature_editor_impl_paper_a5">A5</string>
@@ -56,4 +57,14 @@
     <string name="os_feature_editor_impl_remove_shadow">Remove shadow</string>
     <string name="os_feature_editor_impl_whiten_paper">Whiten paper</string>
     <string name="os_feature_editor_impl_white_balance">White balance</string>
+    <string name="os_feature_editor_impl_filter_original">Original</string>
+    <string name="os_feature_editor_impl_filter_magic_color">Magic Color</string>
+    <string name="os_feature_editor_impl_filter_grayscale">Grayscale</string>
+    <string name="os_feature_editor_impl_filter_black_and_white">B&amp;W</string>
+    <string name="os_feature_editor_impl_filter_lighten">Lighten</string>
+    <string name="os_feature_editor_impl_filter_eco">Eco</string>
+    <string name="os_feature_editor_impl_filter_whiteboard">Whiteboard</string>
+    <string name="os_feature_editor_impl_filter_receipt">Receipt</string>
+    <string name="os_feature_editor_impl_filter_id_card">ID card</string>
+    <string name="os_feature_editor_impl_filter_other">Filter</string>
 </resources>

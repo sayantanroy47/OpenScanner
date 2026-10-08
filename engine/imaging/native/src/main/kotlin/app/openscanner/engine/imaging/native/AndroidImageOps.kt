@@ -11,15 +11,18 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.EngineVersions
-import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import app.openscanner.engine.imaging.FilterOp
+import app.openscanner.engine.imaging.FilterPlan
 import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.PageAnalysis
 import app.openscanner.engine.imaging.PerspectiveGeometry
 import app.openscanner.engine.imaging.WarpResult
+import app.openscanner.engine.imaging.filters.NativeFilters
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
@@ -111,11 +114,13 @@ class AndroidImageOps(
         }
 
     /**
-     * Applies the colour filter and the slider adjustments.
+     * Applies the filter and the slider adjustments (FR-EDT-004, FR-EDT-005).
      *
-     * The filters are the ones FR-EDT-004 names, implemented with a `ColorMatrix` where that is exact
-     * (grayscale, brightness, contrast) and with a per-pixel luminance test where it has to be (the
-     * black-and-white threshold, which is a decision per pixel rather than a linear map).
+     * The look is a [FilterPlan], an ordered list of native operations, run in place on a working copy of the page;
+     * brightness and contrast are one linear colour-matrix pass at the end (a threshold's output has no tones left to
+     * shift, so they are skipped for black and white). The filter's *strength* is a blend between the original and the
+     * result, which is what makes "Whiteboard at 60 %" mean something. Everything here is deterministic: the same
+     * bytes and the same recipe give the same output, which is what lets a render be cached by its recipe.
      */
     override suspend fun applyFilter(
         jpeg: ByteArray,
@@ -124,34 +129,53 @@ class AndroidImageOps(
     ): WarpResult = withContext(dispatchers.io) {
         val source = decode(jpeg, maxEdge = DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
         try {
-            // "Auto" and "Original" both mean "leave the pixels alone" until Phase 7's per-page
-            // decision exists; claiming otherwise would be a filter that does nothing.
-            val needsLinear = !adjust.isDefault && filter.id != FilterIds.BLACK_AND_WHITE
-            val needsThreshold = filter.id == FilterIds.BLACK_AND_WHITE
-            if (!needsLinear && !needsThreshold) {
+            val plan = FilterPlan.of(filter, adjust)
+            val linear = FilterPlan.needsLinear(adjust, plan)
+            if (plan.isEmpty() && !linear) {
                 return@withContext WarpResult(jpeg, source.width, source.height)
             }
+            val work = source.copy(Bitmap.Config.ARGB_8888, true) ?: return@withContext fallback(jpeg)
+            plan.forEach { op -> run(work, op) }
 
-            val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(output)
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-            if (needsLinear) {
-                paint.colorFilter = android.graphics.ColorMatrixColorFilter(linearMatrix(adjust, filter))
+            var result = work
+            if (linear) {
+                val shifted = Bitmap.createBitmap(work.width, work.height, Bitmap.Config.ARGB_8888)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = android.graphics.ColorMatrixColorFilter(linearMatrix(adjust))
+                }
+                Canvas(shifted).drawBitmap(work, 0f, 0f, paint)
+                work.recycle()
+                result = shifted
             }
-            canvas.drawBitmap(source, 0f, 0f, paint)
-
-            if (needsThreshold) {
-                thresholdInPlace(output, strength = filter.strength)
+            // A partial strength blends the finished look back over the original. A threshold has no partial form.
+            val blended = if (filter.strength < 1f && FilterOp.Binarize !in plan) {
+                val mixed = source.copy(Bitmap.Config.ARGB_8888, true)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (filter.strength * ALPHA_MAX).roundToInt() }
+                Canvas(mixed).drawBitmap(result, 0f, 0f, paint)
+                result.recycle()
+                mixed
+            } else {
+                result
             }
-            if (filter.oneBit && !needsThreshold) {
-                thresholdInPlace(output, strength = 1f)
-            }
-
-            val encoded = encode(output, quality = RENDER_QUALITY)
-            output.recycle()
-            if (encoded == null) fallback(jpeg) else WarpResult(encoded, source.width, source.height)
+            val encoded = encode(blended, quality = RENDER_QUALITY)
+            val width = blended.width
+            val height = blended.height
+            blended.recycle()
+            if (encoded == null) fallback(jpeg) else WarpResult(encoded, width, height)
         } finally {
             if (!source.isRecycled) source.recycle()
+        }
+    }
+
+    private fun run(bitmap: Bitmap, op: FilterOp) {
+        when (op) {
+            FilterOp.Gray -> NativeFilters.gray(bitmap)
+            is FilterOp.WhiteBalance -> NativeFilters.whiteBalance(bitmap, op.strength)
+            is FilterOp.Shadows -> NativeFilters.removeShadows(bitmap, op.strength)
+            is FilterOp.Whiten -> NativeFilters.whiten(bitmap, op.strength)
+            is FilterOp.Saturate -> NativeFilters.saturate(bitmap, op.factor)
+            is FilterOp.Unsharp -> NativeFilters.unsharp(bitmap, op.amount, op.radius)
+            FilterOp.Binarize -> NativeFilters.binarize(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
         }
     }
 
@@ -224,6 +248,51 @@ class AndroidImageOps(
             }
         }
 
+    /** Turns the page a few degrees to level its lines, filling the uncovered corners with paper white (FR-EDT-003). */
+    override suspend fun straighten(jpeg: ByteArray, degrees: Float): WarpResult =
+        withContext(dispatchers.io) {
+            val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
+            try {
+                val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+                output.eraseColor(android.graphics.Color.WHITE)
+                Canvas(output).apply {
+                    rotate(degrees, source.width / 2f, source.height / 2f)
+                    drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+                val encoded = encode(output, RENDER_QUALITY)
+                val result = if (encoded == null) fallback(jpeg) else WarpResult(encoded, output.width, output.height)
+                output.recycle()
+                result
+            } finally {
+                if (!source.isRecycled) source.recycle()
+            }
+        }
+
+    /** A small luminance-and-chroma view of the page for the automatic enhancement (M1 1.6-03). */
+    override suspend fun analyse(jpeg: ByteArray): PageAnalysis = withContext(dispatchers.default) {
+        val bitmap = decode(jpeg, maxEdge = ANALYSIS_EDGE)
+            ?: return@withContext PageAnalysis(0, 0, ByteArray(0), ByteArray(0), ByteArray(0))
+        try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val y = ByteArray(pixels.size)
+            val u = ByteArray(pixels.size)
+            val v = ByteArray(pixels.size)
+            pixels.forEachIndexed { index, pixel ->
+                val r = (pixel shr RED_SHIFT) and BYTE_MASK
+                val g = (pixel shr GREEN_SHIFT) and BYTE_MASK
+                val b = pixel and BYTE_MASK
+                val luma = (LUMA_R * r + LUMA_G * g + LUMA_B * b) shr LUMA_SHIFT
+                y[index] = luma.toByte()
+                u[index] = (NEUTRAL + (b - luma) * U_SCALE).roundToInt().coerceIn(0, BYTE_MASK).toByte()
+                v[index] = (NEUTRAL + (r - luma) * V_SCALE).roundToInt().coerceIn(0, BYTE_MASK).toByte()
+            }
+            PageAnalysis(bitmap.width, bitmap.height, y, u, v)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     /** Turns the picture a multiple of 90 degrees clockwise; the page's rotation in the recipe (FR-EDT-003). */
     override suspend fun rotate(jpeg: ByteArray, degrees: Int): WarpResult =
         withContext(dispatchers.io) {
@@ -288,24 +357,13 @@ class AndroidImageOps(
     }
 
     /**
-     * The linear part of the adjustments.
-     *
-     * Brightness is a saturating add, contrast scales around mid-grey, and grayscale is the luminance
-     * weighting. Combining them into one matrix means one pass over the pixels rather than three.
+     * Brightness and contrast as one colour matrix: contrast scales around mid-grey and brightness is an offset, so
+     * the two cost one pass over the pixels rather than two.
      */
-    private fun linearMatrix(adjust: Adjustments, filter: FilterRef): android.graphics.ColorMatrix {
-        val matrix = android.graphics.ColorMatrix()
-        val brightness = adjust.brightness * BRIGHTNESS_RANGE
+    private fun linearMatrix(adjust: Adjustments): android.graphics.ColorMatrix {
         val contrast = 1f + adjust.contrast
-        val saturation = when (filter.id) {
-            FilterIds.GRAYSCALE, FilterIds.BLACK_AND_WHITE, FilterIds.RECEIPT -> 0f
-            FilterIds.MAGIC_COLOR, FilterIds.WHITEBOARD -> 1.25f
-            else -> 1f
-        }
-        if (saturation != 1f) matrix.setSaturation(saturation)
-        // Contrast around mid-grey, then brightness as an offset.
-        val translate = (1f - contrast) * 127.5f + brightness
-        val contrastMatrix = android.graphics.ColorMatrix(
+        val translate = (1f - contrast) * MID_GREY + adjust.brightness * BRIGHTNESS_RANGE
+        return android.graphics.ColorMatrix(
             floatArrayOf(
                 contrast, 0f, 0f, 0f, translate,
                 0f, contrast, 0f, 0f, translate,
@@ -313,45 +371,6 @@ class AndroidImageOps(
                 0f, 0f, 0f, 1f, 0f,
             ),
         )
-        matrix.postConcat(contrastMatrix)
-        return matrix
-    }
-
-    /**
-     * Turns the page into black and white.
-     *
-     * The threshold adapts: the mean luminance of the page is a decent estimate of "paper", so the cut
-     * sits a little below it. A fixed 50 % threshold would erase a faint pencil line on white paper and
-     * keep the paper's own shadow on a grey scan.
-     */
-    private fun thresholdInPlace(bitmap: Bitmap, strength: Float) {
-        val width = bitmap.width
-        val height = bitmap.height
-        if (width <= 0 || height <= 0) return
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        var sum = 0L
-        for (pixel in pixels) {
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            sum += (r * 299 + g * 587 + b * 114) / 1000
-        }
-        val mean = (sum / pixels.size).toFloat()
-        // "strength" moves the cut: 1.0 is the adaptive default, lower keeps more mid-tones.
-        val base = mean * 0.92f
-        val threshold = (base + (mean - base) * (1f - strength.coerceIn(0f, 1f))).roundToInt()
-
-        for (index in pixels.indices) {
-            val pixel = pixels[index]
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            val luminance = (r * 299 + g * 587 + b * 114) / 1000
-            pixels[index] = if (luminance >= threshold) WHITE else BLACK
-        }
-        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
     }
 
     /** Fits the page inside [available] according to the recipe's fit mode. */
@@ -394,8 +413,6 @@ class AndroidImageOps(
         const val THUMBNAIL_QUALITY = 82
         const val RENDER_DPI = 200
         const val BRIGHTNESS_RANGE = 60f
-        const val WHITE = -1
-        const val BLACK = -0x1000000
     }
 }
 
@@ -415,3 +432,17 @@ internal fun Quad.isFullFrame(tolerance: Float = 0.005f): Boolean =
         abs(bottomLeft.x) < tolerance && abs(bottomLeft.y - 1f) < tolerance
 
 private const val FULL_TURN = 360
+
+private const val ALPHA_MAX = 255f
+private const val ANALYSIS_EDGE = 640
+private const val RED_SHIFT = 16
+private const val GREEN_SHIFT = 8
+private const val BYTE_MASK = 0xFF
+private const val LUMA_R = 77
+private const val LUMA_G = 150
+private const val LUMA_B = 29
+private const val LUMA_SHIFT = 8
+private const val NEUTRAL = 128f
+private const val U_SCALE = 0.564f
+private const val V_SCALE = 0.713f
+private const val MID_GREY = 127.5f

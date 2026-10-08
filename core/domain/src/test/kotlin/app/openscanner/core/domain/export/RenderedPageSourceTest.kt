@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.export
+
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.PipelineStep
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.StepInput
+import app.openscanner.core.domain.imaging.StepOutput
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Recipe
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * An export is of what the user approved, and it is reused only while that is still true (FR-EDT-007, M1 1.6-13).
+ *
+ * The pipeline is replaced by a step that stamps its input, so a render is recognisably *not* the original; everything
+ * else - the repository, the renderer, the export cache, the file store - is the real one.
+ */
+class RenderedPageSourceTest {
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    private val stamp = object : PipelineStep {
+        override val id = "warp"
+
+        override suspend fun process(input: StepInput): OsResult<StepOutput> =
+            OsResult.success(StepOutput(input.jpeg + byteArrayOf(rotationMarker(input.recipe)), 10, 20))
+
+        private fun rotationMarker(recipe: Recipe): Byte = (recipe.rotation / 90 + 1).toByte()
+    }
+
+    private val store = FakeDocumentStore()
+    private val dispatchers = TestDispatchers(eager = true)
+    private val repository by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+    }
+    private val renderer by lazy { PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers) }
+    private val source by lazy { RenderedPageSource(renderer, { repository.pages(it.id) }, dispatchers) }
+
+    private var exported = 0
+    private val exporter = object : Exporter {
+        override val format = ExportFormat.PDF
+
+        override suspend fun export(
+            document: Document,
+            pages: List<ExportPage>,
+            spec: ExportSpec,
+            destination: String,
+        ): ExportArtifact {
+            exported++
+            java.io.File(destination).apply { parentFile?.mkdirs() }.writeBytes(pages.first().jpeg)
+            return ExportArtifact(destination, format, format.mimeType, pages.first().jpeg.size.toLong(), "x.pdf")
+        }
+    }
+
+    private suspend fun document(): Pair<Document, PageId> {
+        val doc = repository.create(title = "Doc", isDraft = false)
+        val pageId = Ids.page()
+        val original = temp.store.originalFile(doc.id, pageId).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5, 5, 5))
+        }
+        repository.addPage(doc.id, original.absolutePath, "h", "capture", pageId = pageId, width = 10, height = 20)
+        return repository.document(doc.id)!! to pageId
+    }
+
+    private fun exportDocument() = ExportDocument(ExporterRegistry(listOf(exporter)), temp.store, source, dispatchers)
+
+    @Test
+    fun the_export_holds_the_render_not_the_original() = runTest {
+        val (doc, _) = document()
+        val pages = source.pages(doc, ExportSpec(format = ExportFormat.PDF), rendered = true)
+        assertThat(pages).hasSize(1)
+        assertThat(pages.single().jpeg.toList()).isEqualTo(listOf<Byte>(5, 5, 5, 1))
+    }
+
+    @Test
+    fun an_edit_changes_what_is_exported() = runTest {
+        val (doc, pageId) = document()
+        val before = exportDocument().export(doc, ExportSpec(format = ExportFormat.PDF)).getOrNull()!!
+        repository.updateRecipe(pageId, repository.page(pageId)!!.recipe.copy(rotation = 90))
+        val after = exportDocument().export(doc, ExportSpec(format = ExportFormat.PDF)).getOrNull()!!
+
+        val beforeBytes = java.io.File(before.path).readBytes().toList()
+        assertThat(java.io.File(after.path).readBytes().toList()).isNotEqualTo(beforeBytes)
+        assertThat(exported).isEqualTo(2)
+    }
+
+    @Test
+    fun an_unchanged_document_is_served_from_the_cache() = runTest {
+        val (doc, _) = document()
+        val exportDocument = exportDocument()
+        exportDocument.export(doc, ExportSpec(format = ExportFormat.PDF))
+        exportDocument.export(doc, ExportSpec(format = ExportFormat.PDF))
+        assertThat(exported).isEqualTo(1)
+    }
+
+    @Test
+    fun the_content_key_names_the_recipe_and_nothing_else_moves_it() = runTest {
+        val (doc, pageId) = document()
+        val spec = ExportSpec(format = ExportFormat.PDF)
+        val first = source.contentKey(doc, spec)
+        assertThat(source.contentKey(doc, spec)).isEqualTo(first)
+        repository.updateRecipe(pageId, repository.page(pageId)!!.recipe.copy(rotation = 180))
+        assertThat(source.contentKey(doc, spec)).isNotEqualTo(first)
+    }
+
+    @Test
+    fun a_page_that_cannot_be_rendered_is_left_out_not_exported_blank() = runTest {
+        val (doc, pageId) = document()
+        java.io.File(repository.page(pageId)!!.originalPath).delete()
+        assertThat(source.pages(doc, ExportSpec(format = ExportFormat.PDF), rendered = true)).isEmpty()
+    }
+}

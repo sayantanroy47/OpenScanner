@@ -39,11 +39,11 @@ class ExportDocument(
             if (!exporters.supports(spec.format)) {
                 return@runCatching OsResult.failure(OsError.Failed("export_format_unavailable"))
             }
-            val cacheKey = spec.cacheKey()
+            val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec))
             val cached = cachedArtifact(document, spec, cacheKey)
             if (!force && cached != null) return@runCatching OsResult.success(cached)
 
-            val pages = pageSource.pages(document, spec, rendered = PAGES_FROM_RENDERER)
+            val pages = pageSource.pages(document, spec, rendered = true)
             if (pages.isEmpty()) return@runCatching OsResult.failure(OsError.Failed("export_no_pages"))
 
             val exporter = exporters.forFormat(spec.format)
@@ -107,15 +107,5 @@ class ExportDocument(
     suspend fun invalidate(documentId: DocumentId, prefix: String = "export") {
         // The cache lives under cache/export; clearing it wholesale is cheap and always correct.
         fileStore.clearExportCache()
-    }
-
-    private companion object {
-        /**
-         * Whether the pages should come from the pipeline's renders.
-         *
-         * False until Phase 5: an export of originals is honest, where an export of empty renders
-         * would not be. Flipping this constant is the whole change Phase 5 makes to this class.
-         */
-        const val PAGES_FROM_RENDERER = false
     }
 }

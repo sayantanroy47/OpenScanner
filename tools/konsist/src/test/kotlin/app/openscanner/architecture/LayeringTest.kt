@@ -22,11 +22,9 @@ class LayeringTest {
         // changed in one place, which is the entire point of the token layer.
         //
         // The rule cannot tell a *chrome* colour from a **content** colour, and the difference matters.
-        // A filter's swatch is a two-tone sample of what the filter does to a photograph — the filter's
-        // palette, not the app's — so it belongs with the filter and not in `ColorTokens`. Exactly one
-        // file is in that position, and the plan replaces it: task 1.6-06 swaps those swatches for real
-        // downscaled thumbnails. The exception is named below, and
-        // `the colour exception is still needed` fails the moment it stops being true.
+        // A *content* colour would belong with its content and not in `ColorTokens`; the one that did (the filter
+        // swatches) went away in 1.6-06 when they became real thumbnails. A new exception is named in
+        // `ALLOWED_COLOUR_FILES`, and `the colour exception is still needed` fails the moment it stops being true.
         val offenders = ProjectShape.productionScope()
             .files
             .filter { file ->
@@ -166,19 +164,11 @@ class LayeringTest {
         val FONT_FAMILY = Regex("""\bFontFamily\s*\(""")
 
         /**
-         * The one file allowed to name a colour, by path suffix.
-         *
-         * `EnhancePanel.swatchColours` maps a filter's `Tone` to the two colours its swatch is drawn in.
-         * Those are the *filter's* palette — a sample of what it does to a photograph — not the app's
-         * chrome, so they are content rather than theme, and `ColorTokens` is the wrong home for them.
-         *
-         * **Task 1.6-06 removes this exception**: it replaces the swatches with real downscaled
-         * thumbnails, at which point the mapping goes and this list becomes empty. The test above fails
-         * when that happens, so the entry cannot be forgotten.
+         * The files allowed to name a colour, by path suffix: none since 1.6-06, when the filter swatches stopped being
+         * hand-picked colour pairs and became real thumbnails of the page. The list stays so a future exception has
+         * somewhere to be written down, and `the colour exception is still needed` keeps it honest.
          */
-        val ALLOWED_COLOUR_FILES = listOf(
-            "feature/editor/impl/src/main/kotlin/app/openscanner/feature/editor/impl/EnhancePanel.kt",
-        )
+        val ALLOWED_COLOUR_FILES = emptyList<String>()
 
         /**
          * Every way this project could open a socket. `okhttp3` and `retrofit2` are listed although

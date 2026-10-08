@@ -4,6 +4,8 @@ package app.openscanner.feature.editor.impl
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.PageOperations
+import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PipelineStep
 import app.openscanner.core.domain.imaging.RenderPipeline
@@ -16,6 +18,7 @@ import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeImageOps
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.Detection
@@ -89,13 +92,17 @@ class ReviewViewModelTest {
         return document.id to ids
     }
 
+    private val renderer by lazy { PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers) }
+
     private fun viewModel(id: DocumentId, start: PageId?): ReviewViewModel = ReviewViewModel(
         documentId = id,
         startPageId = start,
         repository = repository,
-        renderer = PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers),
+        renderer = renderer,
         operations = PageOperations(repository),
         stillDetector = { _, _ -> detection },
+        swatchMaker = FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers),
+        filterSpecs = FilterRegistry.defaults().all,
     )
 
     @Test

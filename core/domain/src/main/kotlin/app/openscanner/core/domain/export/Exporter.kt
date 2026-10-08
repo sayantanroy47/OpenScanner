@@ -64,4 +64,11 @@ fun interface PageSource {
      *   which is the honest behaviour rather than a fake render.
      */
     suspend fun pages(document: Document, spec: ExportSpec, rendered: Boolean): List<ExportPage>
+
+    /**
+     * A string that changes whenever what an export of [spec] would contain changes: the pages' recipes, and the engines
+     * that render them. The export cache is keyed by it, so an edit invalidates exactly the exports it affects. A source
+     * whose pages never change returns the empty string.
+     */
+    suspend fun contentKey(document: Document, spec: ExportSpec): String = ""
 }

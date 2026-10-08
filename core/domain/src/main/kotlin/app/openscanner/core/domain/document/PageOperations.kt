@@ -5,10 +5,13 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.pipeline.ProcessingRequester
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RotationSource
 
 /**
  * The way back from one page operation (FR-UX-005, M1 1.5-12).
@@ -43,18 +46,46 @@ class PageOperations(
     /** Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. */
     suspend fun rotate(pageId: PageId, degrees: Int): OsResult<UndoToken> =
         changeRecipe(pageId, UndoToken.Operation.ROTATE) { recipe ->
-            recipe.copy(rotation = ((recipe.rotation + degrees) % FULL_TURN + FULL_TURN) % FULL_TURN)
+            recipe.copy(
+                rotation = ((recipe.rotation + degrees) % FULL_TURN + FULL_TURN) % FULL_TURN,
+                // A turn the user made is theirs: the orientation model must never turn the page back.
+                rotationSource = RotationSource.USER,
+            )
         }
 
     /** Throws away every edit on the page, back to the original (FR-EDT-007). */
     suspend fun resetEdits(pageId: PageId): OsResult<UndoToken> =
         changeRecipe(pageId, UndoToken.Operation.RESET) { recipe ->
-            Recipe(quad = recipe.capturedQuad, capturedQuad = recipe.capturedQuad)
+            // Back to as captured includes not letting the model turn the page again behind the back of the person who reset it.
+            Recipe(quad = recipe.capturedQuad, capturedQuad = recipe.capturedQuad, orientationChecked = true)
         }
 
     /** Replaces the whole recipe, which is what committing a crop or a filter does. */
     suspend fun commitRecipe(pageId: PageId, recipe: Recipe, operation: UndoToken.Operation): OsResult<UndoToken> =
         changeRecipe(pageId, operation) { recipe }
+
+    /**
+     * Gives every page in [pageIds] the same filter and sliders, behind one undo (FR-EDT-006, M1 1.6-04).
+     *
+     * The token holds each page's own previous recipe, so undoing puts back what each page had - pages that began
+     * with different looks do not all come back with the same one.
+     */
+    suspend fun applyLook(pageIds: List<PageId>, filter: FilterRef, adjust: Adjustments): OsResult<UndoToken> {
+        val before = pageIds.mapNotNull { repository.page(it) }
+        if (before.isEmpty()) return OsResult.failure(OsError.NotFound)
+        before.forEach { page ->
+            repository.updateRecipe(page.id, page.recipe.copy(filter = filter, adjust = adjust)).errorOrNull()
+                ?.let { return OsResult.failure(it) }
+        }
+        val documents = before.map { it.documentId }.distinct()
+        documents.forEach(processing::request)
+        return OsResult.success(
+            UndoToken(UndoToken.Operation.FILTER) {
+                before.forEach { repository.updateRecipe(it.id, it.recipe) }
+                documents.forEach(processing::request)
+            },
+        )
+    }
 
     /** Moves the page [delta] places within its document. */
     suspend fun move(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<UndoToken> {

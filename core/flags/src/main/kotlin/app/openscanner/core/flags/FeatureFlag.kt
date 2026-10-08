@@ -29,13 +29,6 @@ data class FeatureFlag(
  * hard-codes a key.
  */
 object Flags {
-    val AGSL_FILTER_PREVIEW = FeatureFlag(
-        key = "agsl_filter_preview",
-        default = true,
-        stage = FeatureFlag.Stage.BETA,
-        description = "AGSL preview shader on API 33+; a downscaled native render otherwise (FR-EDT-004).",
-    )
-
     val SIZE_OPTIMIZER = FeatureFlag(
         key = "size_optimizer",
         default = true,
@@ -44,7 +37,7 @@ object Flags {
     )
 
     val all: List<FeatureFlag> =
-        listOf(AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
+        listOf(SIZE_OPTIMIZER)
 
     /** The flags that exist in this build: DEV flags are only present in debug builds. */
     val available: List<FeatureFlag> = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }

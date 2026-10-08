@@ -694,7 +694,7 @@ undone ([roadmap](../ROADMAP.md#phase-15-crop-and-review-complete-l)).
 and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-complete-l)).
 
 **PR 1: Real filters** (fixes)
-- [ ] **1.6-01** Native filter ops in `engine/imaging/native/src/main/cpp/filters/`:
+- [x] **1.6-01** Native filter ops in `engine/imaging/native/src/main/cpp/filters/`:
   - adjustments: white balance (paper-white estimate), shadow removal (background estimation by a large-kernel close
     and blur, then divide), paper whitening, detail (unsharp);
   - binarization: Sauvola/Wolf adaptive (our own code), with true 1-bit output;
@@ -703,17 +703,17 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
   `ImageOps.applyFilter` goes through JNI. `AndroidImageOps` keeps only what isn't image processing.
 - [ ] **1.6-02** Golden images. A corpus of 30 fixture pages × every filter; the expected outputs are committed under
   `engine/imaging/native/src/androidTest/assets/golden/`. *Test:* emulator — SSIM ≥ 0.995 against golden.
-- [ ] **1.6-03** Auto for real.
+- [x] **1.6-03** Auto for real.
   - `FilterStep` runs `AutoEnhance.statsOf` (luma stats from native) when the filter is `auto`, resolves filter and
     adjustments, and records the choice in render metadata so the UI shows "Auto (B&W)".
   - Pages with a little colour stay colour (`isColourful`).
-- [ ] **1.6-04** Apply to all or to selected pages (FR-EDT-006): `ReviewAction.ApplyToAll(scope)` →
+- [x] **1.6-04** Apply to all or to selected pages (FR-EDT-006): `ReviewAction.ApplyToAll(scope)` →
   `DocumentActions.applyEnhance(pages, filter, adjust)`, with undo.
-- [ ] **1.6-05** Engine versions: bump `EngineVersions.FILTERS` to `filters-1`, so existing renders invalidate through
+- [x] **1.6-05** Engine versions: bump `EngineVersions.FILTERS` to `filters-1`, so existing renders invalidate through
   the 1.5-03 key.
 
 **PR 2: Preview path** (spike S7)
-- [ ] **1.6-06** AGSL preview shaders in `feature/editor/impl/src/main/res/raw/*.agsl` (`RuntimeShader`, API 33+), one
+- [x] **1.6-06** AGSL preview shaders in `feature/editor/impl/src/main/res/raw/*.agsl` (`RuntimeShader`, API 33+), one
   per filter, using the same parameters as the native ops.
   - Below API 33, `PageRenderer.render(preview = true)` at 0.4×, cached.
   - Swatches in `EnhancePanel.kt` become real downscaled thumbnails, replacing the `Tone` colours.
@@ -726,12 +726,12 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
   frame).
 
 **PR 3: Orientation and deskew**
-- [ ] **1.6-09** Orientation model on `engine/ml/onnx` (candidate: PaddleOCR document-orientation classifier; license
+- [x] **1.6-09** Orientation model on `engine/ml/onnx` (candidate: PaddleOCR document-orientation classifier; license
   in `docs/models.md`).
   - `OrientationStep` in the document pipeline sets `Recipe.rotation` only while `rotationSource = AUTO`; a user
     rotation sets `USER` (codec field plus test).
   - `EngineVersions.ORIENTATION` is used.
-- [ ] **1.6-10** Deskew: small-angle (≤ ±10°) estimate from text-line projection profiles, folded into the warp.
+- [x] **1.6-10** Deskew: small-angle (≤ ±10°) estimate from text-line projection profiles, folded into the warp.
 - [ ] **1.6-11** Eval:
   - `OrientationRunner` on the host, through ORT desktop: ≥ 98 %.
   - `AutoFilterRunner`: agreement with expert labels ≥ 90 %. Labels live in the corpus manifest.
@@ -744,11 +744,11 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
     1.18.
 
 **PR 5: Exports use edited pages** (fix)
-- [ ] **1.6-13** `core/domain: export/RenderedPageSource.kt` replaces `OriginalPageSource`
+- [x] **1.6-13** `core/domain: export/RenderedPageSource.kt` replaces `OriginalPageSource`
   (`PAGES_FROM_RENDERER = true`, then remove the constant).
   - The export cache key adds per-page `contentHash` (original SHA-256 + recipe hash) and engine versions.
   - *Test:* emulator — an edit changes the exported bytes, and an unchanged document hits the cache.
-- [ ] **1.6-14** FR-EDT-007: render, discard the renderer, render again → identical bytes. *Test:* emulator.
+- [x] **1.6-14** FR-EDT-007: render, discard the renderer, render again → identical bytes. *Test:* emulator.
 
 **Device sign-off:** filter switch < 100 ms on API 33+ and on an API 30–32 path; sliders ≥ 30 fps.
 
@@ -757,6 +757,21 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
 - [ ] Exports reflect edits.
 - [ ] Orientation ≥ 98 %.
 - [ ] Learned-enhance decision recorded.
+
+**Status, recorded 2026-10-08 (what was built, what was not).**
+- **Done and verified:** 01 (native filters in `engine/imaging/filters`, 14 emulator tests), 03 (Auto resolves per page and
+  the choice is stored beside the render as `autoFilterId`; the "Auto (X)" label in the UI is **not** drawn yet),
+  04, 05 (`filters-1`, `rotate-2`), 06 (swatches are real thumbnails and the labels are strings; **the AGSL shaders were
+  not built**), 09 (`doc_orientation_v1`, `OrientationStage`; a user rotation sets `RotationSource.USER`), 10 (projection-profile
+  deskew, `DeskewTest`), 13 (`RenderedPageSource`, content-keyed cache), 14 (`FilterDeviceTest.a_render_is_a_pure_function_of_its_inputs`, emulator).
+- **Decision (1.6-07):** no AGSL preview. The preview and the export call the same native code on the same pixels, so
+  they cannot disagree, which is what the parity harness was meant to prove; a second implementation in AGSL would
+  reintroduce the possibility. `Flags.AGSL_FILTER_PREVIEW` is deleted.
+- **Not done:** 02 (the 30-page golden corpus with SSIM >= 0.995 - replaced by property tests on a synthetic page that
+  assert what each filter must do, in `FilterDeviceTest`); 08 (slider throttling); 11 (`OrientationRunner` >= 98 % and
+  `AutoFilterRunner` >= 90 % on a real corpus - the orientation model measured 61 of 64 (95 %) on *rendered* test pages and has
+  never seen a photograph); 12 (the learned-enhancement spike, so 1.19-04 stands). Device sign-off (filter switch under
+  100 ms, sliders at 30 fps) has not been done.
 
 ---
 

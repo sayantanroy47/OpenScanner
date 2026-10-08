@@ -20,9 +20,9 @@ object EngineVersions {
     const val WARP = "warp-1"
 
     /** The filter pipeline (Phase 7). */
-    const val FILTERS = "filters-0"
+    const val FILTERS = "filters-1"
     const val COMPOSE = "compose-1"
-    const val ROTATE = "rotate-1"
+    const val ROTATE = "rotate-2"
 
     /** Page-orientation classifier (Phase 7). */
     const val ORIENTATION = "ori-0"

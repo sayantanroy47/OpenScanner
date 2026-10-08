@@ -140,7 +140,7 @@ These items were not deferred on purpose; each one is now a task in
 | Drafts | "Resume" promotes the draft instead of reopening it in the camera; no "add pages to a document" route |
 | Review | Nothing navigates to `EditorRoute`, so the review screen can't be reached; the crop is drawn over the already-cropped render |
 | Render | `Recipe.rotation` is never applied; `detail`, `shadowRemoval`, `paperWhitening` and `whiteBalance` are ignored; `AutoEnhance` has no production caller; the `auto` filter is skipped; render cache key omits engine versions |
-| Render | There is no `ml_enhance` flag or step in code (only in docs); the `AGSL_FILTER_PREVIEW` flag is never read; OpenCV and ONNX Runtime are declared but unused |
+| Render | There is no `ml_enhance` flag or step in code (only in docs); (`AGSL_FILTER_PREVIEW` was deleted in 1.6 and OpenCV was dropped in 1.5-09; ONNX Runtime has been used since 1.3) |
 | Document | Page grid shows numbers, not thumbnails (nothing writes `thumbPath`); no scrubber, drag-reorder, insert or retake; only delete can be undone |
 | Export | `PAGES_FROM_RENDERER = false`: exports use the originals, ignoring crop and filters; quality, size and `oneBit` are not applied; `SizeOptimizer` and `ExportPresets` have no production caller; the PDF text layer is hard-coded to `null` |
 | Export | Grayscale JPEGs are declared `/DeviceRGB`; non-ASCII OCR text becomes `?`; export cache key ignores page content and engine version; `TextExporter` is not registered |

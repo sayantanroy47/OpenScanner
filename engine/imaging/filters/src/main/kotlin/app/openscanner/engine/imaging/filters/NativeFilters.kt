@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.imaging.filters
+
+import android.graphics.Bitmap
+
+/**
+ * The page filters, applied to a bitmap in place (M1 plan 1.6-01).
+ *
+ * Every function edits [Bitmap] directly, so the caller decides whether that is a copy it made or the original it is
+ * about to discard. The bitmap must be mutable `ARGB_8888`; anything else fails with a message that names what was
+ * wrong, because a filter that silently did nothing would look exactly like a filter that worked on a flat page.
+ */
+object NativeFilters {
+    init {
+        System.loadLibrary("os_filters")
+    }
+
+    /** Luminance only: every channel becomes the pixel's brightness. */
+    fun gray(bitmap: Bitmap) = apply(bitmap, OP_GRAY)
+
+    /** Scales each channel so the colour of the paper becomes white; [strength] 0 leaves it, 1 fully corrects. */
+    fun whiteBalance(bitmap: Bitmap, strength: Float = 1f) = apply(bitmap, OP_WHITE_BALANCE, strength.coerceIn(0f, 1f))
+
+    /** Divides out uneven lighting, so a page lit from one side stops being darker on that side. */
+    fun removeShadows(bitmap: Bitmap, strength: Float = 1f) = apply(bitmap, OP_SHADOWS, strength.coerceIn(0f, 1f))
+
+    /** Stretches the levels so paper becomes paper-white while ink stays ink. */
+    fun whiten(bitmap: Bitmap, strength: Float = 1f) = apply(bitmap, OP_WHITEN, strength.coerceIn(0f, 1f))
+
+    /** Adds back [amount] of the detail a blur of [radius] pixels removes. */
+    fun unsharp(bitmap: Bitmap, amount: Float, radius: Int = 2) = apply(bitmap, OP_UNSHARP, amount, radius.toFloat())
+
+    /**
+     * True black and white by Sauvola's local threshold, over a [window] of pixels with sensitivity [k].
+     * A local threshold follows the lighting, so the dark corner of a shadowed page stays readable instead of
+     * becoming a black blob the way one global threshold would make it.
+     */
+    fun binarize(bitmap: Bitmap, window: Int, k: Float = DEFAULT_K) = apply(bitmap, OP_SAUVOLA, window.toFloat(), k)
+
+    /** Colour intensity: 0 is grey, 1 leaves the picture, above 1 is more vivid. */
+    fun saturate(bitmap: Bitmap, factor: Float) = apply(bitmap, OP_SATURATE, factor)
+
+    /** The window Sauvola should use on a picture of this size: about a fortieth of the shorter side, and odd. */
+    fun windowFor(width: Int, height: Int): Int = (minOf(width, height) / WINDOW_DIVISOR).coerceAtLeast(MIN_WINDOW) or 1
+
+    private fun apply(bitmap: Bitmap, op: Int, a: Float = 0f, b: Float = 0f) {
+        require(bitmap.isMutable) { "A filter edits the bitmap in place, so it must be mutable" }
+        require(bitmap.config == Bitmap.Config.ARGB_8888) { "Filters work on ARGB_8888, got ${bitmap.config}" }
+        val status = nativeApply(bitmap, op, a, b)
+        check(status == 0) { "Native filter $op failed with status $status" }
+    }
+
+    @JvmStatic
+    private external fun nativeApply(bitmap: Bitmap, op: Int, a: Float, b: Float): Int
+
+    private const val OP_GRAY = 0
+    private const val OP_WHITE_BALANCE = 1
+    private const val OP_SHADOWS = 2
+    private const val OP_WHITEN = 3
+    private const val OP_UNSHARP = 4
+    private const val OP_SAUVOLA = 5
+    private const val OP_SATURATE = 6
+    private const val DEFAULT_K = 0.34f
+    private const val WINDOW_DIVISOR = 40
+    private const val MIN_WINDOW = 15
+}

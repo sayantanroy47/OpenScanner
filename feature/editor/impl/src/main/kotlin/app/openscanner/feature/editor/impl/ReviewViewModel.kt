@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.document.UndoToken
+import app.openscanner.core.domain.filter.FilterSpec
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.imaging.detect
@@ -75,6 +77,8 @@ data class ReviewUiState(
     /** What the last operation can be undone with, until the snackbar is dismissed or another operation replaces it. */
     val undo: UndoToken? = null,
     val paperSheetOpen: Boolean = false,
+    /** Each filter's swatch for the current page - the page itself with that filter - as a file, by filter id (1.6-06). */
+    val swatches: Map<String, String> = emptyMap(),
 ) {
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
@@ -114,6 +118,9 @@ sealed interface ReviewAction {
     data class MoveCurrent(val direction: Int) : ReviewAction
     data class SetPaper(val pageSize: PageSize) : ReviewAction
     data class ShowPaperSheet(val open: Boolean) : ReviewAction
+
+    /** Gives every page of the document the filter and sliders on the screen now (FR-EDT-006). */
+    data object ApplyLookToAll : ReviewAction
     /** Reverses the operation [token] came from; the screen passes it back because it showed the snackbar. */
     data class Undo(val token: UndoToken) : ReviewAction
     data object DismissUndo : ReviewAction
@@ -141,6 +148,8 @@ class ReviewViewModel(
     private val renderer: PageRenderer,
     private val operations: PageOperations,
     private val stillDetector: StillPageDetector,
+    private val swatchMaker: FilterSwatches,
+    private val filterSpecs: List<FilterSpec>,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ReviewViewModel::class)
@@ -280,6 +289,19 @@ class ReviewViewModel(
                 }
             }
 
+            ReviewAction.ApplyLookToAll -> {
+                viewModelScope.launch {
+                    commitAppearance()
+                    val token = operations.applyLook(
+                        state.value.pages.map { it.id },
+                        state.value.filter,
+                        state.value.adjustments,
+                    ).getOrNull() ?: return@launch
+                    state.update { it.copy(undo = token) }
+                    reloadPages()
+                }
+            }
+
             is ReviewAction.ShowPaperSheet -> {
                 state.update { it.copy(paperSheetOpen = action.open) }
             }
@@ -390,6 +412,9 @@ class ReviewViewModel(
                 it.copy(rendering = false, messageKey = "error_render_failed")
             }
         }
+        // After the page is on screen: the strip fills in behind it rather than holding the picture back.
+        val swatches = swatchMaker.make(page, filterSpecs)
+        state.update { if (it.currentPage?.id == page.id) it.copy(swatches = swatches) else it }
     }
 
     private suspend fun deleteCurrent() {

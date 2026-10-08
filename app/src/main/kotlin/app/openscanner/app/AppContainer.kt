@@ -17,12 +17,13 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
-import app.openscanner.core.domain.export.OriginalPageSource
 import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PlatformThumbnailWriter
 import app.openscanner.core.domain.imaging.RenderPipeline
@@ -30,6 +31,7 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.search.SearchProvider
@@ -50,8 +52,10 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.LkQuadTracker
+import app.openscanner.engine.imaging.PageOrientationClassifier
 import app.openscanner.engine.imaging.TrackedDetector
 import app.openscanner.engine.imaging.ml.MlDocumentDetector
+import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
 import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
@@ -128,7 +132,23 @@ class AppContainer(private val application: Application) {
 
     /** The document pipeline: render, then thumbnail, idempotently (M1 1.5-03). */
     val documentPipeline: DocumentPipeline by lazy {
-        DocumentPipeline(documentRepository, pageRenderer, PlatformThumbnailWriter(documentRepository))
+        DocumentPipeline(
+            repository = documentRepository,
+            renderer = pageRenderer,
+            thumbnails = PlatformThumbnailWriter(documentRepository),
+            orientation = OrientationStage(imageOps::analyse, orientationClassifier),
+        )
+    }
+
+    /** Which way up a page is: PaddleOCR's four-class document orientation model (M1 1.6-09). */
+    val orientationClassifier: PageOrientationClassifier by lazy {
+        MlOrientationClassifier(
+            runtime = ortRuntime,
+            modelBytes = { application.assets.open(MlOrientationClassifier.ASSET_PATH).use { it.readBytes() } },
+            onUnavailable = { reason ->
+                android.util.Log.w("OpenScannerOrientation", "Orientation model unavailable: $reason")
+            },
+        )
     }
 
     /** Where captured pages land; the draft-session rules live here (FR-CAP-011). */
@@ -164,8 +184,8 @@ class AppContainer(private val application: Application) {
         ExportDocument(
             exporters = exporters,
             fileStore = fileStore,
-            pageSource = OriginalPageSource(
-                fileStore = fileStore,
+            pageSource = RenderedPageSource(
+                renderer = pageRenderer,
                 pagesOf = { document -> documentRepository.pages(document.id) },
                 dispatchers = dispatchers,
             ),
@@ -192,6 +212,8 @@ class AppContainer(private val application: Application) {
     }
 
     /** Page renders, cached by recipe hash and engine versions (ARD 7.4). */
+    val filterSwatches: FilterSwatches by lazy { FilterSwatches(pageRenderer, imageOps, fileStore, dispatchers) }
+
     val pageRenderer: PageRenderer by lazy {
         PageRenderer(fileStore = fileStore, pipeline = renderPipeline, dispatchers = dispatchers)
     }

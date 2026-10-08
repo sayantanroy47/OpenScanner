@@ -13,6 +13,7 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -158,6 +159,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun exportDocument(container: AppContainer): ExportDocument = container.exportDocument
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun filterSwatches(container: AppContainer): FilterSwatches = container.filterSwatches
 
     @Provides
     @SingleIn(AppScope::class)

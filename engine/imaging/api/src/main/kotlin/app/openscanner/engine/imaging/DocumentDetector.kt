@@ -203,3 +203,21 @@ class DetectorRegistry(
     private fun preferredSource(): DetectionSource =
         if (preferMl) DetectionSource.ML else DetectionSource.CLASSIC
 }
+
+/** [this] turned clockwise by [quarters] quarter turns; 0 returns the same picture. */
+fun LumaImage.turnedClockwise(quarters: Int): LumaImage {
+    var current = this
+    repeat(((quarters % QUARTER_TURNS) + QUARTER_TURNS) % QUARTER_TURNS) {
+        val w = current.width
+        val h = current.height
+        val out = ByteArray(w * h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) out[x * h + (h - 1 - y)] = current.luminance[row + x]
+        }
+        current = LumaImage(h, w, out)
+    }
+    return current
+}
+
+private const val QUARTER_TURNS = 4

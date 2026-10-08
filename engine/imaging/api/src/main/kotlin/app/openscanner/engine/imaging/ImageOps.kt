@@ -26,10 +26,22 @@ interface ImageOps {
     suspend fun warp(jpeg: ByteArray, quad: Quad, outWidthPx: Int): WarpResult
 
     /**
+     * Looks at the page at a small size and reports what an automatic enhancement needs to decide (M1 1.6-03): the
+     * luminance plane for the histogram, and the two chroma planes for "does this page have colour in it".
+     */
+    suspend fun analyse(jpeg: ByteArray): PageAnalysis
+
+    /**
      * Turns the picture clockwise by [degrees] (a multiple of 90); the page's rotation in the recipe (FR-EDT-003).
      * Lossless in effect for the viewer, but it is a decode and an encode, so a page with no rotation never calls it.
      */
     suspend fun rotate(jpeg: ByteArray, degrees: Int): WarpResult
+
+    /**
+     * Turns the picture by a small angle, [degrees] clockwise, keeping its size; the corners the turn uncovers are paper
+     * white. This is the deskew (FR-EDT-003), not the quarter turn, which is [rotate].
+     */
+    suspend fun straighten(jpeg: ByteArray, degrees: Float): WarpResult
 
     /** Applies the page's adjustments and colour filter (Phase 7). */
     suspend fun applyFilter(jpeg: ByteArray, filter: FilterRef, adjust: Adjustments): WarpResult
@@ -67,3 +79,15 @@ class WarpResult(
         return result
     }
 }
+
+/** A small picture of a page, split into the planes an automatic enhancement reads. */
+class PageAnalysis(
+    val width: Int,
+    val height: Int,
+    /** One byte of luminance per pixel, row-major, `width * height` long. */
+    val luminance: ByteArray,
+    /** Blue-difference chroma, 128 for neutral, one per pixel. */
+    val uChroma: ByteArray,
+    /** Red-difference chroma, 128 for neutral, one per pixel. */
+    val vChroma: ByteArray,
+)

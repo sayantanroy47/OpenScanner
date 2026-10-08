@@ -2,7 +2,9 @@
 package app.openscanner.core.domain.imaging
 
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.filter.AutoEnhance
 import app.openscanner.core.model.EngineVersions
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.PageFit
 import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.ImageOps
@@ -56,8 +58,11 @@ class RotateStep(
 
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val degrees = input.recipe.rotation
-        if (degrees % FULL_TURN == 0) return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        val result = ops.rotate(input.jpeg, degrees)
+        val tilt = input.recipe.straighten
+        if (degrees % FULL_TURN == 0 && tilt == 0f) return OsResult.success(StepOutput(input.jpeg, 0, 0))
+        var current = if (degrees % FULL_TURN == 0) null else ops.rotate(input.jpeg, degrees)
+        if (tilt != 0f) current = ops.straighten(current?.jpeg ?: input.jpeg, tilt)
+        val result = current ?: return OsResult.success(StepOutput(input.jpeg, 0, 0))
         return OsResult.success(
             StepOutput(result.jpeg, result.widthPx, result.heightPx, mapOf(EngineVersions.ROTATE to ops.engineVersion)),
         )
@@ -70,12 +75,15 @@ class RotateStep(
 }
 
 /**
- * The adjust and filter step (FR-EDT-003, FR-EDT-004).
+ * The adjust and filter step (FR-EDT-003, FR-EDT-004, M1 1.6-03).
  *
- * It runs whenever the recipe carries anything to apply. `auto` is deliberately not treated as a
- * filter here: the automatic enhancement is a decision made per page from its histogram, and it
- * belongs to Phase 7's `ml_enhance`-adjacent step. Claiming to have applied it while doing nothing
- * would be the worst of both.
+ * `Auto` is a decision, made per page, and this is where it is made: the page is looked at once at a small size, its
+ * histogram says what kind of page it is, and the filter and adjustments that suit it are used for this render. The
+ * choice is **recorded in the step's output** under `auto`, so the review screen can say "Auto (Receipt)" instead of
+ * leaving the user to guess what Auto did. A page with colour in it keeps its colour: black-and-white is only ever
+ * chosen for a page that has none, because a coloured stamp is part of the document.
+ *
+ * What the user sets always wins over what Auto would set: Auto fills in sliders the user has not touched.
  */
 class FilterStep(
     private val ops: ImageOps,
@@ -83,26 +91,44 @@ class FilterStep(
     override val id: String = ID
 
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
-        val filter = input.recipe.filter
+        val recipeFilter = input.recipe.filter
         val adjust = input.recipe.adjust
-        if (adjust.isDefault && filter.isDefault) {
-            return OsResult.success(
-                StepOutput(input.jpeg, 0, 0, mapOf(EngineVersions.FILTERS to ops.engineVersion)),
-            )
+        val engines = mapOf(EngineVersions.FILTERS to ops.engineVersion)
+        if (recipeFilter.id == FilterIds.AUTO) {
+            val analysis = ops.analyse(input.jpeg)
+            val count = analysis.width * analysis.height
+            if (count > 0) {
+                val stats = AutoEnhance.statsOf(analysis.width, analysis.height, analysis.luminance)
+                val chosen = AutoEnhance.enhanceFor(stats)
+                val colourful = AutoEnhance.isColourful(analysis.uChroma, analysis.vChroma, count)
+                val filterId = if (colourful &&
+                    chosen.filterId in MONOCHROME
+                )
+                    FilterIds.MAGIC_COLOR
+                else
+                    chosen.filterId
+                val merged = if (adjust.isDefault) chosen.adjustments else adjust
+                val result = ops.applyFilter(input.jpeg, recipeFilter.copy(id = filterId), merged)
+                return OsResult.success(
+                    StepOutput(result.jpeg, result.widthPx, result.heightPx, engines + (AUTO_KEY to filterId)),
+                )
+            }
         }
-        val result = ops.applyFilter(input.jpeg, filter, adjust)
-        return OsResult.success(
-            StepOutput(
-                result.jpeg,
-                result.widthPx,
-                result.heightPx,
-                mapOf(EngineVersions.FILTERS to ops.engineVersion),
-            ),
-        )
+        if (adjust.isDefault && recipeFilter.isDefault) {
+            return OsResult.success(StepOutput(input.jpeg, 0, 0, engines))
+        }
+        val result = ops.applyFilter(input.jpeg, recipeFilter, adjust)
+        return OsResult.success(StepOutput(result.jpeg, result.widthPx, result.heightPx, engines))
     }
 
-    private companion object {
-        const val ID = "filter"
+    companion object {
+        private const val ID = "filter"
+
+        /** The key under which the step reports which concrete filter `Auto` picked. */
+        const val AUTO_KEY = "auto"
+
+        /** The filters that throw colour away; Auto does not pick one for a page that has some. */
+        private val MONOCHROME = setOf(FilterIds.BLACK_AND_WHITE, FilterIds.RECEIPT, FilterIds.GRAYSCALE)
     }
 }
 
