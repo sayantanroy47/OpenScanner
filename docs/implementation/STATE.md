@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.2 Quiet glass — **1.2-01, 1.2-02 and 1.2-03 done**; 1.1 complete |
-| **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **1.2-01, 1.2-02 and 1.2-03 done, which is the whole of its PR 1** |
+| **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
 Each verified step is committed, so `git log` is the record of what actually passed.
@@ -30,7 +30,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | Build fixes found on the way | Done | The catalog pinned `androidx.test:runner 1.8.0` and `espresso 3.8.0`, which **do not exist** on Google Maven; they are now 1.7.0 / 3.7.0. The Compose BOM is applied to `test` and `androidTest` as well as `implementation`, without which `ui-test-junit4` resolves with no version. 197 duplicated test-dependency lines across 28 modules moved into `prepareLibraryUnitTests()` / `prepareUnitTests()`. |
 | **1.1-09** Licences and supply chain | **Done** | `licensee` 1.14.1 with an OSI allowlist; `checkFossClasspath` (479 components, none proprietary); `gradle/verification-metadata.xml` for **952 components**; `renovate.json`. Two of the three gates were **vacuous** before they were proven — see §2b item 4. |
 | **1.1-10** SPDX headers | Done, green | `spdxCheck` on every module. Placement rules are per-format: XML needs the declaration first, and a precompiled script plugin needs the identifier **below** its imports. |
-| **1.1-11** Screenshot lane | **Done — and the lane was drawing overlays until 1.1-24 made it visible** | **7 screens, 342 baselines, all real renders**: design gallery (18), library (72, four states), document (36, two), review (18), share (18), camera (36, two), settings (36), licences (36), search (54). Every screen the plan names is covered. Two silent defects found and fixed: `@GraphicsMode(NATIVE)` was missing, so every baseline was a semantics overlay; and the baselines were not `Test` inputs, so a cached run skipped verification. Both are proven fixed, and a Konsist rule keeps the first from returning. See §2b item 20. |
+| **1.1-11** Screenshot lane | **Done — and the lane was drawing overlays until 1.1-24 made it visible** | **7 screens, 324 baselines, all real renders**: design gallery (18), library (72, four states), document (36, two), review (18), share (18), camera (36, two), settings (36), licences (36), search (54). Every screen the plan names is covered. Two silent defects found and fixed: `@GraphicsMode(NATIVE)` was missing, so every baseline was a semantics overlay; and the baselines were not `Test` inputs, so a cached run skipped verification. Both are proven fixed, and a Konsist rule keeps the first from returning. See §2b item 20. |
 | **1.1-13** `androidTest` source sets | Mostly done, 8 tests green | 5 in `core:database`, 3 in `core:data`, all on the emulator. `MigrationTestHelper` is deferred — no migration exists to test yet. Three device-lane rules in §2b item 7. |
 | **1.1-14** Database baseline | Done | v2 is the baseline, `fallbackToDestructiveMigrationFrom(1)`, `docs/database.md` written. The KDoc that claimed a 1→2 migration existed is corrected. **The fallback firing is not tested** — the gap is stated in `docs/database.md` §1. |
 | **1.1-15** Reconciliation data loss | **Done, proven** | `allIdsIncludingTrashed()`, no filtered variant left. A trashed document's files used to be deleted while its row still pointed at them. **Proven by reinstating the bug**: the device test fails, then passes. |
@@ -594,7 +594,7 @@ rather than half-fixed now.
       parameters **by name**, so a rename on one side and not the other is a compile error.
    3. **`@ViewModelKey` + `@Inject` on the remaining ViewModels**, and `@AssistedFactory` +
       `@ViewModelAssistedFactoryKey` + `@ContributesIntoMap` for the assisted ones.
-   4. **A re-baseline of all 342 screenshots.** This is the *strongest* argument for doing the migration at all:
+   4. **A re-baseline of all 324 screenshots.** This is the *strongest* argument for doing the migration at all:
       the images are pinned, so the change is proved visually neutral rather than asserted to be.
 
    **Two things are done and should not be redone:** `LibraryViewModel` already carries `@Inject` +
@@ -609,7 +609,7 @@ rather than half-fixed now.
 
    ### Step 5, finished: seven ViewModels moved, two deliberately did not
 
-   **The migration landed and `verifyAll` is green with all 342 screenshot baselines unchanged** — which is the
+   **The migration landed and `verifyAll` is green with all 324 screenshot baselines unchanged** — which is the
    proof that it was a wiring change and not a behaviour change. What each piece became:
 
    | ViewModel | Shape | What it needed |
@@ -1054,7 +1054,7 @@ rather than half-fixed now.
     **The five-screen blocker is gone, and all five screens are now covered.** The earlier note said no test
     could use a real `DocumentRepository` because `sqlite-bundled` ships no host-JVM native library.
     `FakeDocumentStore` (item 19) is the seam, and every remaining screen is photographed over it or over a
-    seam of its own — **342 baselines across seven screens, all compared in one `--rerun-tasks` pass, 0
+    seam of its own — **324 baselines across seven screens, all compared in one `--rerun-tasks` pass, 0
     failures**:
 
     | Screen | Module | States | Baselines |
@@ -1145,7 +1145,7 @@ headline roles; body, label and title roles keep the default width. `tabular()` 
 rather than a family, because `tnum` is an OpenType **feature** and not an axis — the family already carries
 the glyphs, and applying it to all type would make prose worse.
 
-**All 342 baselines were re-recorded and every one verifies.** `checkModuleGraph`, `ktlintCheck`,
+**All 324 baselines were re-recorded and every one verifies.** `checkModuleGraph`, `ktlintCheck`,
 `spdxCheck`, the Konsist rules, `:app:licensee` and `checkFossClasspath` (503 components, none proprietary)
 are all green. **The exit checklist's "Mona Sans and the paper textures ship" is half met.**
 

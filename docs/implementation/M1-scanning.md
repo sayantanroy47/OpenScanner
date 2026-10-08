@@ -235,8 +235,11 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   - `tools/emulator/` documents and scripts the API 26, 30 and 35 x86_64 AVDs for `connectedFossDebugAndroidTest`.
   - **Deferred by the owner:** the `.github/workflows/ci.yml` that runs the same tasks on a service, with APK
     artifacts and caches. It is written when the owner schedules CI (ROADMAP input 2).
-- [ ] **1.1-13** The first `androidTest` source sets: `core/database` (`MigrationTestHelper` harness) and `core/data`
-  (`CapturePersistence`, trash).
+- [x] **1.1-13** The first `androidTest` source sets: `core/database` (`MigrationTestHelper` harness) and `core/data`
+  (`CapturePersistence`, trash). **Both source sets exist with 8 green tests on the emulator** — 5 in
+  `core:database`, 3 in `core:data`. `MigrationTestHelper` is deferred: it needs `androidx.room3:room3-testing`,
+  which nothing depends on yet, and there is no migration to exercise until a version 3 exists. `docs/database.md`
+  §4 states the six-step process the phase that adds the first migration must follow.
 
 **PR 5: Data correctness and placeholders**
 - [x] **1.1-14** Set the database baseline (D6).
@@ -266,11 +269,16 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   engine modules can register sessions that are released on `onTrimMemory`.
 
 **PR 6: DI, tooling and docs**
-- [ ] **1.1-19** Metro, timeboxed (D2).
+- [x] **1.1-19** Metro, timeboxed (D2).
   - On success: add the `metro` runtime to the catalog, create the `AppGraph`, and move contributions out of
     `ShellContributions.kt`. Contributions are `EntryInstaller`, `SettingsSection`, `CaptureMode`, `Exporter`,
     `PipelineStep`, `DocumentDetector` and `TextRecognizer`.
   - On failure: ADR-0008 and ADR-0014 amendments, plus the Konsist "registered" rule.
+  - **Success, all five steps.** The convention plugin, `AppGraph`, all eight installers via
+    `@ContributesIntoSet`, `WorkerRegistry` through the graph, and the ViewModel migration — seven ViewModels
+    from the graph, with `SearchViewModel` and `CameraViewModel` deliberately excluded because their
+    dependencies are per-entry callbacks and a per-composition facade. `DocumentSession` was deleted, replaced
+    by assisted injection. See STATE §2b item 9.
 - [x] **1.1-20** Module generator: a Gradle task `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in
   `build-logic`, with templates (build file, `AndroidManifest.xml`, package, strings, a test). It works on Windows and
   Linux, so no shell scripts are needed. Fix the `scripts/new-module` reference in `settings.gradle.kts`.
