@@ -172,6 +172,6 @@ object PageCornerModel {
     /** The hash of the shipped file; `PageCornerModelTest` fails if the asset and this value disagree. */
     val SPEC = ModelSpec(
         id = "page_corners_v1",
-        sha256 = "0000000000000000000000000000000000000000000000000000000000000000",
+        sha256 = "d912cda93fb0dd0020049b43c927caabbc487361a87babb2650836927977bb9d",
     )
 }

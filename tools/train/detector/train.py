@@ -69,14 +69,23 @@ def main():
     ap.add_argument("--out", default="detector.onnx")
     ap.add_argument("--resume", default=None)
     ap.add_argument("--seed-base", type=int, default=0)
+    ap.add_argument("--lr", type=float, default=2e-3)
+    ap.add_argument("--export-only", action="store_true", help="load --resume, evaluate, export; no training")
     a = ap.parse_args()
+    if a.export_only:
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        net = CornerNet().to(dev)
+        net.load_state_dict(torch.load(a.resume))
+        print("final eval", run_eval(net, dev, 4000))
+        export(net, a.out)
+        return
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net = CornerNet().to(dev)
     if a.resume:
         net.load_state_dict(torch.load(a.resume))
     print("params", sum(p.numel() for p in net.parameters()))
-    opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=a.steps, pct_start=0.08)
+    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.08)
     data = Synth(a.seed_base, a.steps * a.batch)
     loader = DataLoader(data, batch_size=a.batch, num_workers=6, shuffle=False, persistent_workers=True, prefetch_factor=3)
     t0 = time.time()
@@ -123,7 +132,7 @@ def export(net, out):
             return c, p
 
     torch.onnx.export(Wrap(net), dummy, out, input_names=["luma"], output_names=["coords", "presence"],
-                      opset_version=17, dynamo=False)
+                      opset_version=17)
     print("exported", out)
 
 

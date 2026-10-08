@@ -94,7 +94,7 @@ of the repository. The cost is honest and recorded in the numbers below: the mod
 conversion), four corner heatmaps at 48x48 with a soft-argmax *inside* the graph, and a presence logit. It uses
 only Conv, Relu, Resize(nearest), Add, Softmax, ReduceSum and Gemm.
 
-**Where the measurements stand** (see �"Detector measurements" once trained): the held-out synthetic set is a
+**Where the measurements stand** (§"Detector measurements" below): the held-out synthetic set is a
 regression gate, **not** the 95 % acceptance number, which needs photographed pages. That corpus does not exist
 yet, so the 1.3 *Done when* criterion on real photographs is **open** and is recorded as such in
 `docs/implementation/STATE.md`. The fine-tune track (task 1.3-13) is the same scripts with real photographs
@@ -129,3 +129,35 @@ that runs.
 
 If a later phase wants it enforced, the mechanism is a hash-and-licence manifest per pack — the same shape
 [`docs/eval.md`](eval.md) uses for corpora, where the corpus is ignored and the manifest is committed.
+
+## Detector measurements (`page_corners_v1`, M1 1.3)
+
+Measured on 4,000 held-out synthetic frames (seeds the training never reached), through the exported ONNX file with
+ONNX Runtime, by `tools/train/detector/train.py --export-only` and `eval_iou.py`. **The model has never seen a photograph,
+and none of these numbers says how it does on one.**
+
+| Measure | Result |
+|---|---|
+| Pages found within 2 % of the long edge, all four corners | 77.9 % (1 %: 47.4 %) |
+| Median of the worst corner's error | 1.05 % of the long edge |
+| Polygon IoU against the label, median | 0.971 |
+| IoU ≥ 0.80 / 0.85 / 0.90 / 0.95 | 95.7 % / 93.8 % / 89.0 % / 71.3 % |
+| False positives on frames with no page | 0.0 % (0.9 % by the corner-test eval) |
+| Parameters, file size | 412 K, 1.65 MB (`d912cda9…bb9d`) |
+| ONNX Runtime desktop, one thread, per 192 px pass | ≈ 2 ms (host), 7 ms for the first pass (session warm-up) |
+
+Training: 6,500 steps of 96 samples, AdamW with a one-cycle schedule, about 70 minutes on one consumer GPU
+(`tools/train/detector/train.py`). The training loop saves its checkpoint *before* it evaluates: the first run lost
+66 minutes to an evaluation worker crashing under memory pressure, and that order is the lesson.
+
+**What would move the number.** The input is 192 px, so one pixel is 0.5 % of the frame and the 2 % criterion is four
+pixels; the model's median error is two. A 256 px input, a second refinement pass on a crop around each corner, or real
+photographs added to the generator's output (task 1.3-13) are the three levers, in that order of cost.
+
+## Running ONNX Runtime on the host on Windows
+
+ONNX Runtime's desktop build needs the Microsoft C++ runtime at **14.40 or newer**. The runtime DLLs that ship inside a
+JDK are older (14.36 in JDK 24.0.2), and the JVM loads *its own* `msvcp140.dll` first, so a Gradle test that loads ONNX
+Runtime dies with `EXCEPTION_ACCESS_VIOLATION` in `msvcp140.dll`. The build looks for `OPENSCANNER_ORT_JAVA_HOME`: a copy
+of the JDK with `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` replaced by the ones in `System32`. The
+original JDK is untouched. Linux and macOS need nothing, and neither does the Android build.
