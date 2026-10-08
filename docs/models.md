@@ -1,0 +1,90 @@
+# The model register
+
+Every model weight this app ships or downloads, with its licence, its size and what it does
+(M1 plan 1.1-22, [NFR-LEGAL-002](PRD.md#11-non-functional-requirements)).
+
+**Why this file exists.** `foss` ships only OSI-licensed code *and* model weights
+([ADR-0003](adr/0003-oss-first-ml-engines.md)), and model weights are the part that is easy to get wrong:
+code licences are declared in a POM that `licensee` can read, while a `.onnx` file carries no metadata at
+all. A weight with the wrong licence is a legal problem that no build gate can see, so it is recorded here
+and checked by hand.
+
+**One row per artefact, not per model.** A single model can be published in several formats and sizes, and
+each export is its own download with its own licence file.
+
+## Status column
+
+| Value | Meaning |
+|---|---|
+| **Bundled** | Ships in the `foss` APK. Must be OSI-licensed. |
+| **Pack** | Downloaded after install, from GitHub Releases (`foss`) or Play Asset Delivery (`play`). Must be OSI-licensed. |
+| **Candidate** | Evaluated in a bake-off; not yet chosen. |
+| **Excluded** | Considered and rejected, with the reason. Kept so the decision is not relitigated. |
+
+## The register
+
+| Model | Role | Licence | Size | Status | Source |
+|---|---|---|---|---|---|
+| `PP-LCNet_x1_0_doc_ori` | Whole-page 0/90/180/270 orientation (FR-EDT-003) | Apache-2.0 | ~6.75 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori) |
+| `PP-LCNet_x0_25_textline_ori` | Per-line 0/180 orientation | Apache-2.0 | ~0.99 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x0_25_textline_ori) |
+| `PP-OCRv5_mobile_det` | Text detection | Apache-2.0 | ~4.7 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_detection.html) |
+| `PP-OCRv6_tiny_det` | Text detection | Apache-2.0 | ~1.9 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
+| `PP-OCRv6_small_det` | Text detection | Apache-2.0 | ~9.6 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
+| `latin_PP-OCRv5_mobile_rec` | Latin-script recognition | Apache-2.0 | ~14 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_recognition.html) |
+| `PP-OCRv6_tiny_rec` | Recognition, 49 languages | Apache-2.0 | ~4.4 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec) |
+| `PP-OCRv6_small_rec` | Recognition, 50 languages | Apache-2.0 | ~20.4 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec) |
+| `cyrillic_PP-OCRv5_mobile_rec` | Cyrillic recognition | Apache-2.0 | ~7.7 MB | **Pack** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_recognition.html) |
+| `el_PP-OCRv5_mobile_rec` | Greek recognition | Apache-2.0 | ~7.5 MB | **Pack** | PaddleOCR |
+| `arabic_PP-OCRv5_mobile_rec` | Arabic recognition | Apache-2.0 | ~7.6 MB | **Pack** | PaddleOCR |
+| `devanagari_PP-OCRv5_mobile_rec` | Devanagari recognition | Apache-2.0 | ~7.5 MB | **Pack** | PaddleOCR |
+| `ta_PP-OCRv5_mobile_rec` | Tamil recognition | Apache-2.0 | ~7.5 MB | **Pack** | PaddleOCR |
+| `te_PP-OCRv5_mobile_rec` | Telugu recognition | Apache-2.0 | ~7.5 MB | **Pack** | PaddleOCR |
+| `th_PP-OCRv5_mobile_rec` | Thai recognition | Apache-2.0 | ~7.5 MB | **Pack** | PaddleOCR |
+| `korean_PP-OCRv5_mobile_rec` | Korean recognition | Apache-2.0 | ~14 MB | **Pack** | PaddleOCR |
+| `PP-OCRv5_mobile_rec` | CJK + English recognition | Apache-2.0 | ~16 MB | **Pack** | PaddleOCR |
+| `PP-LCNet_x1_0_textline_ori` | Per-line orientation, higher tier | Apache-2.0 | ~6.7 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori) |
+| Page-corner detector | Document boundary (FR-CAP-002) | **TBD** | TBD | **Candidate** | Not yet chosen — see the gap below |
+| fastText `lid.176.ftz` | Language ID for FR-OCR-002 | **CC-BY-SA-3.0** | 917 KB | **Excluded** | See below |
+
+## Two entries that need a decision before they ship
+
+### The page-corner detector has no chosen model
+
+`FR-CAP-002` needs a document-boundary model, and the research named candidates — RT-DETR, D-FINE, DEIM,
+YOLOv10, and MobileSAM/EfficientSAM — without choosing one. **No row above can be filled in until a
+bake-off picks one**, and the choice is a licence decision as much as an accuracy one: MobileSAM and
+EfficientSAM are Apache-2.0 but prompt-based and far from real-time on a phone CPU, and DocTr/DocTr++ are
+excluded outright because they carry an "All Rights Reserved" non-commercial licence.
+
+This is recorded as a gap rather than a blank row, because a register that omits a required model reads as
+"nothing is missing".
+
+### fastText `lid.176.ftz` is CC-BY-SA-3.0, which this app cannot ship
+
+`FR-OCR-002` wants a language-ID pass over recognised text, and `lid.176.ftz` (917 KB, 176 languages) is the
+practical choice. **Its weights are CC-BY-SA-3.0**, which is not an OSI-permissive licence for a bundled
+artefact under [NFR-LEGAL-002](PRD.md#11-non-functional-requirements) and is incompatible with this app's AGPL-3.0-or-later terms in a way
+that needs a lawyer rather than a build gate.
+
+GlotLID is Apache-2.0 but 1.69 GB — too large for a mobile app. So the options are a licence review, an
+in-house script classifier, or dropping the feature. **Not decided, and it must not be decided by shipping
+the file.**
+
+## How a model gets into the register
+
+1. Add the row **before** the weight is committed or fetched. A weight that arrives first and is documented
+   later is a weight that shipped undocumented.
+2. Record the licence **from the publisher's own licence file**, not from a model card summary. A model card
+   is documentation; the `LICENSE` file in the repository is the licence.
+3. Record the size as shipped, not as published. An ONNX export is rarely the same size as the original.
+4. State the status, so a reader knows whether a row is a decision or a candidate.
+
+## What this file cannot do
+
+It is not enforced by a gate. `licensee` reads POMs, and `checkFossClasspath` reads the runtime classpath;
+neither can see a `.onnx` file or a downloaded pack. **So a wrong row here is a legal problem with no build
+failure attached**, which is precisely why the register is a document a human reviews rather than a check
+that runs.
+
+If a later phase wants it enforced, the mechanism is a hash-and-licence manifest per pack — the same shape
+[`docs/eval.md`](eval.md) uses for corpora, where the corpus is ignored and the manifest is committed.

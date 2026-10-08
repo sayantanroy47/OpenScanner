@@ -65,3 +65,12 @@ keystore.properties
 # The Gradle wrapper jar is how a fresh clone builds without a local Gradle.
 !gradle/wrapper/gradle-wrapper.jar
 !gradle/wrapper/gradle-wrapper.properties
+
+# Eval corpora live outside git (M1 decision D8). They are large, and several carry per-item licences
+# that this repository has no right to redistribute. What *is* committed is the manifest — the file
+# list, each item's SHA-256 and its licence — so a fetched corpus is verifiable rather than merely
+# present, and no eval number can be attributed to bytes nobody can identify.
+#
+# `tools/eval/manifest/` is the manifest and is committed. This ignores the corpora themselves.
+/eval/
+
