@@ -28,8 +28,23 @@ data class ColorTokens(
     val background: Color,
     /** Grouping surface on top of [background]: cards, sheets, list sections. */
     val surface: Color,
-    /** A surface raised above [surface]: menus, dialogs, the dock. */
+    /** A raised surface: menus, dialogs, the dock. */
     val surfaceRaised: Color,
+    /**
+     * A text-input fill (the board's `--field`).
+     *
+     * Distinct from [surface] because an input is *recessed* where a card is raised: the board draws a field
+     * as a lighter wash in dark mode and a darker one in light, which is the opposite direction from
+     * [surfaceRaised] in both themes. Reusing either would have made the search field read as a card.
+     */
+    val field: Color,
+    /**
+     * A card fill (the board's `--card`).
+     *
+     * Distinct from [surface] for the same reason: the board's card is a wash of the theme's ink at low alpha
+     * rather than a flat tone, so it picks up the paper underneath.
+     */
+    val card: Color,
     /** Hairline dividers and outlines. */
     val outline: Color,
     /** The scrim behind sheets, dialogs and the crop editor. */

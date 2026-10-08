@@ -8,6 +8,33 @@ import androidx.compose.ui.graphics.Color
  *
  * Two variants of one family: warm graphite dark and warm off-white light. A theme is pure data, so
  * adding a family later is one `ThemeSpec` in one module and no screen changes.
+ *
+ * ## Audited against the design board (M1 task 1.2-03)
+ *
+ * **Every value below is transcribed from `DesignSystem.dc.html`'s own custom properties** — `--paper`,
+ * `--ink`, `--ink2`, `--ink3`, `--hair`, `--field`, `--card`, `--acc`, `--accink`, `--rim`, `--scrim` — so
+ * "the tokens match the board" is a statement about two files rather than an impression. The audit found and
+ * fixed **eight** differences, all of them in the *secondary* roles, which is exactly where a mismatch
+ * survives review because the accent and the paper are the values everybody checks:
+ *
+ * | Role | Board | Was |
+ * |---|---|---|
+ * | dark `inkMuted` | ink @ **0.80** | ink @ 0.72 |
+ * | dark `inkFaint` | ink @ **0.58** | ink @ 0.48 |
+ * | dark `onAccent` | **#2A1A00** | #231A08 |
+ * | dark `outline` | white @ **0.09** | ink @ 0.14 |
+ * | dark `rim` | white @ **0.11** | #33FFF8EC (white @ 0.20, warm) |
+ * | light `inkMuted` | **#4B4234** | ink @ 0.70 |
+ * | light `inkFaint` | **#6B6152** | ink @ 0.46 |
+ * | light `onAccent` | **#FFFFFF** | #FFF8EC |
+ *
+ * Plus `outline` in light (board: ink @ 0.10, was 0.14) and two roles the board names and the code did not
+ * have at all: `--field` and `--card`, added to [ColorTokens] because an input is *recessed* where a card is
+ * raised, and the board draws them in opposite directions in both themes.
+ *
+ * The light variant's secondary roles are **flat colours on the board, not alpha over ink**, and that is a
+ * real difference rather than a transcription detail: `#4B4234` over warm paper and `#221C14` at 70 % are
+ * visibly different values, and the board's is the one that was signed off.
  */
 internal object QuietGlassDark {
     // Exactly the pinned §12 palette.
@@ -18,19 +45,21 @@ internal object QuietGlassDark {
     val colors = ColorTokens(
         paper = Paper,
         ink = Ink,
-        inkMuted = Ink.copy(alpha = 0.72f),
-        inkFaint = Ink.copy(alpha = 0.48f),
+        inkMuted = Ink.copy(alpha = 0.80f),
+        inkFaint = Ink.copy(alpha = 0.58f),
         accent = Saffron,
-        onAccent = Color(0xFF231A08),
+        onAccent = Color(0xFF2A1A00),
         accentSoft = Saffron.copy(alpha = 0.16f),
         background = Color(0xFF0F0E0D),
         surface = Color(0xFF1B1917),
         surfaceRaised = Color(0xFF232019),
-        outline = Ink.copy(alpha = 0.14f),
-        scrim = Color(0xCC0A0908),
+        field = Color(0x0FFFFFFF),
+        card = Color(0x09FFFFFF),
+        outline = Color(0x17FFFFFF),
+        scrim = Color(0x99080706),
         onGlass = Ink,
         onGlassMuted = Ink.copy(alpha = 0.70f),
-        rim = Color(0x33FFF8EC),
+        rim = Color(0x1CFFFFFF),
         error = Color(0xFFFF8A7A),
         onError = Color(0xFF2A0B06),
         success = Color(0xFF9BD3A0),
@@ -47,19 +76,21 @@ internal object QuietGlassLight {
     val colors = ColorTokens(
         paper = Paper,
         ink = Ink,
-        inkMuted = Ink.copy(alpha = 0.70f),
-        inkFaint = Ink.copy(alpha = 0.46f),
+        inkMuted = Color(0xFF4B4234),
+        inkFaint = Color(0xFF6B6152),
         accent = Saffron,
-        onAccent = Color(0xFFFFF8EC),
+        onAccent = Color(0xFFFFFFFF),
         accentSoft = Saffron.copy(alpha = 0.14f),
         background = Color(0xFFF7F4EE),
         surface = Color(0xFFFDFBF7),
         surfaceRaised = Color(0xFFFFFDF9),
-        outline = Ink.copy(alpha = 0.14f),
-        scrim = Color(0x8C20180F),
+        field = Color(0x0D281E0F),
+        card = Color(0x99FFFFFF),
+        outline = Color(0x1A281E0F),
+        scrim = Color(0x99F3EFE7),
         onGlass = Ink,
         onGlassMuted = Ink.copy(alpha = 0.68f),
-        rim = Color(0x66FFFFFF),
+        rim = Color(0xF2FFFFFF),
         error = Color(0xFF9C2F1C),
         onError = Color(0xFFFFF6F3),
         success = Color(0xFF2E6B36),

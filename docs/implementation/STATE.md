@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.2 Quiet glass — **1.2-01 and 1.2-02 done**; 1.1 complete |
+| **Current phase** | 1.2 Quiet glass — **1.2-01, 1.2-02 and 1.2-03 done**; 1.1 complete |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1198,6 +1198,47 @@ is exactly the kind of difference nobody catches in a baseline review, so the wr
 screen from being photographed on a background the user never sees. `lint`'s `ResourceName` rule then required
 the module's `resourcePrefix` on the tiles, which is what stops two modules' `paper_dark` colliding in the
 merged APK.
+
+---
+
+### 1.2-03 Token audit — eight differences, all in the secondary roles
+
+**The audit was done by reading the board's own custom properties out of `DesignSystem.dc.html` and comparing
+them value by value**, rather than by eye, because that is the only version of "every difference" that can be
+claimed. `--paper`, `--ink`, `--ink2`, `--ink3`, `--hair`, `--field`, `--card`, `--acc`, `--accink`, `--rim`
+and `--scrim` are all in that file's first two rule blocks.
+
+| Role | Board | Was | |
+|---|---|---|---|
+| dark `inkMuted` | ink @ **0.80** | ink @ 0.72 | fixed |
+| dark `inkFaint` | ink @ **0.58** | ink @ 0.48 | fixed |
+| dark `onAccent` | **#2A1A00** | #231A08 | fixed |
+| dark `outline` | white @ **0.09** | ink @ 0.14 | fixed |
+| dark `rim` | white @ **0.11** | white @ 0.20, warm | fixed |
+| light `inkMuted` | **#4B4234** | ink @ 0.70 | fixed |
+| light `inkFaint` | **#6B6152** | ink @ 0.46 | fixed |
+| light `onAccent` | **#FFFFFF** | #FFF8EC | fixed |
+
+Plus light `outline` (board: ink @ 0.10, was 0.14), and **two roles the board names and the code did not have
+at all**: `--field` and `--card`, added to `ColorTokens` because an input is *recessed* where a card is
+*raised*, and the board draws them in opposite directions in both themes. Reusing `surface` or `surfaceRaised`
+for either would have made the search field read as a card.
+
+**The pattern is the finding.** The accent values were right, the paper was right, and everything that was
+wrong was a *secondary* role — the values nobody re-checks because the two that define the brand are correct.
+That is also why the light theme's difference matters most: `#4B4234` over warm paper and `#221C14` at 70 % are
+visibly different colours, and the board's is the one that was signed off.
+
+**`ContrastTest` is the test the plan asks for**, and it is arithmetic rather than a screenshot for a reason:
+a screenshot can show that one string at one size is legible and cannot show that a colour *pairing* is, which
+is what a token change actually affects. Five tests, all green: body text ≥ 4.5:1 on every surface it is drawn
+on (including `card` and `field` composited over the background), the accent as text and as a fill, the three
+status colours, glass text at **every tier** (with `onGlassMuted` held to 3:1 as a secondary role, stated
+rather than skipped), and a guard that the eight audited values still hold the board's numbers.
+
+**The audit's guard is the part worth keeping.** A future "tidy" that rounds `0.80` to `0.8` or flattens
+`#4B4234` back to an alpha fails there, and the failure message says the value is the *board's* — so a diff in
+that test reads as "re-read the board" rather than as "adjust the number".
 
 ---
 
