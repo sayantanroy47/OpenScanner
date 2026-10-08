@@ -27,6 +27,7 @@ import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.R
 import app.openscanner.core.designsystem.component.OsDockSlot
 import app.openscanner.core.designsystem.component.OsSnackbarHost
+import app.openscanner.core.designsystem.component.PaperSurface
 import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.component.rememberUndoHost
 import app.openscanner.core.designsystem.glass.GlassState
@@ -104,29 +105,40 @@ fun OpenScannerShell(
                 contentColor = OsTheme.colors.ink,
                 snackbarHost = { OsSnackbarHost(snackbarHostState) },
             ) { padding ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(bottom = padding.calculateBottomPadding()),
-                ) {
-                    OpenScannerNavHost(
-                        backStack = backStack,
-                        installers = installers,
-                        modifier = Modifier
+                // **The paper, and it is the app's bottom layer (1.2-02).** The design puts everything
+                // except the dock, the orb, the resume card and the camera controls flat on this texture,
+                // so it wraps the whole nav host rather than living in each screen: the first screen that
+                // forgot would be a different colour from its neighbour.
+                //
+                // Behind the `Scaffold`'s own `containerColor` rather than instead of it, because the
+                // scaffold paints the window background and the grain sits on top of that. The camera
+                // paints opaque black over its whole surface, which is how PRD §12's "the viewfinder is
+                // never paper" is satisfied without this having to know about the camera.
+                PaperSurface {
+                    Box(
+                        Modifier
                             .fillMaxSize()
-                            .glassSource(glassState),
-                    )
-
-                    if (showDock) {
-                        Dock(
-                            active = active,
-                            onSelect = { destination -> backStack.switchTo(destination) },
-                            glassState = glassState,
+                            .padding(bottom = padding.calculateBottomPadding()),
+                    ) {
+                        OpenScannerNavHost(
+                            backStack = backStack,
+                            installers = installers,
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                                .fillMaxSize()
+                                .glassSource(glassState),
                         )
+
+                        if (showDock) {
+                            Dock(
+                                active = active,
+                                onSelect = { destination -> backStack.switchTo(destination) },
+                                glassState = glassState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                            )
+                        }
                     }
                 }
             }

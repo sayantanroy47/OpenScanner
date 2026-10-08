@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
+import app.openscanner.core.designsystem.component.PaperSurface
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -199,11 +200,15 @@ fun OsScreenshotContent(
         forceDark = variant.dark,
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(OsTheme.colors.background),
-            ) {
+            // **The paper goes in the wrapper, not in each test.** The shell draws it for the real app
+            // (1.2-02), so a screenshot test that skipped it would photograph every screen on a flat
+            // background the user never sees — and the grain is 3.5–5 % alpha, which is exactly the kind of
+            // difference nobody notices in a baseline review. Wrapping here means every screenshot has the
+            // same substrate as the app for free.
+            //
+            // It replaces the plain `background(OsTheme.colors.background)` that used to sit here:
+            // `PaperSurface` paints that colour itself and then the grain over it.
+            PaperSurface {
                 content()
             }
         }

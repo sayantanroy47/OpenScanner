@@ -69,7 +69,6 @@ object ThemeResolver {
         type: TypeTokens = TypeTokens(),
         shape: ShapeTokens = ShapeTokens(),
         motion: MotionTokens = MotionTokens(),
-        paper: PaperTokens = PaperTokens(),
     ): OsThemeSpec {
         val dark = when (themeMode) {
             ThemeMode.SYSTEM -> systemDark
@@ -86,7 +85,7 @@ object ThemeResolver {
             shape = shape,
             motion = if (reduceMotion) motion.reduced() else motion,
             glass = GlassTokens.forTier(glass, colors, dark),
-            paper = paper,
+            paper = family.paper(dark),
         )
     }
 
@@ -104,6 +103,16 @@ object ThemeResolver {
         glass = policy.resolve(),
         reduceMotion = reduceMotion,
     )
+
+    /**
+     * The paper tokens the resolved variant should use.
+     *
+     * Exposed because a caller that resolves a theme **without** going through [resolve] — a screenshot
+     * test building an [OsThemeSpec] by hand, or a preview — would otherwise get the light texture in dark
+     * mode and never notice: a 5 % grain is not something a reviewer spots in a diff.
+     */
+    fun paperFor(familyId: String, dark: Boolean): PaperTokens =
+        ThemeRegistry.byId(familyId).paper(dark)
 }
 
 /**

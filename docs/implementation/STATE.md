@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.2 Quiet glass — **1.2-01 done**; 1.1 complete |
+| **Current phase** | 1.2 Quiet glass — **1.2-01 and 1.2-02 done**; 1.1 complete |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1155,6 +1155,49 @@ are all green. **The exit checklist's "Mona Sans and the paper textures ship" is
 the palette and the paper are right. 1.2-04's motion vocabulary and 1.2-05's reduce-motion work are
 independent of both. 1.2-08's `designFidelity` task needs the artboard renderer (`check.js` plus a headless
 browser) and 1.2-09's gallery needs the motion pieces to display.
+
+---
+
+### 1.2-02 Paper textures — done, and the interesting part was a mistake
+
+**The app's background is now paper**, and the mistake that got it there is worth more than the asset.
+
+| | |
+|---|---|
+| **Files** | `res/drawable-nodpi/os_core_designsystem_paper_{dark,light}.webp` — 256×256 lossless WebP, **6 KB and 29 KB** |
+| **Generator** | `tools/design/paper-textures/generate_textures.py`, with a `--verify` mode that measures seam continuity *and* grain amplitude |
+| **Tiles** | dark: warm graphite `#131110`–`#1A1817` · light: warm off-white `#ECE7DC`–`#F6F2EA` |
+| **Seams** | seam diff 0.6/0.5 against an interior 0.3/0.3 — indistinguishable, by construction |
+
+**The first version put the grain in the tile's alpha channel over a flat tint, and it rendered as nothing.**
+The mean alpha came out at 12/255; drawing that with `drawImage(alpha = 0.05f)` composites about **0.2 %** of
+anything, which is below the 1/255 quantisation of the surface underneath. It passed a seam check handsomely
+and was invisible — the worst pair of properties an asset can have, and the same failure shape as the
+screenshot lane's overlays in 1.1-11.
+
+**It was caught by measuring, not by looking.** A stdev of 0.267 luminance units over a supposedly textured
+region is not something an eye resolves in a 320×470 baseline, so the check that found it was a stdev over a
+sampled patch — and then an exaggerated alpha (0.60) to confirm the layer was drawing at all before blaming the
+numbers. **The tiles are now opaque and carry the variation in their colour**, so drawing one at full opacity
+*is* the paper; `textureAlpha` is 1, which is a real number rather than a knob turned to hide a bug. That also
+means a theme changes its paper by choosing a different tile rather than by changing an opacity — which is what
+lets the frosted tier keep the texture (ADR-0011) with no per-tier multiplier.
+
+**Two design decisions inside it:**
+
+- **`textureRes` is an `@DrawableRes Int?`, not the asset *name* the token held.** The string form would need
+  `Resources.getIdentifier` at runtime — lint flags it (`DiscouragedApi`), it fails *silently* by returning 0
+  for a typo, and R8 cannot see it.
+- **Tiling is manual**, because Compose has no repeat mode for a plain bitmap draw: `ContentScale`/`TileMode`
+  belong to painters and `DrawScope.drawImage` takes source and destination rects. The alternative was an AGSL
+  program to repeat a static 256-pixel square.
+
+**`PaperSurface` wraps the shell and the screenshot rule**, so the real app and every baseline share one
+substrate. Putting it in the screenshot wrapper rather than in each test is deliberate: at 0.63 stdev the grain
+is exactly the kind of difference nobody catches in a baseline review, so the wrapper is what stops a future
+screen from being photographed on a background the user never sees. `lint`'s `ResourceName` rule then required
+the module's `resourcePrefix` on the tiles, which is what stops two modules' `paper_dark` colliding in the
+merged APK.
 
 ---
 

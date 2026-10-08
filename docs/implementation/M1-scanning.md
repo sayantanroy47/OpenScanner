@@ -316,7 +316,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     `FontVariation` (`wdth` ≈ 120, weight 700, slight negative tracking); interface text uses normal width; numbers
     use tabular figures (`fontFeatureSettings = "tnum"`).
   - The OFL notice goes on the Licenses screen; the font's bytes are counted against the size budget.
-- [ ] **1.2-02** Paper textures. Pre-baked tileable WebP textures for dark (warm graphite) and light (warm
+- [x] **1.2-02** Paper textures. Pre-baked tileable WebP textures for dark (warm graphite) and light (warm
   off-white), drawn once on their own layer at the token alpha, never animated. `PaperTokens.textureAsset` is set
   (it is `null` today). The frosted tier keeps the texture; only glass changes per tier.
 - [ ] **1.2-03** Token audit against `DesignSystem.dc.html`: Saffron values (`#F2B13A` / `#955A09`), paper and ink,

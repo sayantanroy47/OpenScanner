@@ -105,7 +105,19 @@ data class ThemeFamily(
     val light: ColorTokens,
     val dark: ColorTokens,
     val isDefault: Boolean = false,
+    /**
+     * The paper surface per variant (1.2-02).
+     *
+     * It lives on the family rather than on [OsThemeSpec]'s defaults because the texture is part of the
+     * theme's *look*: warm graphite stock in dark, warm off-white in light. A second family would bring its
+     * own two, and nothing else would change.
+     */
+    val lightPaper: PaperTokens = PaperTokens.light(),
+    val darkPaper: PaperTokens = PaperTokens.dark(),
 ) {
     /** The variant to draw: the dark one when [useDark] is true, the light one otherwise. */
     fun variant(useDark: Boolean): ColorTokens = if (useDark) dark else light
+
+    /** The paper tokens for the variant; mirrors [variant]. */
+    fun paper(useDark: Boolean): PaperTokens = if (useDark) darkPaper else lightPaper
 }
