@@ -351,13 +351,23 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     screenshot cannot see at all.
 
 **PR 3: Existing screens to their artboards**
-- [ ] **1.2-06** Library (`Main`):
+- [x] **1.2-06** Library (`Main`):
   - search at the top;
   - the resume card in glass;
   - recent documents as page stacks with `fanOnPress`;
   - the dock with the Scan orb in its round cut-out;
   - Saffron used only on the orb;
   - `riseIn` on entry.
+  - **Done**: the resume card is a `GlassSurface` (it was a flat `accentSoft` fill, which put one of the four
+    floating surfaces on the paper *and* made a second Saffron thing on a screen allowed one); the rows carry
+    `riseIn` by document position, not by the lazy list's visible index; the page stack's **real sheets** spread
+    on press through the row's own `InteractionSource`; and the empty state's "Scan a document" is now
+    `ButtonTone.INK`. **That last one is a visible design decision worth reviewing**: the board's rule is
+    "Saffron used only on the orb", and the empty state's copy already points at the orb below, so the button
+    was changed to ink rather than the rule being bent. Revert it by dropping the `tone` argument if the owner
+    prefers a Saffron empty-state button.
+  - `OsPrimaryButton` gained `ButtonTone` for this, and its press scale now reads `OsTheme.motion` — it was
+    hard-coded, so the most noticeable motion on the library screen ignored reduce motion.
 
   Real thumbnails arrive in 1.5-04; until then the stacks show the page's original.
 - [ ] **1.2-07** Document, Share, Search and Settings to their artboards.

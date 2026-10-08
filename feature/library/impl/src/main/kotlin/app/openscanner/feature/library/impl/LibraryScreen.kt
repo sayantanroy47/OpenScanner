@@ -3,6 +3,7 @@ package app.openscanner.feature.library.impl
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.BadgeTone
+import app.openscanner.core.designsystem.component.ButtonTone
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -49,6 +51,10 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PageStackThumbnail
 import app.openscanner.core.designsystem.component.StatusBadge
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.motion.pressScale
+import app.openscanner.core.designsystem.motion.riseIn
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
@@ -74,7 +80,7 @@ import java.util.Locale
  * **The screen no longer receives a repository or an actions object (1.1-19 step 5).** It used to take
  * both and hand them to `LibraryViewModel`; now the ViewModel carries `@Inject`/`@ViewModelKey` and the
  * graph supplies them, so `osViewModel<LibraryViewModel>()` needs no lambda. That is the migration's
- * whole point — a screen's signature shrinks to the callbacks that are genuinely the screen's, which is
+ * whole point â€” a screen's signature shrinks to the callbacks that are genuinely the screen's, which is
  * also what a screenshot test has to construct.
  */
 @Composable
@@ -136,6 +142,13 @@ fun LibraryScreen(
                             OsPrimaryButton(
                                 text = stringResource(R.string.os_feature_library_impl_scan_action),
                                 onClick = onScan,
+                                // **`INK`, because the board says "Saffron used only on the orb" (1.2-06).**
+                                // The orb sits docked a few centimetres below this button and is the one accent
+                                // this screen is allowed; a second Saffron fill would split exactly the
+                                // attention the orb exists to take. The empty state's own copy already points
+                                // at the orb below, so a neutral button that also works is the honest reading
+                                // rather than a lost call to action.
+                                tone = ButtonTone.INK,
                             )
                         },
                     )
@@ -161,10 +174,16 @@ fun LibraryScreen(
                         key = { it.id.value },
                         contentType = { "document" },
                     ) { document ->
+                        // `indexOf` rather than the lazy list's own index: `items` gives the position within
+                        // the *visible* range, so a scrolled list would restart the stagger at zero and the
+                        // rows below the fold would arrive again. The document's own position is what the
+                        // board means by "in order".
+                        val position = state.documents.indexOfFirst { it.id == document.id }
                         DocumentRow(
                             document = document,
                             onClick = { onOpenDocument(document.id) },
                             onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                            modifier = Modifier.riseIn(index = position),
                         )
                     }
                 }
@@ -179,16 +198,22 @@ private fun DocumentRow(
     document: Document,
     onClick: () -> Unit,
     onTrash: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    // The interaction source is hoisted so both the press scale and the page-stack fan read the *same*
+    // press. Two sources would be two answers to "is this row held", which is how a fan opens while the row
+    // is not scaled â€” a small inconsistency that reads as a bug.
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OsTheme.shape.card))
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressScale(interaction)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PageStackThumbnail(pageCount = document.pageCount)
+        PageStackThumbnail(pageCount = document.pageCount, interaction = interaction)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -296,7 +321,18 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The draft-recovery banner (FR-CAP-011). */
+/**
+ * The draft-recovery card (FR-CAP-011).
+ *
+ * **It floats, so it is glass** (M1 task 1.2-06, `docs/design/README.md`): the dock, the Scan orb, the resume
+ * card and the camera controls are the four glass surfaces, and everything else sits flat on paper. It was a
+ * flat `accentSoft` fill, which put it with the paper — and a flat accent panel is also a second Saffron thing
+ * on a screen that is allowed one.
+ *
+ * The glass state is remembered per card rather than hoisted: this is the only surface inside the library's
+ * scrolling body, and the shell's shared `GlassState` backs the dock. Two sources for one blur would double
+ * the capture cost for no visual gain.
+ */
 @Composable
 private fun DraftRecoveryBanner(
     draft: Document,
@@ -304,40 +340,44 @@ private fun DraftRecoveryBanner(
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(OsTheme.shape.card))
-            .background(OsTheme.colors.accentSoft)
-            .padding(16.dp),
+    val glassState = rememberGlassState()
+    GlassSurface(
+        state = glassState,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(OsTheme.shape.card),
     ) {
-        Text(
-            text = stringResource(R.string.os_feature_library_impl_resume_title),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = pluralStringResource(
-                R.plurals.os_feature_library_impl_resume_message,
-                draft.pageCount,
-                draft.title,
-                draft.pageCount,
-            ),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_library_impl_resume_action),
-                onClick = onResume,
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_resume_title),
+                color = OsTheme.colors.onGlass,
+                style = MaterialTheme.typography.titleSmall,
             )
-            Spacer(Modifier.width(8.dp))
-            OsTextButton(
-                text = stringResource(R.string.os_feature_library_impl_discard_action),
-                onClick = onDiscard,
-                color = OsTheme.colors.inkMuted,
+            Text(
+                text = pluralStringResource(
+                    R.plurals.os_feature_library_impl_resume_message,
+                    draft.pageCount,
+                    draft.title,
+                    draft.pageCount,
+                ),
+                color = OsTheme.colors.onGlassMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp),
             )
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_library_impl_resume_action),
+                    onClick = onResume,
+                    // Ink, not accent: this card is already on a screen whose one Saffron thing is the orb,
+                    // and it is itself one of the four glass surfaces (1.2-06).
+                    tone = ButtonTone.INK,
+                )
+                Spacer(Modifier.width(8.dp))
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_library_impl_discard_action),
+                    onClick = onDiscard,
+                    color = OsTheme.colors.onGlassMuted,
+                )
+            }
         }
     }
 }

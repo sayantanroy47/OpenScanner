@@ -39,13 +39,37 @@ import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 
 /**
- * The design system's interactive components.
+ * How much of the accent a button spends (M1 task 1.2-06).
  *
- * Every component reads semantic tokens only (no colour literals, no raw fonts), carries a role and
- * a label for TalkBack, and uses a spring from `MotionTokens` so a theme can retune the felt
- * behaviour of the whole app at once (FR-UX-001, FR-UX-002, FR-UX-009).
+ * The board's rule is *"Saffron used only on the orb"* on the library screen, and it is a rule about the
+ * **screen** rather than about the button: the orb is the one Saffron thing a browsing user sees, and a second
+ * one splits the attention the orb is there to take. So a screen that already draws the orb asks for [INK],
+ * and a screen with no orb (a dialog, a sheet, the review editor) can ask for [ACCENT].
  *
- * Icons are [ImageVector]s because that is what the app's icon set is.
+ * It is a parameter rather than a separate component because the two differ in exactly one colour, and a
+ * second button would drift in radius, height and press behaviour within a release.
+ *
+ * ## The vocabulary this file belongs to
+ *
+ * The design system's interactive components. Every one reads semantic tokens only — no colour literals, no raw
+ * fonts — carries a role and a label for TalkBack, and uses a spring from `MotionTokens` so a theme can retune
+ * the felt behaviour of the whole app at once (FR-UX-001, FR-UX-002, FR-UX-009). Icons are [ImageVector]s
+ * because that is what the app's icon set is.
+ */
+enum class ButtonTone {
+    /** Filled with the accent. For a screen with no orb of its own. */
+    ACCENT,
+
+    /** Filled with ink on paper. For a screen where the orb is the accent. */
+    INK,
+}
+
+/**
+ * The primary action on a screen.
+ *
+ * The press scale reads `OsTheme.motion`, so **under reduce motion the button does not scale** — which matters
+ * more than it sounds: a button that springs while everything else is still is the most noticeable motion on a
+ * screen, and it was hard-coded to a constant before this.
  */
 @Composable
 fun OsPrimaryButton(
@@ -54,14 +78,31 @@ fun OsPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    tone: ButtonTone = ButtonTone.ACCENT,
 ) {
+    val motion = OsTheme.motion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = OsTheme.motion.press,
-        label = "primaryButtonPress",
-    )
+    val scale = if (!motion.animationsEnabled) {
+        1f
+    } else {
+        val animated by animateFloatAsState(
+            targetValue = if (pressed) 0.97f else 1f,
+            animationSpec = motion.press,
+            label = "primaryButtonPress",
+        )
+        animated
+    }
+    val background = when {
+        !enabled -> OsTheme.colors.accentSoft
+        tone == ButtonTone.ACCENT -> OsTheme.colors.accent
+        else -> OsTheme.colors.ink
+    }
+    val contentColor = when {
+        !enabled -> OsTheme.colors.inkMuted
+        tone == ButtonTone.ACCENT -> OsTheme.colors.onAccent
+        else -> OsTheme.colors.paper
+    }
     Row(
         modifier = modifier
             .graphicsLayer {
@@ -70,7 +111,7 @@ fun OsPrimaryButton(
             }
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
-            .background(if (enabled) OsTheme.colors.accent else OsTheme.colors.accentSoft)
+            .background(background)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -83,10 +124,10 @@ fun OsPrimaryButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = OsTheme.colors.onAccent, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text = text, color = OsTheme.colors.onAccent, style = MaterialTheme.typography.labelLarge)
+        Text(text = text, color = contentColor, style = MaterialTheme.typography.labelLarge)
     }
 }
 

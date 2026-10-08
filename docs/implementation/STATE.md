@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **four of nine tasks done: PR 1 (type, paper, tokens) and PR 2 (motion)** |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **five of nine tasks done** (PR 1 type/paper/tokens, PR 2 motion, and 1.2-06 Library) |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1286,6 +1286,35 @@ all green.
 - **The countdown ring returns `null` under reduce motion rather than freezing at 100 %.** A ring is a timer
   *made visible*, so it is exactly what the setting removes — and **the shutter still fires**, because
   `autoCaptureMillis` remains the authority on when. A frozen ring would say "about to fire" for ever.
+
+---
+
+### 1.2-06 Library to its artboard — and one decision the owner should look at
+
+**Four changes, one of which is a visual judgement rather than a mechanical fix.**
+
+1. **The resume card is glass.** It was a flat `accentSoft` fill, which was wrong twice over: the board lists
+   the resume card among the four *floating* surfaces (dock, Scan orb, resume card, camera controls) that
+   everything else sits flat beneath, and a flat accent panel was a second Saffron thing on a screen allowed
+   one.
+2. **`riseIn` is keyed on the document's position, not the lazy list's index.** `items` hands back the position
+   within the *visible* range, so a scrolled list would have restarted the stagger at zero and the rows below
+   the fold would have arrived a second time.
+3. **The page stack's real sheets spread on press.** The first attempt used `Modifier.fanOnPress` — translucent
+   rectangles painted over the thumbnail — which `PageStackThumbnail` would have contradicted, because it draws
+   *actual* sheets whose geometry is already a fan. That overlay was deleted rather than left as an unused
+   alternative, and the spread now lives on the component, driven by the row's own `InteractionSource` so the
+   fan and the row's press scale read the same press.
+4. **The empty state's "Scan a document" button is now ink, not Saffron — and this is the one to review.** The
+   board's rule for this screen is *"Saffron used only on the orb"*, and the empty state's own copy already
+   points at that orb. So the rule was honoured rather than bent: `OsPrimaryButton` gained a `ButtonTone`, the
+   library asks for `INK`, and screens with no orb of their own (dialogs, sheets, the review editor) keep
+   `ACCENT`. **If the owner would rather have a Saffron empty-state button, dropping the `tone` argument
+   restores it** — it is one line, and the reasoning is recorded so the choice is visible rather than implicit.
+
+**A latent bug fixed on the way:** `OsPrimaryButton`'s press scale was hard-coded to a constant, so the most
+noticeable motion on the library screen — a button springing — ignored reduce motion entirely. It now reads
+`OsTheme.motion` like every other piece.
 
 ---
 

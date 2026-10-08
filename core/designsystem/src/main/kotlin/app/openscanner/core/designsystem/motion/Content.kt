@@ -32,59 +32,6 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import kotlin.math.roundToInt
 
 /**
- * A page stack fanning open under a press.
- *
- * The board's paper metaphor: a multi-page document is a *stack*, and pressing it fans the pages so the user
- * can see how many there are. [pages] is capped for the drawing, because eleven 1-pixel offsets read as a
- * smear rather than as eleven pages.
- *
- * Under reduce motion the stack is drawn in its settled, fanned state with no animation — the count is
- * information, and hiding it from a user who asked for less movement would be withholding it.
- *
- * ## The vocabulary this belongs to
- *
- * The content pieces of M1 task 1.2-04: these animate *content* rather than a container — a stack opening, a
- * progress shimmer, the light sweep a render lands with, a number rolling, a search hit being highlighted.
- * Every one consults `animationsEnabled` and, under reduce motion, renders its **resting end state**. See
- * `MotionTokens`'s KDoc.
- */
-@Composable
-fun Modifier.fanOnPress(
-    interactionSource: InteractionSource,
-    pages: Int,
-    maxSpread: Dp = 10.dp,
-): Modifier {
-    val motion = OsTheme.motion
-    val pressed by interactionSource.collectIsPressedAsState()
-    val visible = pages.coerceAtMost(MAX_FANNED_PAGES)
-
-    // Reduce motion: the settled end state, which is "open", because the fan is the information.
-    if (!motion.animationsEnabled) return this.fanned(visible, maxSpread)
-
-    val open by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = motion.expressive,
-        label = "fanOnPress",
-    )
-    return this.fanned(visible, maxSpread, open = open)
-}
-
-/** Draws the fan at [open] (0 = stacked, 1 = fully spread). Shared by both branches above. */
-private fun Modifier.fanned(pages: Int, maxSpread: Dp, open: Float = 1f): Modifier = drawWithContent {
-    val step = maxSpread.toPx() / MAX_FANNED_PAGES
-    // Behind the content, so the fan reads as pages under the top one rather than as a shadow over it.
-    for (index in pages - 1 downTo 1) {
-        val offset = index * step * open
-        drawRect(
-            color = Color.White.copy(alpha = 0.06f * open),
-            topLeft = Offset(offset, -offset),
-            size = Size(size.width, size.height),
-        )
-    }
-    drawContent()
-}
-
-/**
  * A shimmer sweeping across a piece that is working (FR-LIB-008's processing badge).
  *
  * Under reduce motion there is **no shimmer**: the piece is drawn once, at rest. A repeating animation is the
@@ -93,6 +40,18 @@ private fun Modifier.fanned(pages: Int, maxSpread: Dp, open: Float = 1f): Modifi
  *
  * It is deliberately not a determinate progress bar: the pipeline's stages do not report fractions, and a
  * fake percentage would be a lie the user could catch.
+ *
+ * ## The vocabulary this belongs to
+ *
+ * The content pieces of M1 task 1.2-04: these animate *content* rather than a container — a progress shimmer,
+ * the light sweep a render lands with, a number rolling and a search hit being highlighted. Every one consults
+ * `animationsEnabled` and, under reduce motion, renders its **resting end state**. See `MotionTokens`'s KDoc.
+ *
+ * **The page-stack fan is deliberately not here.** It was written first as an overlay of translucent
+ * rectangles, and `PageStackThumbnail` then turned out to draw *real* sheets whose geometry is already correct
+ * — so an overlay would have been a second, disagreeing fan drawn on top of the first. The fan now lives on
+ * that component, driven by the row's own `InteractionSource`, and the overlay version was deleted rather than
+ * kept as an unused alternative.
  */
 @Composable
 fun Modifier.processingShimmer(): Modifier {
@@ -239,14 +198,6 @@ private fun Modifier.highlighted(color: Color, fraction: Float): Modifier = draw
     }
     drawContent()
 }
-
-/**
- * How many pages the fan draws.
- *
- * Five, because the sixth page's offset is 2 dp and no longer reads as a separate page — the fan is a count
- * the eye can take in, and past five the number belongs in the row's metadata line instead.
- */
-private const val MAX_FANNED_PAGES = 5
 
 /** Long enough to read as a sweep rather than a flicker, short enough not to sit on a badge. */
 private const val SHIMMER_MILLIS = 1400

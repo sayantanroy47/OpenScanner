@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.designsystem.component
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +83,20 @@ fun OsEmptyState(
  * The page-stack thumbnail the library shows for a document: up to three sheets fanned out, with
  * the first page drawn on top when its image is available (FR-LIB-001).
  *
+ * ## The fan spreads on press (M1 task 1.2-06)
+ *
+ * The sheets are real, so the press animation moves *them* rather than drawing an overlay — the earlier
+ * `Modifier.fanOnPress` in `motion/` painted translucent rectangles, which over real sheets would have been a
+ * second, disagreeing fan. That piece exists for a caller with no sheets of its own; here the geometry is
+ * already correct and only the spread changes.
+ *
+ * The spread is driven by [interaction], which the row hoists so the fan and the row's press scale read the
+ * **same** press. Two sources would be two answers to "is this held", which shows up as a stack that opens
+ * while the row does not move.
+ *
+ * Under reduce motion the spread is constant at the resting fan, because a press that animated would be
+ * motion — and the stack's *count* is information that stays visible either way.
+ *
  * @param content the first page's image; the stack renders without it while the image loads.
  */
 @Composable
@@ -87,18 +105,33 @@ fun PageStackThumbnail(
     modifier: Modifier = Modifier,
     width: Dp = 76.dp,
     height: Dp = 96.dp,
+    interaction: InteractionSource? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     val sheets = pageCount.coerceIn(1, 3)
+    val motion = OsTheme.motion
+    val pressed = interaction?.let { source ->
+        source.collectIsPressedAsState().value
+    } ?: false
+    val spread by animateFloatAsState(
+        targetValue = if (pressed && motion.animationsEnabled) 1f else 0f,
+        animationSpec = motion.expressive,
+        label = "pageStackSpread",
+    )
+
     Box(modifier = modifier.size(width = width + 12.dp, height = height + 8.dp)) {
         // Back sheets first, so the front one paints last.
         for (index in sheets - 1 downTo 0) {
             val depth = index
+            // Each sheet starts offset by its depth and opens a further step when held. The front sheet
+            // (depth 0) never moves, so the stack opens out from under it rather than sliding as a whole.
+            val startOffset = depth * 5f
+            val openOffset = startOffset + depth * FAN_OPEN_DP * spread
             Box(
                 Modifier
-                    .padding(start = (depth * 5).dp, top = (depth * 3).dp)
+                    .padding(start = openOffset.dp, top = (depth * 3).dp)
                     .size(width, height)
-                    .rotate(if (depth == 0) 0f else depth * 1.6f)
+                    .rotate(if (depth == 0) 0f else depth * (1.6f + 1.4f * spread))
                     .shadow(elevation = if (depth == 0) 6.dp else 1.dp, shape = RoundedCornerShape(OsTheme.shape.page))
                     .clip(RoundedCornerShape(OsTheme.shape.page))
                     .background(if (depth == 0) OsTheme.colors.paper else OsTheme.colors.surfaceRaised),
@@ -108,6 +141,15 @@ fun PageStackThumbnail(
         }
     }
 }
+
+/**
+ * How far each sheet travels when the stack is held open, in dp per depth step.
+ *
+ * Small on purpose: the stack is 76 dp wide, so a large spread would push the back sheets off the row. What
+ * the gesture communicates is "there are more pages under this one", and 4 dp a step at up to two steps is
+ * enough to see without the row reflowing.
+ */
+private const val FAN_OPEN_DP = 4f
 
 /** The per-document status badge (FR-LIB-008). */
 @Composable
