@@ -37,7 +37,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-16** Stand-ins and the two screens | Done | `Flags.SAMPLE`, `SampleFlagCard`, `PendingScreen`, `DiagnosticsRoute` all deleted, with the flag plumbing they needed. **Trash screen** built (FR-LIB-006). **Licences screen** built from the licensee bundle (NFR-LEGAL-001). The phase's exit grep for `PendingScreen` is clean. |
 | **1.1-17** WorkManager | Done | `OpenScannerApplication` implements `Configuration.Provider`; `WorkManagerInitializer` **actually removed** (it never had been — verified against the merged manifest); `WorkerRegistry` replaces the static `TrashWorkerFactory`. |
 | **1.1-18** `EngineMemory` | Done | Moved to `core:common`. It had been an `object` in `app` that **nothing could register with**, because an engine cannot depend on `app`. 6 tests. |
-| **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains, and §2b item 9 now scopes it: it needs a `CompositionLocal` in `core:ui` because the graph lives in `app`, `@AssistedInject` for the ViewModels with navigation arguments, and a full re-baseline. The other four steps deliver D2's wording; this is the ViewModel half ADR-0008 adds. |
+| **1.1-19** Metro | **4 of 5 steps, and step 5's mechanism is proven** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. **`metrox-viewmodel` is verified working** on Kotlin 2.4.20/JDK 24: `AppGraph` implements `ViewModelGraph`, `OpenScannerViewModelFactory` supplies the factory, `LibraryViewModel` contributes itself from a feature module, and `ViewModelFactoryTest` (3 tests) proves the compiler aggregated it and the factory creates it. The remaining work is migrating the ten call sites — §2b item 9 has the shapes and the four traps. |
 | **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
 | **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so` linking **vendored libjpeg-turbo 3.2.0**. `JpegCodecTest` — **9 tests on the emulator**, all green. See §2b item 15. |
@@ -533,45 +533,79 @@ rather than half-fixed now.
    | `AppGraph` in `app` | Done, verified |
    | All 8 installers via `@ContributesIntoSet` | Done, verified |
    | `WorkerRegistry` reads through the graph | Done, verified |
-   | `metrox-viewmodel` | **Not started, and now scoped — see below** |
+   | `metrox-viewmodel` | **Mechanism proven; call sites not yet migrated** — see below |
 
-   ### Step 5 is scoped, and it is a session of its own rather than a tail-end change
+   ### Step 5: the mechanism is proven, and the call sites are the work that remains
 
-   Recorded here so the next attempt does not have to rediscover the shape. **The other four steps gave 1.1-19
-   its goal** — ADR-0014's "add, don't edit" is delivered for navigation, and a new `EntryInstaller` is found by
-   the compiler rather than by editing a list. What step 5 adds is narrower: screens would stop receiving
-   `repository`, `actions` and `exportDocument` as parameters, and Metro would supply them.
+   **The riskiest unknown is now answered.** Metro's ViewModel integration works on Kotlin 2.4.20 / JDK 24 /
+   AGP 9.4, end to end, across a module boundary. `ViewModelFactoryTest` (3 tests, `app`) builds the real graph
+   from a real `AppContainer`, asks the generated factory for a ViewModel that a **feature module** contributed,
+   and gets it back. That is the whole chain: contribution → compiler aggregation → map → factory → instance.
 
-   **`metrox-viewmodel` cannot be used without a graph at the call site, and the graph lives in `app`.** That is
-   the whole difficulty. `osViewModel` (`core/ui: ViewModelLocal.kt`) is a 27-line helper that builds a
-   `ViewModelProvider.Factory` from a lambda; `metrox-viewmodel`'s factory instead *resolves* dependencies out of
-   a `DependencyGraph`, so the screen must be able to name one. `core:ui` cannot name `AppGraph` — `app` depends
-   on `core:ui` and not the reverse (ARD 5.2, and `checkModuleGraph` enforces it). So the migration needs:
+   The pieces it took, each of which failed first and is worth not rediscovering:
 
-   1. **A `CompositionLocal` in `core:ui` carrying the ViewModel factory**, provided at the shell and read by
-      every screen. This is the piece `metrox-android` exists to provide, and it is what keeps `core:ui` free of
-      a dependency on `app`.
-   2. **Metro applied to the seven feature modules that now only *contribute*.** They already apply
-      `openscanner.metro`, so this part is done — but their ViewModels would need `@Inject`/`@ContributesViewModel`
-      constructors *and* the graph would have to reach their bindings, which is what the CompositionLocal is for.
-   3. **`@AssistedInject` for the ViewModels that take a navigation argument.** `DocumentViewModel(documentId)`,
-      `ReviewViewModel(documentId, startPageId)` and the rest take runtime values the graph cannot provide, and
-      Metro's assisted parameters match by **name** since MEEP-1826 — a rename in one place and not the other
-      fails at compile time.
-   4. **A full re-baseline.** All seven screens' 342 images are pinned, so the migration would be *proven*
-      visually neutral by re-recording and diffing them — which is the strongest argument for doing it, and also
-      why it cannot be a tail-end change.
+   1. **`@ViewModelKey` is a `@MapKey` in 1.4.5, not a marker.** Applying it alone fails with
+      `` `@MapKey` annotations are only allowed on `@ContributesIntoMap` declarations ``. The shape is
+      `@ContributesIntoMap(AppScope::class, binding<ViewModel>())` **plus** `@ViewModelKey(MyViewModel::class)`
+      **plus** `@Inject`. The `binding<ViewModel>()` is required whenever the ViewModel has an intermediate base
+      class, or it is bound under that base type instead of its own class.
+   2. **`ViewModelGraph` does not supply a factory — the application must write one.** Implementing the
+      interface alone fails with `[Metro/MissingBinding] No binding found for MetroViewModelFactory`, and the
+      message names the type rather than the omission. `OpenScannerViewModelFactory` is that class: it takes the
+      three multibinding maps and extends `MetroViewModelFactory`. The lazy `() -> ViewModel` wrappers are what
+      keep a screen's ViewModel unconstructed until it is asked for, which is ADR-0008's lazy graph.
+   3. **`create` takes a `KClass`, not a `java.lang.Class`.** `factory.create(MyViewModel::class.java)` does not
+      match `create(KClass<T>, CreationExtras)`, so Kotlin silently selects the *deprecated* `create(Class<T>)`
+      overload, whose AndroidX default throws `UnsupportedOperationException: Factory.create(String,
+      CreationExtras) is not implemented` — naming a method nobody called. Use `MyViewModel::class`.
+   4. **Kotlin's `override` inherits the base member's visibility.** `override val viewModelProviders` on a
+      `protected` base member is `protected` too, so it cannot be asserted from a test. `knownViewModelNames()`
+      exists because of that, and a narrow accessor is the better shape anyway: anything holding the map can
+      construct any screen's ViewModel at any time.
+   5. **ktlint and Metro disagree about `@Inject constructor`, and the compromise indents the class body by
+      eight.** Metro's documented form is `class X @Inject constructor(`; ktlint's `annotation` rule rejects it
+      with *both* `Expected newline before annotation` and `Expected newline after last annotation`. Moving
+      `@Inject` to its own line satisfies that and then makes the header multi-line, which ktlint's `indent`
+      rule indents by eight rather than four. **There is no editorconfig option for the `annotation` rule** —
+      it is `ktlint_official` default behaviour, confirmed by reading the rule's own class — so this shape is
+      the only one both tools accept. The same conflict and the same eight spaces already apply to every
+      `EntryInstaller` in this repository. **Moving `@Inject` to the class does not escape it:** Metro suggests
+      that and the compiler accepts it, but ktlint then reports nine `indent` violations, so it is the same
+      reindentation and not a way around it. Do not "fix" it back into a failure; it is documented on
+      `LibraryViewModel` so the next ViewModel inherits it rather than rediscovering it.
 
-   **Two smaller prerequisites, both cheap and both already known:** `metrox-viewmodel`'s Maven artifact is
-   **KMP metadata only** (`metrox-viewmodel-1.4.5.jar` is 4.8 kB of `linkdata` with no classes), so the real
-   dependency resolves to a platform variant — let Gradle pick it rather than fetching by URL. And
-   `gradle/verification-metadata.xml` plus `:app:licensee` must be regenerated for whatever it brings, exactly
-   as item 9's earlier note says.
+   **What that cost, and what it bought.** `gradle/verification-metadata.xml` grew by **5 components** (956 →
+   961) and must be regenerated over the **full task set** — `checkModuleGraph check ktlintCheck spdxCheck
+   :app:licensee :app:checkFossClasspath`. Generating it from `:app:compileFossDebugKotlin` alone looks complete
+   and then fails on `:app:ktlintCli`, which is a different configuration entirely. `checkFossClasspath` now
+   reports **491 components, none proprietary**, and `:app:licensee` accepts the new dependency group. The
+   `org.jetbrains.androidx.lifecycle` entries that appear are **not new**: Navigation 3 already constrains that
+   group, and `metrox-viewmodel-jvm` only pins versions it was already resolving.
 
-   **What would make this worth doing beyond ADR conformance:** the screens currently thread dependencies through
-   composable signatures, and every one of those parameters is a thing a screenshot test has to construct. Step 5
-   shrinks that surface. What it does not change is whether the app is correct, which is why 1.1's other 23 tasks
-   did not wait for it.
+   **The remaining work is the ten call sites, and it is a real change rather than a mechanical one:**
+
+   1. **A `CompositionLocal` in `core:ui`** carrying the factory, provided at the shell. `core:ui` cannot name
+      `AppGraph` — `app` depends on `core:ui` and not the reverse — so this is what lets a screen reach the
+      factory without a dependency on the composition root. `metrox-viewmodel-compose` supplies
+      `LocalMetroViewModelFactory` and `metroViewModel()` for exactly this.
+   2. **`@AssistedInject` for the ViewModels with navigation arguments** — `DocumentViewModel(documentId)`,
+      `ReviewViewModel(documentId, startPageId)`, `ShareViewModel(documentId)`, `LibraryTrashViewModel` and
+      `CameraViewModel` all take runtime values the graph cannot provide. Since MEEP-1826 Metro matches assisted
+      parameters **by name**, so a rename on one side and not the other is a compile error.
+   3. **`@ViewModelKey` + `@Inject` on the remaining ViewModels**, and `@AssistedFactory` +
+      `@ViewModelAssistedFactoryKey` + `@ContributesIntoMap` for the assisted ones.
+   4. **A re-baseline of all 342 screenshots.** This is the *strongest* argument for doing the migration at all:
+      the images are pinned, so the change is proved visually neutral rather than asserted to be.
+
+   **Two things are done and should not be redone:** `LibraryViewModel` already carries `@Inject` +
+   `@ContributesIntoMap` + `@ViewModelKey` and is created by the factory, and `AppGraph` already implements
+   `ViewModelGraph`. `LibraryScreen` still builds its ViewModel the old way through `osViewModel` — the two
+   coexist harmlessly, which is what makes the migration resumable one screen at a time.
+
+   **What this buys beyond ADR conformance:** each screen currently receives `repository`, `actions` and
+   `exportDocument` through its composable signature, and every one of those parameters is something a test has
+   to construct. Step 5 shrinks that surface. What it does not change is whether the app is correct, which is
+   why 1.1's other 23 tasks did not wait for it.
 
    **Four traps, all recorded in the code so they cost nothing again.**
 

@@ -58,6 +58,10 @@ dependencies {
     // Test fixtures are `testImplementation` only: nothing under `src/main` may reach `core:testing`
     // (1.1-04), so the dependency cannot leak into a shipped artifact.
     testImplementation(project(":core:testing"))
+
+    // `ViewModelGraph`, which `AppGraph` implements so the compiler generates the ViewModel factory the
+    // screens read (1.1-19 step 5).
+    implementation(libs.metrox.viewmodel)
 }
 
 catalogDependencies(

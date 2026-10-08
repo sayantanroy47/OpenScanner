@@ -23,6 +23,7 @@ import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +54,7 @@ import kotlinx.coroutines.SupervisorJob
  * error, which is the worst kind for a DI migration to introduce.
  */
 @DependencyGraph(AppScope::class)
-interface AppGraph {
+interface AppGraph : ViewModelGraph {
     /**
      * Every navigation entry the build contributed (ADR-0014).
      *

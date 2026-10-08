@@ -33,6 +33,10 @@ dependencies {
     testImplementation(project(":core:testing"))
     testImplementation(project(":core:database"))
 
+    // `@ViewModelKey` and `@Inject` for the ViewModel this module contributes to the app's graph
+    // (1.1-19 step 5).
+    implementation(libs.metrox.viewmodel)
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }
