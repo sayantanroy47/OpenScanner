@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 — **24 of 24 tasks done** (1.1-19 complete with two documented exceptions) |
+| **Current phase** | 1.2 Quiet glass — **1.2-01 done**; 1.1 complete |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1099,7 +1099,6 @@ rather than half-fixed now.
     caught it.
 
 ### 2c. Exit checklist
-
 **Where each item actually stands**, because three of the four are now done and the fourth is partly done for a
 reason rather than by omission:
 
@@ -1118,6 +1117,44 @@ reason rather than by omission:
   session of its own rather than a tail-end change. D2's own wording was "if it works, replace `AppContainer` and
   `ShellContributions` with a Metro graph and `@ContributesIntoSet` contributions", and that is done; what is
   left is the ViewModel half ADR-0008 names.
+
+---
+
+## 2d. Phase 1.2: Quiet glass
+
+**1.2-01 Mona Sans — done, verified by eye.** The app now renders in Mona Sans rather than the platform
+font, and the screenshots are the evidence: the wide-cut geometric forms are unmistakable in a re-recorded
+baseline.
+
+| | |
+|---|---|
+| **File** | `core/designsystem/src/main/res/font/mona_sans_variable.ttf` — **756 KB** |
+| **Source** | Mona Sans **v2.0.27**, `MonaSansVF[wdth,opsz,wght].ttf`, SHA-256 `a9512755…d066ec` **verified against the GitHub release digest** on download |
+| **Licence** | OFL-1.1 · `third_party/mona-sans/OFL.txt` vendored · listed in `tools/licenses/vendored.json`, so the Licences screen renders it |
+| **Axes** | `wdth` 75–125 (default 100) · `wght` 200–900 · `opsz` 0–100 — **read from the `fvar` table, not assumed** |
+
+**It had to be the three-axis build, and that is the one decision worth recording.** The plan asks for a wide
+cut through `FontVariation` at `wdth ≈ 120`. Mona Sans publishes four variable variants: the 340 KB
+`[opsz,wght]` has **no width axis at all**, and the dedicated `-Expanded` static is a separate file that loses
+weight interpolation. Only `[wdth,opsz,wght]` can express "wide cut for titles, normal width for UI" from one
+resource — so the 416 KB difference between the two candidates buys the feature rather than convenience.
+
+**Titles get the wide cut through a second `FontFamily`, not a per-style override.** `TypeTokens.titleFamily`
+bakes `FontVariation.width(120f)` into the family and `materialTypography` applies it to the six display and
+headline roles; body, label and title roles keep the default width. `tabular()` is a `TextStyle` extension
+rather than a family, because `tnum` is an OpenType **feature** and not an axis — the family already carries
+the glyphs, and applying it to all type would make prose worse.
+
+**All 342 baselines were re-recorded and every one verifies.** `checkModuleGraph`, `ktlintCheck`,
+`spdxCheck`, the Konsist rules, `:app:licensee` and `checkFossClasspath` (503 components, none proprietary)
+are all green. **The exit checklist's "Mona Sans and the paper textures ship" is half met.**
+
+**The remaining 1.2 tasks**, in the order they depend on each other: 1.2-02 paper textures and
+1.2-03's token audit are the other half of "type, paper and tokens" and are the prerequisites for 1.2-06/
+1.2-07 (screens to their artboards), because a fidelity comparison against an artboard is meaningless until
+the palette and the paper are right. 1.2-04's motion vocabulary and 1.2-05's reduce-motion work are
+independent of both. 1.2-08's `designFidelity` task needs the artboard renderer (`check.js` plus a headless
+browser) and 1.2-09's gallery needs the motion pieces to display.
 
 ---
 

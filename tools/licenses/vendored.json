@@ -17,5 +17,19 @@
         "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/LICENSE.md"
       }
     ]
+  },
+  {
+    "group": "third_party",
+    "name": "mona-sans",
+    "version": "2.0.27",
+    "title": "Mona Sans",
+    "scm": "https://github.com/github/mona-sans",
+    "licences": [
+      {
+        "id": "OFL-1.1",
+        "name": "SIL Open Font License 1.1",
+        "url": "https://github.com/github/mona-sans/blob/v2.0.27/OFL.txt"
+      }
+    ]
   }
 ]

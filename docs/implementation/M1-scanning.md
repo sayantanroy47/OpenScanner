@@ -311,7 +311,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
 ([roadmap](../ROADMAP.md#phase-12-quiet-glass-for-real-l)).
 
 **PR 1: Type, paper and tokens**
-- [ ] **1.2-01** Mona Sans. Bundle the variable font (OFL) in `core/designsystem/src/main/res/font/`.
+- [x] **1.2-01** Mona Sans. Bundle the variable font (OFL) in `core/designsystem/src/main/res/font/`.
   - `TypeTokens.fontFamily` uses it, replacing `FontFamily.Default`. Titles use the wide cut through
     `FontVariation` (`wdth` ≈ 120, weight 700, slight negative tracking); interface text uses normal width; numbers
     use tabular figures (`fontFeatureSettings = "tnum"`).
