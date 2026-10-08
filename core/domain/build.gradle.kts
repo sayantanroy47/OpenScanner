@@ -18,5 +18,9 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.androidx.core)
 
+    // `FakeDocumentStore` and `TemporaryFileStoreRule`: the undo contract in `DocumentActions` is about
+    // rows and files, and neither needs SQLite, so it is checked in the host lane (1.1-24).
+    testImplementation(project(":core:testing"))
+
     testImplementation(libs.work.testing)
 }

@@ -287,7 +287,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   - ARD §17 says JDK 24.
   - The `jdk 17` text in `settings.gradle.kts` comments removed.
   - DEFERRALS updated.
-- [ ] **1.1-24** Acceptance tests for already-built P0s:
+- [x] **1.1-24** Acceptance tests for already-built P0s:
   - FR-LIB-005 rename and details sheet (`DocumentViewModel` host test);
   - FR-SEC-009: a MediaStore query on the emulator finds no scans;
   - FR-UX-005: every destructive action shows undo (host test over `DocumentActions`).

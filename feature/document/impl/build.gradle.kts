@@ -27,6 +27,10 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
 
+    // `FakeDocumentStore`, the temporary file store and the test dispatchers: FR-LIB-005 is about the
+    // rename reaching the screen, which needs a document, not a device (1.1-24).
+    testImplementation(project(":core:testing"))
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.testing
+
+import app.openscanner.core.database.DocumentDao
+import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.PageDao
+import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.VersionDao
+import app.openscanner.core.database.VersionEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+/**
+ * The document, page and version tables in memory, with no SQLite (M1 plan 1.1-24).
+ *
+ * ## Why this exists rather than a real database
+ *
+ * Before this, every test that wanted a [app.openscanner.core.data.document.DocumentRepository] had one
+ * option: run on a device. `sqlite-bundled` ships no host-JVM native library, so under Robolectric
+ * opening the database fails with `UnsatisfiedLinkError: no sqliteJni in java.library.path` — a fact
+ * 1.1-15 confirmed twice, once from a failure and once from the artifact itself. A device is the right
+ * answer for a test about **SQL or migrations**, which is why the 1.1-13 lane exists. It is the wrong
+ * answer for a test about what the layers *above* SQLite decide, and those could not be written at all
+ * until this existed.
+ *
+ * ## What it is and is not
+ *
+ * It keeps the rows rather than recording calls, because the repository above it makes decisions —
+ * "delete the pages, resequence the survivors, then put the removed page back at its old index" — and a
+ * call recorder would happily confirm a sequence the real schema rejects. So it enforces the two
+ * constraints `Entities.kt` declares:
+ *
+ * - `page` carries a unique `(documentId, pageIndex)` index, so an upsert or a `setIndex` that would
+ *   collide **throws**. This is the constraint that matters: the obvious way to restore a deleted page
+ *   is a single upsert at its old index, which collides the moment any later page survived, and on a
+ *   device it surfaces as a bare `SQLiteConstraintException` from somewhere else entirely.
+ * - `page`'s foreign key to `document` is `onDelete = CASCADE`, so deleting a document deletes its pages.
+ *
+ * It does **not** model query ordering as a contract and does not model transactions. The SQL statements
+ * themselves — including `allIdsIncludingTrashed`, which was a data-loss bug — are the device lane's
+ * business, and a fake asserting them would only be asserting itself.
+ *
+ * ## Why three DAOs rather than one class
+ *
+ * `DocumentDao` and `PageDao` both declare `delete(id: String)` and `observeById(id: String)` with
+ * different return types, and `PageDao` and `VersionDao` both declare `forDocument(String)`. **Kotlin
+ * cannot express a class that implements both** — it reports `CONFLICTING_OVERLOADS` and, less
+ * helpfully, `Return type … is not a subtype of …`. So this is one fixture with one set of tables and
+ * three faces, which is also the honest shape: `DocumentRepository` takes three DAOs, and a test wires
+ * up `documents`, `pages` and `versions` just as production does.
+ *
+ * ## The one rule for using it
+ *
+ * Every write calls [publish], this fake's stand-in for Room's invalidation tracker — without it the
+ * `observe…` flows would never re-emit and a test could assert on a stale list. Seeding goes through
+ * [seedDocument] and [seedPage] rather than the repository, because a test's arrange step should not
+ * have to exercise the code under test, and `DocumentRepository.create` creates a directory on disk as
+ * a side effect.
+ */
+class FakeDocumentStore {
+    private val documentRows = LinkedHashMap<String, DocumentEntity>()
+    private val pageRows = LinkedHashMap<String, PageEntity>()
+    private val versionEntities = LinkedHashMap<String, VersionEntity>()
+
+    private val documentsFlow = MutableStateFlow<List<DocumentEntity>>(emptyList())
+    private val pagesFlow = MutableStateFlow<List<PageEntity>>(emptyList())
+
+    /** The `document` table. */
+    val documents: DocumentDao = FakeDocumentDao()
+
+    /** The `page` table. */
+    val pages: PageDao = FakePageDao()
+
+    /** The `version` table. */
+    val versions: VersionDao = FakeVersionDao()
+
+    // ---------------------------------------------------------------- seeding and inspection
+
+    /** Puts a document row in without going through the repository. */
+    fun seedDocument(document: DocumentEntity): FakeDocumentStore = apply {
+        documentRows[document.id] = document
+        publish()
+    }
+
+    /** Puts a page row in directly. [PageEntity.pageIndex] must be free within its document. */
+    fun seedPage(page: PageEntity): FakeDocumentStore = apply {
+        requireFreeIndex(page.documentId, page.pageIndex, exceptId = null)
+        pageRows[page.id] = page
+        publish()
+    }
+
+    /** One document's pages in index order, for an assertion about what survived an operation. */
+    fun pagesOf(documentId: String): List<PageEntity> =
+        pageRows.values.filter { it.documentId == documentId }.sortedBy { it.pageIndex }
+
+    /** One document's row, for an assertion about what was written. */
+    fun documentRow(id: String): DocumentEntity? = documentRows[id]
+
+    /** Every version row, for an assertion about the snapshot taken before a destructive action. */
+    fun versionRows(): List<VersionEntity> = versionEntities.values.toList()
+
+    // ---------------------------------------------------------------- shared internals
+
+    /**
+     * The unique `(documentId, pageIndex)` index from `Entities.kt`.
+     *
+     * [exceptId] is the row being moved, which must not conflict with itself.
+     */
+    private fun requireFreeIndex(documentId: String, index: Int, exceptId: String?) {
+        val clash = pageRows.values.firstOrNull {
+            it.documentId == documentId && it.pageIndex == index && it.id != exceptId
+        }
+        check(clash == null) {
+            "Page index $index in document '$documentId' is already held by page '${clash?.id}'. The " +
+                "real schema has a unique (documentId, pageIndex) index, so this write would fail with " +
+                "a SQLiteConstraintException. A move or an undo has to make room first."
+        }
+    }
+
+    private fun publish() {
+        documentsFlow.update { documentRows.values.toList() }
+        pagesFlow.update { pageRows.values.toList() }
+    }
+
+    /**
+     * `ORDER BY pinned DESC, updatedAt DESC`, from `DocumentDao.observeRecent`.
+     *
+     * The library's ordering is the one query whose result a test reads as a list rather than looking
+     * one row up, so it is the one piece of ordering worth reproducing.
+     */
+    private val libraryOrder: Comparator<DocumentEntity> =
+        compareByDescending<DocumentEntity> { it.pinned }.thenByDescending { it.updatedAt }
+
+    private inner class FakeDocumentDao : DocumentDao {
+        override fun observeLive(): Flow<List<DocumentEntity>> = documentsFlow.map { all ->
+            all.filter { it.trashedAt == null && !it.isDraft }.sortedWith(libraryOrder)
+        }
+
+        override fun observeRecent(limit: Int): Flow<List<DocumentEntity>> = documentsFlow.map { all ->
+            all.filter { it.trashedAt == null && !it.isDraft }.sortedWith(libraryOrder).take(limit)
+        }
+
+        override fun observeTrash(): Flow<List<DocumentEntity>> = documentsFlow.map { all ->
+            all.filter { it.trashedAt != null }.sortedByDescending { it.trashedAt }
+        }
+
+        override fun observeDrafts(): Flow<List<DocumentEntity>> = documentsFlow.map { all ->
+            all.filter { it.isDraft }.sortedByDescending { it.updatedAt }
+        }
+
+        override fun observeById(id: String): Flow<DocumentEntity?> = documentsFlow.map { all ->
+            all.firstOrNull { it.id == id }
+        }
+
+        override fun observeLiveCount(): Flow<Int> = observeLive().map { it.size }
+
+        override fun observeTotalBytes(): Flow<Long> = documentsFlow.map { all -> all.sumOf { it.sizeBytes } }
+
+        override suspend fun byId(id: String): DocumentEntity? = documentRows[id]
+
+        override suspend fun latestDraft(): DocumentEntity? =
+            documentRows.values.filter { it.isDraft }.maxByOrNull { it.updatedAt }
+
+        /** `trashedAt < cutoff` in SQL, so a document trashed exactly at the cutoff is **not** expired. */
+        override suspend fun trashedBefore(cutoff: Long): List<DocumentEntity> =
+            documentRows.values.filter { row ->
+                // The local is required: `trashedAt` is a public property declared in another module, so
+                // Kotlin will not smart-cast it across the `!= null` check.
+                val trashedAt = row.trashedAt
+                trashedAt != null && trashedAt < cutoff
+            }
+
+        override suspend fun upsert(document: DocumentEntity) {
+            documentRows[document.id] = document
+            publish()
+        }
+
+        override suspend fun insert(document: DocumentEntity) {
+            check(documentRows.putIfAbsent(document.id, document) == null) {
+                "A document with id '${document.id}' already exists. The real table's primary key " +
+                    "rejects this insert, and a fake that allowed it would hide the mistake."
+            }
+            publish()
+        }
+
+        override suspend fun update(document: DocumentEntity) {
+            check(documentRows.containsKey(document.id)) {
+                "No document with id '${document.id}' to update. A fake that inserted it here would " +
+                    "hide a repository writing an update for a row that does not exist."
+            }
+            documentRows[document.id] = document
+            publish()
+        }
+
+        override suspend fun rename(id: String, title: String, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt) }
+            publish()
+        }
+
+        override suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(trashedAt = trashedAt, updatedAt = updatedAt) }
+            publish()
+        }
+
+        override suspend fun setProcessingState(id: String, state: String, updatedAt: Long) {
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(processingState = state, updatedAt = updatedAt)
+            }
+            publish()
+        }
+
+        override suspend fun setDraft(id: String, isDraft: Boolean, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(isDraft = isDraft, updatedAt = updatedAt) }
+            publish()
+        }
+
+        /**
+         * The correlated subquery from the real statement: `pageCount` is **counted**, not stored as
+         * handed in. A fake that kept the passed value would let a repository send a stale count and
+         * still pass, which is the half of this statement that is easy to get wrong.
+         */
+        override suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long) {
+            val counted = pageRows.values.count { it.documentId == id }
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(pageCount = counted, sizeBytes = sizeBytes, updatedAt = updatedAt)
+            }
+            publish()
+        }
+
+        /** The real foreign key is `onDelete = CASCADE`, so a document's pages go with it. */
+        override suspend fun delete(id: String) {
+            documentRows.remove(id)
+            pageRows.entries.removeIf { it.value.documentId == id }
+            publish()
+        }
+
+        override suspend fun allIdsIncludingTrashed(): List<String> = documentRows.keys.toList()
+    }
+
+    private inner class FakePageDao : PageDao {
+        override fun observeForDocument(documentId: String): Flow<List<PageEntity>> =
+            pagesFlow.map { all -> all.filter { it.documentId == documentId }.sortedBy { it.pageIndex } }
+
+        override suspend fun forDocument(documentId: String): List<PageEntity> =
+            pagesOf(documentId)
+
+        override suspend fun byId(id: String): PageEntity? = pageRows[id]
+
+        override fun observeById(id: String): Flow<PageEntity?> =
+            pagesFlow.map { all -> all.firstOrNull { it.id == id } }
+
+        override suspend fun count(documentId: String): Int =
+            pageRows.values.count { it.documentId == documentId }
+
+        override suspend fun firstPage(documentId: String): PageEntity? =
+            pagesOf(documentId).firstOrNull()
+
+        override suspend fun upsert(page: PageEntity) {
+            requireFreeIndex(page.documentId, page.pageIndex, exceptId = page.id)
+            pageRows[page.id] = page
+            publish()
+        }
+
+        override suspend fun upsertAll(pages: List<PageEntity>) {
+            pages.forEach { upsert(it) }
+        }
+
+        override suspend fun delete(id: String) {
+            pageRows.remove(id)
+            publish()
+        }
+
+        override suspend fun deleteForDocument(documentId: String) {
+            pageRows.entries.removeIf { it.value.documentId == documentId }
+            publish()
+        }
+
+        override suspend fun setIndex(id: String, index: Int) {
+            val page = pageRows[id] ?: error("No page with id '$id' to re-index.")
+            requireFreeIndex(page.documentId, index, exceptId = id)
+            pageRows[id] = page.copy(pageIndex = index)
+            publish()
+        }
+
+        override suspend fun setRecipe(id: String, recipeJson: String, version: Int) {
+            val page = pageRows[id] ?: error("No page with id '$id' to write a recipe to.")
+            pageRows[id] = page.copy(recipeJson = recipeJson, recipeVersion = version)
+            publish()
+        }
+
+        override suspend fun setRender(
+            id: String,
+            path: String,
+            width: Int,
+            height: Int,
+            engineVersion: String,
+        ) {
+            val page = pageRows[id] ?: error("No page with id '$id' to write a render to.")
+            pageRows[id] = page.copy(
+                renderPath = path,
+                width = width,
+                height = height,
+                engineVersion = engineVersion,
+            )
+            publish()
+        }
+
+        override suspend fun setThumbnail(id: String, path: String) {
+            val page = pageRows[id] ?: error("No page with id '$id' to write a thumbnail to.")
+            pageRows[id] = page.copy(thumbPath = path)
+            publish()
+        }
+
+        // `reorder` is deliberately **not** overridden. The interface's two-pass default is the
+        // statement the device lane runs, and the negative indices it parks rows on sidestep the unique
+        // index this fake enforces — reimplementing it here would test a copy, not the shipped code.
+    }
+
+    private inner class FakeVersionDao : VersionDao {
+        override suspend fun forDocument(documentId: String): List<VersionEntity> =
+            versionEntities.values.filter { it.documentId == documentId }.sortedByDescending { it.createdAt }
+
+        override suspend fun insert(version: VersionEntity) {
+            versionEntities[version.id] = version
+        }
+
+        override suspend fun delete(id: String) {
+            versionEntities.remove(id)
+        }
+    }
+}

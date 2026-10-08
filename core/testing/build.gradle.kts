@@ -24,6 +24,10 @@ dependencies {
     // `TemporaryFileStoreRule` is the only reason this module knows about storage. It is a test-only
     // module, so this does not put `core:data` on any shipped classpath.
     api(project(":core:data"))
+    // `FakeDocumentStore` implements the three DAO interfaces, so a test that builds a
+    // `DocumentRepository` can name every method and both entity types without repeating this
+    // dependency (1.1-24).
+    api(project(":core:database"))
 
     api(platform(libs.compose.bom))
     api(libs.compose.ui)

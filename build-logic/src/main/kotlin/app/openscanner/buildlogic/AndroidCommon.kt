@@ -321,14 +321,39 @@ private val HOST_TEST_ALIASES = listOf(
 )
 
 /**
- * The `--add-opens` set Robolectric's environment needs on JDK 24.
+ * The module opens and exports Robolectric's environment needs on JDK 24.
  *
  * Each line names a package Robolectric actually reaches into during sandbox setup or during a
  * shadowed call: file descriptors, the text codecs, the default time zone and locale, resource
  * bundles, and the JVM's own instrumentation hooks. ANTLR and ASM, which Robolectric drives, need the
  * last two.
+ *
+ * ## `--add-exports`, and why it is a different flag from the rest
+ *
+ * **An `--add-opens` on a package does not grant access to it.** `opens` covers reflective *deep*
+ * access to members of a class the caller can already reach; `exports` is what lets the caller name the
+ * class at all. So a line below that opens `java.base/java.io` does nothing for
+ * `jdk.internal.access.SharedSecrets`, which is a different package.
+ *
+ * That gap cost a debugging round in 1.1-24 and is worth the paragraph. `AndroidInterceptors
+ * $FileDescriptorInterceptor` calls `SharedSecrets.getJavaIOFileDescriptorAccess()` to renumber a file
+ * descriptor, and without the export it fails with:
+ *
+ * ```
+ * IllegalAccessException: class AndroidInterceptors$FileDescriptorInterceptor cannot access class
+ * jdk.internal.access.SharedSecrets (in module java.base) because module java.base does not export
+ * jdk.internal.access to unnamed module
+ * ```
+ *
+ * It surfaces as `RuntimeException: Failed to interact with raw FileDescriptor internals; perhaps JRE
+ * has changed?` — which reads like a JDK-version problem and is actually a missing flag. **It only fires
+ * at API 34 and above**, because `AndroidTestEnvironment.setUpApplicationState` reaches
+ * `ApplicationSharedMemory.create()` only when the target SDK supports it. Every Robolectric test in
+ * this repository before 1.1-24 pinned `@Config(sdk = [O])`, so the whole repository was green while
+ * this path was broken: the first test to run at the module's real `compileSdk` hit it immediately.
  */
 private val ROBOLECTRIC_JVM_ARGS = listOf(
+    "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
     "--add-opens=java.base/java.io=ALL-UNNAMED",
     "--add-opens=java.base/java.lang=ALL-UNNAMED",
     "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
