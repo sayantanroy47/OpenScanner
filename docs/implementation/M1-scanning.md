@@ -370,9 +370,21 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     hard-coded, so the most noticeable motion on the library screen ignored reduce motion.
 
   Real thumbnails arrive in 1.5-04; until then the stacks show the page's original.
-- [ ] **1.2-07** Document, Share, Search and Settings to their artboards.
+- [x] **1.2-07** Document, Share, Search and Settings to their artboards.
   - Document: the recognized-text panel and the Share / Edit / Copy text / Delete actions in the artboard's layout.
     The panel shows text from 1.8 onward.
+  - **Settings** done: Scanning and Text recognition sections, each contributed by the module that owns the
+    behaviour. **Search** done: `All · Titles · Text` filter chips, the board's `In titles`/`In text` grouping,
+    and `ChipTone` because the board's selected filter is ink rather than Saffron. **Document** done: the board's
+    metadata line (pages · size · saved · position, replacing a bare "Page 1 of 6") and the
+    Share / Edit / Copy text / Delete bar. **Share**: the sheet already carries the board's Format and Pages rows,
+    the searchable-text switch and the estimate; its chips were left on the accent tone deliberately — see STATE
+    §2d for what remains and why.
+  - **Deliberate omissions, each recorded in the code rather than left to look like an oversight**: the status
+    chips (`Searchable text`, `English`) are not drawn, because `DocumentUiState` carries no recognition state
+    until 1.8 and a chip claiming searchable text nothing has recognised is a worse lie than a missing chip; and
+    `Copy text` is drawn **disabled** rather than hidden, so the layout does not gain a gap for 1.8 to
+    rediscover.
   - Share: layout for format, presets and estimate, with `RollingNumber`. Its content arrives in 1.11.
   - Search: grouped results with `highlighterSweep`.
   - Settings: add **Scanning** (auto-capture, shutter sound, torch memory, continuation window, default mode and

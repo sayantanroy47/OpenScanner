@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **eight of nine tasks done**; 1.2-07's Document and Share artboard pass remains |
+| **Current phase** | 1.1 complete (24 of 24); **1.2 Quiet glass complete — nine of nine tasks** |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1479,6 +1479,43 @@ collapsing the two tones' unselected label colour to one value turned the camera
 `ink` to `inkMuted`, and three `cameraUnavailable` baselines failed on a two-token difference no reviewer would
 have seen. The tones now differ in the unselected case as well, deliberately, and the camera baselines were left
 untouched.
+
+---
+
+### 1.2-07 Document to its artboard — and a layout bug the baseline caught twice
+
+**The board's metadata line replaced a bare "Page 1 of 6".** The old subtitle told the user where they were in
+the *grid* and nothing about the document; the new one reads `6 pages · 0 KB · saved 5:14 PM · Page 1 of 6`,
+composed of the parts that exist and **omitting rather than faking the ones that do not**. The board's `A4` is
+not drawn: `Document` does not carry a paper size — that comes from the export preset at export time — and
+showing one would be a guess about paper the app has not been told. A wrong metadata line is read as fact.
+
+**The board's `Share / Edit / Copy text / Delete` bar now exists**, and getting it to fit took three attempts,
+each failure visible in a baseline:
+
+1. **Natural widths** pushed `Delete` off the right edge of a 320 dp screen — a destructive action the user
+   cannot reach.
+2. **Equal weights** squeezed the labels instead: `Edit` wrapped to `Edi/t`, `Delete` to `De/let/e`. All the
+   letters present, and useless as a control.
+3. **Two rows** — the three quiet actions above, the accent-filled `Share` full width below. That is the board's
+   reading order with the line break moved: the accent stays the last thing before the dock, where a thumb is,
+   and no label truncates at any width.
+
+**`onEdit` carries the page id, and that is not incidental.** `EditorRoute` requires a `documentId` *and* a
+`pageId`; the entry knows only the document, and passing `""` would have compiled. The screen is the one thing
+that knows which page the user is looking at, so the callback receives it.
+
+**Two omissions, both stated in the code.** The board's status chips (`Searchable text`, `English`) are **not
+drawn**: `DocumentUiState` carries no recognition state until 1.8, and a chip claiming searchable text that
+nothing has recognised is worse than no chip — the same rule the Settings sections follow for rows with no
+reader. `Copy text` is drawn **disabled** rather than hidden, so the layout does not gain a gap the next phase
+has to rediscover, and TalkBack reports it as unavailable rather than absent.
+
+**One process note worth recording:** two files were corrupted mid-edit by a PowerShell string replacement that
+wrote UTF-8 over content containing a form-feed character — `DocumentEntries.kt` came out unreadable, and the
+`feature:editor:api` text in a comment was mangled. Both were rewritten from scratch. The `edit` tool does not
+have this failure mode, and the replacements that silently did nothing (a `CRLF` mismatch) were the warning sign
+that preceded it.
 
 ---
 

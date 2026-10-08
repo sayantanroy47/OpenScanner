@@ -50,4 +50,12 @@
     <string name="os_feature_document_impl_script_japanese">Japanese</string>
     <string name="os_feature_document_impl_script_korean">Korean</string>
     <string name="os_feature_document_impl_script_thai">Thai</string>
+    <plurals name="os_feature_document_impl_meta_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="os_feature_document_impl_meta_saved">saved %1$s</string>
+    <string name="os_feature_document_impl_action_share">Share</string>
+    <string name="os_feature_document_impl_action_edit">Edit</string>
+    <string name="os_feature_document_impl_action_copy_text">Copy text</string>
 </resources>

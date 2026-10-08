@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +74,11 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.time.toJavaInstant
 
 /**
  * The document screen (FR-EDT-008, FR-LIB-005).
@@ -99,6 +105,17 @@ fun DocumentScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onShare: () -> Unit = {},
+    /**
+     * Opens the editor on a page (M1 task 1.2-07).
+     *
+     * **It carries the page id, because `EditorRoute` requires one** — the editor opens on a specific page, and
+     * this screen is the only thing that knows which page the user is looking at. The entry could not supply it
+     * and would have had to pass `""`, which compiles and is wrong.
+     *
+     * A callback rather than a route, for the same reason [onShare] is: this screen says *that* the user asked to
+     * edit, and the entry that installed it owns where that goes.
+     */
+    onEdit: (pageId: String) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -123,14 +140,12 @@ fun DocumentScreen(
 
     OsScreen(
         title = state.document?.title ?: stringResource(R.string.os_feature_document_impl_title),
-        subtitle = if (state.pages.isNotEmpty()) {
-            stringResource(
-                R.string.os_feature_document_impl_page_of,
-                state.currentPageIndex + 1,
-                state.pages.size,
-            )
-        } else {
-            null
+        // The board's metadata line: pages, size, paper size and when it was saved. It replaces a bare
+        // "Page 1 of 6", which told the user where they were in the *grid* but nothing about the document —
+        // and the page position is still shown, at the end, because it is the one part that changes as they
+        // scroll.
+        subtitle = state.document?.let { document ->
+            documentMetadataLine(document, state.currentPageIndex, state.pages.size)
         },
         modifier = modifier,
         trailing = {
@@ -165,6 +180,9 @@ fun DocumentScreen(
                     )
                 }
             } else {
+                // `weight(1f)` rather than `fillMaxSize`, so the action bar below keeps its height. The grid
+                // used to take the whole column, which is the other half of why this bar could not simply be
+                // appended: with `fillMaxSize` it would have been pushed off the bottom of the screen.
                 PageGrid(
                     pages = state.pages,
                     selected = state.selected,
@@ -174,6 +192,28 @@ fun DocumentScreen(
                     },
                     onRotate = { pageId -> viewModel.onAction(DocumentAction.RotatePage(pageId, 90)) },
                     onReset = { pageId -> viewModel.onAction(DocumentAction.ResetPage(pageId)) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // The board's action bar, below the body and above the dock. Hidden while pages are selected,
+            // because `SelectionBar` is then the bar for what the user is doing — two bars at once would make
+            // "Delete" ambiguous about *what* it deletes.
+            if (!state.selectionMode && state.pages.isNotEmpty()) {
+                DocumentActionBar(
+                    onShare = onShare,
+                    // The page the user is on. `currentPageIndex` is what the metadata line and the grid share,
+                    // so "the page you are looking at" means one thing on this screen rather than two.
+                    onEdit = {
+                        state.pages.getOrNull(state.currentPageIndex)?.let { onEdit(it.id.value) }
+                    },
+                    // `Copy text` is drawn **disabled** rather than hidden: it copies the current page's
+                    // recognised text, which this screen has no access to until Phase 1.8. A visibly
+                    // unavailable control is honest; a missing one leaves a layout gap to be rediscovered, and
+                    // a TalkBack user is told it is unavailable rather than finding nothing.
+                    onCopyText = {},
+                    copyTextEnabled = false,
+                    onDelete = { viewModel.onAction(DocumentAction.TrashDocument) },
                 )
             }
         }
@@ -202,6 +242,150 @@ fun DocumentScreen(
                 onDismiss = { viewModel.onAction(DocumentAction.DismissRename) },
             )
         }
+    }
+}
+
+/**
+ * The board's metadata line: `3 pages · 1.9 MB · A4 · saved 09:14`.
+ *
+ * Composed of the parts that exist, in the board's order, and **each part is omitted rather than faked when
+ * its value is unknown** — a paper size the document does not carry is left out instead of shown as "A4",
+ * because a wrong metadata line is read as fact.
+ *
+ * The page position moves to the end here rather than replacing the line, which is what the app used to show:
+ * "Page 1 of 6" alone told the user where they were in the grid and nothing about the document.
+ */
+@Composable
+private fun documentMetadataLine(document: Document, currentPageIndex: Int, pageCount: Int): String {
+    val parts = buildList {
+        if (pageCount > 0) {
+            add(
+                pluralStringResource(
+                    R.plurals.os_feature_document_impl_meta_pages,
+                    pageCount,
+                    pageCount,
+                ),
+            )
+        }
+        document.sizeBytes.takeIf { it > 0 }?.let { add(formatBytes(it)) }
+        // `updatedAt` is the board's "saved 09:14". **A paper size is not drawn**, because `Document` does not
+        // carry one — the board's `A4` comes from the export preset's page geometry, which is applied at export
+        // rather than stored on the document. Showing "A4" here would be a guess about paper the app has not
+        // been told, and a wrong metadata line is read as fact.
+        add(
+            stringResource(
+                R.string.os_feature_document_impl_meta_saved,
+                formatClock(document.updatedAt),
+            ),
+        )
+        if (pageCount > 0) {
+            add(
+                stringResource(
+                    R.string.os_feature_document_impl_page_of,
+                    currentPageIndex + 1,
+                    pageCount,
+                ),
+            )
+        }
+    }
+    return parts.joinToString(" · ")
+}
+
+/**
+ * `09:14` in the device's own locale and time zone.
+ *
+ * `DateTimeFormatter.ofLocalizedTime(SHORT)` rather than a pattern: the board's `09:14` is a 24-hour clock,
+ * which is right for the board's locale and wrong for a user whose phone shows 9:14 AM. The metadata line is
+ * read at a glance, so it follows the phone.
+ *
+ * `kotlin.time.Instant` has its own formatting but no *localised* formatting, and this line is the one place
+ * the app shows a clock — so the conversion to `java.time` at the boundary is worth the import.
+ */
+private fun formatClock(instant: kotlin.time.Instant): String = DateTimeFormatter
+    .ofLocalizedTime(FormatStyle.SHORT)
+    .withZone(ZoneId.systemDefault())
+    .format(instant.toJavaInstant())
+
+/** `1.9 MB`, in the board's own units: one decimal above a megabyte, whole kilobytes below. */
+private fun formatBytes(bytes: Long): String {
+    val kb = bytes / 1024.0
+    return if (kb < 1024) {
+        "%.0f KB".format(kb)
+    } else {
+        "%.1f MB".format(kb / 1024.0)
+    }
+}
+
+/**
+ * The board's bottom actions: `Share · Edit · Copy text · Delete`.
+ *
+ * ## Two rows, because one does not fit and the first two attempts both failed visibly
+ *
+ * The board draws all four in one row at 430 dp. At the app's 320 dp baseline that does not fit, and the two
+ * obvious fixes are both wrong:
+ *
+ * 1. **Natural widths** pushed `Delete` off the right edge — a destructive action the user cannot reach. The
+ *    baseline showed it immediately.
+ * 2. **Equal weights** squeezed the labels instead, so `Edit` wrapped to `Edi/t` and `Delete` to `De/let/e`.
+ *    Readable in the sense that the letters were all present, and useless as a control.
+ *
+ * So the primary gets its own full-width row and the three quiet actions share the row above it. That is
+ * **the board's own reading order with the line break moved** — the accent stays the last thing before the dock,
+ * which is where a thumb is, and no label is truncated at any width.
+ *
+ * ## Why the primary is the accent on this screen
+ *
+ * `Share` is the one action a document screen is for, so it spends the Saffron — which is exactly why the
+ * `OsChip` filter row on Search must not.
+ *
+ * ## `Copy text` is drawn and disabled, not hidden
+ *
+ * It copies the current page's recognised text, which does not exist until Phase 1.8. Drawing it disabled is
+ * honest — the control is visibly present, visibly unavailable, and a TalkBack user is told so rather than
+ * finding nothing. A hidden action would leave a gap in the layout for the next phase to rediscover.
+ */
+@Composable
+private fun DocumentActionBar(
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onCopyText: () -> Unit,
+    onDelete: () -> Unit,
+    copyTextEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_action_edit),
+                onClick = onEdit,
+            )
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_action_copy_text),
+                onClick = onCopyText,
+                enabled = copyTextEnabled,
+            )
+            OsTextButton(
+                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
+                onClick = onDelete,
+                color = OsTheme.colors.error,
+            )
+        }
+        OsPrimaryButton(
+            text = stringResource(R.string.os_feature_document_impl_action_share),
+            onClick = onShare,
+            icon = Icons.Filled.Share,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        )
     }
 }
 
@@ -251,7 +435,13 @@ private fun SelectionBar(
     }
 }
 
-/** The page grid. Every page action is on the thumbnail itself, so nothing needs a hidden gesture. */
+/**
+ * The page grid. Every page action is on the thumbnail itself, so nothing needs a hidden gesture.
+ *
+ * [modifier] is passed in rather than fixed, because the screen gives it `weight(1f)` so the action bar below
+ * keeps its height. A `fillMaxSize` here — which is what it was — would have pushed that bar off the bottom of
+ * the screen.
+ */
 @Composable
 private fun PageGrid(
     pages: List<Page>,
@@ -260,11 +450,11 @@ private fun PageGrid(
     onMove: (PageId, Int) -> Unit,
     onRotate: (PageId) -> Unit,
     onReset: (PageId) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 150.dp),
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(bottom = 148.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.ShareRoute
@@ -29,6 +30,14 @@ import dev.zacsweers.metro.SingleIn
  * to the screen. The screen's ViewModel is injected now, and the id travels in `CreationExtras`, so the
  * **only** thing a navigation installer needs is the navigator. That is the clearest measure of what the
  * migration bought: a class whose job is navigation now contains navigation and nothing else.
+ *
+ * ## `Edit` reaches the editor through the navigation module, not through the feature (1.2-07)
+ *
+ * The board's document screen has an `Edit` action and the editor is another feature's module. `EditorRoute`
+ * comes from `core:navigation`, and the destination is installed by `feature:editor:impl` — so this module
+ * depends on **neither** the editor's implementation nor its `api`, and it does not need to. Navigation types
+ * live in the shared module precisely so two features can point at each other without knowing each other, and
+ * `checkModuleGraph` would have refused the alternative.
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -45,6 +54,9 @@ class DocumentEntries
                     documentId = DocumentId(route.documentId),
                     onBack = { navigator.goTo(LibraryRoute) },
                     onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                    // The page id is the *screen's* to supply — it is the one that knows which page the user is
+                    // looking at — so this lambda receives it rather than inventing one.
+                    onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
                 )
             }
         }
@@ -56,11 +68,13 @@ private fun DocumentScreenHost(
     documentId: DocumentId,
     onBack: () -> Unit,
     onShare: () -> Unit,
+    onEdit: (String) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
         onShare = onShare,
+        onEdit = onEdit,
         undoHost = LocalUndoHost.current,
     )
 }
