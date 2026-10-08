@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 — **23 of 24 tasks done and verified**; 1.1-19 is 4 of its 5 steps |
+| **Current phase** | 1.1 Foundations on JDK 24 — **24 of 24 tasks done** (1.1-19 complete with two documented exceptions) |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **3,530 tasks**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; 342 screenshot comparisons in one `--rerun-tasks` pass, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -37,7 +37,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-16** Stand-ins and the two screens | Done | `Flags.SAMPLE`, `SampleFlagCard`, `PendingScreen`, `DiagnosticsRoute` all deleted, with the flag plumbing they needed. **Trash screen** built (FR-LIB-006). **Licences screen** built from the licensee bundle (NFR-LEGAL-001). The phase's exit grep for `PendingScreen` is clean. |
 | **1.1-17** WorkManager | Done | `OpenScannerApplication` implements `Configuration.Provider`; `WorkManagerInitializer` **actually removed** (it never had been — verified against the merged manifest); `WorkerRegistry` replaces the static `TrashWorkerFactory`. |
 | **1.1-18** `EngineMemory` | Done | Moved to `core:common`. It had been an `object` in `app` that **nothing could register with**, because an engine cannot depend on `app`. 6 tests. |
-| **1.1-19** Metro | **4 of 5 steps, and step 5's mechanism is proven** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. **`metrox-viewmodel` is verified working** on Kotlin 2.4.20/JDK 24: `AppGraph` implements `ViewModelGraph`, `OpenScannerViewModelFactory` supplies the factory, `LibraryViewModel` contributes itself from a feature module, and `ViewModelFactoryTest` (3 tests) proves the compiler aggregated it and the factory creates it. The remaining work is migrating the ten call sites — §2b item 9 has the shapes and the four traps. |
+| **1.1-19** Metro | **Done — all 5 steps, with two documented exceptions** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, `WorkerRegistry` reading through the graph, and **the ViewModel migration**. Seven ViewModels now come from the graph: `LibraryViewModel`, `LibraryTrashViewModel`, `DocumentViewModel` (assisted), `ReviewViewModel` (assisted), `ShareViewModel` (assisted), `AppearanceViewModel`, `PrivacyViewModel`. `LocalViewModelFactoryProvider` in `core:ui` is the seam, provided once at the shell. **`SearchViewModel` and `CameraViewModel` deliberately stay hand-built** — their dependencies are per-entry callbacks and a per-composition facade, which a process-scoped graph cannot hold. `DocumentSession` is deleted: assisted injection replaced it. See §2b item 9. |
 | **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
 | **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so` linking **vendored libjpeg-turbo 3.2.0**. `JpegCodecTest` — **9 tests on the emulator**, all green. See §2b item 15. |
@@ -606,6 +606,47 @@ rather than half-fixed now.
    `exportDocument` through its composable signature, and every one of those parameters is something a test has
    to construct. Step 5 shrinks that surface. What it does not change is whether the app is correct, which is
    why 1.1's other 23 tasks did not wait for it.
+
+   ### Step 5, finished: seven ViewModels moved, two deliberately did not
+
+   **The migration landed and `verifyAll` is green with all 342 screenshot baselines unchanged** — which is the
+   proof that it was a wiring change and not a behaviour change. What each piece became:
+
+   | ViewModel | Shape | What it needed |
+   |---|---|---|
+   | `LibraryViewModel` | `@ViewModelKey` + `@Inject` + `@ContributesIntoMap` | nothing — the first, and the template |
+   | `LibraryTrashViewModel` | same | its `Clock` moved from a **defaulted constructor parameter to a private field**: Metro treats a defaulted parameter as a required binding, so `Clock` would have needed a `@Provides` and a qualifier |
+   | `DocumentViewModel` | `@AssistedInject`, 1 assisted param | the first assisted one; introduced `CreationExtras` |
+   | `ReviewViewModel` | `@AssistedInject`, 2 assisted params | `START_PAGE_ID` is `Key<PageId>` and set only when present — a `CreationExtras` slot holds a non-null value, so "no start page" is an absent key rather than a null one |
+   | `ShareViewModel` | `@AssistedInject`, 1 assisted param | the filename template needed a `@Named` qualifier, because every `String` is one type to Metro |
+   | `AppearanceViewModel` | `@ViewModelKey` + `@Inject` | `SettingsStoreFactory` had to become a graph binding |
+   | `PrivacyViewModel` | `@ViewModelKey` + `@Inject` | `languagePacks` stopped being nullable, and the consent callback needed `@Named("egressConsentSink")` |
+
+   **`SearchViewModel` and `CameraViewModel` stay hand-built, on purpose, and the reasons differ:**
+   `SearchViewModel` takes two functions it *calls but does not own* — `onDelete` and `onOpen`, closed over
+   the entry's navigator — so the dependency is the route rather than the application; moving it would mean
+   `@Named` bindings for two function types serving one screen. `CameraViewModel` takes a `CameraFacade` built
+   from the composition's own `Context`, which a process-scoped graph cannot hold, plus a nullable
+   `DetectorRegistry`. Both use `osScreenViewModel`, and **lint's `ViewModelConstructorInComposable` is why
+   that helper exists rather than constructing the ViewModel inline**: it failed the build on the first
+   attempt, and an inline `ViewModel(...)` in a composable is genuinely recreated per recomposition.
+
+   **`DocumentSession` is deleted.** It was an app-scoped holder whose only job was to carry the route's
+   `documentId` to a ViewModel constructor, because Navigation 3 gives each entry a `ViewModelStore` but does
+   not pass route arguments to one. Assisted injection replaces it exactly — and better, because the holder had
+   one mutable field shared by every document.
+
+   **Screens lost their dependency parameters**, which is the visible win: `LibraryEntries` went from three
+   constructor parameters to one, `DocumentEntries` from four to one, `EditorEntries` from four to two. A
+   navigation installer now contains navigation.
+
+   **The tests moved to the same seam as the app.** `core:testing: TestViewModelFactory` extends
+   `MetroViewModelFactory` over a map of test-supplied ViewModels, and each screenshot test wraps its screen in
+   `LocalViewModelFactoryProvider` with it. The ViewModels are the *real* ones over a `FakeDocumentStore`; what
+   the test replaces is where the dependencies come from. **`TestViewModelFactory` overrides properties rather
+   than passing constructor arguments** — `MetroViewModelFactory` is an abstract class with no constructor
+   parameters, and the first attempt failed with `No parameter with name 'viewModelProviders' found`, which
+   reads like a typo and is a wrong shape.
 
    **Four traps, all recorded in the code so they cost nothing again.**
 

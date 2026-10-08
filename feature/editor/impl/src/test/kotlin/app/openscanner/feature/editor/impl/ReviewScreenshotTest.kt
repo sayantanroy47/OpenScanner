@@ -12,7 +12,9 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -75,17 +77,22 @@ class ReviewScreenshotTest(
         val documentId = seedDocument(store)
         val page = runBlocking { addPage(repository, renderer, documentId, index = 0) }
 
+        // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
+        // factory through the same seam the shell uses. The ViewModel is the real one.
+        val factory = TestViewModelFactory(
+            ReviewViewModel::class to { ReviewViewModel(documentId, page.id, repository, renderer) },
+        )
         screenshot.setContent {
-            ReviewScreen(
-                documentId = documentId,
-                startPageId = page.id,
-                filters = FilterRegistry.defaults().all,
-                repository = repository,
-                renderer = renderer,
-                onDone = {},
-                onAddPages = {},
-                onRetake = {},
-            )
+            LocalViewModelFactoryProvider(factory) {
+                ReviewScreen(
+                    documentId = documentId,
+                    startPageId = page.id,
+                    filters = FilterRegistry.defaults().all,
+                    onDone = {},
+                    onAddPages = {},
+                    onRetake = {},
+                )
+            }
         }
         screenshot.capture("review_editor")
     }

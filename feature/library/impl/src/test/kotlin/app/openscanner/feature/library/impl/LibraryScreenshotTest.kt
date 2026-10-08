@@ -8,7 +8,9 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -73,15 +75,21 @@ class LibraryScreenshotTest(
             dispatchers = dispatchers,
         )
         val actions = DocumentActions(repository, dispatchers)
+        // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
+        // factory through the same seam the shell uses. The ViewModel is the real one; only its
+        // dependencies come from the fake store above.
+        val factory = TestViewModelFactory(
+            LibraryViewModel::class to { LibraryViewModel(repository, actions) },
+        )
         screenshot.setContent {
-            LibraryScreen(
-                repository = repository,
-                actions = actions,
-                onOpenDocument = {},
-                onOpenTrash = {},
-                onScan = {},
-                onSearch = {},
-            )
+            LocalViewModelFactoryProvider(factory) {
+                LibraryScreen(
+                    onOpenDocument = {},
+                    onOpenTrash = {},
+                    onScan = {},
+                    onSearch = {},
+                )
+            }
         }
     }
 

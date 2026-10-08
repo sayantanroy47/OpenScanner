@@ -7,6 +7,11 @@ import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.ThemeMode
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +30,12 @@ sealed interface AppearanceAction {
     data class SetHaptics(val enabled: Boolean) : AppearanceAction
 }
 
-class AppearanceViewModel(factory: SettingsStoreFactory) : ViewModel() {
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class AppearanceViewModel(
+    private val factory: SettingsStoreFactory,
+) : ViewModel() {
     private val store = factory.create(
         name = "appearance",
         serializer = AppearanceSettings.serializer(),

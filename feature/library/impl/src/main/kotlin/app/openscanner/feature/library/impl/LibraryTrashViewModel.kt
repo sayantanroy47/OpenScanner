@@ -7,6 +7,11 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,12 +58,23 @@ sealed interface TrashAction {
  *
  * Retention is measured from `trashedAt`, which the trash's own query already orders by, so a document's
  * remaining days need no second query.
+ *
+ * ## The clock is a field, not a constructor parameter (1.1-19 step 5)
+ *
+ * It was `private val clock: Clock = Clock.System`, and the graph cannot bind that: **Metro treats a
+ * parameter with a default value as a required binding**, so `Clock` would need a `@Provides` and a
+ * qualifier to say *which* clock. A private field says the same thing without putting a second `Clock`
+ * binding in the graph for every other class to trip over. It is still one seam — a test that needs a
+ * fixed clock can pass one to whatever constructs this ViewModel.
  */
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class LibraryTrashViewModel(
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
-    private val clock: Clock = Clock.System,
 ) : ViewModel() {
+    private val clock: Clock = Clock.System
     private val lastRestored = MutableStateFlow<Document?>(null)
     private val lastPurged = MutableStateFlow<Document?>(null)
 

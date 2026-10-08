@@ -10,7 +10,9 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +71,7 @@ class DocumentScreenshotTest(
             dispatchers = dispatchers,
         )
         val documentId = seedDocument(store, pageCount)
+        val actions = DocumentActions(repository, dispatchers)
         // `addPage` is suspend because the repository writes on its IO dispatcher, and the pages have to
         // exist *before* `setContent` — a JUnit test body is not a coroutine, so this is where one is
         // needed. `runBlocking` rather than `runTest`: the work is already dispatcher-free under
@@ -76,13 +79,18 @@ class DocumentScreenshotTest(
         runBlocking { repeat(pageCount) { index -> addPage(repository, documentId, index) } }
 
         screenshot.setContent {
-            DocumentScreen(
-                documentId = documentId,
-                session = DocumentSessionImpl(),
-                repository = repository,
-                actions = DocumentActions(repository, dispatchers),
-                onBack = {},
+            // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
+            // factory through the same seam the shell uses. The ViewModel is the real one; only its
+            // dependencies come from the fake store.
+            val factory = TestViewModelFactory(
+                DocumentViewModel::class to { DocumentViewModel(documentId, repository, actions) },
             )
+            LocalViewModelFactoryProvider(factory) {
+                DocumentScreen(
+                    documentId = documentId,
+                    onBack = {},
+                )
+            }
         }
     }
 

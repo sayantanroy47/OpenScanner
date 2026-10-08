@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.BadgeTone
 import app.openscanner.core.designsystem.component.OsChip
@@ -69,7 +71,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
 
 /**
@@ -78,25 +80,31 @@ import app.openscanner.core.ui.processingStateLabel
  * A page grid, multi-select page operations with one undo, rotate and reset per page, rename, a
  * details sheet and delete-with-undo. The renderer arrives in Phase 5; until then a page shows its
  * recipe state, which is what makes "re-crop without loss" verifiable later.
+ *
+ * ## `DocumentSession` is gone (1.1-19 step 5)
+ *
+ * This screen used to take a `DocumentSession` — an app-scoped holder whose only job was to carry the
+ * route's `documentId` to a ViewModel constructor, because Navigation 3 gives each entry a
+ * `ViewModelStore` but does not pass route arguments to a constructor. **Assisted injection replaces it
+ * exactly:** the id now travels in `CreationExtras` under [DocumentViewModel.DOCUMENT_ID], and a
+ * `CreationExtras` value is per-creation by construction. The holder existed to work around a gap that
+ * `assistedMetroViewModel` does not have, so keeping it would have been a second way to do one thing.
+ *
+ * The screen also no longer receives a repository or an actions object; the ViewModel is injected.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentScreen(
     documentId: DocumentId,
-    session: DocumentSession,
-    repository: DocumentRepository,
-    actions: DocumentActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onShare: () -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
-    // The route owns the argument; the session carries it to the ViewModel's constructor.
-    LaunchedEffect(documentId) { session.focus(documentId) }
-
-    val viewModel = osViewModel(key = "document-${documentId.value}") {
-        DocumentViewModel(documentId, repository, actions)
-    }
+    val viewModel = osAssistedViewModel<DocumentViewModel>(
+        key = "document-${documentId.value}",
+        extras = documentId.asCreationExtras(),
+    )
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // The plural for a deleted-page count is resolved from these resources rather than from a
@@ -481,3 +489,14 @@ private fun RenameSheet(
         }
     }
 }
+
+/**
+ * The route's document id, as the `CreationExtras` an assisted ViewModel reads.
+ *
+ * `MutableCreationExtras` directly rather than through a helper, because there is no helper:
+ * `CreationExtras` is an interface with one implementation, and this is the whole of constructing one.
+ * **Built per call rather than remembered**, so two documents cannot share an entry — which is the
+ * property `DocumentSession` got wrong by being one app-scoped holder with one mutable field.
+ */
+private fun DocumentId.asCreationExtras(): CreationExtras =
+    MutableCreationExtras().apply { set(DocumentViewModel.DOCUMENT_ID, this@asCreationExtras) }

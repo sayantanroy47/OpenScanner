@@ -48,8 +48,6 @@ import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
-import app.openscanner.feature.document.impl.DocumentSession
-import app.openscanner.feature.document.impl.DocumentSessionImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -245,10 +243,6 @@ class AppContainer(private val application: Application) {
     /** The camera's public contract, so the library can open the viewfinder. */
     val cameraLauncher: CameraLauncher by lazy {
         CameraLauncherImpl()
-    }
-
-    val documentSession: DocumentSession by lazy {
-        DocumentSessionImpl()
     }
 
     /**

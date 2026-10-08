@@ -49,6 +49,12 @@ import dev.zacsweers.metro.SingleIn
  * no rule is suppressed and no `@Suppress` was added to get around it.
  *
  * A future contributor who shortens the header can drop the extra indent with it.
+ *
+ * ## It no longer receives a repository or an actions object (1.1-19 step 5)
+ *
+ * It used to take three parameters and hand two of them to its screens. Now the screens' ViewModels are
+ * injected, so the only thing this installer needs is the navigator — which is the clearest way to see
+ * what the migration bought: a navigation installer that installs navigation.
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -56,16 +62,12 @@ class LibraryEntries
     @Inject
     constructor(
         private val navigator: AppNavigator,
-        private val repository: DocumentRepository,
-        private val actions: DocumentActions,
     ) : EntryInstaller {
         override val order: Int = 100
 
         override fun EntryProviderScope<NavKey>.install() {
             entry<LibraryRoute> {
                 LibraryScreen(
-                    repository = repository,
-                    actions = actions,
                     onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
                     onOpenTrash = { navigator.goTo(TrashRoute) },
                     onScan = { navigator.goTo(CameraRoute) },
@@ -75,8 +77,6 @@ class LibraryEntries
             }
             entry<TrashRoute> {
                 TrashScreen(
-                    repository = repository,
-                    actions = actions,
                     onBack = { navigator.back() },
                     undoHost = LocalUndoHost.current,
                 )

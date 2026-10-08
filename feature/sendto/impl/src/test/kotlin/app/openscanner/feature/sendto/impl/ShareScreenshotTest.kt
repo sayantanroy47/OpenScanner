@@ -12,7 +12,9 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -77,14 +79,21 @@ class ShareScreenshotTest(
             dispatchers = dispatchers,
         )
 
+        // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
+        // factory through the same seam the shell uses. The ViewModel is the real one; the template is
+        // passed explicitly, which is the thing the graph binding replaced.
+        val factory = TestViewModelFactory(
+            ShareViewModel::class to {
+                ShareViewModel(documentId, repository, exportDocument, DEFAULT_TEMPLATE)
+            },
+        )
         screenshot.setContent {
-            ShareScreen(
-                documentId = documentId,
-                repository = repository,
-                exportDocument = exportDocument,
-                filenameTemplate = DEFAULT_TEMPLATE,
-                onDismiss = {},
-            )
+            LocalViewModelFactoryProvider(factory) {
+                ShareScreen(
+                    documentId = documentId,
+                    onDismiss = {},
+                )
+            }
         }
         screenshot.capture("share_sheet")
     }

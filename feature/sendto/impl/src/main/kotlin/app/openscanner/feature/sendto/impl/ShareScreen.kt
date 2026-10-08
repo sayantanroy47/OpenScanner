@@ -41,6 +41,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -56,7 +58,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.osAssistedViewModel
 import java.io.File
 
 /**
@@ -70,16 +72,14 @@ import java.io.File
 @Composable
 fun ShareScreen(
     documentId: DocumentId,
-    repository: DocumentRepository,
-    exportDocument: ExportDocument,
-    filenameTemplate: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val viewModel = osViewModel(key = "share-${documentId.value}") {
-        ShareViewModel(documentId, repository, exportDocument, filenameTemplate)
-    }
+    val viewModel = osAssistedViewModel<ShareViewModel>(
+        key = "share-${documentId.value}",
+        extras = documentId.asShareCreationExtras(),
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     // The offscreen WebView a print job renders through, held for exactly as long as this screen is
@@ -390,3 +390,14 @@ internal fun printPdf(context: android.content.Context, path: String): WebView? 
 
 /** The filename template the sheet resolves; kept so the caller can override it later (FR-SND-001). */
 internal val defaultFilenameTemplate: String = FilenameTemplate.DEFAULT
+
+/**
+ * The route's document id, as the CreationExtras an assisted ViewModel reads.
+ *
+ * Built per call rather than remembered, so two documents cannot share an entry. See
+ * DocumentScreen.asCreationExtras for the same helper in the document module � they are deliberately
+ * separate rather than shared, because core:ui is the only thing these two modules have in common and
+ * a CreationExtras helper there would be a third thing to keep in step.
+ */
+private fun DocumentId.asShareCreationExtras(): CreationExtras =
+    MutableCreationExtras().apply { set(ShareViewModel.DOCUMENT_ID, this@asShareCreationExtras) }

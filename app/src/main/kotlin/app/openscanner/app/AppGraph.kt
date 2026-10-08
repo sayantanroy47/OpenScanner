@@ -3,23 +3,29 @@ package app.openscanner.app
 
 import android.app.Application
 import app.openscanner.app.shell.settingsSectionsOf
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.security.EgressAuditLog
+import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
-import app.openscanner.feature.document.impl.DocumentSession
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
+import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
@@ -178,9 +184,59 @@ interface AppGraph : ViewModelGraph {
     fun settingsSections(container: AppContainer): List<SettingsSection> =
         settingsSectionsOf(container)
 
+    /**
+     * What the ViewModels migrated in 1.1-19 step 5 need, added together because they arrived together.
+     *
+     * Each is a container accessor being made injectable, exactly as the navigation installers' bindings
+     * were — the container still creates them and the graph only names them, so there is no second source
+     * of truth. `@SingleIn(AppScope::class)` for the reason the block above gives: an unscoped `@Provides`
+     * returns a new value per injection, and a second `DocumentRepository` or `AppDispatchers` would be a
+     * silent behavioural change rather than a compile error.
+     */
     @Provides
     @SingleIn(AppScope::class)
-    fun documentSession(container: AppContainer): DocumentSession = container.documentSession
+    fun dispatchers(container: AppContainer): AppDispatchers = container.dispatchers
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun settingsStoreFactory(container: AppContainer): SettingsStoreFactory = container.settingsStoreFactory
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun languagePacks(container: AppContainer): LanguagePackManager = container.languagePacks
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun egressAuditLog(container: AppContainer): EgressAuditLog = container.egressAuditLog
+
+    /**
+     * The consent sink `PrivacyViewModel` calls, as a qualified function type.
+     *
+     * **A qualifier is required, not tidiness.** Metro keys bindings by type, and every
+     * `(X) -> Unit` is the same type to a resolver — so an unqualified function binding would collide
+     * with the next one this graph ever needs, and the failure would name a type rather than the two
+     * callbacks that clashed. `@Named` is the smallest qualifier that says which one this is.
+     *
+     * A function type rather than the container: the ViewModel's job is to *report* a consent change, and
+     * handing it the container would give it a way to change anything else.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    @Named("egressConsentSink")
+    fun consentSink(container: AppContainer): (EgressConsent) -> Unit =
+        { consent -> container.setEgressConsent(consent) }
+
+    /**
+     * The filename template the share sheet previews (FR-PDF-005).
+     *
+     * Bound rather than passed in, so the sheet's signature carries only the document id and the graph
+     * owns the value. **Qualified**, because Metro refuses a second unqualified `String` binding and the
+     * failure would name a type rather than the two values that clashed.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    @Named("filenameTemplate")
+    fun filenameTemplate(): String = FilenameTemplate.DEFAULT
 
     /**
      * `DocumentActions`, reached through the graph rather than through the container.

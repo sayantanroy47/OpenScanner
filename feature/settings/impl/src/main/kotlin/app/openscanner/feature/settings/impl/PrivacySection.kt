@@ -38,6 +38,12 @@ import app.openscanner.core.security.LanguagePackStatus
 import app.openscanner.core.security.PackState
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.Named
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,12 +66,14 @@ import kotlinx.coroutines.launch
  *
  * The ledger shows a digest rather than a host for blocked requests, which is why the section does not
  * offer to "open" one: there is nothing to open, by design.
+ *
+ * **It takes nothing (1.1-19 step 5).** It used to receive the audit log, the pack manager and a consent
+ * callback and pass all three to `PrivacyViewModel`; the ViewModel is injected now and the graph supplies
+ * them. `languagePacks` also stopped being nullable: the `null` case existed so a test could construct the
+ * section without a pack manager, and a graph binding has no such case — the app either has one or the
+ * build does not compile.
  */
-class PrivacySection(
-    private val auditLog: EgressAuditLog,
-    private val languagePacks: LanguagePackManager?,
-    private val onConsentChange: (EgressConsent) -> Unit,
-) : SettingsSection {
+class PrivacySection : SettingsSection {
     override val id: String = "privacy"
 
     /** After Appearance, which is what a user looks for first. */
@@ -81,9 +89,7 @@ class PrivacySection(
 
     @Composable
     override fun Content(modifier: Modifier) {
-        val viewModel = osViewModel(key = "privacy") {
-            PrivacyViewModel(auditLog, languagePacks, onConsentChange)
-        }
+        val viewModel = osViewModel<PrivacyViewModel>(key = "privacy")
         val state by viewModel.state.collectAsStateWithLifecycle()
         PrivacyContent(state = state, onAction = viewModel::onAction, modifier = modifier)
     }
@@ -112,17 +118,20 @@ sealed interface PrivacyAction {
     data class RemovePack(val languageTag: String) : PrivacyAction
 }
 
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class PrivacyViewModel(
     private val auditLog: EgressAuditLog,
-    private val languagePacks: LanguagePackManager?,
-    private val onConsentChange: (EgressConsent) -> Unit,
+    private val languagePacks: LanguagePackManager,
+    @Named("egressConsentSink") private val onConsentChange: (EgressConsent) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PrivacyUiState())
     val state: StateFlow<PrivacyUiState> = mutableState.asStateFlow()
 
     init {
         viewModelScope.launch { refresh() }
-        languagePacks?.let { manager ->
+        languagePacks.let { manager ->
             viewModelScope.launch {
                 manager.registry.collect { registry ->
                     mutableState.value = mutableState.value.copy(
@@ -156,13 +165,13 @@ class PrivacyViewModel(
 
             is PrivacyAction.InstallPack -> {
                 viewModelScope.launch {
-                    languagePacks?.install(action.languageTag)
+                    languagePacks.install(action.languageTag)
                 }
             }
 
             is PrivacyAction.RemovePack -> {
                 viewModelScope.launch {
-                    languagePacks?.remove(action.languageTag)
+                    languagePacks.remove(action.languageTag)
                 }
             }
         }

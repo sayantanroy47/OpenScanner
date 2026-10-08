@@ -40,6 +40,7 @@ import app.openscanner.core.navigation.OpenScannerNavHost
 import app.openscanner.core.navigation.activeDockDestination
 import app.openscanner.core.ui.LocalSnackbarHostState
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.LocalViewModelFactoryProvider
 
 /**
  * The app shell: the navigation host, the floating dock and the Scan orb.
@@ -85,39 +86,48 @@ fun OpenScannerShell(
     // The camera is a full-screen destination: no dock, no glass over the viewfinder.
     val showDock = active != DockDestination.SCAN
 
-    CompositionLocalProvider(
-        LocalUndoHost provides undoHost,
-        LocalSnackbarHostState provides snackbarHostState,
-    ) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            containerColor = OsTheme.colors.background,
-            contentColor = OsTheme.colors.ink,
-            snackbarHost = { OsSnackbarHost(snackbarHostState) },
-        ) { padding ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(bottom = padding.calculateBottomPadding()),
-            ) {
-                OpenScannerNavHost(
-                    backStack = backStack,
-                    installers = installers,
-                    modifier = Modifier
+    // **The ViewModel factory, provided once for the whole app (1.1-19 step 5).** A screen cannot reach
+    // the graph itself — `core:ui` may not depend on `app`, which owns it — so this is the seam: the
+    // screens read `LocalViewModelFactory` and get the graph's factory without knowing where it came from.
+    //
+    // Taken from `application.graph`, the same instance the installers above use, for the reason the
+    // one-graph Konsist rule exists: a second factory over a second graph would hand two screens two
+    // different singletons, and every `@SingleIn(AppScope::class)` binding would exist twice.
+    LocalViewModelFactoryProvider(factory = application.graph.metroViewModelFactory) {
+        CompositionLocalProvider(
+            LocalUndoHost provides undoHost,
+            LocalSnackbarHostState provides snackbarHostState,
+        ) {
+            Scaffold(
+                modifier = modifier.fillMaxSize(),
+                containerColor = OsTheme.colors.background,
+                contentColor = OsTheme.colors.ink,
+                snackbarHost = { OsSnackbarHost(snackbarHostState) },
+            ) { padding ->
+                Box(
+                    Modifier
                         .fillMaxSize()
-                        .glassSource(glassState),
-                )
-
-                if (showDock) {
-                    Dock(
-                        active = active,
-                        onSelect = { destination -> backStack.switchTo(destination) },
-                        glassState = glassState,
+                        .padding(bottom = padding.calculateBottomPadding()),
+                ) {
+                    OpenScannerNavHost(
+                        backStack = backStack,
+                        installers = installers,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                            .fillMaxSize()
+                            .glassSource(glassState),
                     )
+
+                    if (showDock) {
+                        Dock(
+                            active = active,
+                            onSelect = { destination -> backStack.switchTo(destination) },
+                            glassState = glassState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        )
+                    }
                 }
             }
         }

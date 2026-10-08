@@ -48,113 +48,108 @@ sealed interface LibraryAction {
 }
 
 /**
- * The library's ViewModel, and the first one the app's graph creates (1.1-19 step 5).
+ * The library's ViewModel, and the shape every injected ViewModel in this app follows (1.1-19 step 5).
  *
- * `@ContributesIntoMap` + `@ViewModelKey` is what makes this reachable by `ViewModelProvider` with
- * nothing in `app` listing it: the compiler aggregates it into the graph's map, and
- * `OpenScannerViewModelFactory` looks it up by class at runtime. `ViewModelFactoryTest` proves that
- * chain end to end rather than assuming it.
+ * **Its dependencies come from the graph, not from the screen.** `@Inject` + `@ViewModelKey` +
+ * `@ContributesIntoMap` is what makes `osViewModel<LibraryViewModel>()` work with no lambda and no
+ * parameters: the compiler aggregates this class into the graph's ViewModel map, and
+ * `OpenScannerViewModelFactory` looks it up by class. `ViewModelFactoryTest` proves that chain end to end
+ * rather than assuming it.
  *
  * **`binding<ViewModel>()` is required, not decoration.** Without it `@ContributesIntoMap` binds a
  * ViewModel under its *immediate* parent type, so one with an intermediate base class is registered
  * under that base and `create(MyViewModel::class)` finds nothing.
  *
- * **The shape below — `@Inject` on its own line, and the body indented eight spaces — is forced by two
- * tools that disagree, and it is not a style choice.** Metro's documented form is
- * `class X @Inject constructor(`, and ktlint's `annotation` rule rejects it twice over:
- * `Expected newline before annotation` and `Expected newline after last annotation`. Putting `@Inject`
- * on its own line satisfies that, and *then* makes the class header multi-line, which ktlint's `indent`
- * rule indents by **eight** rather than four. ktlint exposes no editorconfig option for the `annotation`
- * rule, so this is the only shape both tools accept. The `EntryInstaller` implementations met the same
- * conflict for the same reason; do not "fix" it back into a failure.
+ * ## Why `@Inject` is at class level here, and was not on the constructor
  *
- * **Moving `@Inject` to the class does not help, and was tried.** Metro suggested it
- * (`There is only one @Inject-annotated constructor. Consider moving the annotation to the class
- * instead.`), the compiler accepted it, and ktlint then reported nine `indent` violations because the
- * body was still written at the constructor form's depth — so it is the same reindentation, not an
- * escape from it.
+ * Metro's examples write `class X @Inject constructor(...)`, and **ktlint rejects that form twice** —
+ * `Expected newline before annotation` and `Expected newline after last annotation`. Putting `@Inject` on
+ * its own line satisfies ktlint and then trips `indent`, which indents a class body with a multi-line
+ * header by eight rather than four. A *parameterless* ViewModel like this one has neither problem: with
+ * no constructor parameter list there is no multi-line header, so the class-level form is clean and the
+ * body keeps its normal indentation. ViewModels **with** parameters still need the eight-space shape —
+ * `DocumentViewModel` has it, and the reasoning is repeated there.
  */
+@ViewModelKey
+@Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
-@ViewModelKey(LibraryViewModel::class)
-class LibraryViewModel
-    @Inject
-    constructor(
-        private val repository: DocumentRepository,
-        private val actions: DocumentActions,
-    ) : ViewModel() {
-        private val lastTrashed = MutableStateFlow<Document?>(null)
+class LibraryViewModel(
+    private val repository: DocumentRepository,
+    private val actions: DocumentActions,
+) : ViewModel() {
+    private val lastTrashed = MutableStateFlow<Document?>(null)
 
-        /** The parts of the state that are not the document list (combine takes five flows at most). */
-        private data class Chrome(
-            val trashCount: Int,
-            val libraryBytes: Long,
-            val draft: Document?,
-            val justTrashed: Document?,
+    /** The parts of the state that are not the document list (combine takes five flows at most). */
+    private data class Chrome(
+        val trashCount: Int,
+        val libraryBytes: Long,
+        val draft: Document?,
+        val justTrashed: Document?,
+    )
+
+    private val chrome = combine(
+        repository.observeTrash(),
+        repository.observeLibraryBytes(),
+        repository.observeDrafts(),
+        lastTrashed,
+    ) { trash, totalBytes, drafts, justTrashed ->
+        Chrome(
+            trashCount = trash.size,
+            libraryBytes = totalBytes,
+            draft = drafts.firstOrNull(),
+            justTrashed = justTrashed,
         )
+    }
 
-        private val chrome = combine(
-            repository.observeTrash(),
-            repository.observeLibraryBytes(),
-            repository.observeDrafts(),
-            lastTrashed,
-        ) { trash, totalBytes, drafts, justTrashed ->
-            Chrome(
-                trashCount = trash.size,
-                libraryBytes = totalBytes,
-                draft = drafts.firstOrNull(),
-                justTrashed = justTrashed,
-            )
-        }
-
-        val state: StateFlow<LibraryUiState> = combine(
-            repository.observeRecent(LIBRARY_LIMIT),
-            chrome,
-        ) { documents, chromeState ->
-            LibraryUiState(
-                loading = false,
-                documents = documents,
-                trashCount = chromeState.trashCount,
-                libraryBytes = chromeState.libraryBytes,
-                recoverableDraft = chromeState.draft,
-                lastTrashed = chromeState.justTrashed,
-            )
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = LibraryUiState(),
+    val state: StateFlow<LibraryUiState> = combine(
+        repository.observeRecent(LIBRARY_LIMIT),
+        chrome,
+    ) { documents, chromeState ->
+        LibraryUiState(
+            loading = false,
+            documents = documents,
+            trashCount = chromeState.trashCount,
+            libraryBytes = chromeState.libraryBytes,
+            recoverableDraft = chromeState.draft,
+            lastTrashed = chromeState.justTrashed,
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LibraryUiState(),
+    )
 
-        fun onAction(action: LibraryAction) {
-            viewModelScope.launch {
-                when (action) {
-                    is LibraryAction.TrashDocument -> {
-                        val document = repository.document(action.id)
-                        actions.trash(action.id)
-                        lastTrashed.value = document
-                    }
+    fun onAction(action: LibraryAction) {
+        viewModelScope.launch {
+            when (action) {
+                is LibraryAction.TrashDocument -> {
+                    val document = repository.document(action.id)
+                    actions.trash(action.id)
+                    lastTrashed.value = document
+                }
 
-                    LibraryAction.UndoTrash -> {
-                        lastTrashed.value?.let { document -> actions.restore(document.id) }
-                        lastTrashed.value = null
-                    }
+                LibraryAction.UndoTrash -> {
+                    lastTrashed.value?.let { document -> actions.restore(document.id) }
+                    lastTrashed.value = null
+                }
 
-                    LibraryAction.DismissUndo -> {
-                        lastTrashed.value = null
-                    }
+                LibraryAction.DismissUndo -> {
+                    lastTrashed.value = null
+                }
 
-                    is LibraryAction.ResumeDraft -> {
-                        actions.finishDraft(action.id)
-                    }
+                is LibraryAction.ResumeDraft -> {
+                    actions.finishDraft(action.id)
+                }
 
-                    is LibraryAction.DiscardDraft -> {
-                        actions.purge(action.id)
-                    }
+                is LibraryAction.DiscardDraft -> {
+                    actions.purge(action.id)
                 }
             }
         }
-
-        private companion object {
-            /** The library shows the most recent documents; search covers the rest from Phase 10. */
-            const val LIBRARY_LIMIT = 200
-        }
     }
+
+    private companion object {
+        /** The library shows the most recent documents; search covers the rest from Phase 10. */
+        const val LIBRARY_LIMIT = 200
+    }
+}

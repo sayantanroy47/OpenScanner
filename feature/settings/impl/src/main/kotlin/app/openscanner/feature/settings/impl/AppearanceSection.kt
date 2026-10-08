@@ -23,10 +23,14 @@ import app.openscanner.core.ui.osViewModel
 /**
  * Settings -> Appearance (FR-UX-018, FR-UX-001, FR-UX-002).
  *
- * A contributed section like any other: the Settings screen renders what it is given, in order, so
- * this file is the entire change a new settings area requires.
+ * A contributed section like any other: the Settings screen renders what it is given, in order, so this
+ * file is the entire change a new settings area requires.
+ *
+ * **It no longer takes a `SettingsStoreFactory` (1.1-19 step 5).** `AppearanceViewModel` carries
+ * `@Inject`/`@ViewModelKey` and the graph supplies its store, so a section whose job is to draw controls
+ * now takes nothing at all — the clearest way to see what the migration bought.
  */
-class AppearanceSection(private val settingsStoreFactory: SettingsStoreFactory) : SettingsSection {
+class AppearanceSection : SettingsSection {
     override val id: String = "appearance"
     override val order: Int = 10
     override val searchKeywords: List<String> =
@@ -37,7 +41,7 @@ class AppearanceSection(private val settingsStoreFactory: SettingsStoreFactory) 
 
     @Composable
     override fun Content(modifier: Modifier) {
-        val viewModel = osViewModel { AppearanceViewModel(settingsStoreFactory) }
+        val viewModel = osViewModel<AppearanceViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val glassPreference = GlassTierPreference.fromId(state.glassTier)
 

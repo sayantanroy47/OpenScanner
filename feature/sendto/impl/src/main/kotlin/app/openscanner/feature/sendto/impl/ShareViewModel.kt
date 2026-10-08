@@ -3,6 +3,7 @@ package app.openscanner.feature.sendto.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.export.ExportArtifact
@@ -14,6 +15,15 @@ import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PaperPreset
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Named
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,13 +76,40 @@ sealed interface ShareAction {
 }
 
 @OptIn(FlowPreview::class)
+@AssistedInject
 class ShareViewModel(
-    private val documentId: DocumentId,
+    @Assisted private val documentId: DocumentId,
     private val repository: DocumentRepository,
     private val exportDocument: ExportDocument,
-    /** The filename template, supplied by the app so this module needs no settings store. */
-    private val filenameTemplate: String = FilenameTemplate.DEFAULT,
+    /**
+     * The filename template the sheet previews.
+     *
+     * **Qualified, and the qualifier is required rather than decorative.** Metro keys bindings by type, so
+     * an unqualified `String` would collide with the next `String` this graph ever needs. The value is
+     * still `FilenameTemplate.DEFAULT` — what changed is that it arrives through the graph rather than as
+     * a screen parameter, so a test can supply a different template without the screen's signature
+     * growing a knob for it.
+     */
+    @Named("filenameTemplate") private val filenameTemplate: String,
 ) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(ShareViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): ShareViewModel =
+            create(extras.get(DOCUMENT_ID) ?: error("ShareViewModel needs $DOCUMENT_ID"))
+
+        fun create(@Assisted documentId: DocumentId): ShareViewModel
+    }
+
+    companion object {
+        /** The `CreationExtras` key the document id travels under. */
+        val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        /** Long enough to swallow a slider sweep, short enough to feel immediate. */
+        const val ESTIMATE_DEBOUNCE_MS = 250L
+    }
+
     private val state = MutableStateFlow(ShareUiState())
     val uiState: StateFlow<ShareUiState> = state.asStateFlow()
 
@@ -194,11 +231,6 @@ class ShareViewModel(
         includeTextLayer = includeTextLayer,
         quality = ExportSpec.DEFAULT_QUALITY,
     )
-
-    private companion object {
-        /** Long enough to swallow a slider sweep, short enough to feel immediate. */
-        const val ESTIMATE_DEBOUNCE_MS = 250L
-    }
 }
 
 /** Kept so the sheet can name the failure it saw without a string resource round-trip. */

@@ -182,6 +182,10 @@ metro-compiler = { module = "dev.zacsweers.metro:compiler", version.ref = "metro
 # runtime and compiler above were already here from the catalog's first pass.
 metrox-android = { module = "dev.zacsweers.metro:metrox-android", version.ref = "metro" }
 metrox-viewmodel = { module = "dev.zacsweers.metro:metrox-viewmodel", version.ref = "metro" }
+# The Compose half: `LocalMetroViewModelFactory`, `metroViewModel()` and `assistedMetroViewModel()`. It is
+# what lets a screen reach the graph's factory without depending on `app`, which owns the graph — the
+# reason `core:ui` needs this and not `metrox-viewmodel` (1.1-19 step 5).
+metrox-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-compose", version.ref = "metro" }
 
 # --- Quality gates (build-only) ---
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }

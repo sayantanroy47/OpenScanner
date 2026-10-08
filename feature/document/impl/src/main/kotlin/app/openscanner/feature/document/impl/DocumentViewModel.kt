@@ -3,12 +3,21 @@ package app.openscanner.feature.document.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,11 +63,59 @@ sealed interface DocumentAction {
     data object TrashDocument : DocumentAction
 }
 
+/**
+ * The document screen's ViewModel (1.1-19 step 5).
+ *
+ * **The first *assisted* ViewModel in this app.** The repository and the actions come from the graph,
+ * but `documentId` cannot: it is a navigation argument, and no graph can supply a value that only exists
+ * once a route is being shown. So it is `@Assisted`, it travels in `CreationExtras`, and the
+ * `@AssistedFactory` below reads it back out.
+ *
+ * Three parts, and all three are needed:
+ *
+ * - `@AssistedInject` + `@Assisted` on the parameter, so the compiler generates a factory that takes it;
+ * - `@ViewModelAssistedFactoryKey` + `@ContributesIntoMap`, so `OpenScannerViewModelFactory` can find that
+ *   factory by `KClass` — the same map mechanism `LibraryViewModel` uses, with an extra indirection;
+ * - `binding<ViewModelAssistedFactory>()` as the contribution type, because the map's *value* type is the
+ *   factory and not the ViewModel.
+ *
+ * **The `KEY` constant is load-bearing and nothing checks it.** The factory writes `documentId` under
+ * `KEY` and reads it back under `KEY`, and the two are the same string only because they are the same
+ * constant. A second literal that drifted would compile and then throw at runtime, so the key lives here
+ * beside the code that uses it rather than being passed in by a caller.
+ *
+ * `@Assisted` parameters match **by name** since Metro's MEEP-1826, so `documentId` here and `documentId`
+ * in `create` must keep the same name; renaming one is a compile error, which is the point.
+ */
+@AssistedInject
 class DocumentViewModel(
-    private val documentId: DocumentId,
+    @Assisted private val documentId: DocumentId,
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
 ) : ViewModel() {
+    /** The extras key the document id travels under. See this class's KDoc. */
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(DocumentViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): DocumentViewModel =
+            create(extras.get(DOCUMENT_ID) ?: error("DocumentViewModel needs $DOCUMENT_ID"))
+
+        fun create(@Assisted documentId: DocumentId): DocumentViewModel
+    }
+
+    companion object {
+        /**
+         * The `CreationExtras` key the document id travels under.
+         *
+         * A `Key<DocumentId>` is just an identity for the slot, so an `object` expression is the whole of
+         * it — the value type is what carries the meaning, and `get`/`set` are extension functions that do
+         * the cast. `DocumentId` is a value class, so it is boxed on the way in and unboxed on the way out,
+         * which is invisible at the call site.
+         */
+        val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+    }
+
     private val screen = MutableStateFlow(DocumentUiState())
 
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */

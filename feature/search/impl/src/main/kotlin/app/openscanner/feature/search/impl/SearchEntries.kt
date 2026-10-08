@@ -9,6 +9,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.core.ui.osViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -21,6 +22,19 @@ import dev.zacsweers.metro.SingleIn
  * Opening a result goes to the document rather than to a page, because the extract the user saw is a
  * *page* of it and landing on the document is what lets them find the rest. The page-level jump needs the
  * reader's own scroll-to-match, which is Phase 13's work.
+ *
+ * ## Why this one builds its ViewModel by hand while six others moved to the graph (1.1-19 step 5)
+ *
+ * `SearchViewModel` takes two **functions it calls but does not own** — `onDelete` (trash a document) and
+ * `onOpen` (navigate to one) — and its own KDoc says that is deliberate: depending on the whole
+ * `DocumentActions` would drag a repository and a file store into every test of a debounce. Both functions
+ * close over *this* entry's navigator, so the dependency is the route rather than the application and there
+ * is nothing for a graph to bind.
+ *
+ * Moving it would mean `@Named` bindings for two function types, existing to serve one screen. That is more
+ * indirection than the two lambdas it would replace, so this stays hand-built and the decision is recorded
+ * here rather than left to look like an oversight. `SearchScreen` still takes its ViewModel, which is also
+ * what makes its screenshot lane possible with a fake DAO and no graph at all.
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -35,7 +49,13 @@ class SearchEntries
 
         override fun EntryProviderScope<NavKey>.install() {
             entry<SearchRoute> {
-                val viewModel = osViewModel(key = "search") {
+                // Built through the helper rather than as `SearchScreen(viewModel = SearchViewModel(...))`,
+                // and that is not cosmetic: **lint's `ViewModelConstructorInComposable` fails the build on a
+                // `ViewModel(...)` inside a composable**, because one built that way is recreated on every
+                // recomposition instead of surviving in the `ViewModelStore`. The helper hands it to
+                // `viewModel(factory =)`, which caches it. `CameraScreen` uses the same helper for the same
+                // reason.
+                val viewModel = osScreenViewModel(key = "search") {
                     SearchViewModel(
                         searchProvider = searchProvider,
                         onDelete = { documentId -> actions.trash(documentId) },

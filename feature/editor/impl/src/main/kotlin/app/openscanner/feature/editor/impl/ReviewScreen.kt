@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -40,7 +42,7 @@ import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.osAssistedViewModel
 
 /**
  * The review screen (FR-CAP-004, FR-EDT-002).
@@ -55,16 +57,15 @@ fun ReviewScreen(
     startPageId: PageId?,
     /** The filters the strip offers, supplied by the app so this module needs no registry of its own. */
     filters: List<app.openscanner.core.domain.filter.FilterSpec>,
-    repository: DocumentRepository,
-    renderer: PageRenderer,
     onDone: () -> Unit,
     onAddPages: () -> Unit,
     onRetake: (PageId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = osViewModel(key = "review-${documentId.value}") {
-        ReviewViewModel(documentId, repository, renderer, startPageId)
-    }
+    val viewModel = osAssistedViewModel<ReviewViewModel>(
+        key = "review-${documentId.value}",
+        extras = reviewExtras(documentId, startPageId),
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     // The appearance is committed and re-rendered only once the user stops changing it. A slider drag
@@ -233,3 +234,17 @@ private fun CropToolbar(
 }
 /** How long the appearance must stop changing before it is committed and rendered. */
 private const val APPEARANCE_SETTLE_MS = 400L
+
+/**
+ * The two route arguments, as the CreationExtras an assisted ViewModel reads.
+ *
+ * **startPageId is set even when it is null**, which looks redundant and is not: MutableCreationExtras
+ * distinguishes a key that was never set from one set to null only in that both read back as null � so
+ * setting it explicitly documents that "no page" is a value this ViewModel accepts, rather than a key
+ * somebody forgot. ReviewViewModel reads it without a fallback for the same reason.
+ */
+private fun reviewExtras(documentId: DocumentId, startPageId: PageId?): CreationExtras =
+    MutableCreationExtras().apply {
+        set(ReviewViewModel.DOCUMENT_ID, documentId)
+        if (startPageId != null) set(ReviewViewModel.START_PAGE_ID, startPageId)
+    }

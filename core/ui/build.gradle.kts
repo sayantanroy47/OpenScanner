@@ -16,6 +16,9 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.androidx.core)
+    // The CompositionLocal that carries the graph's ViewModel factory to every screen, so a screen can
+    // have its ViewModel injected without depending on `app`, which owns the graph (1.1-19 step 5).
+    api(libs.metrox.viewmodel.compose)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

@@ -27,8 +27,6 @@ class SendToEntries
     @Inject
     constructor(
         private val navigator: AppNavigator,
-        private val repository: DocumentRepository,
-        private val exportDocument: ExportDocument,
     ) : EntryInstaller {
         override val order: Int = 160
 
@@ -36,9 +34,6 @@ class SendToEntries
             entry<ShareRoute> { route ->
                 ShareScreen(
                     documentId = app.openscanner.core.model.DocumentId(route.documentId),
-                    repository = repository,
-                    exportDocument = exportDocument,
-                    filenameTemplate = app.openscanner.core.domain.export.FilenameTemplate.DEFAULT,
                     onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
                 )
             }

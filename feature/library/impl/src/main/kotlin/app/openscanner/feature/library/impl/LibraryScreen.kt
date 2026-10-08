@@ -70,11 +70,15 @@ import java.util.Locale
  * A search field at the top, the recent documents as page stacks, the draft-recovery banner and the
  * empty state that teaches the first scan. Documents come from Room, so anything the pipeline or the
  * camera writes shows up here without an event bus (ARD 9).
+ *
+ * **The screen no longer receives a repository or an actions object (1.1-19 step 5).** It used to take
+ * both and hand them to `LibraryViewModel`; now the ViewModel carries `@Inject`/`@ViewModelKey` and the
+ * graph supplies them, so `osViewModel<LibraryViewModel>()` needs no lambda. That is the migration's
+ * whole point — a screen's signature shrinks to the callbacks that are genuinely the screen's, which is
+ * also what a screenshot test has to construct.
  */
 @Composable
 fun LibraryScreen(
-    repository: DocumentRepository,
-    actions: DocumentActions,
     onOpenDocument: (DocumentId) -> Unit,
     onOpenTrash: () -> Unit,
     onScan: () -> Unit,
@@ -82,7 +86,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
 ) {
-    val viewModel = osViewModel { LibraryViewModel(repository, actions) }
+    val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).

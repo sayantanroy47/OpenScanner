@@ -52,16 +52,17 @@ import kotlin.time.Instant
  *
  * The retention period is stated on screen rather than left to be discovered: "how long do I have?" is the
  * first question a trash raises, and a user who has to guess will assume the answer is "not long".
+ *
+ * **It takes no repository and no actions object (1.1-19 step 5):** `LibraryTrashViewModel` carries
+ * `@Inject`/`@ViewModelKey` and the graph supplies them.
  */
 @Composable
 fun TrashScreen(
-    repository: DocumentRepository,
-    actions: DocumentActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
 ) {
-    val viewModel = osViewModel { LibraryTrashViewModel(repository, actions) }
+    val viewModel = osViewModel<LibraryTrashViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val restoredMessage = stringResource(R.string.os_feature_library_impl_restored_message)

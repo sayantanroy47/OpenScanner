@@ -71,7 +71,7 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
@@ -135,7 +135,7 @@ fun CameraScreen(
     }
 
     val facade = remember(facadeFactory, context) { facadeFactory(context) }
-    val viewModel = osViewModel(key = "camera") {
+    val viewModel = osScreenViewModel(key = "camera") {
         CameraViewModel(
             detectors = detectors,
             persistence = persistence,

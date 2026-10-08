@@ -3,6 +3,7 @@ package app.openscanner.feature.editor.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.imaging.PageRenderer
@@ -12,6 +13,14 @@ import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,13 +84,55 @@ sealed interface ReviewAction {
  * The crop is committed in two places, and both matter: when the user moves to another page, and when
  * they leave the screen. Committing only on "done" would lose a crop if the process died, and
  * committing on every drag frame would write a recipe file per touch event.
+ *
+ * ## Injected, with two assisted parameters (1.1-19 step 5)
+ *
+ * A review session is identified by *which* page of *which* document the user opened — both are route
+ * arguments, and no graph can supply either — so they are `@Assisted` and travel in `CreationExtras`. The
+ * repository and the renderer come from the graph. The parts are `@AssistedInject` + `@Assisted`, an
+ * `@AssistedFactory` that reads the values back out, and `@ContributesIntoMap` so the factory itself is
+ * discoverable; `DocumentViewModel` carries the same pattern with one argument instead of two.
+ *
+ * `@Assisted` parameters match **by name** (Metro's MEEP-1826), so the names here and in `create` must
+ * stay in step — a rename on one side is a compile error rather than a silent runtime failure.
  */
+@AssistedInject
 class ReviewViewModel(
-    private val documentId: DocumentId,
+    @Assisted private val documentId: DocumentId,
+    @Assisted private val startPageId: PageId?,
     private val repository: DocumentRepository,
     private val renderer: PageRenderer,
-    private val startPageId: PageId?,
 ) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(ReviewViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): ReviewViewModel = create(
+            documentId = extras.get(DOCUMENT_ID) ?: error("ReviewViewModel needs $DOCUMENT_ID"),
+            startPageId = extras.get(START_PAGE_ID),
+        )
+
+        fun create(@Assisted documentId: DocumentId, @Assisted startPageId: PageId?): ReviewViewModel
+    }
+
+    /**
+     * The route arguments' keys, in the companion that also holds the class's own constants.
+     *
+     * `START_PAGE_ID` is `Key<PageId>` and **not** `Key<PageId?>`: a `CreationExtras` slot holds a non-null
+     * value, so "no start page" is expressed by *not setting the key* rather than by setting it to null.
+     * The factory reads it with a plain `extras.get`, which returns null for an absent key — so the
+     * ViewModel's nullable parameter means the same thing either way, and there is no sentinel to get
+     * wrong.
+     */
+    companion object {
+        val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        val START_PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
+
+        /** Each tap of "include more" grows the crop by this fraction of the page. */
+        const val EXPAND_STEP = 0.02f
+    }
+
     private val state = MutableStateFlow(ReviewUiState())
     val uiState: StateFlow<ReviewUiState> = state.asStateFlow()
 
@@ -289,11 +340,6 @@ class ReviewViewModel(
             commitAppearance()
             onDone()
         }
-    }
-
-    private companion object {
-        /** Each tap of "include more" grows the crop by this fraction of the page. */
-        const val EXPAND_STEP = 0.02f
     }
 }
 

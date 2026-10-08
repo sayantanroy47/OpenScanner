@@ -88,11 +88,11 @@ fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureMode
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
-    AppearanceSection(container.settingsStoreFactory),
-    PrivacySection(
-        auditLog = container.egressAuditLog,
-        languagePacks = container.languagePacks,
-        onConsentChange = container::setEgressConsent,
-    ),
+    // Both sections take nothing now (1.1-19 step 5): their ViewModels are injected, so the container has
+    // nothing to hand them. They stay listed here rather than becoming `@ContributesIntoSet`, because a
+    // `SettingsSection` is a *value* the screen renders in order and not a binding — turning it into a
+    // sorted multibinding is Phase 1.2's work, alongside the Scanning and Text-recognition sections.
+    AppearanceSection(),
+    PrivacySection(),
     AboutSection(onOpenLicenses = { container.navigator.goTo(LicensesRoute) }),
 )
