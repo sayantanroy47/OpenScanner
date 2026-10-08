@@ -29,6 +29,14 @@ files each task creates or changes, the tests that prove it, and the pull reques
 
 ## 1. How to use this plan
 
+> **Where the project actually stands: [`STATE.md`](STATE.md).** That file is the authority, and it is kept
+> current after every round. This plan states *what to build*; STATE records *what is built, with evidence*.
+>
+> **The checkboxes in this file are Phase 1.1 only, and only that far.** Phase 1.1's twenty complete tasks are
+> ticked; the four partial ones are not. Nothing from Phase 1.2 onward is ticked, because none of it is
+> started — **Milestone 1 is 26 phases and 213 tasks, of which Phase 1.1 is 24.** A tick here means a task
+> finished *and* was verified; where a task is partly done, STATE.md says which part.
+
 - **Task ids** are `<phase>-<nn>`, for example `1.4-07`. Commits and PR descriptions cite them.
 - **Branches** are `impl/m1-<phase>-<slug>`, for example `impl/m1-1.4-smart-capture`. Each phase lists its PRs; a
   PR merges when its own tasks are done and the verification lanes are green. The phase is done when its exit
@@ -149,7 +157,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
 ([roadmap](../ROADMAP.md#phase-11-foundations-on-jdk-24-l)).
 
 **PR 1: JDK 24 and build hygiene**
-- [ ] **1.1-01** Move every toolchain to JDK 24.
+- [x] **1.1-01** Move every toolchain to JDK 24.
   - `build-logic/…/AndroidCommon.kt`: rename `ANDROID_JAVA_TOOLCHAIN` to `JDK_TOOLCHAIN = 24`.
   - `build-logic/build.gradle.kts`: toolchain 24, `jvmTarget` unchanged for build logic.
   - `openscanner.kotlin.jvm.gradle.kts`: add `jvmToolchain(24)`.
@@ -159,7 +167,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     `jdk-toolchain` entry from `gradle/libs.versions.toml`.
 
   *Test:* host — `./gradlew check` on a machine with only JDK 24 installed.
-- [ ] **1.1-02** Make Robolectric run on JDK 24.
+- [x] **1.1-02** Make Robolectric run on JDK 24.
   - Upgrade `robolectric` to the newest release.
   - Add `--add-opens java.base/java.io=ALL-UNNAMED`, plus the other packages it reports, to `Test.jvmArgs` in
     `applyUnitTestLauncher()`.
@@ -168,40 +176,40 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     Paparazzi for screenshots.
 
   *Test:* host — the canary passes.
-- [ ] **1.1-03** Build hygiene.
+- [x] **1.1-03** Build hygiene.
   - `app/build.gradle.kts`: delete the `TEMPORARY PROBE` block.
   - Add `app/proguard-rules.pro`: serialization of routes, and keep rules for JNI classes as they appear.
   - `AndroidCommon.kt`: deduplicate `applyCommonPolicy`, fix orphaned KDoc and the `Â§` mojibake.
   - Remove unused `AndroidConfig` helpers.
   - `gradle.properties`: delete the stale Metro comment.
   - Delete the duplicate zxing aliases.
-- [ ] **1.1-04** Make `core/testing` a real module: `TestDispatchers` moved out of the PDF tests, a temp `FileStore`
+- [x] **1.1-04** Make `core/testing` a real module: `TestDispatchers` moved out of the PDF tests, a temp `FileStore`
   rule, `FakeClock`, a Roborazzi theme rule over `ThemeRegistry × GlassTier × layout direction × font scale`. `app`
   depends on it only as `testImplementation`.
 
 **PR 2: Gates**
-- [ ] **1.1-05** ktlint. Convention plugin `openscanner.quality` registers `ktlintCheck`/`ktlintFormat`
+- [x] **1.1-05** ktlint. Convention plugin `openscanner.quality` registers `ktlintCheck`/`ktlintFormat`
   (`ktlint-cli` 1.8.0 through `JavaExec`) on every module. Add `.editorconfig`, and format the repository once in its
   own commit.
-- [ ] **1.1-06** Konsist. New standalone module `tools/konsist` (added to the standalone list in
+- [x] **1.1-06** Konsist. New standalone module `tools/konsist` (added to the standalone list in
   `settings.gradle.kts`) with the ADR-0014 and ADR-0015 rules:
   - layering by module kind, read from `extra["openscanner.moduleTaxonomy"]`;
   - no `Color(`/hex literals or `FontFamily` outside `core:designsystem`;
   - no `java.net`/`HttpURLConnection` outside `core:security`;
   - no `android.*` in `engine:*:api`;
   - every `EntryInstaller` is registered.
-- [ ] **1.1-07** Module-graph check: a `checkModuleGraph` task in `build-logic` fails if an `impl` or plug-in module
+- [x] **1.1-07** Module-graph check: a `checkModuleGraph` task in `build-logic` fails if an `impl` or plug-in module
   depends on another `impl` or plug-in, or an engine depends on `core:data`.
-- [ ] **1.1-08** Lint with no baseline.
+- [x] **1.1-08** Lint with no baseline.
   - Fix current errors: unused `shell_*` strings, and hard-coded text in `DesignGalleryScreen.kt`,
     `EnhancePanel.kt` and `ShellEntries.kt`.
   - `UnusedResources` and `HardcodedText` stay errors.
-- [ ] **1.1-09** Licenses and supply chain.
+- [x] **1.1-09** Licenses and supply chain.
   - Apply `licensee` in `app` with an allowlist (OSI licenses; MPL-2.0 and Apache-2.0 for natives).
   - Add a `checkFossClasspath` task that fails if `fossReleaseRuntimeClasspath` contains `com.google.android.gms`,
     `com.google.mlkit` or `com.google.firebase`.
   - Commit `gradle/verification-metadata.xml` and `renovate.json`.
-- [ ] **1.1-10** SPDX. Add `// SPDX-License-Identifier: AGPL-3.0-or-later` to every source file (confirmed by the
+- [x] **1.1-10** SPDX. Add `// SPDX-License-Identifier: AGPL-3.0-or-later` to every source file (confirmed by the
   owner, 2026-10-07). An `spdxCheck` task in `openscanner.quality` keeps it.
 
 **PR 3: Screenshot tests**
@@ -214,7 +222,7 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   *Test:* host — `verifyRoborazzi` runs in CI.
 
 **PR 4: The local gate and the emulator lane**
-- [ ] **1.1-12** Local gate (CI comes later).
+- [x] **1.1-12** Local gate (CI comes later).
   - A root `verifyAll` task depends on `assembleFossDebug assemblePlayDebug assembleFossRelease
     assemblePlayRelease check verifyRoborazzi ktlintCheck checkModuleGraph checkFossClasspath spdxCheck`, plus the
     interop tasks once they exist.
@@ -225,30 +233,30 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   (`CapturePersistence`, trash).
 
 **PR 5: Data correctness and placeholders**
-- [ ] **1.1-14** Set the database baseline (D6).
+- [x] **1.1-14** Set the database baseline (D6).
   - `OpenScannerDatabase.kt`: v2 is the baseline, `fallbackToDestructiveMigrationFrom(1)`, and a comment saying no
     install below v2 ever shipped.
   - Fix the KDoc that claims a 1→2 migration exists.
   - Write `docs/database.md` with the migration policy.
-- [ ] **1.1-15** Fix the reconciliation bug: `DocumentDao.allIds()` excludes trashed documents, so
+- [x] **1.1-15** Fix the reconciliation bug: `DocumentDao.allIds()` excludes trashed documents, so
   `CapturePersistence.reconcileAtStartup()` deletes trashed documents' files.
   - Add `allIdsIncludingTrashed()` and use it.
 
   *Test:* emulator — trashed document survives a restart and is restorable.
-- [ ] **1.1-16** Remove stand-ins and build what they stood for.
+- [x] **1.1-16** Remove stand-ins and build what they stood for.
   - Delete `Flags.SAMPLE`, `SampleFlagCard` (`LibraryScreen.kt`), its strings, and the hard-coded `"ml_detection"`
     key in `AppContainer.kt` (use `Flags.ML_DETECTION.key`).
   - Build the **Trash screen** in `feature/library/impl`: trashed documents, days left, restore, delete forever with
     an undo window. This completes FR-LIB-006.
   - Build the **Licenses screen** from `licensee` output (NFR-LEGAL-001) in `feature/settings/impl`.
   - Remove `DiagnosticsRoute` until 1.25, and delete `PendingScreen`.
-- [ ] **1.1-17** WorkManager configuration.
+- [x] **1.1-17** WorkManager configuration.
   - `OpenScannerApplication` implements `Configuration.Provider`.
   - The manifest removes `WorkManagerInitializer`.
   - A `WorkerFactory` registry in `core/domain` replaces the static `TrashWorkerFactory` bridge.
 
   *Test:* emulator — trash purge runs from the registry.
-- [ ] **1.1-18** Move `EngineSessions` from `app/OpenScannerApplication.kt` to `core/common` as `EngineMemory`, so
+- [x] **1.1-18** Move `EngineSessions` from `app/OpenScannerApplication.kt` to `core/common` as `EngineMemory`, so
   engine modules can register sessions that are released on `onTrimMemory`.
 
 **PR 6: DI, tooling and docs**
@@ -257,24 +265,24 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     `ShellContributions.kt`. Contributions are `EntryInstaller`, `SettingsSection`, `CaptureMode`, `Exporter`,
     `PipelineStep`, `DocumentDetector` and `TextRecognizer`.
   - On failure: ADR-0008 and ADR-0014 amendments, plus the Konsist "registered" rule.
-- [ ] **1.1-20** Module generator: a Gradle task `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in
+- [x] **1.1-20** Module generator: a Gradle task `./gradlew newModule -Pkind=feature|capture|engine -Pname=…` in
   `build-logic`, with templates (build file, `AndroidManifest.xml`, package, strings, a test). It works on Windows and
   Linux, so no shell scripts are needed. Fix the `scripts/new-module` reference in `settings.gradle.kts`.
-- [ ] **1.1-21** Native convention (D3).
+- [x] **1.1-21** Native convention (D3).
   - `openscanner.android.native` sets `ndkVersion = "28.2.13676358"`, `externalNativeBuild { cmake }`, `abiFilters`
     (arm64-v8a, armeabi-v7a, x86_64) and `-DOS_NATIVE_SOURCE=ON`, and enforces the `openscanner.native` rule.
   - Proven with **libjpeg-turbo 3.2.0** (`third_party/libjpeg-turbo`) in a new `engine/imaging/codec` module that
     exposes `JpegCodec.encode/decode` (used by 1.6 and 1.11).
 
   *Test:* emulator — round-trip encode/decode.
-- [ ] **1.1-22** Eval harness (D7, D8).
+- [x] **1.1-22** Eval harness (D7, D8).
   - Standalone module `tools/eval` (JVM) with:
     - a `Corpus` manifest loader;
     - a `Runner` interface;
     - JSON and Markdown reports in `build/eval/`;
     - `tools/eval/fetch` (a Gradle task) that pulls corpora into `eval/`.
   - Create `docs/models.md` (the model register) and `eval/README.md`.
-- [ ] **1.1-23** Docs.
+- [x] **1.1-23** Docs.
   - PRD §13 release table updated to the roadmap's numbering.
   - ARD §17 says JDK 24.
   - The `jdk 17` text in `settings.gradle.kts` comments removed.
