@@ -27,6 +27,12 @@ class WhiteboardCaptureMode : ConfigOnlyCaptureMode(
         defaultDocType = DocumentType.WHITEBOARD,
         sourceMode = SourceMode.WHITEBOARD,
     ),
+    // A board is a wide rectangle that usually fills most of the frame; anything from 4:3 to 3:1 is a board.
+    preferredAspectRatio = 1.6f,
+    aspectSpread = 1.9f,
+    // The gloss of a whiteboard is a bright smear across the page, which the detector reads as a lost edge. The
+    // hints let a large, faint quad stand rather than falling back to the full frame (1.7-05).
+    toleratesGlare = true,
 ) {
     override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
         context.setFilter(context.lastPageId(), FilterIds.WHITEBOARD)

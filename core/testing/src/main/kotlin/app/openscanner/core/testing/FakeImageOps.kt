@@ -7,6 +7,7 @@ import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
+import app.openscanner.engine.imaging.SheetPiece
 import app.openscanner.engine.imaging.WarpResult
 
 /**
@@ -47,6 +48,15 @@ class FakeImageOps : ImageOps {
         result("filter:${filter.id}", jpeg, 4)
 
     override suspend fun compose(jpeg: ByteArray, pageSize: PageSize) = result("compose", jpeg, 5)
+
+    /** The sheets made, as `(widthPx, heightPx, pieces)`, so a test can read the geometry that was asked for. */
+    val sheets = mutableListOf<Triple<Int, Int, List<SheetPiece>>>()
+
+    override suspend fun composeSheet(widthPx: Int, heightPx: Int, pieces: List<SheetPiece>): WarpResult {
+        sheets += Triple(widthPx, heightPx, pieces)
+        calls += "composeSheet"
+        return WarpResult(byteArrayOf(7), widthPx, heightPx)
+    }
 
     override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int) = result("thumbnail", jpeg, 6)
 

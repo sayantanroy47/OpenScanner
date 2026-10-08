@@ -1,0 +1,359 @@
+[
+  {
+    "file": "qr_url__clean.png",
+    "format": "QRCode",
+    "text": "https://example.org/openscanner?ref=qr&n=42",
+    "variant": "clean",
+    "expect": [
+      "https://example.org/openscanner?ref=qr&n=42"
+    ]
+  },
+  {
+    "file": "qr_url__turned.png",
+    "format": "QRCode",
+    "text": "https://example.org/openscanner?ref=qr&n=42",
+    "variant": "turned",
+    "expect": [
+      "https://example.org/openscanner?ref=qr&n=42"
+    ]
+  },
+  {
+    "file": "qr_url__photo.png",
+    "format": "QRCode",
+    "text": "https://example.org/openscanner?ref=qr&n=42",
+    "variant": "photo",
+    "expect": [
+      "https://example.org/openscanner?ref=qr&n=42"
+    ]
+  },
+  {
+    "file": "qr_wifi__clean.png",
+    "format": "QRCode",
+    "text": "WIFI:T:WPA;S:Cafe Network;P:correct horse;;",
+    "variant": "clean",
+    "expect": [
+      "WIFI:T:WPA;S:Cafe Network;P:correct horse;;"
+    ]
+  },
+  {
+    "file": "qr_wifi__turned.png",
+    "format": "QRCode",
+    "text": "WIFI:T:WPA;S:Cafe Network;P:correct horse;;",
+    "variant": "turned",
+    "expect": [
+      "WIFI:T:WPA;S:Cafe Network;P:correct horse;;"
+    ]
+  },
+  {
+    "file": "qr_wifi__photo.png",
+    "format": "QRCode",
+    "text": "WIFI:T:WPA;S:Cafe Network;P:correct horse;;",
+    "variant": "photo",
+    "expect": [
+      "WIFI:T:WPA;S:Cafe Network;P:correct horse;;"
+    ]
+  },
+  {
+    "file": "qr_utf8__clean.png",
+    "format": "QRCode",
+    "text": "Grüße, 世界",
+    "variant": "clean",
+    "expect": [
+      "Grüße, 世界"
+    ]
+  },
+  {
+    "file": "qr_utf8__turned.png",
+    "format": "QRCode",
+    "text": "Grüße, 世界",
+    "variant": "turned",
+    "expect": [
+      "Grüße, 世界"
+    ]
+  },
+  {
+    "file": "qr_utf8__photo.png",
+    "format": "QRCode",
+    "text": "Grüße, 世界",
+    "variant": "photo",
+    "expect": [
+      "Grüße, 世界"
+    ]
+  },
+  {
+    "file": "datamatrix__clean.png",
+    "format": "DataMatrix",
+    "text": "OPENSCANNER-DM-0042",
+    "variant": "clean",
+    "expect": [
+      "OPENSCANNER-DM-0042"
+    ]
+  },
+  {
+    "file": "datamatrix__turned.png",
+    "format": "DataMatrix",
+    "text": "OPENSCANNER-DM-0042",
+    "variant": "turned",
+    "expect": [
+      "OPENSCANNER-DM-0042"
+    ]
+  },
+  {
+    "file": "datamatrix__photo.png",
+    "format": "DataMatrix",
+    "text": "OPENSCANNER-DM-0042",
+    "variant": "photo",
+    "expect": [
+      "OPENSCANNER-DM-0042"
+    ]
+  },
+  {
+    "file": "pdf417__clean.png",
+    "format": "PDF417",
+    "text": "PDF417 sample: invoice 2026-10-08, total 128.50",
+    "variant": "clean",
+    "expect": [
+      "PDF417 sample: invoice 2026-10-08, total 128.50"
+    ]
+  },
+  {
+    "file": "pdf417__turned.png",
+    "format": "PDF417",
+    "text": "PDF417 sample: invoice 2026-10-08, total 128.50",
+    "variant": "turned",
+    "expect": [
+      "PDF417 sample: invoice 2026-10-08, total 128.50"
+    ]
+  },
+  {
+    "file": "pdf417__photo.png",
+    "format": "PDF417",
+    "text": "PDF417 sample: invoice 2026-10-08, total 128.50",
+    "variant": "photo",
+    "expect": [
+      "PDF417 sample: invoice 2026-10-08, total 128.50"
+    ]
+  },
+  {
+    "file": "aztec__clean.png",
+    "format": "Aztec",
+    "text": "Aztec ticket 7781-AB",
+    "variant": "clean",
+    "expect": [
+      "Aztec ticket 7781-AB"
+    ]
+  },
+  {
+    "file": "aztec__turned.png",
+    "format": "Aztec",
+    "text": "Aztec ticket 7781-AB",
+    "variant": "turned",
+    "expect": [
+      "Aztec ticket 7781-AB"
+    ]
+  },
+  {
+    "file": "aztec__photo.png",
+    "format": "Aztec",
+    "text": "Aztec ticket 7781-AB",
+    "variant": "photo",
+    "expect": [
+      "Aztec ticket 7781-AB"
+    ]
+  },
+  {
+    "file": "ean13__clean.png",
+    "format": "EAN13",
+    "text": "5901234123457",
+    "variant": "clean",
+    "expect": [
+      "5901234123457"
+    ]
+  },
+  {
+    "file": "ean13__turned.png",
+    "format": "EAN13",
+    "text": "5901234123457",
+    "variant": "turned",
+    "expect": [
+      "5901234123457"
+    ]
+  },
+  {
+    "file": "ean13__photo.png",
+    "format": "EAN13",
+    "text": "5901234123457",
+    "variant": "photo",
+    "expect": [
+      "5901234123457"
+    ]
+  },
+  {
+    "file": "ean8__clean.png",
+    "format": "EAN8",
+    "text": "96385074",
+    "variant": "clean",
+    "expect": [
+      "96385074"
+    ]
+  },
+  {
+    "file": "ean8__turned.png",
+    "format": "EAN8",
+    "text": "96385074",
+    "variant": "turned",
+    "expect": [
+      "96385074"
+    ]
+  },
+  {
+    "file": "ean8__photo.png",
+    "format": "EAN8",
+    "text": "96385074",
+    "variant": "photo",
+    "expect": [
+      "96385074"
+    ]
+  },
+  {
+    "file": "upca__clean.png",
+    "format": "UPCA",
+    "text": "036000291452",
+    "variant": "clean",
+    "expect": [
+      "036000291452",
+      "0036000291452"
+    ]
+  },
+  {
+    "file": "upca__turned.png",
+    "format": "UPCA",
+    "text": "036000291452",
+    "variant": "turned",
+    "expect": [
+      "036000291452",
+      "0036000291452"
+    ]
+  },
+  {
+    "file": "upca__photo.png",
+    "format": "UPCA",
+    "text": "036000291452",
+    "variant": "photo",
+    "expect": [
+      "036000291452",
+      "0036000291452"
+    ]
+  },
+  {
+    "file": "upce__clean.png",
+    "format": "UPCE",
+    "text": "04252614",
+    "variant": "clean",
+    "expect": [
+      "04252614",
+      "0042100005264"
+    ]
+  },
+  {
+    "file": "upce__turned.png",
+    "format": "UPCE",
+    "text": "04252614",
+    "variant": "turned",
+    "expect": [
+      "04252614",
+      "0042100005264"
+    ]
+  },
+  {
+    "file": "upce__photo.png",
+    "format": "UPCE",
+    "text": "04252614",
+    "variant": "photo",
+    "expect": [
+      "04252614",
+      "0042100005264"
+    ]
+  },
+  {
+    "file": "code128__clean.png",
+    "format": "Code128",
+    "text": "OpenScanner-128",
+    "variant": "clean",
+    "expect": [
+      "OpenScanner-128"
+    ]
+  },
+  {
+    "file": "code128__turned.png",
+    "format": "Code128",
+    "text": "OpenScanner-128",
+    "variant": "turned",
+    "expect": [
+      "OpenScanner-128"
+    ]
+  },
+  {
+    "file": "code128__photo.png",
+    "format": "Code128",
+    "text": "OpenScanner-128",
+    "variant": "photo",
+    "expect": [
+      "OpenScanner-128"
+    ]
+  },
+  {
+    "file": "code39__clean.png",
+    "format": "Code39",
+    "text": "OPENSCANNER39",
+    "variant": "clean",
+    "expect": [
+      "OPENSCANNER39"
+    ]
+  },
+  {
+    "file": "code39__turned.png",
+    "format": "Code39",
+    "text": "OPENSCANNER39",
+    "variant": "turned",
+    "expect": [
+      "OPENSCANNER39"
+    ]
+  },
+  {
+    "file": "code39__photo.png",
+    "format": "Code39",
+    "text": "OPENSCANNER39",
+    "variant": "photo",
+    "expect": [
+      "OPENSCANNER39"
+    ]
+  },
+  {
+    "file": "itf__clean.png",
+    "format": "ITF",
+    "text": "123456789012",
+    "variant": "clean",
+    "expect": [
+      "123456789012"
+    ]
+  },
+  {
+    "file": "itf__turned.png",
+    "format": "ITF",
+    "text": "123456789012",
+    "variant": "turned",
+    "expect": [
+      "123456789012"
+    ]
+  },
+  {
+    "file": "itf__photo.png",
+    "format": "ITF",
+    "text": "123456789012",
+    "variant": "photo",
+    "expect": [
+      "123456789012"
+    ]
+  }
+]

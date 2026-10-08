@@ -4,6 +4,7 @@ package app.openscanner.app
 import android.app.Application
 import app.openscanner.app.shell.settingsSectionsOf
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
@@ -15,6 +16,7 @@ import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.search.SearchProvider
@@ -24,6 +26,7 @@ import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import dev.zacsweers.metro.AppScope
@@ -159,6 +162,18 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun exportDocument(container: AppContainer): ExportDocument = container.exportDocument
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun barcodeDecoder(container: AppContainer): BarcodeDecoder = container.barcodeDecoder
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun barcodeHistory(container: AppContainer): BarcodeHistory = container.barcodeHistory
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun sheetComposer(container: AppContainer): SheetComposer = container.sheetComposer
 
     @Provides
     @SingleIn(AppScope::class)

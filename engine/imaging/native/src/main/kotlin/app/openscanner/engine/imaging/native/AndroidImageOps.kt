@@ -21,6 +21,7 @@ import app.openscanner.engine.imaging.FilterPlan
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
 import app.openscanner.engine.imaging.PerspectiveGeometry
+import app.openscanner.engine.imaging.SheetPiece
 import app.openscanner.engine.imaging.WarpResult
 import app.openscanner.engine.imaging.filters.NativeFilters
 import kotlinx.coroutines.withContext
@@ -178,6 +179,36 @@ class AndroidImageOps(
             FilterOp.Binarize -> NativeFilters.binarize(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
         }
     }
+
+    /** Draws each piece into its rectangle of a white sheet (M1 1.7-03); a piece that cannot be decoded is left blank. */
+    override suspend fun composeSheet(widthPx: Int, heightPx: Int, pieces: List<SheetPiece>): WarpResult =
+        withContext(dispatchers.io) {
+            val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            output.eraseColor(android.graphics.Color.WHITE)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            pieces.forEach { piece ->
+                val source = decode(piece.jpeg, DECODE_LONG_EDGE) ?: return@forEach
+                try {
+                    canvas.drawBitmap(
+                        source,
+                        null,
+                        RectF(
+                            piece.left.toFloat(),
+                            piece.top.toFloat(),
+                            (piece.left + piece.width).toFloat(),
+                            (piece.top + piece.height).toFloat(),
+                        ),
+                        paint,
+                    )
+                } finally {
+                    source.recycle()
+                }
+            }
+            val encoded = encode(output, RENDER_QUALITY)
+            output.recycle()
+            WarpResult(encoded ?: ByteArray(0), widthPx, heightPx)
+        }
 
     /** Composes the page onto paper, or leaves it alone for `AUTO` (FR-EDT-006). */
     override suspend fun compose(jpeg: ByteArray, pageSize: PageSize): WarpResult =

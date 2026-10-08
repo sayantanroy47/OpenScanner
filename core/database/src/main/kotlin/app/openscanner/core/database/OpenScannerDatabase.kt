@@ -28,6 +28,9 @@ import kotlinx.coroutines.Dispatchers
         // The search index. A derived view of the documents, which is why it is its own table: a
         // corrupted index is dropped and rebuilt without touching a single document.
         OcrFtsEntity::class,
+        // What the barcode mode read (M1 1.7-09): a log the person can clear, kept apart from the documents because a
+        // scanned code is not a document and clearing one must never touch the other.
+        BarcodeScanEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -38,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
         // 3 -> 4 (M1 1.5-04): `document.coverThumb`, nullable; rows start without a cover and
         // gain one the next time the document is touched or its pipeline runs.
         AutoMigration(from = 3, to = 4),
+        // 4 -> 5 (M1 1.7-09): the `barcode_scan` table, new, which is the other change Room migrates unaided.
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -50,6 +55,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun versionDao(): VersionDao
 
     abstract fun exportPresetDao(): ExportPresetDao
+
+    abstract fun barcodeScanDao(): BarcodeScanDao
 
     abstract fun searchDao(): SearchDao
 
@@ -71,7 +78,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 4
+        const val VERSION: Int = 5
 
         const val NAME: String = "openscanner.db"
 

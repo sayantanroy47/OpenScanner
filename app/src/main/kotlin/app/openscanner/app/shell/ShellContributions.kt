@@ -76,17 +76,17 @@ private fun requireContributed(installers: List<EntryInstaller>, name: String) {
  * more entries and five more modules.
  */
 fun captureModes(): List<CaptureMode> = listOf(
+    idCardCaptureMode,
     documentCaptureMode,
     bookCaptureMode,
     bookRtlCaptureMode,
-    idCardCaptureMode,
     whiteboardCaptureMode,
     receiptCaptureMode,
     barcodeCaptureMode,
 )
 
 /** The registry the camera reads; built once per container. */
-fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes())
+fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes(), defaultId = "document")
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(

@@ -92,7 +92,7 @@ class CameraScreenshotTest(
             fileStore = temp.store,
             dispatchers = dispatchers,
         )
-        val modes = CaptureModeRegistry(listOf(ScreenshotCaptureMode))
+        val modes = ScreenshotModes.registry()
 
         screenshot.setContent {
             CameraScreen(
@@ -116,6 +116,71 @@ class CameraScreenshotTest(
         screenshot.capture("camera_chrome")
     }
 
+    /** The mode that reads codes: no shutter, no pages, the mode row and the history chip (M1 1.7-08). */
+    @Test
+    fun cameraBarcodeMode() {
+        grantCameraPermission()
+        val store = FakeDocumentStore()
+        val dispatchers = TestDispatchers(eager = true)
+        val repository = DocumentRepository(
+            documents = store.documents,
+            pages = store.pages,
+            versions = store.versions,
+            fileStore = temp.store,
+            dispatchers = dispatchers,
+        )
+        screenshot.setContent {
+            CameraScreen(
+                requestedModeId = "barcode",
+                persistence = CapturePersistence(repository, temp.store, dispatchers),
+                repository = repository,
+                actions = DocumentActions(repository, dispatchers),
+                modes = ScreenshotModes.registry(),
+                facadeFactory = { FakeCameraFacade() },
+                onFinished = {},
+                onDismiss = {},
+                detectors = null,
+            )
+        }
+        screenshot.capture("camera_barcode_mode")
+    }
+
+    /** A web address as the result sheet shows it, with the host first (M1 1.7-08). */
+    @Test
+    fun barcodeSheetUrl() {
+        barcodeSheet("https://example.org/openscanner?ref=qr")
+        screenshot.capture("barcode_sheet_url")
+    }
+
+    /** A Wi-Fi network: the name and security, with Join and Copy password (never the password itself). */
+    @Test
+    fun barcodeSheetWifi() {
+        barcodeSheet("WIFI:T:WPA;S:Cafe Network;P:correct horse;;")
+        screenshot.capture("barcode_sheet_wifi")
+    }
+
+    private fun barcodeSheet(text: String) {
+        screenshot.setContent {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color.Black),
+            ) {
+                app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet(
+                    value = app.openscanner.engine.barcode.BarcodeValue(
+                        text = text,
+                        bytes = text.toByteArray(),
+                        symbology = app.openscanner.engine.barcode.Symbology.QR_CODE,
+                        corners = FloatArray(8),
+                    ),
+                    glass = app.openscanner.core.designsystem.glass.rememberGlassState(),
+                    onDismiss = {},
+                    modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
     /**
      * A camera that never starts, which is a real state on a device without one.
      *
@@ -134,7 +199,7 @@ class CameraScreenshotTest(
             fileStore = temp.store,
             dispatchers = dispatchers,
         )
-        val modes = CaptureModeRegistry(listOf(ScreenshotCaptureMode))
+        val modes = ScreenshotModes.registry()
 
         screenshot.setContent {
             CameraScreen(
@@ -185,20 +250,37 @@ class CameraScreenshotTest(
 }
 
 /**
- * The one mode this test registers.
+ * The modes this test registers, under the ids the camera has titles for.
  *
- * A `ConfigOnlyCaptureMode` rather than a `capture:*` module's mode, and the module graph is why: a
- * `feature-impl` may not depend on a `capture` module (ADR-0014), and `checkModuleGraph` refused the test
- * dependency that was tried first. That refusal is correct rather than inconvenient — the camera core is
- * supposed to work with *any* registered mode, so a chrome test that needed one specific mode would be
- * testing the wrong thing. The chrome shows the mode's title and nothing else about it.
+ * `ConfigOnlyCaptureMode`s rather than the `capture:*` modules' own, and the module graph is why: a `feature-impl` may
+ * not depend on a `capture` module (ADR-0014), and `checkModuleGraph` refused the test dependency that was tried first.
+ * That refusal is correct rather than inconvenient - the camera core is supposed to work with *any* registered mode, so
+ * a chrome test that needed specific ones would be testing the wrong thing. The chrome shows each mode's title in the
+ * mode row (M1 1.7-01) and nothing else about it.
  */
-private object ScreenshotCaptureMode : ConfigOnlyCaptureMode(
-    info = CaptureModeInfo(
-        id = "document",
-        titleKey = "capture_mode_document",
-        defaultFilterId = "auto",
-        defaultDocType = DocumentType.DOCUMENT,
-        sourceMode = SourceMode.DOCUMENT,
-    ),
-)
+private object ScreenshotModes {
+    private fun mode(id: String, source: SourceMode, type: DocumentType, reads: Boolean = false) =
+        object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = id,
+                titleKey = "capture_mode_$id",
+                defaultFilterId = "auto",
+                defaultDocType = type,
+                sourceMode = source,
+                supportsAutoCapture = !reads,
+            ),
+            readsBarcodes = reads,
+        ) {}
+
+    fun registry() = CaptureModeRegistry(
+        listOf(
+            mode("idcard", SourceMode.ID_CARD, DocumentType.ID_CARD),
+            mode("document", SourceMode.DOCUMENT, DocumentType.DOCUMENT),
+            mode("book", SourceMode.BOOK, DocumentType.BOOK),
+            mode("whiteboard", SourceMode.WHITEBOARD, DocumentType.WHITEBOARD),
+            mode("receipt", SourceMode.RECEIPT, DocumentType.RECEIPT),
+            mode("barcode", SourceMode.BARCODE, DocumentType.BARCODE, reads = true),
+        ),
+        defaultId = "document",
+    )
+}

@@ -158,3 +158,21 @@ data class ExportPresetEntity(
     @ColumnInfo(name = "isBuiltIn") val isBuiltIn: Boolean,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
 )
+
+/**
+ * One thing the barcode mode read (M1 1.7-09).
+ *
+ * [text] is stored as read, because "copy" and "share" from the history must give back exactly what the code held; the
+ * list on screen is what hides a Wi-Fi password, not the table.
+ */
+@Entity(
+    tableName = "barcode_scan",
+    indices = [Index(value = ["scannedAt"])],
+)
+data class BarcodeScanEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "text") val text: String,
+    /** `Symbology.name`, so the table does not depend on the engine's enum and survives a rename of its labels. */
+    @ColumnInfo(name = "symbology") val symbology: String,
+    @ColumnInfo(name = "scannedAt") val scannedAt: Long,
+)

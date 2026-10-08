@@ -59,6 +59,10 @@ data class DocumentRoute(val documentId: String) : NavKey
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey
 
+/** What the barcode mode has read, newest first, with clear (M1 1.7-09). */
+@Serializable
+data object BarcodeHistoryRoute : NavKey
+
 /** The share and save sheet for one document (FR-SND-001, Phase 4). */
 @Serializable
 data class ShareRoute(val documentId: String) : NavKey

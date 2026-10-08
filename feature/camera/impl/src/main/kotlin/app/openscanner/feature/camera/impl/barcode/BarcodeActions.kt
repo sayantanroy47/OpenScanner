@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.camera.impl.barcode
+
+import app.openscanner.engine.barcode.BarcodeContent
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/**
+ * What the result sheet offers for a barcode (M1 1.7-08).
+ *
+ * The list is a pure function of the content, so a test can state exactly what a code of each kind may do - and, as
+ * importantly, what it may not. The rules it encodes:
+ *
+ * - **A web address is opened only after the person has been shown where it goes** ([needsConfirmation]).
+ * - **A payment request offers nothing but copy**: no action here moves money, and none will.
+ * - Every kind can be copied and shared as text, because that is always what the person might want.
+ */
+internal sealed interface BarcodeAction {
+    /** True when the action leaves the app and the sheet must show what it will do first. */
+    val needsConfirmation: Boolean get() = false
+
+    data class OpenUrl(val url: String, val host: String) : BarcodeAction {
+        override val needsConfirmation: Boolean get() = true
+    }
+
+    /** Offers the network to the system, which asks the person; falls back to copying the password. */
+    data class JoinWifi(val content: BarcodeContent.WiFi) : BarcodeAction
+
+    data class CopyPassword(val password: String) : BarcodeAction
+
+    data class AddContact(val contact: BarcodeContent.Contact) : BarcodeAction
+
+    data class ComposeEmail(val email: BarcodeContent.Email) : BarcodeAction
+
+    data class Dial(val number: String) : BarcodeAction
+
+    data class SendSms(val number: String, val body: String?) : BarcodeAction
+
+    data class ShowOnMap(val latitude: Double, val longitude: Double, val label: String?) : BarcodeAction
+
+    data class AddEvent(val event: BarcodeContent.CalendarEvent) : BarcodeAction
+
+    data class Copy(val text: String) : BarcodeAction
+
+    data class Share(val text: String) : BarcodeAction
+}
+
+/** The actions for [content], most useful first. */
+internal fun actionsFor(content: BarcodeContent): List<BarcodeAction> {
+    val specific: List<BarcodeAction> = when (content) {
+        is BarcodeContent.Url -> listOf(BarcodeAction.OpenUrl(content.url, content.host))
+
+        is BarcodeContent.WiFi -> buildList {
+            add(BarcodeAction.JoinWifi(content))
+            content.password?.let { add(BarcodeAction.CopyPassword(it)) }
+        }
+
+        is BarcodeContent.Contact -> listOf(BarcodeAction.AddContact(content))
+
+        is BarcodeContent.Email -> listOf(BarcodeAction.ComposeEmail(content))
+
+        is BarcodeContent.Phone -> listOf(BarcodeAction.Dial(content.number))
+
+        is BarcodeContent.Sms -> listOf(BarcodeAction.SendSms(content.number, content.body))
+
+        is BarcodeContent.Geo -> listOf(BarcodeAction.ShowOnMap(content.latitude, content.longitude, content.label))
+
+        is BarcodeContent.CalendarEvent -> listOf(BarcodeAction.AddEvent(content))
+
+        // Shown and copyable, never acted on: nothing here moves money.
+        is BarcodeContent.Payment -> emptyList()
+
+        is BarcodeContent.Product, is BarcodeContent.Text -> emptyList()
+    }
+    val text = if (content is BarcodeContent.Payment) content.destination else content.raw
+    return specific + listOf(BarcodeAction.Copy(text), BarcodeAction.Share(content.raw)).filter {
+        // A payment request is copyable (its destination) but not shared onwards from here.
+        content !is BarcodeContent.Payment || it is BarcodeAction.Copy
+    }
+}
+
+/**
+ * An iCalendar time (`20261008T140000Z`, `20261008T140000`, `20261008`) as epoch milliseconds, or null when it is none of
+ * those. A time with a trailing `Z` is UTC; one without is the person's own time zone, which is what a "floating" time
+ * means; a bare date is the start of that day, for an all-day event.
+ */
+internal object IcalTime {
+    fun parse(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        val value = text?.trim()?.substringAfterLast(':') ?: return null
+        return runCatching {
+            when {
+                value.length == DATE_LENGTH && value.all { it.isDigit() } -> {
+                    date(value).atStartOfDay(zone).toInstant()
+                }
+
+                value.length in DATETIME_LENGTH..UTC_DATETIME_LENGTH && value[DATE_LENGTH] == 'T' -> {
+                    val utc = value.endsWith('Z')
+                    val digits = value.removeSuffix("Z")
+                    val dateTime = LocalDateTime.of(
+                        date(digits.substring(0, DATE_LENGTH)),
+                        java.time.LocalTime.of(
+                            digits.substring(TIME_HOUR, TIME_HOUR + 2).toInt(),
+                            digits.substring(TIME_HOUR + 2, TIME_HOUR + 4).toInt(),
+                            digits.substring(TIME_HOUR + 4, TIME_HOUR + 6).toInt(),
+                        ),
+                    )
+                    if (utc) dateTime.toInstant(ZoneOffset.UTC) else dateTime.atZone(zone).toInstant()
+                }
+
+                else -> {
+                    return null
+                }
+            }.toEpochMilli()
+        }.getOrNull()
+    }
+
+    /** True when the value is a date with no time, which a calendar shows as an all-day event. */
+    fun isAllDay(text: String?): Boolean {
+        val value = text?.trim()?.substringAfterLast(':') ?: return false
+        return value.length == DATE_LENGTH && value.all { it.isDigit() }
+    }
+
+    private fun date(digits: String) = LocalDate.of(
+        digits.substring(0, 4).toInt(),
+        digits.substring(4, 6).toInt(),
+        digits.substring(6, 8).toInt(),
+    )
+
+    private const val DATE_LENGTH = 8
+    private const val TIME_HOUR = 9
+    private const val DATETIME_LENGTH = 15
+    private const val UTC_DATETIME_LENGTH = 16
+}

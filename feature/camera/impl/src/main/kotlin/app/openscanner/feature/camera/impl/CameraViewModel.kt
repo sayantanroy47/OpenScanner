@@ -4,6 +4,8 @@ package app.openscanner.feature.camera.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.UprightBitmap
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -12,6 +14,8 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
 import app.openscanner.core.domain.imaging.GuidanceScores
+import app.openscanner.core.domain.imaging.Luma
+import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillGeometry
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CaptureSession
@@ -21,8 +25,12 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
+import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.SheetPlacement
 import app.openscanner.core.model.SourceMode
+import app.openscanner.engine.barcode.BarcodeDecoder
+import app.openscanner.engine.barcode.BarcodeValue
 import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectionHints
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -32,6 +40,7 @@ import app.openscanner.engine.imaging.QuadSmoother
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.barcode.BarcodeReadTracker
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
 import app.openscanner.feature.camera.impl.facade.CapturedStill
@@ -43,6 +52,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
 
@@ -97,7 +107,14 @@ data class CameraUiState(
     val quality: Map<PageId, Int> = emptyMap(),
     /** A page the next capture replaces in place; set by the tray's retake chip and cleared by the capture. */
     val pendingRetake: PageId? = null,
+    /** The code the sheet is showing, set once a code has really been read and cleared when the person closes it. */
+    val barcodeResult: BarcodeValue? = null,
+    /** True when the active mode reads codes but this device could not start the reader. */
+    val barcodeUnavailable: Boolean = false,
 ) {
+    /** True when the active mode reads codes instead of taking photographs (M1 1.7-08). */
+    val readsBarcodes: Boolean get() = modes.firstOrNull { it.id == activeModeId }?.readsBarcodes == true
+
     /** How many pages this session added, which is what Finish and Discard are about. */
     val addedCount: Int get() = session?.pages?.count { it.id !in baselinePageIds } ?: 0
     val canFinish: Boolean get() = addedCount > 0 && !busy
@@ -125,6 +142,9 @@ sealed interface CameraAction {
     data object Finish : CameraAction
     data object Discard : CameraAction
     data object DismissError : CameraAction
+
+    /** Closes the barcode sheet; the same code is not offered again until it has left the picture. */
+    data object DismissBarcode : CameraAction
 }
 
 class CameraViewModel(
@@ -150,6 +170,12 @@ class CameraViewModel(
     private val retakePageId: PageId? = null,
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
+    /** Puts pages on one sheet for a mode that composes (an ID card's two sides); null when this build has none. */
+    private val sheets: SheetComposer? = null,
+    /** Reads the barcodes in an analysis frame; null when this build has no reader (M1 1.7-08). */
+    private val barcodes: BarcodeDecoder? = null,
+    /** The log of what the barcode mode read; null when there is none (M1 1.7-09). */
+    private val barcodeHistory: BarcodeHistory? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(
         CameraUiState(
@@ -247,6 +273,27 @@ class CameraViewModel(
         )
     }
 
+    /**
+     * Switches the capture mode (M1 1.7-01).
+     *
+     * Before the first page the draft takes the new mode as its own, so a document made in Receipt is a receipt; after
+     * it, the pages already taken keep what they were given and the new mode governs the pages still to come, each of
+     * which names its own type when the mode hears of it.
+     */
+    private fun selectMode(modeId: String) {
+        val mode = modes.all.firstOrNull { it.id == modeId } ?: return
+        if (mode.id == state.value.activeModeId) return
+        state.value = state.value.copy(activeModeId = mode.id, barcodeResult = null, detectedQuad = null)
+        barcodeTracker.reset()
+        guidanceResetRequested = true
+        val session = state.value.session ?: return
+        if (session.pages.isNotEmpty()) return
+        viewModelScope.launch {
+            repository.setSourceMode(session.documentId, mode.info.sourceMode)
+            repository.setDocumentType(session.documentId, mode.info.defaultDocType, confidence = null)
+        }
+    }
+
     /** Records the lenses the camera reported when it started, so the lens control can offer them. */
     fun onLenses(lenses: List<LensOption>, activeLensId: String?) {
         state.update { it.copy(lenses = lenses, activeLensId = activeLensId) }
@@ -298,7 +345,11 @@ class CameraViewModel(
             smoother.reset()
         }
         val mode = modes.byId(state.value.activeModeId)
-        val hints = DetectionHints(mode.preferredAspectRatio, mode.toleratesGlare)
+        if (mode.readsBarcodes) {
+            analyseBarcodes(frame)
+            return
+        }
+        val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
         val detection = detectors?.detect(frame, hints) ?: Detection.fullFrame()
         val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
         latestQuad = quad
@@ -328,6 +379,32 @@ class CameraViewModel(
         }
     }
 
+    private val barcodeTracker = BarcodeReadTracker(nowMillis)
+
+    /**
+     * Reads the codes in one frame (M1 1.7-08): the first is outlined, and a code that has really been read - the same one
+     * in two frames running - opens the sheet and goes in the history. There is no page to find, no guidance and no
+     * shutter in this mode, so none of that runs.
+     */
+    private suspend fun analyseBarcodes(frame: LumaImage) {
+        val reader = barcodes
+        if (reader == null || !reader.isAvailable) {
+            state.update { it.copy(barcodeUnavailable = true, detectedQuad = null) }
+            return
+        }
+        val found = reader.decode(frame.luminance, frame.width, frame.height)
+        val read = barcodeTracker.onFrame(found)
+        val outline = found.firstOrNull()?.corners?.takeIf { it.size == CORNER_FLOATS }?.let(Quad::fromFloats)
+        state.update {
+            it.copy(
+                detectedQuad = outline,
+                barcodeResult = read ?: it.barcodeResult,
+                barcodeUnavailable = false,
+            )
+        }
+        if (read != null) barcodeHistory?.record(read.text, read.symbology.name)
+    }
+
     /** Turns auto-capture on or off for this session (FR-CAP-003). */
     fun setAutoCapture(enabled: Boolean) {
         state.value = state.value.copy(autoCapture = enabled)
@@ -342,7 +419,11 @@ class CameraViewModel(
         // expression.
         when (action) {
             is CameraAction.SelectMode -> {
-                state.value = state.value.copy(activeModeId = action.modeId)
+                selectMode(action.modeId)
+            }
+
+            CameraAction.DismissBarcode -> {
+                state.update { it.copy(barcodeResult = null) }
             }
 
             CameraAction.Shutter -> {
@@ -631,6 +712,35 @@ class CameraViewModel(
             state.value.session?.pages?.lastOrNull()?.id
                 ?: error("A mode asked for the last page of an empty session")
 
+        override fun capturedThisSession(): List<PageId> =
+            pageIds().filterNot { it in state.value.baselinePageIds }
+
+        override suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): LumaImage? {
+            val path = originalPathOf(pageId).takeIf { it.isNotEmpty() } ?: return null
+            return withContext(Dispatchers.Default) {
+                val bitmap = UprightBitmap.decodeFile(path, maxEdgePx) ?: return@withContext null
+                try {
+                    Luma.fromBitmap(bitmap)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+
+        override suspend fun composeSheet(paper: PaperPreset, placements: List<SheetPlacement>): PageId? {
+            val composer = sheets ?: return null
+            val page = composer.compose(session.documentId, paper, placements) ?: return null
+            state.value = state.value.copy(
+                session = state.value.session?.let { existing ->
+                    existing.copy(
+                        pages =
+                            existing.pages + page.toCapturedPage(),
+                    )
+                },
+            )
+            return page.id
+        }
+
         override fun originalPathOf(pageId: PageId): String =
             state.value.session?.pages?.firstOrNull { it.id == pageId }?.originalPath.orEmpty()
 
@@ -685,6 +795,9 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
 )
 
 private const val NANOS_PER_MILLI = 1_000_000L
+
+/** A barcode outline is four corners, so eight fractions. */
+private const val CORNER_FLOATS = 8
 
 /**
  * Puts [page] at the index [replaced] had in [before], after [replaced] has been removed from this session.

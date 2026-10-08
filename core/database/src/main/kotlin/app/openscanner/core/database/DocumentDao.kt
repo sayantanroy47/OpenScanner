@@ -217,3 +217,32 @@ interface ExportPresetDao {
     @Query("DELETE FROM export_preset WHERE id = :id AND isBuiltIn = 0")
     suspend fun deleteUserPreset(id: String)
 }
+
+/** What the barcode mode read (M1 1.7-09). */
+@Dao
+interface BarcodeScanDao {
+    @Query("SELECT * FROM barcode_scan ORDER BY scannedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<BarcodeScanEntity>>
+
+    @Query("SELECT * FROM barcode_scan ORDER BY scannedAt DESC LIMIT 1")
+    suspend fun latest(): BarcodeScanEntity?
+
+    @Upsert
+    suspend fun upsert(scan: BarcodeScanEntity)
+
+    @Query("DELETE FROM barcode_scan WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM barcode_scan")
+    suspend fun clear()
+
+    @Query("SELECT COUNT(*) FROM barcode_scan")
+    suspend fun count(): Int
+
+    /** Drops everything but the newest [keep] rows, so the log cannot grow without bound. */
+    @Query(
+        "DELETE FROM barcode_scan WHERE id NOT IN " +
+            "(SELECT id FROM barcode_scan ORDER BY scannedAt DESC LIMIT :keep)",
+    )
+    suspend fun trimTo(keep: Int)
+}

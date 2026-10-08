@@ -46,6 +46,23 @@ class DetectionHintsTest {
     }
 
     @Test
+    fun a_spread_makes_a_range_of_shapes_a_match() {
+        // A receipt prior of 3 with a spread of 2.2 accepts 1:1.4 to 1:6.6, the range of a till roll to a card slip.
+        val hints = DetectionHints(aspectPrior = 3f, aspectSpread = 2.2f)
+        val slip = detection(box(300f, 200f)) // 1.5
+        val roll = detection(box(70f, 420f)) // 6
+        assertThat(hints.rescore(slip, w, h).confidence).isWithin(0.01f).of(0.9f)
+        assertThat(hints.rescore(roll, w, h).confidence).isWithin(0.01f).of(0.9f)
+    }
+
+    @Test
+    fun a_spread_still_counts_a_square_against_a_receipt() {
+        val hints = DetectionHints(aspectPrior = 3f, aspectSpread = 2.2f)
+        val square = detection(box(300f, 300f))
+        assertThat(hints.rescore(square, w, h).confidence).isLessThan(0.9f)
+    }
+
+    @Test
     fun no_hints_change_nothing() {
         val d = detection(box(150f, 400f))
         assertThat(DetectionHints.NONE.rescore(d, w, h)).isEqualTo(d)

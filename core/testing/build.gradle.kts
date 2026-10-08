@@ -30,6 +30,8 @@ dependencies {
     api(project(":core:database"))
     // `FakeImageOps` implements `ImageOps`, so a consumer that builds a `FilterStep` or `FilterSwatches` can name it.
     api(project(":engine:imaging:api"))
+    // `FakeCaptureContext` implements the capture contract, so a capture module can test its mode without a camera.
+    api(project(":feature:camera:api"))
     // `TestViewModelFactory` extends `MetroViewModelFactory`, so a consumer's test source set must be
     // able to name it (1.1-19). `api` for the same reason the other fixtures are: the type is handed out.
     api(libs.metrox.viewmodel)

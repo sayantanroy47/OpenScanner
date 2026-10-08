@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.impl
 
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
@@ -15,6 +16,9 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.barcode.BarcodeDecoder
+import app.openscanner.engine.barcode.BarcodeValue
+import app.openscanner.engine.barcode.Symbology
 import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectionSource
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -90,7 +94,62 @@ class CameraViewModelTest {
 
     private val sharedStore = FakeDocumentStore()
 
-    private fun rig(resume: DocumentId? = null, retake: PageId? = null): Rig {
+    private val receiptMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "receipt",
+            titleKey = "capture_mode_receipt",
+            defaultFilterId = "receipt",
+            defaultDocType = DocumentType.RECEIPT,
+            sourceMode = SourceMode.RECEIPT,
+        ),
+    ) {}
+
+    /** A mode that reads codes, as the barcode mode does. */
+    private val barcodeMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "barcode",
+            titleKey = "capture_mode_barcode",
+            defaultFilterId = "bw",
+            defaultDocType = DocumentType.BARCODE,
+            sourceMode = SourceMode.BARCODE,
+            supportsAutoCapture = false,
+        ),
+        readsBarcodes = true,
+    ) {}
+
+    /** What the reader finds in every frame; the test changes it to move a code in and out of view. */
+    private var inView: List<BarcodeValue> = emptyList()
+
+    private val reader = object : BarcodeDecoder {
+        override val isAvailable = true
+
+        override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> = inView
+    }
+
+    private fun code(text: String) = BarcodeValue(
+        text = text,
+        bytes = text.toByteArray(),
+        symbology = Symbology.QR_CODE,
+        corners = floatArrayOf(0.3f, 0.3f, 0.7f, 0.3f, 0.7f, 0.7f, 0.3f, 0.7f),
+    )
+
+    private fun barcodeRig(history: BarcodeHistory? = null): Rig {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, barcodeMode), defaultId = "document"),
+            barcodes = reader,
+            history = history,
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("barcode"))
+        return rig
+    }
+
+    private fun rig(
+        resume: DocumentId? = null,
+        retake: PageId? = null,
+        registry: CaptureModeRegistry = CaptureModeRegistry(listOf(mode)),
+        barcodes: BarcodeDecoder? = null,
+        history: BarcodeHistory? = null,
+    ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
         val repository = DocumentRepository(
@@ -105,7 +164,7 @@ class CameraViewModelTest {
             persistence = CapturePersistence(repository, temp.store, dispatchers),
             repository = repository,
             actions = DocumentActions(repository, dispatchers),
-            modes = CaptureModeRegistry(listOf(mode)),
+            modes = registry,
             facade = facade,
             detectors = DetectorRegistry(listOf(detector), preferMl = true),
             requestedModeId = null,
@@ -114,12 +173,142 @@ class CameraViewModelTest {
             sessionTitle = "Test",
             analysisContext = Dispatchers.Unconfined,
             nowMillis = { now },
+            barcodes = barcodes,
+            barcodeHistory = history,
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
             cropLeft = 0, cropTop = 0, cropRight = 400, cropBottom = 300,
         )
         return Rig(viewModel, facade, repository, store)
+    }
+
+    @Test
+    fun choosing_a_mode_before_the_first_page_makes_the_draft_that_kind_of_document() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        rig.viewModel.onAction(CameraAction.SelectMode("receipt"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("receipt")
+        val stored = rig.repository.document(documentId)!!
+        assertThat(stored.sourceMode).isEqualTo(SourceMode.RECEIPT)
+        assertThat(stored.docType).isEqualTo(DocumentType.RECEIPT)
+    }
+
+    @Test
+    fun choosing_a_mode_after_a_page_keeps_what_the_document_already_is() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.SelectMode("receipt"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("receipt")
+        assertThat(rig.repository.document(documentId)!!.sourceMode).isEqualTo(SourceMode.DOCUMENT)
+    }
+
+    @Test
+    fun a_mode_nobody_registered_is_ignored() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+
+        rig.viewModel.onAction(CameraAction.SelectMode("hologram"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("document")
+    }
+
+    @Test
+    fun a_code_seen_in_two_frames_opens_the_sheet_and_goes_in_the_history() = runTest {
+        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true), now = { 1_000L })
+        val rig = barcodeRig(history)
+        inView = listOf(code("https://example.org"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+        now += 100
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.barcodeResult?.text).isEqualTo("https://example.org")
+        assertThat(state.readsBarcodes).isTrue()
+        assertThat(history.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun the_first_code_in_view_is_outlined() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("x"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        val quad = rig.viewModel.uiState.value.detectedQuad
+        assertThat(quad?.topLeft?.x).isEqualTo(0.3f)
+        assertThat(quad?.bottomRight?.y).isEqualTo(0.7f)
+    }
+
+    @Test
+    fun a_dismissed_code_is_not_offered_again_while_it_stays_in_view() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("same"))
+        repeat(2) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        rig.viewModel.onAction(CameraAction.DismissBarcode)
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+
+        repeat(5) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+    }
+
+    @Test
+    fun the_barcode_mode_takes_no_pages_and_runs_no_page_guidance() = runTest {
+        val rig = barcodeRig()
+        inView = emptyList()
+
+        rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.pageCount).isEqualTo(0)
+        assertThat(state.guidance.readyToCapture).isFalse()
+        assertThat(state.detectedQuad).isNull()
+    }
+
+    @Test
+    fun switching_away_from_the_barcode_mode_closes_the_sheet() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("x"))
+        repeat(2) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNotNull()
+
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+        assertThat(rig.viewModel.uiState.value.readsBarcodes).isFalse()
+    }
+
+    @Test
+    fun a_reader_that_cannot_start_is_reported_not_ignored() = runTest {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, barcodeMode), defaultId = "document"),
+            barcodes = object : BarcodeDecoder {
+                override val isAvailable = false
+
+                override suspend fun decode(luma: ByteArray, width: Int, height: Int) = emptyList<BarcodeValue>()
+            },
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("barcode"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        assertThat(rig.viewModel.uiState.value.barcodeUnavailable).isTrue()
     }
 
     private fun Rig.shoot() = viewModel.onAction(CameraAction.Shutter)

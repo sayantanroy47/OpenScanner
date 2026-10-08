@@ -137,12 +137,19 @@ class LayeringTest {
     fun `a core module does not name a feature`() {
         // A core module that knew about a screen would make the feature-API seam pointless: the whole
         // reason `feature/x/api` exists is so that nothing below it has to name a feature type.
+        //
+        // The one exception is `core:testing`, which is test-only (the rule above keeps every `src/main` from depending
+        // on it) and names a feature's *api* types so a fake can implement them: `FakeCaptureContext` is the
+        // `CaptureContext` a capture mode is tested against, with no camera (M1 1.7-02). It is the same exception
+        // `ModuleGraph.findingFor` makes, and it stops at an `api` module: an `impl` is still refused.
         val offenders = ProjectShape.productionScope()
             .files
             .filter { file -> ProjectShape.moduleOf(file.path)?.let { ProjectShape.kindOf(it) == "core" } == true }
             .flatMap { file ->
+                val testFixtures = ProjectShape.moduleOf(file.path) == ":core:testing"
                 file.imports
                     .filter { it.name.startsWith("app.openscanner.feature.") }
+                    .filterNot { testFixtures && it.name.contains(".contract.") }
                     .map { "${file.path}: imports ${it.name}" }
             }
 

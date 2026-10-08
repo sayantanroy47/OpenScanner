@@ -159,3 +159,25 @@ adds the `.gitignore` and untracks it; `42abe68c` fixes the patterns, one of whi
 The tracked tree is 273 files. The objects already in history were not rewritten — that would be a
 force-push across twenty-seven commits for a cosmetic gain in a local repository. `git gc --prune=now`
 has since removed the unreachable loose objects.
+
+## 8. Recorded during the M1 implementation
+
+What was skipped, replaced or left unmeasured while M1 was built, so the final report and the release notes can be
+honest about it. Each row names the task it belongs to. A row is deleted when the work lands, and the commit that
+deletes it says so.
+
+| Task | What is not done | Why, and what stands in for it |
+|---|---|---|
+| 1.6-02 | The 30-page golden corpus with an SSIM >= 0.995 gate | Needs photographed pages and expert-approved outputs. `FilterDeviceTest` instead asserts what each filter must do to a synthetic, unevenly lit page, on the device |
+| 1.6-06/07 | AGSL preview shaders and the preview/export parity harness | Preview and export call the same native code, so they cannot differ; a second implementation would add the possibility. `Flags.AGSL_FILTER_PREVIEW` is deleted |
+| 1.6-08 | Slider throttling and the cached warped base | Not built; the review screen re-renders on commit, not per frame |
+| 1.6-11 | `OrientationRunner` >= 98 % and `AutoFilterRunner` >= 90 % | No labelled photographs. The orientation model measured 61 of 64 on rendered test pages |
+| 1.6-12 | The learned illumination/shadow-removal spike | Not run; FR-EDT-013 stays with 1.18/1.19 |
+| 1.6-03 | "Auto (B&W)" label in the UI | The choice is stored with the render (`autoFilterId`); the strip does not draw it yet |
+| 1.7-01 | Home quick actions per mode on the library screen | The Main artboard has no such control and new artboards are out of scope; the camera's mode row is one swipe from every mode |
+| 1.7-03 | A printed ID card measured with a ruler | Device sign-off. The sheet is measured on the emulator at 85.6 x 54 mm +/- 0.6 mm (`SheetDeviceTest`) |
+| 1.7-04 | A draggable split line in review and the "pp. 34-35" counter | The crop handles move either half's edges; the finder places the cut |
+| 1.7-05/06 | Whiteboard/receipt detection tuned on eval sets, and a tall-receipt eval | No eval sets. The modes carry an aspect range and a glare tolerance (`DetectionHintsTest`) |
+| 1.7-08 | Reading small or distant codes | Live reading uses the 640 x 480 analysis stream; a higher-resolution stream for this mode is not built |
+| 1.7-09 | A screenshot of the history screen, and a setting to turn the history off | The log can be cleared and each entry deleted |
+| 1.7-07 | Vendored native libraries on the Licences screen | `licensee` reads Maven POMs; libjpeg-turbo, zxing-cpp and its libzueci and librscpp are not Maven components. NFR-LEGAL-001 needs a hand-written entry before release (task 1.26) |

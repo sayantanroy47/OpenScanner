@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -86,15 +87,18 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.Guidance
+import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.osScreenViewModel
+import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.LensOption
 import java.time.ZoneId
@@ -122,6 +126,14 @@ fun CameraScreen(
     onFinished: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Puts an ID card's two sides on one sheet; null when this build has no composer (M1 1.7-03). */
+    sheets: SheetComposer? = null,
+    /** Reads codes for the barcode mode; null when this build has no reader (M1 1.7-08). */
+    barcodes: BarcodeDecoder? = null,
+    /** The log of what the barcode mode read (M1 1.7-09). */
+    barcodeHistory: BarcodeHistory? = null,
+    /** Opens that log. */
+    onOpenBarcodeHistory: () -> Unit = {},
     /** The page detector, or null when this build has none (FR-CAP-002). */
     detectors: DetectorRegistry? = null,
     /** The scanning settings, so auto-capture follows what the user chose (Settings, Scanning). */
@@ -172,6 +184,9 @@ fun CameraScreen(
             repository = repository,
             actions = actions,
             modes = modes,
+            sheets = sheets,
+            barcodes = barcodes,
+            barcodeHistory = barcodeHistory,
             facade = facade,
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
@@ -238,6 +253,7 @@ fun CameraScreen(
 
             GuidanceChip(
                 hint = state.guidance.hint,
+                promptKey = state.modes.firstOrNull { it.id == state.activeModeId }?.promptKey(state.pageCount),
                 visible = state.camera is CameraState.Previewing,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -292,13 +308,34 @@ fun CameraScreen(
             CameraBottomSheet(
                 state = state,
                 glass = glass,
-                modeTitle = modeTitle(state.activeModeId),
                 thumbnails = state.thumbnails,
                 onAction = viewModel::onAction,
+                onOpenBarcodeHistory = onOpenBarcodeHistory,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding(),
             )
+
+            if (state.barcodeUnavailable && state.readsBarcodes) {
+                CaptureErrorBanner(
+                    message = stringResource(R.string.os_feature_camera_impl_barcode_unavailable),
+                    onDismiss = { viewModel.onAction(CameraAction.SelectMode("document")) },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                )
+            }
+
+            state.barcodeResult?.let { result ->
+                BarcodeResultSheet(
+                    value = result,
+                    glass = glass,
+                    onDismiss = { viewModel.onAction(CameraAction.DismissBarcode) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding(),
+                )
+            }
         }
     }
 }
@@ -554,10 +591,14 @@ internal val trayAspectRatio = trayAspect
 @Composable
 private fun GuidanceChip(
     hint: Guidance.Hint,
+    promptKey: String?,
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val text = hintText(hint)
+    // A real problem with the picture (blur, light, movement) is said first; otherwise the mode says what it needs
+    // next - "flip the card" is more useful than "ready for the next page" at the moment the front has been taken.
+    val problem = hint in PROBLEM_HINTS
+    val text = if (problem) hintText(hint) else promptText(promptKey) ?: hintText(hint)
     if (!visible || text == null) return
     Text(
         text = text,
@@ -569,6 +610,23 @@ private fun GuidanceChip(
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
+}
+
+private val PROBLEM_HINTS = setOf(
+    Guidance.Hint.BLURRY,
+    Guidance.Hint.TOO_DARK,
+    Guidance.Hint.TOO_BRIGHT,
+    Guidance.Hint.MOVING,
+)
+
+/** The mode's own instruction, from the key the mode gave; a key this build has no wording for says nothing. */
+@Composable
+private fun promptText(key: String?): String? = when (key) {
+    "idcard_front" -> stringResource(R.string.os_feature_camera_impl_prompt_idcard_front)
+    "idcard_flip" -> stringResource(R.string.os_feature_camera_impl_prompt_idcard_flip)
+    "receipt_whole" -> stringResource(R.string.os_feature_camera_impl_prompt_receipt)
+    "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)
+    else -> null
 }
 
 @Composable

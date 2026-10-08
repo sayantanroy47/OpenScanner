@@ -9,7 +9,6 @@ import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * The PDF export (FR-CNV-005: a searchable PDF is the default export).
@@ -61,18 +60,7 @@ class PdfDocumentExporter(
     }
 
     private fun ExportPage.toEnginePage(preset: PaperPreset): PdfPageImage {
-        // 72 points per inch is the PDF unit. Without a preset, the page keeps its own shape at a
-        // nominal 150 DPI, which is the resolution a scan is legible at without being huge.
-        val widthPt: Float
-        val heightPt: Float
-        if (preset.widthMm > 0f && preset.heightMm > 0f) {
-            val portrait = heightPx >= widthPx
-            widthPt = mmToPoints(if (portrait) preset.widthMm else preset.heightMm)
-            heightPt = mmToPoints(if (portrait) preset.heightMm else preset.widthMm)
-        } else {
-            widthPt = widthPx * POINTS_PER_PIXEL_AT_150_DPI
-            heightPt = heightPx * POINTS_PER_PIXEL_AT_150_DPI
-        }
+        val (widthPt, heightPt) = pageSizeInPoints(this, preset)
         return PdfPageImage(
             jpeg = jpeg,
             widthPx = widthPx,
@@ -81,27 +69,36 @@ class PdfDocumentExporter(
             heightPt = heightPt,
         )
     }
-
-    private companion object {
-        const val POINTS_PER_INCH = 72f
-        const val MM_PER_INCH = 25.4f
-        /** 72 / 150: the point size of a pixel at a nominal 150 DPI. */
-        const val POINTS_PER_PIXEL_AT_150_DPI = POINTS_PER_INCH / 150f
-
-        fun mmToPoints(mm: Float): Float = mm / MM_PER_INCH * POINTS_PER_INCH
-    }
 }
 
-/** Exposed so a test can pin the paper-size maths without going through an export. */
+/**
+ * The size of a page of the PDF, in points (1/72 inch).
+ *
+ * The export's own paper wins when it names one. Otherwise the page's own sheet does - the paper the user chose in the
+ * review screen, or the one a capture mode composed onto (an ID card on A4) - because the render was made for that
+ * sheet, and a PDF page of any other size would not print at the size it was composed at. With neither, the page keeps
+ * its shape at a nominal 150 DPI. Internal so a test can pin the paper-size maths without going through an export.
+ */
 internal fun pageSizeInPoints(page: ExportPage, preset: PaperPreset): Pair<Float, Float> {
-    if (preset.widthMm > 0f && preset.heightMm > 0f) {
+    val own = page.recipe.pageSize
+    val named = preset.widthMm > 0f && preset.heightMm > 0f
+    val widthMm = if (named)
+        preset.widthMm
+    else if (own.hasSheet)
+        own.widthMm
+    else
+        0f
+    val heightMm = if (named)
+        preset.heightMm
+    else if (own.hasSheet)
+        own.heightMm
+    else
+        0f
+    if (widthMm > 0f && heightMm > 0f) {
         val portrait = page.heightPx >= page.widthPx
-        val width = if (portrait) preset.widthMm else preset.heightMm
-        val height = if (portrait) preset.heightMm else preset.widthMm
+        val width = if (portrait) widthMm else heightMm
+        val height = if (portrait) heightMm else widthMm
         return width / 25.4f * 72f to height / 25.4f * 72f
     }
     return page.widthPx * (72f / 150f) to page.heightPx * (72f / 150f)
 }
-
-/** The unused import guard: File is used by the writers above through their destinations. */
-private val unusedFile: File? = null

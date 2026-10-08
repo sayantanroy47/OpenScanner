@@ -34,7 +34,13 @@ class ReceiptCaptureMode : ConfigOnlyCaptureMode(
         defaultDocType = DocumentType.RECEIPT,
         sourceMode = SourceMode.RECEIPT,
     ),
+    // A receipt is as long as the shop made it: 1:1.5 for a card slip, 1:6 for a supermarket till roll. A single ratio
+    // would punish most of them, so the prior is the middle of that range and the spread covers both ends (1.7-06).
+    preferredAspectRatio = 3f,
+    aspectSpread = 2.2f,
 ) {
+    override fun promptKey(pagesCaptured: Int): String = "receipt_whole"
+
     override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
         context.setFilter(context.lastPageId(), FilterIds.RECEIPT)
         context.setDocumentType(DocumentType.RECEIPT, confidence = null)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,12 +15,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,22 +86,25 @@ internal fun CameraTopBar(
             )
         }
         Spacer(Modifier.weight(1f))
-        GlassSurface(state = glass, shape = RoundedCornerShape(percent = 50), tierOverride = GlassTier.FROSTED) {
-            Text(
-                text = stringResource(
-                    if (state.autoCapture) {
-                        R.string.os_feature_camera_impl_auto_on
-                    } else {
-                        R.string.os_feature_camera_impl_auto_off
-                    },
-                ),
-                color = OsTheme.colors.onGlass,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(percent = 50))
-                    .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            )
+        // A mode that reads codes takes no photographs, so there is nothing for auto-capture to arm.
+        if (!state.readsBarcodes) {
+            GlassSurface(state = glass, shape = RoundedCornerShape(percent = 50), tierOverride = GlassTier.FROSTED) {
+                Text(
+                    text = stringResource(
+                        if (state.autoCapture) {
+                            R.string.os_feature_camera_impl_auto_on
+                        } else {
+                            R.string.os_feature_camera_impl_auto_off
+                        },
+                    ),
+                    color = OsTheme.colors.onGlass,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
         GlassSurface(state = glass, shape = CircleShape, tierOverride = GlassTier.FROSTED) {
@@ -117,9 +124,9 @@ internal fun CameraTopBar(
 internal fun CameraBottomSheet(
     state: CameraUiState,
     glass: GlassState,
-    modeTitle: String,
     thumbnails: Map<PageId, String>,
     onAction: (CameraAction) -> Unit,
+    onOpenBarcodeHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var trayOpen by remember { mutableStateOf(false) }
@@ -131,12 +138,22 @@ internal fun CameraBottomSheet(
         tierOverride = GlassTier.FROSTED,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                text = modeTitle,
-                color = OsTheme.colors.onGlass,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Spacer(Modifier.height(6.dp))
+            if (state.readsBarcodes) {
+                // No shutter, no pages, no tray: the mode row, and the log of what was read.
+                ModeRow(
+                    modes = state.modes,
+                    activeModeId = state.activeModeId,
+                    onPick = { onAction(CameraAction.SelectMode(it)) },
+                )
+                Spacer(Modifier.height(8.dp))
+                OsChip(
+                    text = stringResource(R.string.os_feature_camera_impl_barcode_history),
+                    onClick = onOpenBarcodeHistory,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                Spacer(Modifier.height(8.dp))
+                return@Column
+            }
             SecondaryControls(state, onAction)
             if (trayOpen && pages.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -148,7 +165,13 @@ internal fun CameraBottomSheet(
                     onAction = onAction,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            ModeRow(
+                modes = state.modes,
+                activeModeId = state.activeModeId,
+                onPick = { onAction(CameraAction.SelectMode(it)) },
+            )
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     PageStack(
@@ -169,6 +192,71 @@ internal fun CameraBottomSheet(
         }
     }
 }
+
+/**
+ * The scan modes, one row above the shutter, as the Camera artboard draws it: a radio group of labels with the chosen
+ * one bright and a dot under it, kept in the middle of the row (M1 1.7-01). One swipe reaches any neighbour, and a tap
+ * chooses. The labels are the modes' own titles, so a mode added by a module appears without this file changing.
+ */
+@Composable
+internal fun ModeRow(
+    modes: List<app.openscanner.feature.camera.contract.CaptureMode>,
+    activeModeId: String,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (modes.size < 2) return
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val index = modes.indexOfFirst { it.id == activeModeId }.coerceAtLeast(0)
+    androidx.compose.runtime.LaunchedEffect(index, modes.size) {
+        // Bring the chosen label into view, then slide it to the middle of the row, where the artboard keeps it.
+        listState.animateScrollToItem(index)
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        listState.animateScrollBy((item.offset + item.size / 2 - middle).toFloat())
+    }
+    val group = stringResource(R.string.os_feature_camera_impl_mode_group)
+    LazyRow(
+        state = listState,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = group }
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(items = modes, key = { it.id }) { mode ->
+            val selected = mode.id == activeModeId
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(mode.id) })
+                    .padding(horizontal = 10.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = modeTitle(mode.id),
+                    color = OsTheme.colors.onGlass.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) OsTheme.colors.accent else OsTheme.colors.accent.copy(alpha = 0f)),
+                )
+            }
+        }
+    }
+}
+
+private const val MODE_DIM_ALPHA = 0.5f
 
 @Composable
 private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> Unit) {
@@ -408,10 +496,11 @@ private const val BUSY_ALPHA = 0.6f
 @Composable
 internal fun modeTitle(modeId: String): String = when (modeId) {
     "document" -> stringResource(R.string.os_feature_camera_impl_mode_document)
-    "id_card" -> stringResource(R.string.os_feature_camera_impl_mode_idcard)
+    "idcard" -> stringResource(R.string.os_feature_camera_impl_mode_idcard)
     "receipt" -> stringResource(R.string.os_feature_camera_impl_mode_receipt)
     "whiteboard" -> stringResource(R.string.os_feature_camera_impl_mode_whiteboard)
-    "book", "book_rtl" -> stringResource(R.string.os_feature_camera_impl_mode_book)
+    "book" -> stringResource(R.string.os_feature_camera_impl_mode_book)
+    "book_rtl" -> stringResource(R.string.os_feature_camera_impl_mode_book_rtl)
     "barcode" -> stringResource(R.string.os_feature_camera_impl_mode_barcode)
     else -> modeId
 }

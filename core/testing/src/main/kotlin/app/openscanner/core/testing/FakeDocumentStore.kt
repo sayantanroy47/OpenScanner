@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.testing
 
+import app.openscanner.core.database.BarcodeScanDao
+import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.PageDao
@@ -63,6 +65,8 @@ class FakeDocumentStore {
     private val documentRows = LinkedHashMap<String, DocumentEntity>()
     private val pageRows = LinkedHashMap<String, PageEntity>()
     private val versionEntities = LinkedHashMap<String, VersionEntity>()
+    private val barcodeScanRows = LinkedHashMap<String, BarcodeScanEntity>()
+    private val barcodeScansFlow = MutableStateFlow<List<BarcodeScanEntity>>(emptyList())
 
     private val documentsFlow = MutableStateFlow<List<DocumentEntity>>(emptyList())
     private val pagesFlow = MutableStateFlow<List<PageEntity>>(emptyList())
@@ -75,6 +79,9 @@ class FakeDocumentStore {
 
     /** The `version` table. */
     val versions: VersionDao = FakeVersionDao()
+
+    /** The `barcode_scan` table. */
+    val barcodeScans: BarcodeScanDao = FakeBarcodeScanDao()
 
     // ---------------------------------------------------------------- seeding and inspection
 
@@ -346,6 +353,40 @@ class FakeDocumentStore {
 
         override suspend fun delete(id: String) {
             versionEntities.remove(id)
+        }
+    }
+
+    private inner class FakeBarcodeScanDao : BarcodeScanDao {
+        private fun publishScans() {
+            barcodeScansFlow.value = barcodeScanRows.values.sortedByDescending { it.scannedAt }
+        }
+
+        override fun observeRecent(limit: Int): Flow<List<BarcodeScanEntity>> =
+            barcodeScansFlow.map { it.take(limit) }
+
+        override suspend fun latest(): BarcodeScanEntity? = barcodeScanRows.values.maxByOrNull { it.scannedAt }
+
+        override suspend fun upsert(scan: BarcodeScanEntity) {
+            barcodeScanRows[scan.id] = scan
+            publishScans()
+        }
+
+        override suspend fun delete(id: String) {
+            barcodeScanRows.remove(id)
+            publishScans()
+        }
+
+        override suspend fun clear() {
+            barcodeScanRows.clear()
+            publishScans()
+        }
+
+        override suspend fun count(): Int = barcodeScanRows.size
+
+        override suspend fun trimTo(keep: Int) {
+            val surplus = barcodeScanRows.values.sortedByDescending { it.scannedAt }.drop(keep)
+            surplus.forEach { barcodeScanRows.remove(it.id) }
+            publishScans()
         }
     }
 }

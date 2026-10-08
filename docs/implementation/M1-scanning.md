@@ -780,15 +780,15 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
 ([roadmap](../ROADMAP.md#phase-17-capture-modes-and-barcodes-l)).
 
 **PR 1: Choosing a mode**
-- [ ] **1.7-01** Mode picker.
+- [x] **1.7-01** Mode picker.
   - A horizontal swipe carousel above the shutter (≤ 1 swipe); `CameraRoute(modeId)` honoured.
   - Fix the `"id_card"` vs `SourceMode.ID_CARD("idcard")` mismatch with one id and a test.
   - Home quick actions per mode in the library (FR-LIB-001).
-- [ ] **1.7-02** Mode tests: a `FakeCaptureContext` in `core/testing`, plus host tests for every `capture/*` module
+- [x] **1.7-02** Mode tests: a `FakeCaptureContext` in `core/testing`, plus host tests for every `capture/*` module
   (none exist today).
 
 **PR 2: ID card**
-- [ ] **1.7-03** Front and back as one item.
+- [x] **1.7-03** Front and back as one item.
   - `pagesPerItem = 2` drives a "Flip the card" prompt, with an ISO ID-1 aspect prior.
   - `onSessionFinished` composes both sides onto `compositionPaper` (A4/Letter) at true size through `ComposeStep`
     with millimetre placement and exact page points.
@@ -809,17 +809,17 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
   type stored.
 
 **PR 5: Barcodes**
-- [ ] **1.7-07** zxing-cpp 3.1.1 as `third_party/zxing-cpp`.
+- [x] **1.7-07** zxing-cpp 3.1.1 as `third_party/zxing-cpp`.
   - New modules `engine/barcode/api` (`BarcodeDecoder`, `BarcodeValue`, `Symbology`) and `engine/barcode/zxing` (JNI,
     decodes `LumaImage`).
   - The seam moves out of `capture/barcode`.
-- [ ] **1.7-08** Live barcode mode.
+- [x] **1.7-08** Live barcode mode.
   - It runs as an analyzer, with no photo and no auto-capture.
   - Overlay box, then a result sheet with parsed actions: URL (open after confirm), Wi-Fi (suggest network or copy
     password), vCard (contacts insert intent), text (copy/share), email, phone, geo, calendar.
   - Payment URIs are shown, never acted on.
   - Delete the "no decoder" path.
-- [ ] **1.7-09** History: Room table `barcode_scan` (migration), a history screen, clear history.
+- [x] **1.7-09** History: Room table `barcode_scan` (migration), a history screen, clear history.
 
 **Tests:**
 - host: every mode with `FakeCaptureContext`; book ordering; ID-1 geometry; URI parsers;
@@ -832,7 +832,20 @@ and exports use the edited pages ([roadmap](../ROADMAP.md#phase-16-enhance-compl
 - [ ] Every mode can be chosen.
 - [ ] Every mode has tests.
 - [ ] Barcodes decode offline.
-- [ ] No `BarcodeDecoder?` null path left.
+- [x] No `BarcodeDecoder?` null path left.
+
+**Status, recorded 2026-10-08.**
+- **Done and verified:** 01 (the mode row of the Camera artboard; `idcard` is the one id a route, a session and the
+  registry share, `CaptureModesTest`), 02 (`FakeCaptureContext`, host tests for all six `capture/*` modules), 03 (front and
+  back composed by `SheetComposer` at 85.6 x 54 mm on A4 or Letter, measured on the emulator by `SheetDeviceTest`; the PDF
+  page is the sheet's paper, `PdfPageSizeTest`), 04 (`GutterFinder`, LTR and RTL ordering - the tests found that the RTL
+  order had been reversed by an extra reorder, fixed), 07 (zxing-cpp 3.1.1 vendored, `engine/barcode/api` and `zxing`;
+  39 of 39 pictures of 13 codes read on the emulator, the corpus encoded by a different implementation), 08 (live reading,
+  result sheet, actions, payments shown and never acted on, links shown before opening), 09 (`barcode_scan`, schema 5,
+  migration test on the device, history screen with delete and clear).
+- **Partly:** 05 and 06 carry the aspect and glare priors the detector takes; no eval set exists to tune them on.
+- **Not done:** see docs/DEFERRALS.md section 8 for each item - library quick actions, the draggable split line, small-code
+  reading, device sign-offs.
 
 ---
 

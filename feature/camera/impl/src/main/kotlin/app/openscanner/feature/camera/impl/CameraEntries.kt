@@ -3,20 +3,25 @@ package app.openscanner.feature.camera.impl
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.BarcodeHistoryRoute
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.barcode.BarcodeHistoryScreen
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -39,6 +44,9 @@ class CameraEntries
         private val repository: DocumentRepository,
         private val actions: DocumentActions,
         private val modes: CaptureModeRegistry,
+        private val sheets: SheetComposer,
+        private val barcodes: BarcodeDecoder,
+        private val barcodeHistory: BarcodeHistory,
         private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
         private val detectors: DetectorRegistry? = null,
@@ -59,6 +67,10 @@ class CameraEntries
                     repository = repository,
                     actions = actions,
                     modes = modes,
+                    sheets = sheets,
+                    barcodes = barcodes,
+                    barcodeHistory = barcodeHistory,
+                    onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
                     facadeFactory = { context -> CameraXFacade(context) },
                     detectors = detectors,
                     scanning = scanningStore,
@@ -68,6 +80,9 @@ class CameraEntries
                     },
                     onDismiss = { navigator.goTo(LibraryRoute) },
                 )
+            }
+            entry<BarcodeHistoryRoute> {
+                BarcodeHistoryScreen(onBack = { navigator.back() })
             }
         }
     }

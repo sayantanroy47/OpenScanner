@@ -49,7 +49,7 @@ class StillDetector(
 }
 
 /** Bitmap to luminance, shared by everything that has a picture and needs a [LumaImage]. */
-internal object Luma {
+object Luma {
     private const val RED_SHIFT = 16
     private const val GREEN_SHIFT = 8
     private const val BYTE = 0xFF

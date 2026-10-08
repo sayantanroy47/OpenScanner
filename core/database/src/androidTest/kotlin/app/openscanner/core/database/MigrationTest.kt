@@ -58,6 +58,30 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate4To5KeepsEveryRowAndAddsAnEmptyBarcodeLog() = runTest {
+        val before = helper.createDatabase(4)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, coverThumb) " +
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, NULL, 0, NULL)",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(5)
+
+        after.prepare("SELECT title FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("Letter", row.getText(0))
+        }
+        after.execSQL("INSERT INTO barcode_scan (id, text, symbology, scannedAt) VALUES ('b1', 'hello', 'QR_CODE', 5)")
+        after.prepare("SELECT COUNT(*), MAX(text) FROM barcode_scan").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(1L, row.getLong(0))
+            assertEquals("hello", row.getText(1))
+        }
+    }
+
+    @Test
     fun migrate3To4KeepsEveryRowAndStartsWithoutACover() = runTest {
         val before = helper.createDatabase(3)
         before.execSQL(

@@ -113,6 +113,12 @@ interface DocumentDetector {
 data class DetectionHints(
     /** Long side over short side of the expected page, or null for "any rectangle". */
     val aspectPrior: Float? = null,
+    /**
+     * How far from [aspectPrior] a shape may be before it counts against the page, as a factor: with a prior of 3 and a
+     * spread of 2, anything from 1.5 to 6 is a match. A receipt is as long as the shop made it, so a single ratio
+     * would punish most of them; a business card has one ratio, and a spread near 1 says so.
+     */
+    val aspectSpread: Float = 1f,
     /** True for pages expected to fill the frame edge to edge in bright, glossy light (whiteboards, slides). */
     val toleratesGlare: Boolean = false,
 ) {
@@ -137,7 +143,7 @@ data class DetectionHints(
             if (w > 1f && h > 1f) {
                 val long = maxOf(w, h)
                 val short = minOf(w, h)
-                val gap = abs(ln(long / short / maxOf(prior, 1f)))
+                val gap = (abs(ln(long / short / maxOf(prior, 1f))) - ln(maxOf(aspectSpread, 1f))).coerceAtLeast(0f)
                 // 0 at a perfect match, 1 once the shapes differ by a factor of e (about 2.7).
                 val mismatch = (gap / 1f).coerceIn(0f, 1f)
                 confidence *= 1f - ASPECT_PENALTY * mismatch

@@ -5,6 +5,7 @@ import android.app.Application
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
@@ -28,6 +29,7 @@ import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PlatformThumbnailWriter
 import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.RotateStep
+import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -49,6 +51,8 @@ import app.openscanner.core.security.EgressClient
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
+import app.openscanner.engine.barcode.BarcodeDecoder
+import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.LkQuadTracker
@@ -213,6 +217,16 @@ class AppContainer(private val application: Application) {
 
     /** Page renders, cached by recipe hash and engine versions (ARD 7.4). */
     val filterSwatches: FilterSwatches by lazy { FilterSwatches(pageRenderer, imageOps, fileStore, dispatchers) }
+
+    /** The barcode reader on zxing-cpp (M1 1.7-07); one instance, because it holds no state worth recreating. */
+    val barcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers) }
+
+    /** The log of what the barcode mode read (M1 1.7-09). */
+    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers) }
+
+    val sheetComposer: SheetComposer by lazy {
+        SheetComposer(pageRenderer, imageOps, documentRepository, fileStore, dispatchers)
+    }
 
     val pageRenderer: PageRenderer by lazy {
         PageRenderer(fileStore = fileStore, pipeline = renderPipeline, dispatchers = dispatchers)

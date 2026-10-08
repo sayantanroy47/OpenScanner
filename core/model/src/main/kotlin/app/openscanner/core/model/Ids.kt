@@ -46,6 +46,9 @@ object Ids {
 
     fun document(): DocumentId = DocumentId(next("d"))
     fun page(): PageId = PageId(next("p"))
+
+    /** The id of a history entry for something the barcode mode read. */
+    fun barcodeScan(): String = next("b")
     fun version(): VersionId = VersionId(next("v"))
     fun step(): StepId = StepId(next("s"))
 

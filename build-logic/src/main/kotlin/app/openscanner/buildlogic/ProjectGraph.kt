@@ -44,6 +44,7 @@ object ModuleGraph {
      *   publishes its route, its capture mode and its launcher, and those types name engine types.
      * - `feature-impl` may reach `core`, `engine` and another feature's `api` — never another
      *   feature's `impl`. That is what keeps two features from quietly becoming one.
+     * - `core:testing` may also reach `feature-api` (see [findingFor]); that is the only exception to `core` stopping short.
      * - `capture` is a plug-in point inside `feature:camera`'s world, so it has the same reach as
      *   `feature-api`.
      *
@@ -85,6 +86,10 @@ object ModuleGraph {
         val fromKind = kindOf(from) ?: return null
         val toKind = kindOf(to) ?: return null
         return when {
+            // The shared test fixtures name a feature's contract types (`FakeCaptureContext` implements
+            // `CaptureContext`). It is test-only - Konsist holds the line that nothing in a `src/main` depends on
+            // it - so this is the one place `core` may reach a feature api, and only an api, never an impl.
+            from == ":core:testing" && toKind == "feature-api" -> null
             fromKind == "engine" && to == ":core:data" ->
                 "$from is an engine and must not depend on $to; an engine is pure, and the app decides what is stored"
             fromKind == "engine" && toKind == "engine" && crossFamilyAllowed(from, to) == null ->

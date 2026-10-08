@@ -35,6 +35,18 @@ interface CaptureMode {
      */
     val preferredAspectRatio: Float? get() = null
 
+    /**
+     * How far from [preferredAspectRatio] a page may be before it counts against the detection, as a factor: a receipt
+     * of 3 with a spread of 2 accepts anything from 1:1.5 to 1:6, while a card of 1.585 with a spread of 1.1 does not.
+     */
+    val aspectSpread: Float get() = 1f
+
+    /**
+     * True for a mode whose subject is a code and not a page (M1 1.7-08): the camera reads every analysis frame for
+     * barcodes, shows what it found, and takes no photograph - there is no shutter and no page to keep.
+     */
+    val readsBarcodes: Boolean get() = false
+
     /** True when the page is expected to fill the frame edge to edge (whiteboards, slides). */
     val toleratesGlare: Boolean get() = false
 
@@ -43,6 +55,13 @@ interface CaptureMode {
 
     /** How many pages one logical item needs before it is complete (ID cards: 2). */
     val pagesPerItem: Int get() = 1
+
+    /**
+     * What the camera should tell the person before the next capture, as a key the camera maps to a string, or null
+     * for "nothing beyond the usual guidance". [pagesCaptured] is how many pages the session holds; an ID card says
+     * "front" at 0 and "flip the card" at 1, which is how a two-sided item is walked through without a wizard.
+     */
+    fun promptKey(pagesCaptured: Int): String? = null
 
     /** Called after a page's original is safely on disk. Return false to reject the capture. */
     suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean = true
@@ -74,6 +93,13 @@ interface CaptureContext {
      */
     fun pageIds(): List<PageId>
 
+    /**
+     * The pages taken in this camera session, in order: [pageIds] without the pages a reopened document already had.
+     * A mode that composes at the end of a session works on these, so adding a page to an old document does not
+     * compose the old pages a second time.
+     */
+    fun capturedThisSession(): List<PageId>
+
     /** The page just captured, or null when the session is empty. */
     fun lastPageId(): PageId
 
@@ -91,6 +117,20 @@ interface CaptureContext {
      * rather than as a failure: a spread that stayed whole is recoverable, and a lost capture is not.
      */
     suspend fun duplicatePage(pageId: PageId): PageId?
+
+    /**
+     * A small upright luminance picture of a page's original, no longer than [maxEdgePx] on its long side, for a mode
+     * that has to look at what it captured (the book mode finds the gutter this way). Null when the original cannot be read.
+     */
+    suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): app.openscanner.engine.imaging.LumaImage?
+
+    /**
+     * Lays the rendered pages named in [placements] onto one sheet of [paper], each at its place and size in
+     * millimetres, and adds the sheet to the document as a new page. Returns the new page, or null when the sheet could
+     * not be made - which a mode treats as "leave the pages as they are", because two good pages are better than none.
+     * Nothing is removed: the pages that were composed stay, and the mode decides what to do with them.
+     */
+    suspend fun composeSheet(paper: PaperPreset, placements: List<app.openscanner.core.model.SheetPlacement>): PageId?
 
     /** Sets a page's paper geometry (FR-EDT-006). */
     suspend fun setPageSize(pageSize: app.openscanner.core.model.PageSize)
@@ -128,18 +168,26 @@ interface CaptureContext {
  * `AppContainer`): the shell hands the list in, and each `capture:*` module contributes one entry.
  * The camera shows whatever is registered, in order, so Phase 8 adds modes by adding modules.
  */
-class CaptureModeRegistry(private val modes: List<CaptureMode>) {
+class CaptureModeRegistry(
+    private val modes: List<CaptureMode>,
+    /** The mode a session starts in when nothing asks for another; the first registered mode when null. */
+    private val defaultId: String? = null,
+) {
     init {
         require(modes.map { it.id }.toSet().size == modes.size) {
             "Two capture modes share an id: ${modes.map { it.id }}"
+        }
+        require(defaultId == null || modes.any { it.id == defaultId }) {
+            "The default capture mode $defaultId is not registered: ${modes.map { it.id }}"
         }
     }
 
     val all: List<CaptureMode> get() = modes
 
-    /** The mode a session runs in; falls back to the first registered mode. */
+    /** The mode a session runs in; falls back to the default mode. */
     fun byId(id: String?): CaptureMode =
         modes.firstOrNull { it.id == id }
+            ?: modes.firstOrNull { it.id == defaultId }
             ?: modes.firstOrNull()
             ?: error("No capture modes registered")
 
@@ -156,7 +204,9 @@ class CaptureModeRegistry(private val modes: List<CaptureMode>) {
 abstract class ConfigOnlyCaptureMode(
     final override val info: CaptureModeInfo,
     final override val preferredAspectRatio: Float? = null,
+    final override val aspectSpread: Float = 1f,
     final override val toleratesGlare: Boolean = false,
     final override val compositionPaper: PaperPreset? = null,
     final override val pagesPerItem: Int = 1,
+    final override val readsBarcodes: Boolean = false,
 ) : CaptureMode

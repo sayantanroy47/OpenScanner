@@ -224,6 +224,14 @@ class DocumentRepository(
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
     }
 
+    /** Records the capture mode a document was made in; a draft changes it while its first page is still to come. */
+    suspend fun setSourceMode(id: DocumentId, mode: SourceMode): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val current = documents.byId(id.value) ?: return@runCatching
+            documents.update(current.copy(sourceMode = mode.id, updatedAt = now()))
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_source_mode", it)) })
+    }
+
     suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.setDraft(id.value, isDraft, now())

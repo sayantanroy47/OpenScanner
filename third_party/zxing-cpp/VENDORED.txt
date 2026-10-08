@@ -1,0 +1,39 @@
+zxing-cpp 3.1.1
+===============
+
+Source:  https://github.com/zxing-cpp/zxing-cpp/archive/refs/tags/v3.1.1.tar.gz
+SHA-256: 7286b1e6ade66fe82b7c8208b4595deeb55d6486b410834fdc65702f46650542
+Fetched: 2026-10-08 for M1 task 1.7-07
+
+What was kept
+-------------
+core/    The library: every reader (QR, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MaxiCode, and the one-dimensional
+         codes), the binarizers and the text decoders. Its own CMakeLists.txt is unchanged, and `engine/barcode/zxing`
+         adds it as a subproject with readers on and writers off.
+LICENSE  Apache-2.0, for the library.
+
+What was removed from the upstream tarball, and why
+---------------------------------------------------
+core/src/libzint/
+    The barcode *writers*' encoding library. This project only reads barcodes; the CMake option that needs it
+    (`ZXING_WRITERS`) is off, so none of it is compiled, and it was most of the tree's weight.
+example/ test/ wrappers/ docs/ zxing.cmake Package.swift zxing-cpp.podspec ...
+    The command-line example, the unit tests and test images, the bindings for other languages, and the packaging
+    files. None is compiled by this project.
+
+What was not changed
+--------------------
+No source file was edited. `core/src/libzueci` (BSD-3-Clause, "adapted from libzint") and `core/src/librscpp`
+(Apache-2.0) stay: the readers use both.
+
+Licences
+--------
+Apache-2.0 (zxing-cpp, librscpp) and BSD-3-Clause (libzueci). Both are OSI-approved and compatible with this
+project's AGPL-3.0-or-later. A vendored library is not a Maven component, so `:app:licensee` cannot list it and the
+Licences screen does not show it: see docs/DEFERRALS.md section 8.
+
+Upgrading
+---------
+Fetch the new tarball, replace `core/`, delete `core/src/libzint`, record the new hash above, and run
+`:engine:barcode:zxing:connectedDebugAndroidTest`: the corpus in `src/androidTest/assets/barcodes` (made by
+`tools/barcode/make_fixtures.py` with a different encoder) must still read in full.

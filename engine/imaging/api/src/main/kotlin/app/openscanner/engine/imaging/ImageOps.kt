@@ -50,6 +50,12 @@ interface ImageOps {
     suspend fun compose(jpeg: ByteArray, pageSize: PageSize): WarpResult
 
     /**
+     * Lays [pieces] onto a white sheet of [widthPx] x [heightPx], each stretched to its own rectangle (M1 1.7-03).
+     * The sheet is the page: nothing here knows what the pieces are, only where each one goes.
+     */
+    suspend fun composeSheet(widthPx: Int, heightPx: Int, pieces: List<SheetPiece>): WarpResult
+
+    /**
      * A small thumbnail for the tray and the library.
      *
      * Kept separate from the render because a thumbnail is produced once per page while a render is
@@ -57,6 +63,15 @@ interface ImageOps {
      */
     suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult
 }
+
+/** One picture and the rectangle of the sheet it fills, in the sheet's pixels. */
+class SheetPiece(
+    val jpeg: ByteArray,
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int,
+)
 
 /** The bytes an imaging operation produced, with the size it actually made. */
 class WarpResult(
