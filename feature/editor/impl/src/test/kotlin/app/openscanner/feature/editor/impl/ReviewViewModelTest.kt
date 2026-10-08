@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.editor.impl
+
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.PageOperations
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.PipelineStep
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.StepInput
+import app.openscanner.core.domain.imaging.StepOutput
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.core.model.Recipe
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionSource
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The review screen's rules with the real view model, repository and page operations over fake tables
+ * (FR-EDT-001, FR-EDT-002, FR-UX-005).
+ *
+ * Replaced: the pixels (a pipeline step that stamps its input) and the detector (which answers with a known quad).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReviewViewModelTest {
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    private val captured = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
+    private val found = Quad(Point(0.2f, 0.15f), Point(0.8f, 0.15f), Point(0.8f, 0.85f), Point(0.2f, 0.85f))
+
+    private val store = FakeDocumentStore()
+    private val dispatchers = TestDispatchers(eager = true)
+    private val repository by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+    }
+    private var detection: Detection? = Detection(found, 0.9f, DetectionSource.ML)
+
+    private val stamp = object : PipelineStep {
+        override val id = "warp"
+
+        override suspend fun process(input: StepInput): OsResult<StepOutput> =
+            OsResult.success(StepOutput(input.jpeg + byteArrayOf(1), 10, 20))
+    }
+
+    @Before
+    fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun resetMain() = Dispatchers.resetMain()
+
+    private suspend fun document(pageCount: Int): Pair<DocumentId, List<PageId>> {
+        val document = repository.create(title = "Doc", isDraft = false)
+        val ids = (0 until pageCount).map { index ->
+            val pageId = Ids.page()
+            val original = temp.store.originalFile(document.id, pageId).apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(index.toByte(), 7))
+            }
+            repository.addPage(
+                documentId = document.id,
+                originalPath = original.absolutePath,
+                originalHash = "h$index",
+                engineVersion = "capture",
+                recipe = Recipe(quad = captured, capturedQuad = captured),
+                pageId = pageId,
+                width = 1000,
+                height = 1400,
+            )
+            pageId
+        }
+        return document.id to ids
+    }
+
+    private fun viewModel(id: DocumentId, start: PageId?): ReviewViewModel = ReviewViewModel(
+        documentId = id,
+        startPageId = start,
+        repository = repository,
+        renderer = PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers),
+        operations = PageOperations(repository),
+        stillDetector = { _, _ -> detection },
+    )
+
+    @Test
+    fun it_opens_on_the_result_with_the_crop_from_the_camera() = runTest {
+        val (id, pages) = document(2)
+        val vm = viewModel(id, pages[1])
+        val state = vm.uiState.value
+
+        assertThat(state.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(state.currentIndex).isEqualTo(1)
+        assertThat(state.quad).isEqualTo(captured)
+        assertThat(state.resultPath).isNotNull()
+        // The crop editor's picture is the original, never the render.
+        assertThat(state.originalPath).isEqualTo(repository.page(pages[1])!!.originalPath)
+        assertThat(state.resultPath).isNotEqualTo(state.originalPath)
+    }
+
+    @Test
+    fun entering_the_crop_runs_the_detector_on_the_original_and_auto_takes_its_answer() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.EnterCrop)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.CROP)
+        assertThat(vm.uiState.value.detectedQuad).isEqualTo(found)
+
+        vm.onAction(ReviewAction.AutoCrop)
+        assertThat(vm.uiState.value.quad).isEqualTo(found)
+    }
+
+    @Test
+    fun auto_does_nothing_when_the_detector_found_no_page() = runTest {
+        detection = null
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+
+        vm.onAction(ReviewAction.AutoCrop)
+
+        assertThat(vm.uiState.value.quad).isEqualTo(captured)
+        assertThat(vm.uiState.value.detectedQuad).isNull()
+    }
+
+    @Test
+    fun full_and_reset_move_to_the_whole_picture_and_to_the_camera_crop() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+
+        vm.onAction(ReviewAction.FullCrop)
+        assertThat(vm.uiState.value.quad).isEqualTo(Quad.FULL)
+        vm.onAction(ReviewAction.ResetCrop)
+        assertThat(vm.uiState.value.quad).isEqualTo(captured)
+    }
+
+    @Test
+    fun done_keeps_the_crop_renders_again_and_offers_the_undo() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(found))
+
+        vm.onAction(ReviewAction.CommitCrop)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(found)
+        assertThat(vm.uiState.value.undo).isNotNull()
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(captured)
+    }
+
+    @Test
+    fun cancel_throws_away_what_was_dragged() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(found))
+
+        vm.onAction(ReviewAction.CancelCrop)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(vm.uiState.value.quad).isEqualTo(captured)
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(captured)
+    }
+
+    @Test
+    fun rotating_turns_the_recipe_and_can_be_undone() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.RotateClockwise)
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(90)
+        assertThat(vm.uiState.value.currentPage!!.recipe.rotation).isEqualTo(90)
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(0)
+        assertThat(vm.uiState.value.currentPage!!.recipe.rotation).isEqualTo(0)
+    }
+
+    @Test
+    fun deleting_a_page_moves_on_and_undo_brings_it_back_in_place() = runTest {
+        val (id, pages) = document(3)
+        val vm = viewModel(id, pages[1])
+
+        vm.onAction(ReviewAction.DeleteCurrent)
+        assertThat(vm.uiState.value.pages.map { it.id }).containsExactly(pages[0], pages[2]).inOrder()
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+        assertThat(vm.uiState.value.pages.map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+    }
+
+    @Test
+    fun moving_a_page_reorders_the_document_and_can_be_undone() = runTest {
+        val (id, pages) = document(3)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.MoveCurrent(1))
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[1], pages[0], pages[2]).inOrder()
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+    }
+
+    @Test
+    fun choosing_a_paper_size_writes_it_into_the_recipe() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(
+            ReviewAction.SetPaper(
+                app.openscanner.core.model.PageSize(
+                    preset = app.openscanner.core.model.PaperPreset.CUSTOM,
+                    customWidthMm = 100f,
+                    customHeightMm = 150f,
+                ),
+            ),
+        )
+
+        val saved = repository.page(pages[0])!!.recipe.pageSize
+        assertThat(saved.preset).isEqualTo(app.openscanner.core.model.PaperPreset.CUSTOM)
+        assertThat(saved.widthMm).isEqualTo(100f)
+        assertThat(vm.uiState.value.paperSheetOpen).isFalse()
+    }
+
+    @Test
+    fun an_empty_document_opens_without_crashing() = runTest {
+        val document = repository.create(title = "Empty", isDraft = false)
+        val vm = viewModel(document.id, null)
+        assertThat(vm.uiState.value.hasPages).isFalse()
+        assertThat(vm.uiState.value.loading).isFalse()
+    }
+}

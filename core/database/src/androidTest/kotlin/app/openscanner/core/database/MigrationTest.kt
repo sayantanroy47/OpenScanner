@@ -23,7 +23,7 @@ class MigrationTest {
     @get:Rule
     val helper = MigrationTestHelper(
         instrumentation = instrumentation,
-        file = instrumentation.targetContext.getDatabasePath("migration-test.db"),
+        file = instrumentation.targetContext.getDatabasePath("migration-${System.nanoTime()}.db"),
         driver = BundledSQLiteDriver(),
         databaseClass = OpenScannerDatabase::class,
     )
@@ -54,6 +54,25 @@ class MigrationTest {
         after.prepare("SELECT COUNT(*) FROM document").use { count ->
             count.step()
             assertEquals(1L, count.getLong(0))
+        }
+    }
+
+    @Test
+    fun migrate3To4KeepsEveryRowAndStartsWithoutACover() = runTest {
+        val before = helper.createDatabase(3)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft) " +
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, NULL, 0)",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(4)
+
+        after.prepare("SELECT title, coverThumb FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("Letter", row.getText(0))
+            assertEquals(true, row.isNull(1))
         }
     }
 }

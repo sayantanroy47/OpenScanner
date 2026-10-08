@@ -39,6 +39,11 @@ data class DocumentEntity(
     @ColumnInfo(name = "trashedAt") val trashedAt: Long?,
     /** Draft documents are capture sessions that have not been finished (FR-CAP-011). */
     @ColumnInfo(name = "isDraft") val isDraft: Boolean,
+    /**
+     * The first page's thumbnail, copied here so the library's list is one query and not one per card (schema 4).
+     * Kept current by `refreshCounters`, which runs whenever a page is added, removed, reordered or given a thumbnail.
+     */
+    @ColumnInfo(name = "coverThumb", defaultValue = "NULL") val coverThumb: String? = null,
 )
 
 /**

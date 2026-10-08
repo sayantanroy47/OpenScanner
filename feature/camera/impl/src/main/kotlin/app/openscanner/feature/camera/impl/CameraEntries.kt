@@ -63,8 +63,8 @@ class CameraEntries
                     detectors = detectors,
                     scanning = scanningStore,
                     onFinished = { documentId ->
-                        // The document screen owns what happens next; the camera only hands over the id.
-                        navigator.goTo(app.openscanner.core.navigation.DocumentRoute(documentId))
+                        // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
+                        navigator.goTo(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
                     },
                     onDismiss = { navigator.goTo(LibraryRoute) },
                 )

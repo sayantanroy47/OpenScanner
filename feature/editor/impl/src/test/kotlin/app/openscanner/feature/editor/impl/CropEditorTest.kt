@@ -196,4 +196,48 @@ class CropEditorTest {
         val twisted = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.3f), Point(0.3f, 0.8f), Point(0.7f, 0.7f))
         assertThat(twisted.isConvex()).isFalse()
     }
+
+    @Test
+    fun `an edge is grabbed at its middle and a corner still wins near the corner`() {
+        val box = CropViewport.fit(Size(400f, 400f), imageWidth = 400, imageHeight = 400)
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+
+        // The middle of the top edge, in screen pixels.
+        assertThat(CropEditor.handleAt(quad, Offset(200f, 80f), box, grabRadiusPx = 30f)).isEqualTo(CropHandle.TOP)
+        // Right at the top-left corner: the corner, not the edge that ends there.
+        assertThat(CropEditor.handleAt(quad, Offset(82f, 82f), box, grabRadiusPx = 30f)).isEqualTo(CropHandle.TOP_LEFT)
+    }
+
+    @Test
+    fun `moving an edge carries both its corners and leaves the other two alone`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        val moved = CropEditor.moveEdge(quad, CropHandle.TOP, deltaX = 0f, deltaY = -0.1f)
+
+        assertThat(moved.topLeft).isEqualTo(Point(0.2f, 0.1f))
+        assertThat(moved.topRight).isEqualTo(Point(0.8f, 0.1f))
+        assertThat(moved.bottomLeft).isEqualTo(quad.bottomLeft)
+        assertThat(moved.bottomRight).isEqualTo(quad.bottomRight)
+    }
+
+    @Test
+    fun `an edge dragged through the opposite edge is refused rather than turning the quad inside out`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        assertThat(CropEditor.moveEdge(quad, CropHandle.TOP, 0f, 0.9f)).isEqualTo(quad)
+    }
+
+    @Test
+    fun `an edge cannot leave the picture`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        val moved = CropEditor.moveEdge(quad, CropHandle.LEFT, deltaX = -0.5f, deltaY = 0f)
+        assertThat(moved.topLeft.x).isEqualTo(0f)
+        assertThat(moved.bottomLeft.x).isEqualTo(0f)
+    }
+
+    @Test
+    fun `a corner dragged near a detected corner lands on it`() {
+        val detected = listOf(Point(0.1f, 0.1f), Point(0.9f, 0.1f))
+        assertThat(CropEditor.snapped(Point(0.105f, 0.098f), detected, radius = 0.03f)).isEqualTo(Point(0.1f, 0.1f))
+        assertThat(CropEditor.snapped(Point(0.3f, 0.3f), detected, radius = 0.03f)).isEqualTo(Point(0.3f, 0.3f))
+        assertThat(CropEditor.snapped(Point(0.3f, 0.3f), emptyList(), radius = 0.03f)).isEqualTo(Point(0.3f, 0.3f))
+    }
 }

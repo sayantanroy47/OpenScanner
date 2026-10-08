@@ -4,14 +4,18 @@ package app.openscanner.feature.editor.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.PageOperations
+import app.openscanner.core.domain.document.UndoToken
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.StillPageDetector
+import app.openscanner.core.domain.imaging.detect
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -24,26 +28,43 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** What the review screen is showing: the finished page, or the original with the crop over it. */
+enum class ReviewMode {
+    /** The render, with the filters; the screen the artboard draws. */
+    RESULT,
+
+    /** The original, with the quad and its handles (FR-EDT-001, FR-EDT-002). */
+    CROP,
+}
+
 /**
- * The review screen's state (FR-CAP-004, FR-EDT-001..003).
+ * The review screen's state (FR-CAP-004, FR-EDT-001..008).
  *
- * A review session is per page, not per document: the user crops one page, checks it, moves on. The
- * page's recipe is the only state that changes, which is what keeps this screen honest - it edits the
- * recipe and never the pixels (ARD 7.2).
+ * A review session is per page, not per document: the user checks one page, adjusts it, moves on. The page's recipe is
+ * the only thing that changes, which is what keeps this screen honest - it edits the recipe and never the pixels
+ * (ARD 7.2). Two pictures are involved and they are kept apart on purpose: the **original**, which the crop editor
+ * draws so the quad is always in the picture's own coordinates, and the **result**, the render, which is what the
+ * filters and sliders are judged on. Cropping a render would crop a crop.
  */
 data class ReviewUiState(
     val loading: Boolean = true,
     val documentId: DocumentId? = null,
     val pages: List<Page> = emptyList(),
     val currentIndex: Int = 0,
+    val mode: ReviewMode = ReviewMode.RESULT,
     /** The crop being edited, which is the current page's recipe until the user lets go. */
     val quad: Quad = Quad.FULL,
-    /** The image the editor draws, which is the original while cropping and the render afterwards. */
-    val imagePath: String? = null,
-    val imageWidth: Int = 0,
-    val imageHeight: Int = 0,
+    /** Where the detector finds the page in the original, for Auto and for corner snapping; null if it finds none. */
+    val detectedQuad: Quad? = null,
+    /** The picture the crop editor draws: always the original. */
+    val originalPath: String? = null,
+    val originalWidth: Int = 0,
+    val originalHeight: Int = 0,
+    /** The page as rendered, or null until the first render lands. */
+    val resultPath: String? = null,
     /** True while a render is in flight, so the screen can show progress rather than a stale image. */
     val rendering: Boolean = false,
     val messageKey: String? = null,
@@ -51,10 +72,14 @@ data class ReviewUiState(
     val filter: FilterRef = FilterRef(),
     /** The current page's slider values (FR-EDT-005). */
     val adjustments: Adjustments = Adjustments(),
+    /** What the last operation can be undone with, until the snackbar is dismissed or another operation replaces it. */
+    val undo: UndoToken? = null,
+    val paperSheetOpen: Boolean = false,
 ) {
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
     val hasPages: Boolean get() = pages.isNotEmpty()
+    val isCropping: Boolean get() = mode == ReviewMode.CROP
 }
 
 sealed interface ReviewAction {
@@ -69,32 +94,44 @@ sealed interface ReviewAction {
 
     /** Re-renders the current page, which is what commits a filter or slider change. */
     data object Render : ReviewAction
+
+    /** Opens the crop editor on the original. */
+    data object EnterCrop : ReviewAction
+
+    /** Keeps the crop and returns to the result. */
+    data object CommitCrop : ReviewAction
+
+    /** Leaves the crop editor without keeping what was changed in it. */
+    data object CancelCrop : ReviewAction
+
+    /** The detector's quad (Auto), the whole picture (Full), the quad the camera found (Reset). */
+    data object AutoCrop : ReviewAction
+    data object FullCrop : ReviewAction
     data object ResetCrop : ReviewAction
     data object ExpandCrop : ReviewAction
     data object RotateClockwise : ReviewAction
-    data object CommitCrop : ReviewAction
     data object DeleteCurrent : ReviewAction
     data class MoveCurrent(val direction: Int) : ReviewAction
+    data class SetPaper(val pageSize: PageSize) : ReviewAction
+    data class ShowPaperSheet(val open: Boolean) : ReviewAction
+    /** Reverses the operation [token] came from; the screen passes it back because it showed the snackbar. */
+    data class Undo(val token: UndoToken) : ReviewAction
+    data object DismissUndo : ReviewAction
     data object DismissMessage : ReviewAction
 }
 
 /**
  * Reviewing and cropping a document's pages.
  *
- * The crop is committed in two places, and both matter: when the user moves to another page, and when
- * they leave the screen. Committing only on "done" would lose a crop if the process died, and
- * committing on every drag frame would write a recipe file per touch event.
+ * The crop is committed in two places, and both matter: when the user taps Done in the crop editor, and when they
+ * move to another page or leave. Committing only on "done" would lose a crop if the process died, and committing on
+ * every drag frame would write a recipe per touch event.
  *
  * ## Injected, with two assisted parameters (1.1-19 step 5)
  *
- * A review session is identified by *which* page of *which* document the user opened — both are route
- * arguments, and no graph can supply either — so they are `@Assisted` and travel in `CreationExtras`. The
- * repository and the renderer come from the graph. The parts are `@AssistedInject` + `@Assisted`, an
- * `@AssistedFactory` that reads the values back out, and `@ContributesIntoMap` so the factory itself is
- * discoverable; `DocumentViewModel` carries the same pattern with one argument instead of two.
- *
- * `@Assisted` parameters match **by name** (Metro's MEEP-1826), so the names here and in `create` must
- * stay in step — a rename on one side is a compile error rather than a silent runtime failure.
+ * A review session is identified by *which* page of *which* document the user opened - both are route arguments, and
+ * no graph can supply either - so they are `@Assisted` and travel in `CreationExtras`. `@Assisted` parameters match
+ * **by name** (Metro's MEEP-1826), so the names here and in `create` must stay in step.
  */
 @AssistedInject
 class ReviewViewModel(
@@ -102,6 +139,8 @@ class ReviewViewModel(
     @Assisted private val startPageId: PageId?,
     private val repository: DocumentRepository,
     private val renderer: PageRenderer,
+    private val operations: PageOperations,
+    private val stillDetector: StillPageDetector,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ReviewViewModel::class)
@@ -116,13 +155,8 @@ class ReviewViewModel(
     }
 
     /**
-     * The route arguments' keys, in the companion that also holds the class's own constants.
-     *
-     * `START_PAGE_ID` is `Key<PageId>` and **not** `Key<PageId?>`: a `CreationExtras` slot holds a non-null
-     * value, so "no start page" is expressed by *not setting the key* rather than by setting it to null.
-     * The factory reads it with a plain `extras.get`, which returns null for an absent key — so the
-     * ViewModel's nullable parameter means the same thing either way, and there is no sentinel to get
-     * wrong.
+     * The route arguments' keys. `START_PAGE_ID` is `Key<PageId>` and **not** `Key<PageId?>`: a `CreationExtras` slot
+     * holds a non-null value, so "no start page" is expressed by *not setting the key*.
      */
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
@@ -141,46 +175,70 @@ class ReviewViewModel(
     }
 
     private suspend fun load() {
-        val document = repository.document(documentId)
         val pages = repository.pages(documentId)
         val startIndex = startPageId?.let { id -> pages.indexOfFirst { it.id == id } } ?: 0
         val index = if (startIndex >= 0) startIndex else 0
-        state.value = state.value.copy(
-            loading = false,
-            documentId = documentId,
-            pages = pages,
-            currentIndex = index,
-        )
-        applyPage(pages.getOrNull(index), render = false)
+        state.update { it.copy(loading = false, documentId = documentId, pages = pages, currentIndex = index) }
+        applyPage(pages.getOrNull(index), render = true)
     }
 
     fun onAction(action: ReviewAction) {
-        // Every entry is braced because most of them need a block; see `CameraViewModel.onAction` for
-        // why the consistency is worth having.
+        // Every entry is braced because most of them need a block; see `CameraViewModel.onAction` for why the
+        // consistency is worth having.
         when (action) {
             is ReviewAction.SelectPage -> {
                 viewModelScope.launch {
                     commitCrop()
                     commitAppearance()
-                    state.value = state.value.copy(currentIndex = action.index)
+                    state.update { it.copy(currentIndex = action.index, mode = ReviewMode.RESULT) }
                     applyPage(state.value.currentPage, render = true)
                 }
             }
 
             is ReviewAction.SetQuad -> {
-                state.value = state.value.copy(quad = action.quad)
+                state.update { it.copy(quad = action.quad) }
+            }
+
+            ReviewAction.EnterCrop -> {
+                state.update { it.copy(mode = ReviewMode.CROP) }
+                viewModelScope.launch { detectOnOriginal() }
+            }
+
+            ReviewAction.CommitCrop -> {
+                viewModelScope.launch {
+                    commitCrop()
+                    state.update { it.copy(mode = ReviewMode.RESULT) }
+                    applyPage(state.value.currentPage, render = true)
+                }
+            }
+
+            ReviewAction.CancelCrop -> {
+                state.update { it.copy(mode = ReviewMode.RESULT, quad = it.currentPage?.recipe?.quad ?: Quad.FULL) }
+            }
+
+            ReviewAction.AutoCrop -> {
+                val detected = state.value.detectedQuad
+                if (detected != null) state.update { it.copy(quad = detected) }
+            }
+
+            ReviewAction.FullCrop -> {
+                state.update { it.copy(quad = Quad.FULL) }
             }
 
             ReviewAction.ResetCrop -> {
-                state.value = state.value.copy(quad = Quad.FULL)
+                state.update { it.copy(quad = it.currentPage?.recipe?.capturedQuad ?: Quad.FULL) }
+            }
+
+            ReviewAction.ExpandCrop -> {
+                state.update { it.copy(quad = CropEditor.expand(it.quad, EXPAND_STEP)) }
             }
 
             is ReviewAction.SetFilter -> {
-                state.value = state.value.copy(filter = state.value.filter.copy(id = action.filterId))
+                state.update { it.copy(filter = it.filter.copy(id = action.filterId)) }
             }
 
             is ReviewAction.SetAdjustments -> {
-                state.value = state.value.copy(adjustments = action.adjustments)
+                state.update { it.copy(adjustments = action.adjustments) }
             }
 
             ReviewAction.Render -> {
@@ -190,25 +248,12 @@ class ReviewViewModel(
                 }
             }
 
-            ReviewAction.ExpandCrop -> {
-                state.value = state.value.copy(
-                    quad = CropEditor.expand(state.value.quad, EXPAND_STEP),
-                )
-            }
-
             ReviewAction.RotateClockwise -> {
                 viewModelScope.launch {
                     val page = state.value.currentPage ?: return@launch
-                    // Rotation lives in the recipe, not in the file, so it is free and reversible.
-                    val rotated = page.recipe.copy(rotation = (page.recipe.rotation + 90) % 360)
-                    persist(page.recipe.copy(quad = state.value.quad), rotated)
-                    applyPage(state.value.currentPage?.copy(recipe = rotated), render = true)
-                }
-            }
-
-            ReviewAction.CommitCrop -> {
-                viewModelScope.launch {
-                    commitCrop()
+                    val token = operations.rotate(page.id, ROTATE_STEP).getOrNull() ?: return@launch
+                    refreshPage(page.id)
+                    state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
                 }
             }
@@ -221,116 +266,150 @@ class ReviewViewModel(
                 viewModelScope.launch { moveCurrent(action.direction) }
             }
 
+            is ReviewAction.SetPaper -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    val token = operations.commitRecipe(
+                        page.id,
+                        page.recipe.copy(pageSize = action.pageSize),
+                        UndoToken.Operation.CROP,
+                    ).getOrNull()
+                    refreshPage(page.id)
+                    state.update { it.copy(undo = token ?: it.undo, paperSheetOpen = false) }
+                    applyPage(state.value.currentPage, render = true)
+                }
+            }
+
+            is ReviewAction.ShowPaperSheet -> {
+                state.update { it.copy(paperSheetOpen = action.open) }
+            }
+
+            is ReviewAction.Undo -> {
+                viewModelScope.launch {
+                    action.token.undo()
+                    reloadPages()
+                }
+            }
+
+            ReviewAction.DismissUndo -> {
+                state.update { it.copy(undo = null) }
+            }
+
             ReviewAction.DismissMessage -> {
-                state.value = state.value.copy(messageKey = null)
+                state.update { it.copy(messageKey = null) }
             }
         }
+    }
+
+    /** Runs the detector on the original so Auto and corner snapping have something to offer. */
+    private suspend fun detectOnOriginal() {
+        val path = state.value.originalPath ?: return
+        val detection = stillDetector.detect(path)
+        state.update { it.copy(detectedQuad = detection?.quad) }
     }
 
     /**
      * Writes the filter and the adjustments into the page's recipe.
      *
-     * Separate from [commitCrop] because the two are committed at different moments: the crop is
-     * committed when the user lets go of a handle and moves on, and the appearance when they ask for the
-     * page to be re-rendered - a slider drag emits a value per frame, and writing a recipe file per frame
-     * would be a hundred writes for one gesture.
+     * Separate from [commitCrop] because the two are committed at different moments: the crop when the user lets go
+     * of a handle and moves on, and the appearance when they ask for a render - a slider drag emits a value per frame.
      */
     private suspend fun commitAppearance() {
         val page = state.value.currentPage ?: return
-        val next = page.recipe.copy(
-            filter = state.value.filter,
-            adjust = state.value.adjustments,
-        )
+        val next = page.recipe.copy(filter = state.value.filter, adjust = state.value.adjustments)
         if (page.recipe.filter == next.filter && page.recipe.adjust == next.adjust) return
-        persist(page.recipe, next)
+        val token = operations.commitRecipe(page.id, next, UndoToken.Operation.FILTER).getOrNull()
+        if (token == null) {
+            state.update { it.copy(messageKey = "error_recipe_write") }
+            return
+        }
+        refreshPage(page.id)
     }
 
-    /** Writes the crop into the page's recipe if it actually changed. */
+    /** Writes the crop into the page's recipe if it actually changed, and offers the undo. */
     private suspend fun commitCrop() {
         val page = state.value.currentPage ?: return
         val quad = state.value.quad
         if (page.recipe.quad == quad) return
-        persist(page.recipe.copy(quad = quad), page.recipe.copy(quad = quad))
-    }
-
-    private suspend fun persist(previous: app.openscanner.core.model.Recipe, next: app.openscanner.core.model.Recipe) {
-        if (previous == next) return
-        val result = repository.updateRecipe(state.value.currentPage?.id ?: return, next)
-        if (result.errorOrNull() != null) {
-            state.value = state.value.copy(messageKey = "error_recipe_write")
+        val token = operations.commitRecipe(page.id, page.recipe.copy(quad = quad), UndoToken.Operation.CROP)
+            .getOrNull()
+        if (token == null) {
+            state.update { it.copy(messageKey = "error_recipe_write") }
             return
         }
-        // The cached render for the old recipe is now stale; the renderer's key handles that, but the
-        // page list has to be refreshed so the next action reads the new recipe.
-        state.value = state.value.copy(
-            pages = state.value.pages.mapIndexed { index, page ->
-                if (index == state.value.currentIndex) page.copy(recipe = next) else page
-            },
-        )
+        refreshPage(page.id)
+        state.update { it.copy(undo = token) }
+    }
+
+    /** Re-reads one page from the repository, so the next action sees the recipe that was written. */
+    private suspend fun refreshPage(pageId: PageId) {
+        val fresh = repository.page(pageId) ?: return
+        state.update { current ->
+            current.copy(pages = current.pages.map { if (it.id == pageId) fresh else it })
+        }
+    }
+
+    private suspend fun reloadPages() {
+        val pages = repository.pages(documentId)
+        val currentId = state.value.currentPage?.id
+        val index = pages.indexOfFirst { it.id == currentId }.takeIf { it >= 0 }
+            ?: state.value.currentIndex.coerceAtMost((pages.size - 1).coerceAtLeast(0))
+        state.update { it.copy(pages = pages, currentIndex = index) }
+        applyPage(pages.getOrNull(index), render = true)
     }
 
     /**
-     * Points the editor at a page.
+     * Points the screen at a page: the original for the crop editor, the render for the result.
      *
-     * While cropping, the editor draws the *original*: cropping a render would compound one crop on top
-     * of another, and the user would be adjusting something they already adjusted.
+     * The original is always the crop editor's picture, because cropping a render would compound one crop on top of
+     * another and the user would be adjusting something they had already adjusted.
      */
     private suspend fun applyPage(page: Page?, render: Boolean) {
         if (page == null) {
-            state.value = state.value.copy(imagePath = null, quad = Quad.FULL)
+            state.update { it.copy(originalPath = null, resultPath = null, quad = Quad.FULL) }
             return
         }
-        state.value = state.value.copy(
-            quad = page.recipe.quad ?: Quad.FULL,
-            filter = page.recipe.filter,
-            adjustments = page.recipe.adjust,
-            imagePath = page.originalPath,
-            imageWidth = page.width,
-            imageHeight = page.height,
-        )
-        if (render) {
-            state.value = state.value.copy(rendering = true)
-            val rendered = renderer.render(page)
-            state.value = if (rendered.isSuccess) {
-                val value = rendered.getOrNull()
-                state.value.copy(
-                    rendering = false,
-                    imagePath = value?.path ?: page.originalPath,
-                    imageWidth = value?.widthPx?.takeIf { it > 0 } ?: page.width,
-                    imageHeight = value?.heightPx?.takeIf { it > 0 } ?: page.height,
-                )
+        state.update {
+            it.copy(
+                quad = page.recipe.quad ?: Quad.FULL,
+                filter = page.recipe.filter,
+                adjustments = page.recipe.adjust,
+                originalPath = page.originalPath,
+                originalWidth = page.width,
+                originalHeight = page.height,
+                detectedQuad = null,
+            )
+        }
+        if (!render) return
+        state.update { it.copy(rendering = true) }
+        val rendered = renderer.render(page)
+        state.update {
+            if (rendered.isSuccess) {
+                it.copy(rendering = false, resultPath = rendered.getOrNull()?.path ?: page.originalPath)
             } else {
-                state.value.copy(rendering = false, messageKey = "error_render_failed")
+                it.copy(rendering = false, messageKey = "error_render_failed")
             }
         }
     }
 
     private suspend fun deleteCurrent() {
         val page = state.value.currentPage ?: return
-        val result = repository.deletePage(page.id)
-        if (result.errorOrNull() != null) {
-            state.value = state.value.copy(messageKey = "error_delete_failed")
+        val token = operations.delete(page.id).getOrNull()
+        if (token == null) {
+            state.update { it.copy(messageKey = "error_delete_failed") }
             return
         }
         val remaining = state.value.pages.filterNot { it.id == page.id }
         val index = state.value.currentIndex.coerceAtMost((remaining.size - 1).coerceAtLeast(0))
-        state.value = state.value.copy(pages = remaining, currentIndex = index, messageKey = null)
-        applyPage(remaining.getOrNull(index), render = false)
+        state.update { it.copy(pages = remaining, currentIndex = index, messageKey = null, undo = token) }
+        applyPage(remaining.getOrNull(index), render = true)
     }
 
     private suspend fun moveCurrent(direction: Int) {
-        val pages = state.value.pages.toMutableList()
-        val from = state.value.currentIndex
-        val to = from + direction
-        if (to < 0 || to >= pages.size) return
-        val moved = pages.removeAt(from)
-        pages.add(to, moved)
-        val result = repository.reorderPages(documentId, pages.map { it.id })
-        if (result.errorOrNull() != null) {
-            state.value = state.value.copy(messageKey = "error_reorder_failed")
-            return
-        }
-        state.value = state.value.copy(pages = pages, currentIndex = to)
+        val page = state.value.currentPage ?: return
+        val token = operations.move(documentId, page.id, direction).getOrNull() ?: return
+        state.update { it.copy(undo = token) }
+        reloadPages()
     }
 
     /** Commits on the way out, so a crop is never lost to a back press. */
@@ -343,5 +422,4 @@ class ReviewViewModel(
     }
 }
 
-/** The result of a repository write, reduced to "did it fail" for the screen's message. */
-internal val <T> OsResult<T>.failed: Boolean get() = errorOrNull() != null
+private const val ROTATE_STEP = 90

@@ -43,6 +43,33 @@ class WarpStep(
 }
 
 /**
+ * The rotate step (FR-EDT-003): the recipe's quarter turns, made real in the render.
+ *
+ * The recipe has always carried a rotation and the review screen has always let the user change it, but nothing in the
+ * pipeline read it, so the button moved a number and the page never turned. It runs after the warp, so the crop is
+ * made on the page as photographed and the turn is applied to the straightened result.
+ */
+class RotateStep(
+    private val ops: ImageOps,
+) : PipelineStep {
+    override val id: String = ID
+
+    override suspend fun process(input: StepInput): OsResult<StepOutput> {
+        val degrees = input.recipe.rotation
+        if (degrees % FULL_TURN == 0) return OsResult.success(StepOutput(input.jpeg, 0, 0))
+        val result = ops.rotate(input.jpeg, degrees)
+        return OsResult.success(
+            StepOutput(result.jpeg, result.widthPx, result.heightPx, mapOf(EngineVersions.ROTATE to ops.engineVersion)),
+        )
+    }
+
+    private companion object {
+        const val ID = "rotate"
+        const val FULL_TURN = 360
+    }
+}
+
+/**
  * The adjust and filter step (FR-EDT-003, FR-EDT-004).
  *
  * It runs whenever the recipe carries anything to apply. `auto` is deliberately not treated as a

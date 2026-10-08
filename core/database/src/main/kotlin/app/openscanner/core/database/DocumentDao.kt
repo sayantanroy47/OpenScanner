@@ -78,6 +78,9 @@ interface DocumentDao {
         UPDATE document SET
             pageCount = (SELECT COUNT(*) FROM page WHERE page.documentId = document.id),
             sizeBytes = :sizeBytes,
+            coverThumb = (
+                SELECT thumbPath FROM page WHERE page.documentId = document.id ORDER BY pageIndex ASC LIMIT 1
+            ),
             updatedAt = :updatedAt
         WHERE id = :id
         """,

@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.document
+
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.pipeline.ProcessingRequester
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Recipe
+
+/**
+ * The way back from one page operation (FR-UX-005, M1 1.5-12).
+ *
+ * A token is a promise made at the moment of the operation: it holds what the page was, so that `undo` can put it
+ * back without asking the screen what to restore. Screens hold the latest token and offer it in a snackbar; one that
+ * is never used is simply dropped, and nothing is lost by that because the operation itself already happened.
+ */
+class UndoToken(
+    /** What was done, for the snackbar: the screen turns this key into a sentence. */
+    val operation: Operation,
+    private val restore: suspend () -> Unit,
+) {
+    enum class Operation { ROTATE, RESET, MOVE, DUPLICATE, CROP, DELETE, FILTER }
+
+    suspend fun undo() = restore()
+}
+
+/**
+ * Page operations that can each be undone.
+ *
+ * Every function does its work, then returns the [UndoToken] that reverses it, and asks for the document to be
+ * processed again so the thumbnails follow. The recipe-only operations (rotate, reset, crop, filter) are free to
+ * reverse because a recipe is a value: the token holds the old one. Delete is the one that touches files, and it
+ * removes only the row, leaving the page's folder where it is, so reversing it is putting the row back; the folder
+ * is swept at startup once nothing points at it (`CapturePersistence.reconcileAtStartup`).
+ */
+class PageOperations(
+    private val repository: DocumentRepository,
+    private val processing: ProcessingRequester = ProcessingRequester.None,
+) {
+    /** Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. */
+    suspend fun rotate(pageId: PageId, degrees: Int): OsResult<UndoToken> =
+        changeRecipe(pageId, UndoToken.Operation.ROTATE) { recipe ->
+            recipe.copy(rotation = ((recipe.rotation + degrees) % FULL_TURN + FULL_TURN) % FULL_TURN)
+        }
+
+    /** Throws away every edit on the page, back to the original (FR-EDT-007). */
+    suspend fun resetEdits(pageId: PageId): OsResult<UndoToken> =
+        changeRecipe(pageId, UndoToken.Operation.RESET) { recipe ->
+            Recipe(quad = recipe.capturedQuad, capturedQuad = recipe.capturedQuad)
+        }
+
+    /** Replaces the whole recipe, which is what committing a crop or a filter does. */
+    suspend fun commitRecipe(pageId: PageId, recipe: Recipe, operation: UndoToken.Operation): OsResult<UndoToken> =
+        changeRecipe(pageId, operation) { recipe }
+
+    /** Moves the page [delta] places within its document. */
+    suspend fun move(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<UndoToken> {
+        val before = repository.pages(documentId).map { it.id }
+        val from = before.indexOf(pageId)
+        if (from < 0) return OsResult.failure(OsError.NotFound)
+        val to = (from + delta).coerceIn(0, before.lastIndex)
+        if (to == from) return OsResult.failure(OsError.Failed("error_nothing_to_do"))
+        val after = before.toMutableList().apply { add(to, removeAt(from)) }
+        repository.reorderPages(documentId, after).errorOrNull()?.let { return OsResult.failure(it) }
+        processing.request(documentId)
+        return OsResult.success(
+            UndoToken(UndoToken.Operation.MOVE) {
+                repository.reorderPages(documentId, before)
+                processing.request(documentId)
+            },
+        )
+    }
+
+    /** Copies the page next to itself; the undo removes the copy. */
+    suspend fun duplicate(pageId: PageId): OsResult<UndoToken> {
+        val copy = repository.duplicatePage(pageId).getOrNull()
+            ?: return OsResult.failure(OsError.Failed("error_duplicate_page"))
+        processing.request(copy.documentId)
+        return OsResult.success(
+            UndoToken(UndoToken.Operation.DUPLICATE) {
+                repository.deletePages(listOf(copy.id))
+                processing.request(copy.documentId)
+            },
+        )
+    }
+
+    /** Deletes the page's row, keeping its files; the undo puts the row back where it was. */
+    suspend fun delete(pageId: PageId): OsResult<UndoToken> {
+        val page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
+        val removed = repository.deletePages(listOf(pageId))
+        removed.errorOrNull()?.let { return OsResult.failure(it) }
+        processing.request(page.documentId)
+        return OsResult.success(
+            UndoToken(UndoToken.Operation.DELETE) {
+                repository.reinsertPage(page)
+                processing.request(page.documentId)
+            },
+        )
+    }
+
+    private suspend fun changeRecipe(
+        pageId: PageId,
+        operation: UndoToken.Operation,
+        change: (Recipe) -> Recipe,
+    ): OsResult<UndoToken> {
+        val page: Page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
+        val previous = page.recipe
+        repository.updateRecipe(pageId, change(previous)).errorOrNull()?.let { return OsResult.failure(it) }
+        processing.request(page.documentId)
+        return OsResult.success(
+            UndoToken(operation) {
+                repository.updateRecipe(pageId, previous)
+                processing.request(page.documentId)
+            },
+        )
+    }
+}
+
+private const val FULL_TURN = 360

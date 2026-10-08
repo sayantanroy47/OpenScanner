@@ -63,6 +63,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.BadgeToneHint
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.badgeTone
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.statusLabelRes
@@ -214,7 +215,10 @@ private fun DocumentRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PageStackThumbnail(pageCount = document.pageCount, interaction = interaction)
+        PageStackThumbnail(pageCount = document.pageCount, interaction = interaction) {
+            // The first page, from the thumbnail file the pipeline wrote; the paper colour shows until it exists.
+            PageThumbnail(path = document.coverThumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(

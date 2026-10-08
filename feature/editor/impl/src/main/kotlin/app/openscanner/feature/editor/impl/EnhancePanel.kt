@@ -105,6 +105,7 @@ fun EnhancePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OsTextButton(
+                color = OsTheme.colors.ink,
                 text = stringResource(
                     if (showAdjustments) {
                         R.string.os_feature_editor_impl_hide_sliders
@@ -119,6 +120,7 @@ fun EnhancePanel(
             // having to open the sliders to check.
             if (!adjustments.isDefault) {
                 OsTextButton(
+                    color = OsTheme.colors.ink,
                     text = stringResource(R.string.os_feature_editor_impl_reset_adjustments),
                     onClick = { onAdjustmentsChange(Adjustments()) },
                 )

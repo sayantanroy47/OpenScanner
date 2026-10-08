@@ -3,6 +3,8 @@ package app.openscanner.feature.document.impl
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -36,18 +40,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,8 +81,10 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -186,6 +197,9 @@ fun DocumentScreen(
                 PageGrid(
                     pages = state.pages,
                     selected = state.selected,
+                    selectionMode = state.selectionMode,
+                    onOpen = { onEdit(it.value) },
+                    onVisiblePage = { viewModel.onAction(DocumentAction.GoToPage(it)) },
                     onToggle = { viewModel.onAction(DocumentAction.ToggleSelection(it)) },
                     onMove = { pageId, delta ->
                         viewModel.onAction(DocumentAction.MovePage(pageId, delta))
@@ -436,46 +450,138 @@ private fun SelectionBar(
 }
 
 /**
- * The page grid. Every page action is on the thumbnail itself, so nothing needs a hidden gesture.
+ * The page grid (FR-EDT-008, M1 1.5-13).
  *
- * [modifier] is passed in rather than fixed, because the screen gives it `weight(1f)` so the action bar below
- * keeps its height. A `fillMaxSize` here — which is what it was — would have pushed that bar off the bottom of
- * the screen.
+ * A tap opens the page in the review screen, a long press **and drag** moves it, and a long press that does not move
+ * selects it (and once anything is selected, a tap toggles). The move and rotate buttons stay on every cell for the
+ * people who cannot drag: nothing here needs a gesture that has no button.
+ *
+ * With more than a screenful of pages a scrubber appears under the grid, because scrolling a 300-page scan with a
+ * thumb is the part nobody enjoys.
+ *
+ * [modifier] is passed in rather than fixed, because the screen gives it `weight(1f)` so the action bar below keeps
+ * its height. A `fillMaxSize` here would have pushed that bar off the bottom of the screen.
  */
 @Composable
 private fun PageGrid(
     pages: List<Page>,
     selected: Set<PageId>,
+    selectionMode: Boolean,
+    onOpen: (PageId) -> Unit,
     onToggle: (PageId) -> Unit,
     onMove: (PageId, Int) -> Unit,
     onRotate: (PageId) -> Unit,
     onReset: (PageId) -> Unit,
+    onVisiblePage: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 150.dp),
-        modifier = modifier
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(bottom = 148.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(
-            items = pages,
-            key = { _, page -> page.id.value },
-            contentType = { _, _ -> "page" },
-        ) { index, page ->
-            PageCell(
-                page = page,
-                position = index,
-                total = pages.size,
-                isSelected = page.id in selected,
-                onToggle = { onToggle(page.id) },
-                onMove = { delta -> onMove(page.id, delta) },
-                onRotate = { onRotate(page.id) },
-                onReset = { onReset(page.id) },
+    val gridState = rememberLazyGridState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var dragging by remember { mutableStateOf<PageId?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    // Read through a flow, not in composition: the first visible index changes on every scroll frame, and reading it
+    // while composing would recompose the whole grid for it.
+    var visiblePage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(gridState) {
+        androidx.compose.runtime.snapshotFlow { gridState.firstVisibleItemIndex }.collect {
+            visiblePage = it
+            onVisiblePage(it)
+        }
+    }
+
+    Column(modifier.padding(horizontal = 16.dp)) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Adaptive(minSize = 150.dp),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 148.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(
+                items = pages,
+                key = { _, page -> page.id.value },
+                contentType = { _, _ -> "page" },
+            ) { index, page ->
+                val isDragged = dragging == page.id
+                PageCell(
+                    page = page,
+                    position = index,
+                    total = pages.size,
+                    isSelected = page.id in selected,
+                    isDragged = isDragged,
+                    dragOffset = if (isDragged) dragOffset else Offset.Zero,
+                    selectionMode = selectionMode,
+                    onOpen = { onOpen(page.id) },
+                    onToggle = { onToggle(page.id) },
+                    onDragStart = {
+                        dragging = page.id
+                        dragOffset = Offset.Zero
+                    },
+                    onDrag = { delta -> dragOffset += delta },
+                    onDragEnd = { cancelled ->
+                        val from = index
+                        val info = gridState.layoutInfo.visibleItemsInfo
+                        val self = info.firstOrNull { it.index == from }
+                        if (self != null && !PageReorder.isTap(dragOffset.x, dragOffset.y, TAP_SLOP_PX)) {
+                            val cells = info.map {
+                                PageReorder.Cell(
+                                    it.index,
+                                    it.offset.x.toFloat(),
+                                    it.offset.y.toFloat(),
+                                    (it.offset.x + it.size.width).toFloat(),
+                                    (it.offset.y + it.size.height).toFloat(),
+                                )
+                            }
+                            val centre = Offset(
+                                self.offset.x + self.size.width / 2f + dragOffset.x,
+                                self.offset.y + self.size.height / 2f + dragOffset.y,
+                            )
+                            val to = PageReorder.target(cells, centre.x, centre.y, from)
+                            if (to != from) onMove(page.id, to - from)
+                        } else if (!cancelled) {
+                            onToggle(page.id)
+                        }
+                        dragging = null
+                        dragOffset = Offset.Zero
+                    },
+                    onMove = { delta -> onMove(page.id, delta) },
+                    onRotate = { onRotate(page.id) },
+                    onReset = { onReset(page.id) },
+                )
+            }
+        }
+        if (pages.size > SCRUBBER_FROM) {
+            PageScrubber(
+                pageCount = pages.size,
+                current = visiblePage,
+                onScrub = { index -> scope.launch { gridState.scrollToItem(index) } },
             )
         }
+    }
+}
+
+/** A slider over the page numbers: "go to page N" on a long document (M1 1.5-13). */
+@Composable
+private fun PageScrubber(pageCount: Int, current: Int, onScrub: (Int) -> Unit) {
+    val label = stringResource(R.string.os_feature_document_impl_cd_scrubber)
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Slider(
+            value = current.toFloat(),
+            onValueChange = { onScrub(it.toInt().coerceIn(0, pageCount - 1)) },
+            valueRange = 0f..(pageCount - 1).toFloat(),
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+        )
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_scrubber_position, current + 1, pageCount),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
@@ -485,30 +591,68 @@ private fun PageCell(
     position: Int,
     total: Int,
     isSelected: Boolean,
+    isDragged: Boolean,
+    dragOffset: Offset,
+    selectionMode: Boolean,
+    onOpen: () -> Unit,
     onToggle: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: (cancelled: Boolean) -> Unit,
     onMove: (Int) -> Unit,
     onRotate: () -> Unit,
     onReset: () -> Unit,
 ) {
     val pageDescription = stringResource(R.string.os_feature_document_impl_cd_page, position + 1)
-    Column {
+    Column(
+        Modifier.graphicsLayer {
+            translationX = dragOffset.x
+            translationY = dragOffset.y
+            alpha = if (isDragged) DRAG_ALPHA else 1f
+        },
+    ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.72f)
                 .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
                 .background(if (isSelected) OsTheme.colors.accentSoft else OsTheme.colors.paper)
-                .clickable(role = Role.Button, onClick = onToggle)
+                .pointerInput(page.id, selectionMode) {
+                    detectTapGestures(onTap = { if (selectionMode) onToggle() else onOpen() })
+                }
+                .pointerInput(page.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { onDragStart() },
+                        onDrag = { change, delta ->
+                            change.consume()
+                            onDrag(delta)
+                        },
+                        onDragEnd = { onDragEnd(false) },
+                        onDragCancel = { onDragEnd(true) },
+                    )
+                }
                 .semantics {
                     contentDescription = pageDescription
                     selected = isSelected
+                    role = Role.Button
                 },
             contentAlignment = Alignment.Center,
         ) {
+            PageThumbnail(
+                path = page.thumbPath,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+            )
             Text(
                 text = (position + 1).toString(),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.headlineSmall,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(CircleShape)
+                    .background(OsTheme.colors.paper)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             )
             if (!page.recipe.isPristine) {
                 StatusBadge(
@@ -524,35 +668,27 @@ private fun PageCell(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             OsIconButton(
                 icon = Icons.Filled.Edit,
-                contentDescription = stringResource(
-                    R.string.os_feature_document_impl_cd_rotate,
-                ),
+                contentDescription = stringResource(R.string.os_feature_document_impl_cd_rotate),
                 onClick = onRotate,
                 size = 40.dp,
             )
             OsIconButton(
                 icon = Icons.Filled.Close,
-                contentDescription = stringResource(
-                    R.string.os_feature_document_impl_cd_reset,
-                ),
+                contentDescription = stringResource(R.string.os_feature_document_impl_cd_reset),
                 onClick = onReset,
                 size = 40.dp,
             )
             Spacer(Modifier.weight(1f))
             OsIconButton(
                 icon = Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(
-                    R.string.os_feature_document_impl_move_left,
-                ),
+                contentDescription = stringResource(R.string.os_feature_document_impl_move_left),
                 onClick = { onMove(-1) },
                 enabled = position > 0,
                 size = 40.dp,
             )
             OsIconButton(
                 icon = Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(
-                    R.string.os_feature_document_impl_move_right,
-                ),
+                contentDescription = stringResource(R.string.os_feature_document_impl_move_right),
                 onClick = { onMove(1) },
                 enabled = position < total - 1,
                 size = 40.dp,
@@ -560,6 +696,10 @@ private fun PageCell(
         }
     }
 }
+
+private const val SCRUBBER_FROM = 12
+private const val TAP_SLOP_PX = 16f
+private const val DRAG_ALPHA = 0.85f
 
 /** The details sheet (FR-LIB-005). */
 @OptIn(ExperimentalMaterial3Api::class)

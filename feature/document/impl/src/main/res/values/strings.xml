@@ -58,4 +58,6 @@
     <string name="os_feature_document_impl_action_share">Share</string>
     <string name="os_feature_document_impl_action_edit">Edit</string>
     <string name="os_feature_document_impl_action_copy_text">Copy text</string>
+    <string name="os_feature_document_impl_cd_scrubber">Go to page</string>
+    <string name="os_feature_document_impl_scrubber_position">%1$d / %2$d</string>
 </resources>

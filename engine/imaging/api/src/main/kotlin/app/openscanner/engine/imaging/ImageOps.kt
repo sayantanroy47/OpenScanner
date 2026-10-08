@@ -25,6 +25,12 @@ interface ImageOps {
      */
     suspend fun warp(jpeg: ByteArray, quad: Quad, outWidthPx: Int): WarpResult
 
+    /**
+     * Turns the picture clockwise by [degrees] (a multiple of 90); the page's rotation in the recipe (FR-EDT-003).
+     * Lossless in effect for the viewer, but it is a decode and an encode, so a page with no rotation never calls it.
+     */
+    suspend fun rotate(jpeg: ByteArray, degrees: Int): WarpResult
+
     /** Applies the page's adjustments and colour filter (Phase 7). */
     suspend fun applyFilter(jpeg: ByteArray, filter: FilterRef, adjust: Adjustments): WarpResult
 

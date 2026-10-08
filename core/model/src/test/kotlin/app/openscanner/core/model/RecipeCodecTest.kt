@@ -92,4 +92,37 @@ class RecipeCodecTest {
             .isNotEqualTo(base.copy(adjust = Adjustments(contrast = 0.1f)).contentHash())
         assertThat(base.contentHash()).isEqualTo(Recipe().contentHash())
     }
+
+    @Test
+    fun `a custom paper size survives the codec and names a sheet`() {
+        val recipe = Recipe(
+            pageSize = PageSize(preset = PaperPreset.CUSTOM, customWidthMm = 100f, customHeightMm = 150f),
+        )
+
+        val decoded = RecipeCodec.decode(RecipeCodec.encode(recipe))
+
+        assertThat(decoded.pageSize.preset).isEqualTo(PaperPreset.CUSTOM)
+        assertThat(decoded.pageSize.widthMm).isEqualTo(100f)
+        assertThat(decoded.pageSize.heightMm).isEqualTo(150f)
+        assertThat(decoded.pageSize.hasSheet).isTrue()
+        // A custom size with a zero side is not a sheet, so it composes like Auto instead of dividing by zero.
+        assertThat(PageSize(preset = PaperPreset.CUSTOM, customWidthMm = 100f).hasSheet).isFalse()
+        assertThat(PageSize().hasSheet).isFalse()
+    }
+
+    @Test
+    fun `a recipe written before custom sizes existed still decodes with the capture quad empty`() {
+        val old = """{"recipeVersion":1,"rotation":90}"""
+        val decoded = RecipeCodec.decode(old)
+        assertThat(decoded.rotation).isEqualTo(90)
+        assertThat(decoded.capturedQuad).isNull()
+        assertThat(decoded.pageSize.isDefault).isTrue()
+    }
+
+    @Test
+    fun `a recipe at its captured crop and nothing else is still pristine`() {
+        val quad = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
+        assertThat(Recipe(quad = quad, capturedQuad = quad).isPristine).isTrue()
+        assertThat(Recipe(quad = Quad.FULL, capturedQuad = quad).isPristine).isFalse()
+    }
 }

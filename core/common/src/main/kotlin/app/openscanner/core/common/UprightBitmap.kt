@@ -43,7 +43,7 @@ object UprightBitmap {
     /** The clockwise turn that makes [jpeg] upright, from its EXIF tag. */
     fun rotationOf(jpeg: ByteArray): Int = rotationOf(ByteArrayInputStream(jpeg))
 
-    private fun rotationOf(stream: java.io.InputStream): Int = runCatching {
+    internal fun rotationOf(stream: java.io.InputStream): Int = runCatching {
         when (
             ExifInterface(stream).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,

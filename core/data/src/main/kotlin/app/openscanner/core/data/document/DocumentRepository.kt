@@ -394,6 +394,8 @@ class DocumentRepository(
         val file = fileStore.thumbFile(DocumentId(page.documentId), pageId)
         fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withContext null
         pages.setThumbnail(pageId.value, file.absolutePath)
+        // The library card shows the first page's thumbnail, so the document's cover follows it.
+        refreshCounters(DocumentId(page.documentId))
         file.absolutePath
     }
 
@@ -483,6 +485,7 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     createdAt = Instant.fromEpochMilliseconds(createdAt),
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
     trashedAt = trashedAt?.let(Instant::fromEpochMilliseconds),
+    coverThumbPath = coverThumb,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

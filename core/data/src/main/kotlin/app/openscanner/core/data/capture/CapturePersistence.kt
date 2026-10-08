@@ -82,7 +82,7 @@ class CapturePersistence(
                 originalPath = target.absolutePath,
                 originalHash = hash,
                 engineVersion = EngineVersions.CAPTURE_ONLY,
-                recipe = Recipe(quad = quad),
+                recipe = Recipe(quad = quad, capturedQuad = quad),
                 width = width,
                 height = height,
                 pageId = pageId,

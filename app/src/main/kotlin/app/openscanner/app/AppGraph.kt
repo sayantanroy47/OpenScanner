@@ -8,11 +8,14 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.StillPageDetector
+import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
@@ -118,6 +121,18 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentActions(container: AppContainer): DocumentActions = container.documentActions
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentPipeline(container: AppContainer): DocumentPipeline = container.documentPipeline
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pageOperations(container: AppContainer): PageOperations = container.pageOperations
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun stillDetector(container: AppContainer): StillPageDetector = container.stillDetector
 
     /**
      * The rest of what the eight navigation installers need.
@@ -247,6 +262,9 @@ interface AppGraph : ViewModelGraph {
      * registry graph-aware rather than a second global, which is what 1.1-17 replaced.
      */
     val documentActionsAccessor: DocumentActions
+
+    /** The document pipeline, for the pipeline worker's resolver (the same reasoning as above). */
+    val documentPipelineAccessor: DocumentPipeline
 
     /**
      * How the graph is built.

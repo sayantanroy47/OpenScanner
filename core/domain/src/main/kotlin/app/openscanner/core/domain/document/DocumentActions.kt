@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.document
 
-import androidx.core.graphics.scale
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.PageQuality
+import app.openscanner.core.domain.imaging.ThumbnailMaker
+import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -16,7 +18,6 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
-import app.openscanner.engine.imaging.LumaImage
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,6 +34,8 @@ import kotlin.time.Instant
 class DocumentActions(
     private val repository: DocumentRepository,
     private val dispatchers: AppDispatchers,
+    /** Asks for a document's renders and thumbnails to be (re)made; the app passes the WorkManager scheduler. */
+    private val processing: ProcessingRequester = ProcessingRequester.None,
 ) {
     /**
      * Creates a document with the default name for its source.
@@ -76,63 +79,29 @@ class DocumentActions(
         val bitmap = UprightBitmap.decode(java.io.File(page.originalPath).readBytes(), PageQuality.ANALYSIS_EDGE)
             ?: return@withContext nothing
         try {
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            val luma = ByteArray(pixels.size) { index ->
-                val c = pixels[index]
-                // Rec. 601 luma, in integers: one multiply-add per channel and no floating point per pixel.
-                (
-                    (
-                        (c shr RED_SHIFT and BYTE) * LUMA_R + (c shr GREEN_SHIFT and BYTE) * LUMA_G +
-                            (c and BYTE) * LUMA_B
-                    ) shr LUMA_SHIFT
-                ).toByte()
-            }
             val quad = page.recipe.quad
             val flags = PageQuality.assess(
-                frame = LumaImage(bitmap.width, bitmap.height, luma),
+                frame = Luma.fromBitmap(bitmap),
                 quad = quad ?: Quad.FULL,
                 pageFound = quad != null && quad != Quad.FULL,
             )
             repository.setQuality(pageId, flags)
-            val thumbnail = thumbnailJpeg(bitmap, quad)?.let { repository.writeThumbnail(pageId, it) }
+            val thumbnail = ThumbnailMaker.jpeg(bitmap, quad)?.let { repository.writeThumbnail(pageId, it) }
             CaptureInspection(flags, thumbnail)
         } finally {
             bitmap.recycle()
         }
     }
 
-    /**
-     * The page, cropped to where it was found and shrunk to [THUMBNAIL_EDGE], as JPEG bytes.
-     * The crop is the quad's bounding box: a thumbnail shows the page, not the desk around it.
-     */
-    private fun thumbnailJpeg(source: android.graphics.Bitmap, quad: Quad?): ByteArray? = runCatching {
-        val box = (quad ?: Quad.FULL).points
-        val left = (box.minOf { it.x } * source.width).toInt().coerceIn(0, source.width - 1)
-        val top = (box.minOf { it.y } * source.height).toInt().coerceIn(0, source.height - 1)
-        val right = (box.maxOf { it.x } * source.width).toInt().coerceIn(left + 1, source.width)
-        val bottom = (box.maxOf { it.y } * source.height).toInt().coerceIn(top + 1, source.height)
-        val cropped = android.graphics.Bitmap.createBitmap(source, left, top, right - left, bottom - top)
-        val scale = THUMBNAIL_EDGE.toFloat() / maxOf(cropped.width, cropped.height)
-        val small = if (scale < 1f) {
-            cropped.scale(
-                (cropped.width * scale).toInt().coerceAtLeast(1),
-                (cropped.height * scale).toInt().coerceAtLeast(1),
-            )
-        } else {
-            cropped
-        }
-        java.io.ByteArrayOutputStream().use { out ->
-            small.compress(android.graphics.Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
-            out.toByteArray()
-        }
-    }.getOrNull()
-
     /** The user said a flagged page is fine (FR-CAP-008). */
     suspend fun dismissQuality(pageId: PageId) = repository.dismissQuality(pageId)
 
     /** Turns a draft into a real library document once the user finishes the session. */
-    suspend fun finishDraft(documentId: DocumentId): OsResult<Unit> = repository.setDraft(documentId, false)
+    suspend fun finishDraft(documentId: DocumentId): OsResult<Unit> =
+        repository.setDraft(documentId, false).also { if (it.isSuccess) processing.request(documentId) }
+
+    /** Asks for [documentId] to be processed again, after a recipe changed (M1 1.5-03). */
+    fun reprocess(documentId: DocumentId) = processing.request(documentId)
 
     suspend fun rename(documentId: DocumentId, title: String): OsResult<Unit> =
         if (title.isBlank()) {
@@ -232,13 +201,3 @@ class DocumentActions(
         return label.replaceFirstChar { it.uppercase() } + " " + stamp
     }
 }
-
-private const val RED_SHIFT = 16
-private const val GREEN_SHIFT = 8
-private const val BYTE = 0xFF
-private const val LUMA_R = 77
-private const val LUMA_G = 150
-private const val LUMA_B = 29
-private const val LUMA_SHIFT = 8
-private const val THUMBNAIL_EDGE = 320
-private const val THUMBNAIL_QUALITY = 80

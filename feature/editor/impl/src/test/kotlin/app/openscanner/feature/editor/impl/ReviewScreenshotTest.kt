@@ -3,6 +3,7 @@ package app.openscanner.feature.editor.impl
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.RenderPipeline
@@ -62,8 +63,20 @@ class ReviewScreenshotTest(
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
+    private var created: ReviewViewModel? = null
+
+    /** The crop editor over the original, with the toolbar that goes with it (M1 1.5-05..07). */
     @Test
-    fun reviewEditor() {
+    fun reviewCrop() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterCrop)
+        screenshot.capture("review_crop")
+    }
+
+    @Test
+    fun reviewEditor() = reviewEditor(capture = true)
+
+    private fun reviewEditor(capture: Boolean) {
         val store = FakeDocumentStore()
         val dispatchers = TestDispatchers(eager = true)
         val repository = DocumentRepository(
@@ -80,7 +93,10 @@ class ReviewScreenshotTest(
         // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
         // factory through the same seam the shell uses. The ViewModel is the real one.
         val factory = TestViewModelFactory(
-            ReviewViewModel::class to { ReviewViewModel(documentId, page.id, repository, renderer) },
+            ReviewViewModel::class to {
+                ReviewViewModel(documentId, page.id, repository, renderer, PageOperations(repository)) { _, _ -> null }
+                    .also { created = it }
+            },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
@@ -94,7 +110,7 @@ class ReviewScreenshotTest(
                 )
             }
         }
-        screenshot.capture("review_editor")
+        if (capture) screenshot.capture("review_editor")
     }
 
     private fun seedDocument(store: FakeDocumentStore): DocumentId {

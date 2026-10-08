@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.document
+
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.pipeline.ProcessingRequester
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.core.model.Recipe
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Every page operation can be undone, and undoing restores exactly what was there (FR-UX-005, M1 1.5-12).
+ *
+ * The repository is the real one over fake tables; the assertion in each test is about the *state afterwards*, never
+ * about a call having been made, because "undo was invoked" proves nothing about the page.
+ */
+class PageOperationsTest {
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    private val store = FakeDocumentStore()
+    private val requested = mutableListOf<DocumentId>()
+    private val repository by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, TestDispatchers(eager = true))
+    }
+    private val operations by lazy { PageOperations(repository, ProcessingRequester { requested += it }) }
+
+    private val tilted = Quad(Point(0.1f, 0.2f), Point(0.9f, 0.1f), Point(0.8f, 0.9f), Point(0.2f, 0.8f))
+
+    private suspend fun document(pageCount: Int): Pair<DocumentId, List<PageId>> {
+        val document = repository.create(title = "Doc", isDraft = false)
+        val ids = (0 until pageCount).map { index ->
+            val pageId = Ids.page()
+            val original = temp.store.originalFile(document.id, pageId).apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(index.toByte()))
+            }
+            repository.addPage(
+                documentId = document.id,
+                originalPath = original.absolutePath,
+                originalHash = "h$index",
+                engineVersion = "capture",
+                recipe = Recipe(quad = tilted, capturedQuad = tilted),
+                pageId = pageId,
+                width = 10,
+                height = 20,
+            )
+            pageId
+        }
+        return document.id to ids
+    }
+
+    @Test
+    fun rotating_turns_the_page_and_undo_turns_it_back() = runTest {
+        val (_, pages) = document(1)
+        val token = operations.rotate(pages[0], 90).getOrNull()!!
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(90)
+
+        token.undo()
+
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(0)
+    }
+
+    @Test
+    fun rotating_the_other_way_wraps_round() = runTest {
+        val (_, pages) = document(1)
+        operations.rotate(pages[0], -90)
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(270)
+    }
+
+    @Test
+    fun reset_goes_back_to_the_crop_at_capture_and_undo_brings_the_edits_back() = runTest {
+        val (_, pages) = document(1)
+        val edited = repository.page(pages[0])!!.recipe.copy(rotation = 180, quad = Quad.FULL)
+        repository.updateRecipe(pages[0], edited)
+
+        val token = operations.resetEdits(pages[0]).getOrNull()!!
+        val afterReset = repository.page(pages[0])!!.recipe
+        assertThat(afterReset.rotation).isEqualTo(0)
+        assertThat(afterReset.quad).isEqualTo(tilted)
+
+        token.undo()
+        assertThat(repository.page(pages[0])!!.recipe).isEqualTo(edited)
+    }
+
+    @Test
+    fun a_crop_commit_is_undone_to_the_crop_before_it() = runTest {
+        val (_, pages) = document(1)
+        val recipe = repository.page(pages[0])!!.recipe
+        val token = operations.commitRecipe(pages[0], recipe.copy(quad = Quad.FULL), UndoToken.Operation.CROP)
+            .getOrNull()!!
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(Quad.FULL)
+
+        token.undo()
+
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(tilted)
+    }
+
+    @Test
+    fun moving_a_page_changes_the_order_and_undo_restores_it() = runTest {
+        val (id, pages) = document(3)
+        val token = operations.move(id, pages[0], delta = 2).getOrNull()!!
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[1], pages[2], pages[0]).inOrder()
+
+        token.undo()
+
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+    }
+
+    @Test
+    fun moving_the_last_page_further_down_is_a_refusal_not_a_silent_no_op() = runTest {
+        val (id, pages) = document(2)
+        assertThat(operations.move(id, pages[1], delta = 1).isSuccess).isFalse()
+    }
+
+    @Test
+    fun duplicating_adds_a_copy_and_undo_removes_exactly_it() = runTest {
+        val (id, pages) = document(2)
+        val token = operations.duplicate(pages[0]).getOrNull()!!
+        assertThat(repository.pages(id)).hasSize(3)
+
+        token.undo()
+
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[1]).inOrder()
+    }
+
+    @Test
+    fun deleting_keeps_the_files_and_undo_puts_the_page_back_where_it_was_with_its_edits() = runTest {
+        val (id, pages) = document(3)
+        val edited = repository.page(pages[1])!!.recipe.copy(rotation = 90)
+        repository.updateRecipe(pages[1], edited)
+        val original = repository.page(pages[1])!!.originalPath
+
+        val token = operations.delete(pages[1]).getOrNull()!!
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[2]).inOrder()
+        assertThat(java.io.File(original).isFile).isTrue()
+
+        token.undo()
+
+        assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+        assertThat(repository.page(pages[1])!!.recipe).isEqualTo(edited)
+    }
+
+    @Test
+    fun every_change_and_every_undo_asks_for_the_document_to_be_processed_again() = runTest {
+        val (id, pages) = document(1)
+        val token = operations.rotate(pages[0], 90).getOrNull()!!
+        assertThat(requested).containsExactly(id)
+
+        token.undo()
+
+        assertThat(requested).containsExactly(id, id)
+    }
+
+    @Test
+    fun an_operation_on_a_page_that_is_gone_fails_cleanly() = runTest {
+        assertThat(operations.rotate(Ids.page(), 90).isSuccess).isFalse()
+        assertThat(operations.delete(Ids.page()).isSuccess).isFalse()
+    }
+}

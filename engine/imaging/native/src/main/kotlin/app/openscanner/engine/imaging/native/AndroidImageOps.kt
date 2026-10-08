@@ -18,6 +18,7 @@ import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.PerspectiveGeometry
 import app.openscanner.engine.imaging.WarpResult
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -74,9 +75,10 @@ class AndroidImageOps(
                 }
 
                 val targetWidth = outWidthPx.coerceAtLeast(MIN_EDGE_PX)
-                val targetHeight = (targetWidth * (measuredHeight / measuredWidth))
-                    .roundToInt()
-                    .coerceAtLeast(MIN_EDGE_PX)
+                // The page's real shape, recovered from the perspective, rather than the average of its sides:
+                // a tilted A4 stays an A4 instead of coming out a little wide (M1 1.5-08).
+                val aspect = PerspectiveGeometry.estimateAspect(quad, source.width, source.height)
+                val targetHeight = (targetWidth / aspect).roundToInt().coerceAtLeast(MIN_EDGE_PX)
 
                 val matrix = Matrix()
                 val sourcePoints = floatArrayOf(
@@ -156,7 +158,7 @@ class AndroidImageOps(
     /** Composes the page onto paper, or leaves it alone for `AUTO` (FR-EDT-006). */
     override suspend fun compose(jpeg: ByteArray, pageSize: PageSize): WarpResult =
         withContext(dispatchers.io) {
-            if (pageSize.preset == PaperPreset.AUTO && pageSize.marginMm == 0f) {
+            if (!pageSize.hasSheet && pageSize.marginMm == 0f) {
                 val decoded = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
                 val result = WarpResult(jpeg, decoded.width, decoded.height)
                 decoded.recycle()
@@ -164,7 +166,7 @@ class AndroidImageOps(
             }
             val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
             try {
-                if (pageSize.preset == PaperPreset.AUTO) {
+                if (!pageSize.hasSheet) {
                     // A margin with no preset: inset the page on a white sheet of its own shape.
                     val margin = mmToPx(pageSize.marginMm, RENDER_DPI)
                     val width = source.width + margin * 2
@@ -189,8 +191,8 @@ class AndroidImageOps(
                 // A real preset: the sheet is the preset's size in portrait or landscape, whichever
                 // matches the page, and the page is fitted inside it (FR-EDT-006).
                 val portrait = source.height >= source.width
-                val sheetWidthMm = if (portrait) pageSize.preset.widthMm else pageSize.preset.heightMm
-                val sheetHeightMm = if (portrait) pageSize.preset.heightMm else pageSize.preset.widthMm
+                val sheetWidthMm = if (portrait) pageSize.widthMm else pageSize.heightMm
+                val sheetHeightMm = if (portrait) pageSize.heightMm else pageSize.widthMm
                 val sheetWidth = mmToPx(sheetWidthMm, RENDER_DPI)
                 val sheetHeight = mmToPx(sheetHeightMm, RENDER_DPI)
                 val margin = mmToPx(pageSize.marginMm, RENDER_DPI)
@@ -217,6 +219,28 @@ class AndroidImageOps(
                 } else {
                     WarpResult(encoded, sheetWidth, sheetHeight)
                 }
+            } finally {
+                if (!source.isRecycled) source.recycle()
+            }
+        }
+
+    /** Turns the picture a multiple of 90 degrees clockwise; the page's rotation in the recipe (FR-EDT-003). */
+    override suspend fun rotate(jpeg: ByteArray, degrees: Int): WarpResult =
+        withContext(dispatchers.io) {
+            val turn = ((degrees % FULL_TURN) + FULL_TURN) % FULL_TURN
+            val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
+            try {
+                if (turn == 0) return@withContext WarpResult(jpeg, source.width, source.height)
+                val matrix = Matrix().apply { postRotate(turn.toFloat()) }
+                val turned = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+                val encoded = encode(turned, RENDER_QUALITY)
+                val result = if (encoded == null) {
+                    fallback(jpeg)
+                } else {
+                    WarpResult(encoded, turned.width, turned.height)
+                }
+                turned.recycle()
+                result
             } finally {
                 if (!source.isRecycled) source.recycle()
             }
@@ -389,3 +413,5 @@ internal fun Quad.isFullFrame(tolerance: Float = 0.005f): Boolean =
         abs(topRight.x - 1f) < tolerance && abs(topRight.y) < tolerance &&
         abs(bottomRight.x - 1f) < tolerance && abs(bottomRight.y - 1f) < tolerance &&
         abs(bottomLeft.x) < tolerance && abs(bottomLeft.y - 1f) < tolerance
+
+private const val FULL_TURN = 360

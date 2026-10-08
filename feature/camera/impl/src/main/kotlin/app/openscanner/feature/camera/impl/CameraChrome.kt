@@ -193,6 +193,12 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
             onClick = { onAction(CameraAction.ToggleLevel) },
             selected = state.session?.levelVisible == true,
         )
+        if (state.canFinish) {
+            OsChip(
+                text = stringResource(R.string.os_feature_camera_impl_discard),
+                onClick = { onAction(CameraAction.Discard) },
+            )
+        }
         OsChip(
             text = stringResource(R.string.os_feature_camera_impl_shutter_sound),
             onClick = { onAction(CameraAction.ToggleShutterSound) },

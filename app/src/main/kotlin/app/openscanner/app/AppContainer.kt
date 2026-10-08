@@ -12,6 +12,7 @@ import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
@@ -23,8 +24,14 @@ import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.PlatformThumbnailWriter
 import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.RotateStep
+import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.pipeline.PipelineScheduler
+import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
@@ -106,7 +113,23 @@ class AppContainer(private val application: Application) {
         )
     }
 
-    val documentActions: DocumentActions by lazy { DocumentActions(documentRepository, dispatchers) }
+    val documentActions: DocumentActions by lazy {
+        DocumentActions(documentRepository, dispatchers, pipelineScheduler)
+    }
+
+    /** Page operations that each return their own undo (M1 1.5-12). */
+    val pageOperations: PageOperations by lazy { PageOperations(documentRepository, pipelineScheduler) }
+
+    /** Page detection on a still picture, for the review screen's Auto and corner snapping (1.5-06). */
+    val stillDetector: StillDetector by lazy { StillDetector(detectorRegistry, dispatchers) }
+
+    /** Enqueues the background render and thumbnail work for a document (D5). */
+    val pipelineScheduler: PipelineScheduler by lazy { PipelineScheduler(application) }
+
+    /** The document pipeline: render, then thumbnail, idempotently (M1 1.5-03). */
+    val documentPipeline: DocumentPipeline by lazy {
+        DocumentPipeline(documentRepository, pageRenderer, PlatformThumbnailWriter(documentRepository))
+    }
 
     /** Where captured pages land; the draft-session rules live here (FR-CAP-011). */
     val capturePersistence: CapturePersistence by lazy {
@@ -161,6 +184,7 @@ class AppContainer(private val application: Application) {
         RenderPipeline(
             listOf(
                 WarpStep(imageOps),
+                RotateStep(imageOps),
                 FilterStep(imageOps),
                 ComposeStep(imageOps),
             ),
@@ -289,6 +313,10 @@ class AppContainer(private val application: Application) {
         Workers.register(
             TrashPurgeWorker::class.java,
             TrashPurgeWorker.resolver { app?.graphOrNull()?.documentActionsAccessor },
+        )
+        Workers.register(
+            PipelineWorker::class.java,
+            PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
         Workers.drain()
     }

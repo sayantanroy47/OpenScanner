@@ -23,6 +23,11 @@ data class Recipe(
     val recipeVersion: Int = RECIPE_VERSION,
     /** Detected (or user-adjusted) page corners in normalised image coordinates. */
     val quad: Quad? = null,
+    /**
+     * The quad the camera found when the page was captured, kept so "Reset" in the crop editor can go back to it after
+     * the user has moved the corners (FR-EDT-001). It never affects a render, so it is not part of [contentHash].
+     */
+    val capturedQuad: Quad? = null,
     /** 0, 90, 180 or 270 (FR-EDT-003). */
     val rotation: Int = 0,
     val pageSize: PageSize = PageSize(),
@@ -39,7 +44,7 @@ data class Recipe(
 
     /** True when nothing has been changed from the captured original. */
     val isPristine: Boolean
-        get() = quad == null && rotation == 0 && filter.isDefault && adjust.isDefault &&
+        get() = quad == capturedQuad && rotation == 0 && filter.isDefault && adjust.isDefault &&
             ops.isEmpty() && pageSize.isDefault && unknownOps.isEmpty()
 
     /** True when this recipe carries edits from a newer app version (§3.8). */
@@ -138,10 +143,23 @@ data class PageSize(
     val preset: PaperPreset = PaperPreset.AUTO,
     val fit: PageFit = PageFit.CONTAIN,
     val marginMm: Float = 0f,
+    /** The sheet's width for [PaperPreset.CUSTOM], in millimetres; ignored for every other preset. */
+    val customWidthMm: Float = 0f,
+    /** The sheet's height for [PaperPreset.CUSTOM], in millimetres; ignored for every other preset. */
+    val customHeightMm: Float = 0f,
 ) {
     val isDefault: Boolean get() = preset == PaperPreset.AUTO && fit == PageFit.CONTAIN && marginMm == 0f
 
-    fun key(): String = "$preset/$fit/$marginMm"
+    /** The sheet's width in portrait: the preset's own, or the custom size the user typed. 0 for Auto. */
+    val widthMm: Float get() = if (preset == PaperPreset.CUSTOM) customWidthMm else preset.widthMm
+
+    /** The sheet's height in portrait. 0 for Auto. */
+    val heightMm: Float get() = if (preset == PaperPreset.CUSTOM) customHeightMm else preset.heightMm
+
+    /** True when this names a sheet: Auto, and a custom size with a zero side, do not. */
+    val hasSheet: Boolean get() = widthMm > 0f && heightMm > 0f
+
+    fun key(): String = "$preset/$fit/$marginMm/$customWidthMm/$customHeightMm"
 }
 
 @Serializable
@@ -153,6 +171,9 @@ enum class PaperPreset(val id: String, val widthMm: Float, val heightMm: Float) 
     LETTER("letter", 215.9f, 279.4f),
     LEGAL("legal", 215.9f, 355.6f),
     ID1("id1", 85.6f, 54f),
+
+    /** A size the user typed; its dimensions live in [PageSize.customWidthMm] and [PageSize.customHeightMm]. */
+    CUSTOM("custom", 0f, 0f),
     ;
 
     companion object {

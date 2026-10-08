@@ -82,6 +82,8 @@ data class Document(
     val updatedAt: Instant,
     /** When the document entered the trash; null while it is live (FR-LIB-006). */
     val trashedAt: Instant? = null,
+    /** The first page's thumbnail file, or null until one has been made; the library card draws it. */
+    val coverThumbPath: String? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

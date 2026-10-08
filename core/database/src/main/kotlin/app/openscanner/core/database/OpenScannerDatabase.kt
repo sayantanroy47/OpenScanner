@@ -35,6 +35,9 @@ import kotlinx.coroutines.Dispatchers
         // 2 -> 3 (M1 1.4-07): `page.qualityFlags` and `page.qualityDismissed`, both with a default, which is the
         // one kind of change Room can migrate without being told how.
         AutoMigration(from = 2, to = 3),
+        // 3 -> 4 (M1 1.5-04): `document.coverThumb`, nullable; rows start without a cover and
+        // gain one the next time the document is touched or its pipeline runs.
+        AutoMigration(from = 3, to = 4),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -68,7 +71,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 3
+        const val VERSION: Int = 4
 
         const val NAME: String = "openscanner.db"
 

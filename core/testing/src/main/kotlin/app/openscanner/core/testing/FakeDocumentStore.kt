@@ -223,8 +223,14 @@ class FakeDocumentStore {
          */
         override suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long) {
             val counted = pageRows.values.count { it.documentId == id }
+            val cover = pageRows.values.filter { it.documentId == id }.minByOrNull { it.pageIndex }?.thumbPath
             documentRows[id]?.let {
-                documentRows[id] = it.copy(pageCount = counted, sizeBytes = sizeBytes, updatedAt = updatedAt)
+                documentRows[id] = it.copy(
+                    pageCount = counted,
+                    sizeBytes = sizeBytes,
+                    coverThumb = cover,
+                    updatedAt = updatedAt,
+                )
             }
             publish()
         }

@@ -67,4 +67,23 @@ class UprightBitmapTest {
         assertEquals(20, bitmap.width)
         assertEquals(40, bitmap.height)
     }
+
+    @Test
+    fun a_region_of_a_turned_picture_is_cut_from_the_upright_side() {
+        // 40 x 20 raw, red left half, tagged "rotate 90": upright it is 20 x 40 with the red half on TOP.
+        val cache = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
+        val file = File.createTempFile("region", ".jpg", cache)
+        file.writeBytes(taggedJpeg(ExifInterface.ORIENTATION_ROTATE_90))
+        UprightRegion.open(file.absolutePath)!!.use { region ->
+            val top = region.decode(0f, 0f, 1f, 0.4f, targetPx = 20)!!
+            val bottom = region.decode(0f, 0.6f, 1f, 1f, targetPx = 20)!!
+            val a = top.getPixel(top.width / 2, top.height / 2)
+            val b = bottom.getPixel(bottom.width / 2, bottom.height / 2)
+            assert(Color.red(a) > 200 && Color.blue(a) < 80) { "the top of the upright picture should be red" }
+            assert(Color.blue(b) > 200 && Color.red(b) < 80) { "the bottom of the upright picture should be blue" }
+            // A tall thin strip stays tall: the region was turned with the picture, not left in raw orientation.
+            assertEquals(true, top.height <= top.width)
+        }
+        file.delete()
+    }
 }
