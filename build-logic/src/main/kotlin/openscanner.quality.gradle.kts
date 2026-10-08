@@ -4,6 +4,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.file.ConfigurableFileTree
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.register
 
@@ -40,6 +41,40 @@ plugins {
  * task below as well as here.
  */
 applyKtlint()
+declareScreenshotBaselinesAsTestInputs()
+
+/**
+ * Makes a module's screenshot baselines an input of its unit-test task (M1 plan 1.1-11).
+ *
+ * **Without this, `verifyRoborazzi` can report success without comparing anything.** Roborazzi drives
+ * verification *through* the `Test` task — `verifyRoborazziDebug` depends on `testDebugUnitTest`, and the
+ * comparison happens inside it — so a `Test` task that Gradle considers up to date is skipped entirely and
+ * the verification goes with it. The baselines under `src/test/screenshots` are not among that task's
+ * declared inputs, so editing one does not invalidate it.
+ *
+ * That was found the direct way: a baseline was overwritten with a *different variant's* image and
+ * `verifyRoborazziDebug` reported BUILD SUCCESSFUL in 16 s. Forcing the run with `--rerun-tasks` then
+ * failed correctly, naming the file and the variant. A gate that has to be forced to work is not a gate,
+ * and this is the same class of silent skip as the ones `verifyRoborazzi` itself and `spdxCheck` were
+ * caught by.
+ *
+ * Declaring the inputs is better than `outputs.upToDateWhen { false }` here, and the difference is
+ * measurable: force-rerunning would re-run the whole unit-test suite on every invocation, while this
+ * re-runs it only when the code or a baseline actually changed. `ktlintCheck` uses the blunter form
+ * because it *is* the check; this task is a test suite that also verifies images.
+ *
+ * The tree is optional, so a module with no baselines — every module without a screenshot test — declares
+ * nothing and keeps its normal caching.
+ */
+private fun Project.declareScreenshotBaselinesAsTestInputs() {
+    val baselines = fileTree(projectDir) {
+        include("src/test/screenshots/**/*.png")
+    }
+
+    tasks.withType<Test>().configureEach {
+        inputs.files(baselines).withPropertyName("screenshotBaselines").optional()
+    }
+}
 
 private fun Project.applyKtlint() {
     val ktlint = configurations.create("ktlintCli") {

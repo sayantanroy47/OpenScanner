@@ -17,6 +17,7 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -33,6 +34,7 @@ import java.nio.ByteOrder
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchScreenshotTest(
     private val variant: ThemeVariant,
 ) {

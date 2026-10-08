@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 — **21 of 24 tasks done and verified** |
-| **Last verified** | `checkModuleGraph check :app:lintFossDebug ktlintCheck spdxCheck --continue` → BUILD SUCCESSFUL, `[checkModuleGraph] 62 projects, 262 dependency edges, no violation` |
+| **Current phase** | 1.1 Foundations on JDK 24 — **22 of 24 tasks done and verified** |
+| **Last verified** | `checkModuleGraph ktlintCheck spdxCheck :tools:konsist:test --continue` → BUILD SUCCESSFUL, `[checkModuleGraph] 62 projects, 262 dependency edges, no violation` |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
 Each verified step is committed, so `git log` is the record of what actually passed.
@@ -30,7 +30,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | Build fixes found on the way | Done | The catalog pinned `androidx.test:runner 1.8.0` and `espresso 3.8.0`, which **do not exist** on Google Maven; they are now 1.7.0 / 3.7.0. The Compose BOM is applied to `test` and `androidTest` as well as `implementation`, without which `ui-test-junit4` resolves with no version. 197 duplicated test-dependency lines across 28 modules moved into `prepareLibraryUnitTests()` / `prepareUnitTests()`. |
 | **1.1-09** Licences and supply chain | **Done** | `licensee` 1.14.1 with an OSI allowlist; `checkFossClasspath` (479 components, none proprietary); `gradle/verification-metadata.xml` for **952 components**; `renovate.json`. Two of the three gates were **vacuous** before they were proven — see §2b item 4. |
 | **1.1-10** SPDX headers | Done, green | `spdxCheck` on every module. Placement rules are per-format: XML needs the declaration first, and a precompiled script plugin needs the identifier **below** its imports. |
-| **1.1-11** Screenshot lane | Lane done, 5 screens | The lane works end to end and **was proven to fail** (a perturbed baseline reports `is changed`). 126 baselines: design gallery (18), settings (36), search (54), licences (36). Five screens are blocked on `DocumentRepository` — see §2b item 5. |
+| **1.1-11** Screenshot lane | **Done — and the lane was drawing overlays until 1.1-24 made it visible** | 4 screens, **216 baselines**: design gallery (18), settings (36), licences (36), search (54), library (72). Each is a real render now. The blocker that parked five screens — "no test can use a real `DocumentRepository`" — is **gone**: `FakeDocumentStore` (1.1-24) is the seam, and the library screen is photographed over it. Two silent defects found and fixed: `@GraphicsMode(NATIVE)` was missing, so every baseline was a semantics overlay; and the baselines were not `Test` inputs, so a cached run skipped verification. See §2b item 20. |
 | **1.1-13** `androidTest` source sets | Mostly done, 8 tests green | 5 in `core:database`, 3 in `core:data`, all on the emulator. `MigrationTestHelper` is deferred — no migration exists to test yet. Three device-lane rules in §2b item 7. |
 | **1.1-14** Database baseline | Done | v2 is the baseline, `fallbackToDestructiveMigrationFrom(1)`, `docs/database.md` written. The KDoc that claimed a 1→2 migration existed is corrected. **The fallback firing is not tested** — the gap is stated in `docs/database.md` §1. |
 | **1.1-15** Reconciliation data loss | **Done, proven** | `allIdsIncludingTrashed()`, no filtered variant left. A trashed document's files used to be deleted while its row still pointed at them. **Proven by reinstating the bug**: the device test fails, then passes. |
@@ -902,6 +902,52 @@ rather than half-fixed now.
     `deletePages-EQgToX8(List, Continuation)`, `purge(DocumentId)` as `purge-jfO-6xg`. Only `purgeExpired`
     matched, because its parameters are plain types. The prefix is the stable part. Any future reflection over
     this codebase hits the same thing.
+
+20. **1.1-11 — the screenshot lane was photographing debug overlays, and the gate could not tell.**
+
+    This is the most serious finding in the phase, and the one to read first. **Every screenshot baseline in
+    this repository was a Robolectric accessibility overlay, not the app.** They were coloured rectangles
+    labelled `Node at (l=20.0, t=12.0, r=28.0, h=44.0)px / Text = [Library]`, 1169×1313, drawn in the theme's
+    palette — which is why nobody looked twice. `verifyRoborazzi` passed. The perturbation check that was
+    supposed to prove the lane worked also passed, because **a perturbed overlay differs from another overlay
+    just as reliably as a perturbed render does.** 126 images, 36 + 54 + 36, none of them the UI.
+
+    **The cause is one missing annotation.** Robolectric does not render unless the test class carries
+    `@GraphicsMode(GraphicsMode.Mode.NATIVE)`; without it there is no canvas, and Compose draws its semantics
+    tree instead. It is documented in Roborazzi's own setup instructions and in Robolectric's. All four
+    existing classes were missing it, and two of the four were copied from a third during 1.1-11 — which is
+    exactly how it would happen again.
+
+    **The fix, verified by eye and not by a green build:** the annotation on all five classes, every baseline
+    re-recorded, and each inspected as an image. The library's list, the settings sections and the design
+    gallery now show real screens at 320×470 with the right Saffron, paper and ink.
+
+    **A second silent defect sat underneath the first.** Baselines under `src/test/screenshots` are not
+    declared inputs of the `Test` task, and Roborazzi drives verification *through* that task — so once Gradle
+    considered `testDebugUnitTest` up to date, the comparison was skipped and `verifyRoborazziDebug` reported
+    **BUILD SUCCESSFUL in 16 s against a deliberately corrupted baseline**. Only `--rerun-tasks` revealed it.
+    Fixed in `openscanner.quality` by declaring the baseline tree an optional input of every `Test` task, which
+    re-runs the suite when a baseline changes and leaves other modules' caching alone. Proven the same way: the
+    same perturbation now fails a plain `verifyRoborazziDebug`.
+
+    **A third guard, so the first defect cannot come back.** `tools/konsist: ScreenshotLaneTest` fails any
+    `*ScreenshotTest` without `@GraphicsMode(GraphicsMode.Mode.NATIVE)`, and was proven to fail by removing the
+    annotation from `SearchScreenshotTest` — it named the file and the reason. It carries the same
+    non-emptiness assertion the other Konsist rules needed, and that assertion earned its place immediately:
+    the rule first swept **zero** files because Konsist's `KoFile.name` has **no file extension**
+    (`SearchScreenshotTest`, not `SearchScreenshotTest.kt`), so `endsWith("ScreenshotTest.kt")` matched
+    nothing while looking entirely correct.
+
+    **The five-screen blocker is gone.** The earlier note said no test could use a real `DocumentRepository`
+    because `sqlite-bundled` ships no host-JVM native library. `FakeDocumentStore` (item 19) is the seam, and
+    `LibraryScreenshotTest` photographs the library over it in four states — empty, a list, a list with the
+    trash chip, and the draft-recovery banner — across the full 18-variant matrix (72 images). `DocumentScreen`
+    and `ReviewScreen` take a repository or an actions object and are unblocked the same way.
+
+    **The rule for the next person: a screenshot lane is not proven by a green verification task.** Both
+    halves of this lane were mechanically correct — images were written, differences were detected — and the
+    images were of the wrong thing. It was found by opening one, which is the only check that would have
+    caught it.
 
 ### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.

@@ -214,12 +214,20 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
 
 **PR 3: Screenshot tests**
 - [ ] **1.1-11** Convention plugin `openscanner.screenshots` applies Roborazzi (or Paparazzi per 1.1-02). Tests are
-  parameterized by the 1.1-04 rule.
+  parameterized by the 1.1-04 rule. Roborazzi is applied by `openscanner.quality` instead, so `verifyRoborazzi`
+  exists on every module and `verifyAll` cannot skip the lane by name.
   - Cover every existing screen: Library, Document, Review, Share, Search, Settings sections, Camera chrome (fake
-    facade) and the design gallery.
+    facade) and the design gallery. **Library, Search, Settings, Licences and the design gallery are covered (216
+    baselines).** Document, Review, Share and the camera chrome are not yet — they need the same
+    `FakeDocumentStore` seam the library now uses, and they are the first candidates for the next round.
   - Fix `DesignGalleryScreen.kt`'s `GlassSection` so it passes `tierOverride`; today all three tiers look the same.
 
   *Test:* host — `verifyRoborazzi` runs in CI.
+  - **Every baseline was an accessibility overlay until this task was revisited.** Robolectric does not render
+    without `@GraphicsMode(GraphicsMode.Mode.NATIVE)`, so the lane compared debug drawings of the semantics tree
+    — and passed, because overlays differ from overlays. All baselines re-recorded as real renders, the
+    annotation is enforced by a Konsist rule, and the baselines are now declared inputs of the `Test` task so a
+    cached run cannot skip the comparison. See STATE §2b item 20.
 
 **PR 4: The local gate and the emulator lane**
 - [x] **1.1-12** Local gate (CI comes later).
