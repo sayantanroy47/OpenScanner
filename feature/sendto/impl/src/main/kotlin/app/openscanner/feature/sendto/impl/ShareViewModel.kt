@@ -54,6 +54,14 @@ data class ShareUiState(
     val estimating: Boolean = false,
     val messageKey: String? = null,
     val busy: Boolean = false,
+    /**
+     * A size ceiling the export must fit under, or null for "keep the quality" (M1 task 1.2-07).
+     *
+     * The board's row is `Original · Under 1 MB · Under 500 KB · Under 200 KB`, and `Original` — the default —
+     * is **not** "no target" as a missing value but as a deliberate choice: it is the state the chips render as
+     * selected, so storing it as null and rendering null as `Original` keeps the schema free of a sentinel.
+     */
+    val sizeTargetBytes: Long? = null,
 ) {
     /** The pages the current range selects, which the header shows. */
     val selectedCount: Int get() = range.indices(pageCount).size
@@ -69,6 +77,15 @@ sealed interface ShareAction {
     data object ClearRange : ShareAction
     data class SetIncludeTextLayer(val include: Boolean) : ShareAction
     data class SetPageSize(val preset: PaperPreset) : ShareAction
+
+    /**
+     * Sets or clears the size ceiling; null is the board's `Original`.
+     *
+     * It clears the artifact, like [SetFormat] and [SetPageSize] do: the estimate on screen was produced under
+     * the old constraints, and leaving a stale size visible next to a new target is how a user comes to believe
+     * a 1.9 MB file fits in 500 KB.
+     */
+    data class SetSizeTarget(val bytes: Long?) : ShareAction
     data object Rebuild : ShareAction
     data class ExportFailed(val reasonKey: String?) : ShareAction
     data object DismissMessage : ShareAction
@@ -166,6 +183,11 @@ class ShareViewModel(
 
             is ShareAction.SetPageSize -> {
                 state.value = state.value.copy(pageSize = action.preset, artifact = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetSizeTarget -> {
+                state.value = state.value.copy(sizeTargetBytes = action.bytes, artifact = null)
                 requestRebuild()
             }
 

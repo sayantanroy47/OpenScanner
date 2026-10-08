@@ -25,4 +25,9 @@
     <string name="os_feature_sendto_impl_cd_close">Close</string>
     <string name="os_feature_sendto_impl_searchable">Searchable text</string>
     <string name="os_feature_sendto_impl_searchable_subtitle">Adds the recognised text so the PDF can be searched and copied</string>
+    <string name="os_feature_sendto_impl_size_target_label">Size</string>
+    <string name="os_feature_sendto_impl_size_original">Original</string>
+    <string name="os_feature_sendto_impl_size_under_1mb">Under 1 MB</string>
+    <string name="os_feature_sendto_impl_size_under_500kb">Under 500 KB</string>
+    <string name="os_feature_sendto_impl_size_under_200kb">Under 200 KB</string>
 </resources>

@@ -1519,6 +1519,31 @@ that preceded it.
 
 ---
 
+### 1.2-07 Share to its artboard — the Size row, and two chip rows that must not both be accent
+
+**The board's `Size` row now exists**: `Original · Under 1 MB · Under 500 KB · Under 200 KB`, with `Original` as
+a **chip rather than an absent value**. That is why the state stores `null` and renders it as `Original` — a chip
+row with nothing selected reads as "not chosen yet", and the board's default is a real choice: keep the quality.
+Setting a target clears the artifact, like the format and page-size controls already did, because **leaving a
+stale estimate visible beside a new ceiling is how a user comes to believe a 1.9 MB file fits in 500 KB.**
+
+**The estimate became a card with a bar, and the bar is only drawn when there is a ceiling.** A progress bar
+against no limit has no denominator; drawing a full one beside `Original` would say "at the maximum" about a file
+with no maximum. When there *is* a ceiling and the export misses it, the bar goes to `error` rather than simply
+maxing out — a bar that stopped at full would look like it had just fitted.
+
+**The two chip rows on one sheet use different tones, deliberately.** `Format` picks *what the file is* and its
+selected chip takes the accent; `Size` is a ceiling the user is negotiating with themselves, so its selected chip
+is ink. Two accent-filled rows on one sheet would leave neither of them meaning anything — which is the same
+reasoning that produced `ChipTone` for Search's filters two commits earlier, now applied where the contrast is
+visible on a single screen.
+
+**A transient note for the record:** one `ktlintFormat` run died with a JVM `malloc` failure in `:capture:book`
+(a native allocation failure, not a code fault). The immediate re-run was green and so was `verifyAll`; it is
+recorded here so a future heap failure is not mistaken for a new defect.
+
+---
+
 ## 3. The two root gates (1.1-07, 1.1-12)
 
 Both live in `build-logic/src/main/kotlin/app/openscanner/buildlogic/ProjectGraph.kt`, registered from the

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -151,7 +153,13 @@ fun ShareScreen(
                 )
             }
 
-            SizeRow(state)
+            if (state.format == ExportFormat.PDF) {
+                SizeTargetRow(
+                    selected = state.sizeTargetBytes,
+                    onSelect = { viewModel.onAction(ShareAction.SetSizeTarget(it)) },
+                )
+            }
+            SizeEstimateCard(state)
 
             state.messageKey?.let { key ->
                 Text(
@@ -325,6 +333,124 @@ private fun SizeRow(state: ShareUiState) {
         subtitle = label,
     )
 }
+
+/**
+ * The board's `Size` row: `Original · Under 1 MB · Under 500 KB · Under 200 KB`.
+ *
+ * **`Original` is a chip and not an absent value**, which is the whole reason the state stores `null` and
+ * renders it as `Original`: a chip row with nothing selected reads as "not chosen yet", and the board's default
+ * is a real choice — keep the quality.
+ *
+ * The chips use [ChipTone.INK], like Search's filters and unlike the format row above them. That is the board's
+ * own distinction: `Format` picks *what the file is* and its selected chip takes the accent, while `Size` is a
+ * ceiling the user is negotiating with themselves. Two accent-filled chip rows on one sheet would leave neither
+ * of them meaning anything.
+ */
+@Composable
+private fun SizeTargetRow(selected: Long?, onSelect: (Long?) -> Unit) {
+    val options = listOf(
+        null to R.string.os_feature_sendto_impl_size_original,
+        MEGABYTE to R.string.os_feature_sendto_impl_size_under_1mb,
+        MEGABYTE / 2 to R.string.os_feature_sendto_impl_size_under_500kb,
+        MEGABYTE / 5 to R.string.os_feature_sendto_impl_size_under_200kb,
+    )
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_sendto_impl_size_target_label),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (bytes, label) ->
+                OsChip(
+                    text = stringResource(label),
+                    onClick = { onSelect(bytes) },
+                    selected = selected == bytes,
+                    tone = ChipTone.INK,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The estimate card: the size in the board's type scale, and a bar showing how much of the ceiling it uses.
+ *
+ * The bar is only drawn when there **is** a ceiling, because a bar against no limit has no denominator —
+ * drawing a full one beside `Original` would say "at the maximum" about a file with no maximum. The board shows
+ * a bar because its own state has `Under 1 MB` selected.
+ */
+@Composable
+private fun SizeEstimateCard(state: ShareUiState) {
+    val context = LocalContext.current
+    val label = when {
+        state.estimating -> stringResource(R.string.os_feature_sendto_impl_size_estimating)
+
+        state.artifact != null -> android.text.format.Formatter.formatShortFileSize(
+            context,
+            state.artifact.sizeBytes,
+        )
+
+        else -> "-"
+    }
+    val target = state.sizeTargetBytes
+    val bytes = state.artifact?.sizeBytes
+    val fraction = if (target != null && bytes != null) {
+        (bytes.toFloat() / target).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    // Missed the ceiling. Computed with `bytes` already unwrapped, so the comparison is against a real length
+    // rather than a nullable one — the earlier version of this line did not compile, which is the compiler
+    // catching exactly the case where "how big is it" has no answer.
+    val overTarget = target != null && bytes != null && bytes > target
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.card))
+            .background(OsTheme.colors.surface)
+            .padding(16.dp),
+    ) {
+        Text(
+            text = label,
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        if (fraction != null) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(OsTheme.shape.indicator))
+                    .background(OsTheme.colors.outline),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(OsTheme.shape.indicator))
+                        // Over the ceiling the bar goes to `error` rather than simply maxing out: a user who
+                        // chose 500 KB and got 1.9 MB needs to see that the target was missed, and a bar that
+                        // stopped at full would look like it just fitted.
+                        .background(
+                            if (overTarget) OsTheme.colors.error else OsTheme.colors.accent,
+                        ),
+                )
+            }
+        }
+    }
+}
+
+/** One mebibyte, and the ceilings the board offers are derived from it. */
+private const val MEGABYTE = 1024L * 1024L
 
 /** Copies an exported artifact into the URI the user picked. */
 internal fun copyToUri(

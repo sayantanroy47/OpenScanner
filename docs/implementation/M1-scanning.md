@@ -377,9 +377,9 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     behaviour. **Search** done: `All · Titles · Text` filter chips, the board's `In titles`/`In text` grouping,
     and `ChipTone` because the board's selected filter is ink rather than Saffron. **Document** done: the board's
     metadata line (pages · size · saved · position, replacing a bare "Page 1 of 6") and the
-    Share / Edit / Copy text / Delete bar. **Share**: the sheet already carries the board's Format and Pages rows,
-    the searchable-text switch and the estimate; its chips were left on the accent tone deliberately — see STATE
-    §2d for what remains and why.
+    Share / Edit / Copy text / Delete bar. **Share** done: the board's `Size` row
+    (`Original · Under 1 MB · Under 500 KB · Under 200 KB`) and the estimate card with its bar, using
+    `ChipTone.INK` so the sheet's two chip rows do not both spend the accent.
   - **Deliberate omissions, each recorded in the code rather than left to look like an oversight**: the status
     chips (`Searchable text`, `English`) are not drawn, because `DocumentUiState` carries no recognition state
     until 1.8 and a chip claiming searchable text nothing has recognised is a worse lie than a missing chip; and
