@@ -10,6 +10,7 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
 import app.openscanner.core.domain.imaging.GuidanceScores
+import app.openscanner.core.domain.imaging.StillGeometry
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.CapturedPage
@@ -23,17 +24,25 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.imaging.LumaPool
+import app.openscanner.engine.imaging.QuadSmoother
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
+import app.openscanner.feature.camera.impl.facade.CapturedStill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
 
 /**
@@ -97,6 +106,8 @@ class CameraViewModel(
     private val detectors: DetectorRegistry? = null,
     /** The smart-capture guidance (FR-CAP-003). */
     private val guidanceEngine: GuidanceEngine = GuidanceEngine(),
+    /** Where detection runs. One lane, so frames are processed one at a time and in order. */
+    analysisContext: CoroutineContext = Dispatchers.Default.limitedParallelism(1),
     private val requestedModeId: String?,
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
@@ -122,8 +133,38 @@ class CameraViewModel(
     /** True once a draft document exists for this session. */
     private var documentId: DocumentId? = null
 
+    /** The buffers analysis frames are copied into; the screen hands them to the camera. */
+    val framePool = LumaPool()
+
+    /**
+     * Frames wait here for the detector. One slot, newest wins: a detector that falls behind should look at
+     * the picture the user is looking at, not at the one from half a second ago (M1 1.3-02).
+     */
+    private val frames = Channel<LumaImage>(
+        capacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        onUndeliveredElement = { framePool.release(it) },
+    )
+    private val smoother = QuadSmoother()
+
+    /** The smoothed page outline of the latest frame, in viewfinder fractions; read at the shutter. */
+    @Volatile
+    private var latestQuad: Quad? = null
+
+    @Volatile
+    private var guidanceResetRequested = false
+
     init {
         viewModelScope.launch { startSession() }
+        viewModelScope.launch(analysisContext) {
+            for (frame in frames) {
+                try {
+                    analyse(frame)
+                } finally {
+                    framePool.release(frame)
+                }
+            }
+        }
     }
 
     private suspend fun startSession() {
@@ -160,37 +201,37 @@ class CameraViewModel(
         if (cameraState !is CameraState.Previewing) {
             // A paused viewfinder has no steady hand to report on, and keeping the last verdict would
             // leave "hold still" on screen behind a permission prompt.
-            guidanceEngine.reset()
+            guidanceResetRequested = true
         }
     }
 
     /**
-     * Handles one analysis frame (FR-CAP-002, FR-CAP-003).
+     * Receives one analysis frame from the camera's analysis thread (FR-CAP-002).
      *
-     * Called from the camera's analysis thread at 10-15 Hz, so it does no allocation beyond the frame
-     * it was given, no disk work, and no suspension that could queue frames up behind itself. The
-     * capture it may trigger is launched, not awaited.
+     * It only queues the frame. Detection happens on the analysis lane, so the camera thread is never held
+     * up, and a newer frame replaces an unprocessed one rather than queueing behind it.
      */
     fun onAnalysisFrame(frame: LumaImage) {
-        val registry = detectors
-        val detection = if (registry == null) {
-            Detection.fullFrame()
-        } else {
-            // runBlocking would block the analysis thread and drop the next frame; the registry's own
-            // detectors are synchronous work behind a suspend signature, so this is where that is
-            // acknowledged rather than hidden.
-            kotlinx.coroutines.runBlocking { registry.detect(frame) }
+        if (!frames.trySend(frame).isSuccess) framePool.release(frame)
+    }
+
+    private suspend fun analyse(frame: LumaImage) {
+        if (guidanceResetRequested) {
+            guidanceResetRequested = false
+            guidanceEngine.reset()
+            smoother.reset()
         }
+        val detection = detectors?.detect(frame) ?: Detection.fullFrame()
+        val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
+        latestQuad = quad
         val mode = modes.byId(state.value.activeModeId)
         val autoEnabled = state.value.autoCapture && mode.info.supportsAutoCapture
         val guidance = guidanceEngine.evaluate(frame, detection, autoEnabled)
 
         val shouldFire = guidance.readyToCapture && !state.value.capturing && !state.value.busy
-        state.value = state.value.copy(
-            guidance = guidance,
-            detectedQuad = detection.quad.takeIf { detection.isUsable },
-            autoCaptureJustFired = shouldFire,
-        )
+        state.update {
+            it.copy(guidance = guidance, detectedQuad = quad, autoCaptureJustFired = shouldFire)
+        }
         if (shouldFire) {
             // The cooldown is the engine's own: once a capture starts, `capturing` blocks the next
             // frame from firing, and the run of good frames is reset so the following page needs its
@@ -203,7 +244,7 @@ class CameraViewModel(
     /** Turns auto-capture on or off for this session (FR-CAP-003). */
     fun setAutoCapture(enabled: Boolean) {
         state.value = state.value.copy(autoCapture = enabled)
-        guidanceEngine.reset()
+        guidanceResetRequested = true
     }
 
     fun onAction(action: CameraAction) {
@@ -293,13 +334,15 @@ class CameraViewModel(
         if (current.capturing) return
         state.value = current.copy(capturing = true, lastErrorKey = null)
 
-        var captured: Pair<ByteArray, Pair<Int, Int>>? = null
-        val result = facade.takePicture { bytes, width, height ->
-            captured = bytes to (width to height)
+        // The outline the user was looking at when they pressed, taken before the shutter's own latency.
+        val quadAtShutter = latestQuad
+        var captured: CapturedStill? = null
+        val result = facade.takePicture { still ->
+            captured = still
         }
 
-        val payload = captured
-        if (result !is CaptureResult.Saved || payload == null) {
+        val still = captured
+        if (result !is CaptureResult.Saved || still == null) {
             state.value = state.value.copy(
                 capturing = false,
                 lastErrorKey = (result as? CaptureResult.Failed)?.reasonKey ?: "capture_failed",
@@ -307,12 +350,26 @@ class CameraViewModel(
             return
         }
 
-        val (bytes, size) = payload
+        // The page's crop is the page the camera found, expressed in the upright still, or - when it found
+        // none - the part of the picture the viewfinder showed (FR-CAP-002: nothing found means the whole of
+        // what the user framed, not the whole sensor).
+        val viewport = StillGeometry.uprightViewport(
+            width = still.width,
+            height = still.height,
+            cropLeft = still.cropLeft,
+            cropTop = still.cropTop,
+            cropRight = still.cropRight,
+            cropBottom = still.cropBottom,
+            rotationDegrees = still.rotationDegrees,
+        )
+        val pageQuad = quadAtShutter?.let { StillGeometry.toStill(it, viewport) } ?: viewport.asQuad()
+        val quarterTurned = still.rotationDegrees % 180 != 0
         val persisted = persistence.persistPage(
             documentId = session.documentId,
-            openStream = { bytes.inputStream() },
-            width = size.first,
-            height = size.second,
+            openStream = { still.jpeg.inputStream() },
+            width = if (quarterTurned) still.height else still.width,
+            height = if (quarterTurned) still.width else still.height,
+            quad = pageQuad,
         )
 
         persisted.fold(
@@ -443,6 +500,7 @@ class CameraViewModel(
     }
 
     override fun onCleared() {
+        frames.close()
         // The draft stays on disk on purpose: that is what makes the next launch recoverable.
         viewModelScope.launch { facade.stop() }
     }

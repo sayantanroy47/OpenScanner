@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.impl
 
-import android.util.Size
-import androidx.camera.core.ImageProxy
-import androidx.camera.view.PreviewView
-import androidx.lifecycle.LifecycleOwner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
@@ -19,9 +17,6 @@ import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
-import app.openscanner.feature.camera.impl.facade.CameraFacade
-import app.openscanner.feature.camera.impl.facade.CameraStartResult
-import app.openscanner.feature.camera.impl.facade.CaptureResult
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -157,6 +152,31 @@ class CameraScreenshotTest(
         screenshot.capture("camera_unavailable")
     }
 
+    /**
+     * The outline of a found page over a black viewfinder (M1 1.3-03). Black because the preview is black in
+     * a screenshot either way, and the outline is the only thing under test: its stroke, its tint and its
+     * corner handles in every variant.
+     */
+    @Test
+    fun quadOverlay() {
+        val page = app.openscanner.core.model.Quad(
+            app.openscanner.core.model.Point(0.12f, 0.18f),
+            app.openscanner.core.model.Point(0.86f, 0.12f),
+            app.openscanner.core.model.Point(0.9f, 0.82f),
+            app.openscanner.core.model.Point(0.08f, 0.88f),
+        )
+        screenshot.setContent {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color.Black),
+            ) {
+                QuadOverlay(quad = page)
+            }
+        }
+        screenshot.capture("camera_quad_overlay")
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
@@ -182,46 +202,3 @@ private object ScreenshotCaptureMode : ConfigOnlyCaptureMode(
         sourceMode = SourceMode.DOCUMENT,
     ),
 )
-
-/**
- * A [CameraFacade] with no camera behind it.
- *
- * Every method is a no-op or a recorded value, because the chrome under test only reads *whether* the
- * camera started and what it reported about itself. `start` returns [CameraStartResult.Started] with
- * plausible values so the screen takes its normal path, or [CameraStartResult.Failed] when [fails] is set.
- */
-private class FakeCameraFacade(
-    private val fails: Boolean = false,
-) : CameraFacade {
-    override suspend fun start(
-        lifecycleOwner: LifecycleOwner,
-        previewView: PreviewView,
-    ): CameraStartResult = if (fails) {
-        CameraStartResult.Failed("camera_unavailable")
-    } else {
-        CameraStartResult.Started(
-            sensorOrientationDegrees = 90,
-            maxZoomRatio = 4f,
-            torchAvailable = true,
-            analysisSize = Size(640, 480),
-            zslSupported = false,
-        )
-    }
-
-    override suspend fun stop() = Unit
-
-    override suspend fun takePicture(onImage: (ByteArray, Int, Int) -> Unit): CaptureResult =
-        CaptureResult.Failed("camera_not_started")
-
-    override fun setAnalyzer(analyzer: ((ImageProxy) -> Unit)?) = Unit
-
-    override fun setTorch(enabled: Boolean) = Unit
-
-    override fun setZoom(ratio: Float) = Unit
-
-    override fun currentZoom(): Float = 1f
-
-    override fun maxZoom(): Float = 4f
-
-    override fun hasTorch(): Boolean = true
-}

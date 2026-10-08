@@ -14,10 +14,15 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import app.openscanner.engine.imaging.CropRect
+import app.openscanner.engine.imaging.LumaFrames
+import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.imaging.LumaPool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /**
@@ -37,11 +42,17 @@ interface CameraFacade {
 
     suspend fun stop()
 
-    /** Takes a still. [onImage] receives the JPEG bytes on the analysis executor. */
-    suspend fun takePicture(onImage: (ByteArray, Int, Int) -> Unit): CaptureResult
+    /** Takes a still. [onImage] receives the JPEG and what it needs to be understood, on the analysis thread. */
+    suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult
 
-    /** Keeps the analysis stream alive; the detector subscribes from Phase 5. */
-    fun setAnalyzer(analyzer: ((ImageProxy) -> Unit)?)
+    /**
+     * Streams the viewfinder's picture to [listener] as upright, cropped luminance (M1 1.3-02).
+     *
+     * Frames are copied into buffers from [pool] on a dedicated analysis thread. When the pool is dry the
+     * frame is dropped, so a detector that falls behind sees the newest picture rather than a queue of old
+     * ones. The listener owns the frame and returns it with `pool.release(frame)`. Null stops the stream.
+     */
+    fun setFrameListener(pool: LumaPool?, listener: ((LumaImage) -> Unit)?)
 
     fun setTorch(enabled: Boolean)
 
@@ -69,6 +80,24 @@ sealed interface CameraStartResult {
     data class Failed(val reasonKey: String, val cause: Throwable? = null) : CameraStartResult
 }
 
+/**
+ * One captured still, with the facts needed to put it the right way up and to find the viewfinder in it.
+ *
+ * The JPEG is the sensor's full picture: it is turned upright by its EXIF orientation when decoded, and the
+ * view port the preview showed is the crop rectangle, in the still's raw coordinates (ARD 8).
+ */
+class CapturedStill(
+    val jpeg: ByteArray,
+    val width: Int,
+    val height: Int,
+    /** How far the raw picture turns clockwise to be upright; agrees with the JPEG's EXIF orientation. */
+    val rotationDegrees: Int,
+    val cropLeft: Int,
+    val cropTop: Int,
+    val cropRight: Int,
+    val cropBottom: Int,
+)
+
 sealed interface CaptureResult {
     data object Saved : CaptureResult
     data class Failed(val reasonKey: String, val cause: Throwable? = null) : CaptureResult
@@ -95,6 +124,11 @@ class CameraXFacade(
     private var analysis: androidx.camera.core.ImageAnalysis? = null
     private var preview: Preview? = null
     private var executor: Executor = ContextCompat.getMainExecutor(context)
+
+    /** One thread for analysis: detection must never share a thread with the UI (NFR-PERF-002). */
+    private val analysisExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "os-analysis").apply { isDaemon = true }
+    }
 
     override suspend fun start(
         lifecycleOwner: LifecycleOwner,
@@ -177,7 +211,7 @@ class CameraXFacade(
         }
     }
 
-    override suspend fun takePicture(onImage: (ByteArray, Int, Int) -> Unit): CaptureResult =
+    override suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult =
         suspendCancellableCoroutine { continuation ->
             val capture = imageCapture
             if (capture == null) {
@@ -185,7 +219,7 @@ class CameraXFacade(
                 return@suspendCancellableCoroutine
             }
             capture.takePicture(
-                executor,
+                analysisExecutor,
                 object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
                         // The JPEG bytes are read here and never retained: a 12 MP image is several
@@ -195,10 +229,20 @@ class CameraXFacade(
                             buffer.get(array)
                             array
                         }
-                        val width = image.width
-                        val height = image.height
+                        val crop = image.cropRect
+                        val rotation = image.imageInfo.rotationDegrees
+                        val still = CapturedStill(
+                            jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
+                            width = image.width,
+                            height = image.height,
+                            rotationDegrees = rotation,
+                            cropLeft = crop.left,
+                            cropTop = crop.top,
+                            cropRight = crop.right,
+                            cropBottom = crop.bottom,
+                        )
                         image.close()
-                        onImage(bytes, width, height)
+                        onImage(still)
                         if (continuation.isActive) continuation.resume(CaptureResult.Saved)
                     }
 
@@ -211,12 +255,36 @@ class CameraXFacade(
             )
         }
 
-    override fun setAnalyzer(analyzer: ((ImageProxy) -> Unit)?) {
+    override fun setFrameListener(pool: LumaPool?, listener: ((LumaImage) -> Unit)?) {
         val useCase = analysis ?: return
-        if (analyzer == null) {
+        if (pool == null || listener == null) {
             useCase.clearAnalyzer()
-        } else {
-            useCase.setAnalyzer(executor) { proxy -> analyzer(proxy) }
+            return
+        }
+        useCase.setAnalyzer(analysisExecutor) { proxy ->
+            try {
+                val buffer = pool.acquire() ?: return@setAnalyzer
+                val plane = proxy.planes[0]
+                val crop = proxy.cropRect
+                val frame = LumaFrames.copyUpright(
+                    plane = plane.buffer,
+                    width = proxy.width,
+                    height = proxy.height,
+                    rowStride = plane.rowStride,
+                    pixelStride = plane.pixelStride,
+                    crop = CropRect(
+                        crop.left.coerceIn(0, proxy.width - 1),
+                        crop.top.coerceIn(0, proxy.height - 1),
+                        crop.right.coerceIn(1, proxy.width),
+                        crop.bottom.coerceIn(1, proxy.height),
+                    ),
+                    rotationDegrees = proxy.imageInfo.rotationDegrees,
+                    out = buffer,
+                )
+                listener(frame)
+            } finally {
+                proxy.close()
+            }
         }
     }
 

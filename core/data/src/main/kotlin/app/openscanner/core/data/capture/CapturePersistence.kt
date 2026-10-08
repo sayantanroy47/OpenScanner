@@ -13,6 +13,8 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Quad
+import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -60,12 +62,15 @@ class CapturePersistence(
      * @param openStream opens the JPEG's bytes. It is a lambda so the caller decides where the bytes
      *   come from - a CameraX ImageProxy, a file, or a test fixture - and so the stream is opened
      *   inside the IO dispatcher rather than on the caller's thread.
+     * @param quad where the page is in the upright picture, as fractions, or null when the camera found
+     *   no page; it becomes the page's crop, and the user can still move it in the review screen (M1 1.3-04)
      */
     suspend fun persistPage(
         documentId: DocumentId,
         openStream: () -> InputStream,
         width: Int,
         height: Int,
+        quad: Quad? = null,
     ): OsResult<CapturedPage> = withContext(dispatchers.io) {
         runCatching {
             val pageId = Ids.page()
@@ -76,6 +81,7 @@ class CapturePersistence(
                 originalPath = target.absolutePath,
                 originalHash = hash,
                 engineVersion = EngineVersions.CAPTURE_ONLY,
+                recipe = Recipe(quad = quad),
                 width = width,
                 height = height,
                 pageId = pageId,

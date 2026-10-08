@@ -17,6 +17,8 @@ class LumaImage(
     val width: Int,
     val height: Int,
     val luminance: ByteArray,
+    /** The pooled buffer this frame's bytes live in, so whoever finishes with it can hand it back. */
+    val owner: LumaBuffer? = null,
 ) {
     init {
         require(luminance.size >= width * height) {

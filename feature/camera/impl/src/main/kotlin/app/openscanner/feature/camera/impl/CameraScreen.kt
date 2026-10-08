@@ -73,6 +73,8 @@ import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import java.time.ZoneId
@@ -162,8 +164,12 @@ fun CameraScreen(
             facade = facade,
             lifecycleOwner = lifecycleOwner,
             onState = viewModel::onCameraState,
+            framePool = viewModel.framePool,
+            onFrame = viewModel::onAnalysisFrame,
             modifier = Modifier.fillMaxSize(),
         )
+
+        QuadOverlay(quad = state.detectedQuad)
 
         if (state.session?.gridVisible == true) {
             GridOverlay(Modifier.fillMaxSize())
@@ -227,10 +233,13 @@ private fun ViewFinder(
     facade: CameraFacade,
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
     onState: (CameraState) -> Unit,
+    framePool: LumaPool,
+    onFrame: (LumaImage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val previewLabel = stringResource(R.string.os_feature_camera_impl_cd_preview)
     val currentOnState by androidx.compose.runtime.rememberUpdatedState(onState)
+    val currentOnFrame by androidx.compose.runtime.rememberUpdatedState(onFrame)
 
     // The PreviewView the factory created, published outside composition.
     //
@@ -247,6 +256,7 @@ private fun ViewFinder(
         currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
             is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started -> {
+                facade.setFrameListener(framePool) { frame -> currentOnFrame(frame) }
                 currentOnState(
                     CameraState.Previewing(
                         sensorOrientationDegrees = result.sensorOrientationDegrees,

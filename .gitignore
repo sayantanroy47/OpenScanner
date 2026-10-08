@@ -74,3 +74,7 @@ keystore.properties
 # `tools/eval/manifest/` is the manifest and is committed. This ignores the corpora themselves.
 /eval/
 
+
+# Python training environment (tools/train)
+tools/train/.venv/
+__pycache__/

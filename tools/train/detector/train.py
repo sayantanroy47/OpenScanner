@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Trains the page-corner network on synthetic data (see synth.py) and exports ONNX (M1 1.3-13)."""
+import argparse
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, Dataset
+
+from model import CornerNet
+from synth import SIZE, sample
+
+
+class Synth(Dataset):
+    def __init__(self, base, n):
+        self.base, self.n = base, n
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, i):
+        g, c, p = sample(self.base + i)
+        return torch.from_numpy(g)[None].float() / 255.0 * 2 - 1, torch.from_numpy(c), torch.tensor(p)
+
+
+def gaussian_target(coords, heat, sigma=1.6):
+    b = coords.shape[0]
+    xs = (torch.arange(heat, device=coords.device, dtype=torch.float32) + 0.5) / heat
+    cx = coords[:, 0::2].reshape(b, 4, 1, 1) * heat
+    cy = coords[:, 1::2].reshape(b, 4, 1, 1) * heat
+    gx = xs.view(1, 1, 1, heat) * heat
+    gy = xs.view(1, 1, heat, 1) * heat
+    g = torch.exp(-((gx - cx) ** 2 + (gy - cy) ** 2) / (2 * sigma ** 2))
+    return g / g.sum(dim=(2, 3), keepdim=True).clamp_min(1e-6)
+
+
+def run_eval(net, dev, n=2000):
+    net.eval()
+    errs, hits1, hits2, fp, pos, neg = [], 0, 0, 0, 0, 0
+    loader = DataLoader(Synth(10_000_000, n), batch_size=200, num_workers=6)
+    with torch.no_grad():
+        for x, c, p in loader:
+            co, pr, _ = net(x.to(dev))
+            co, pr = co.cpu(), pr.cpu().squeeze(1)
+            for i in range(x.shape[0]):
+                if p[i] > 0:
+                    pos += 1
+                    e = (co[i] - c[i]).reshape(4, 2).norm(dim=1).max().item()
+                    errs.append(e)
+                    if pr[i] > 0 and e <= 0.01:
+                        hits1 += 1
+                    if pr[i] > 0 and e <= 0.02:
+                        hits2 += 1
+                else:
+                    neg += 1
+                    fp += int(pr[i] > 0)
+    net.train()
+    return dict(
+        positives=pos, rate_1pct=hits1 / pos, rate_2pct=hits2 / pos, median_max_err=float(np.median(errs)),
+        false_positive_rate=fp / max(1, neg),
+    )
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--steps", type=int, default=24000)
+    ap.add_argument("--batch", type=int, default=96)
+    ap.add_argument("--out", default="detector.onnx")
+    ap.add_argument("--resume", default=None)
+    ap.add_argument("--seed-base", type=int, default=0)
+    a = ap.parse_args()
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    net = CornerNet().to(dev)
+    if a.resume:
+        net.load_state_dict(torch.load(a.resume))
+    print("params", sum(p.numel() for p in net.parameters()))
+    opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=a.steps, pct_start=0.08)
+    data = Synth(a.seed_base, a.steps * a.batch)
+    loader = DataLoader(data, batch_size=a.batch, num_workers=7, shuffle=False, persistent_workers=True, prefetch_factor=4)
+    t0 = time.time()
+    for step, (x, c, p) in enumerate(loader):
+        x, c, p = x.to(dev), c.to(dev), p.to(dev)
+        co, pr, logits = net(x)
+        pos = p > 0
+        loss_p = F.binary_cross_entropy_with_logits(pr.squeeze(1), p)
+        if pos.any():
+            l1 = (co[pos] - c[pos]).abs().mean()
+            tgt = gaussian_target(c[pos], net.heat)
+            logp = torch.log_softmax(logits[pos].reshape(-1, 4, net.heat * net.heat), -1)
+            kl = -(tgt.reshape(-1, 4, net.heat * net.heat) * logp).sum(-1).mean()
+        else:
+            l1 = kl = torch.zeros((), device=dev)
+        loss = 8.0 * l1 + 0.05 * kl + 0.5 * loss_p
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
+        opt.step()
+        sched.step()
+        if step % 200 == 0:
+            print(f"step {step} loss {loss.item():.4f} l1 {l1.item():.4f} kl {kl.item():.3f} p {loss_p.item():.3f} "
+                  f"t {time.time() - t0:.0f}s", flush=True)
+        if step % 4000 == 3999:
+            print("eval", run_eval(net, dev, 1000), flush=True)
+            torch.save(net.state_dict(), a.out + ".pt")
+    torch.save(net.state_dict(), a.out + ".pt")
+    print("final eval", run_eval(net, dev, 4000))
+    export(net, a.out)
+
+
+def export(net, out):
+    net = net.cpu().eval()
+    dummy = torch.zeros(1, 1, SIZE, SIZE)
+
+    class Wrap(torch.nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+
+        def forward(self, x):
+            c, p, _ = self.n(x)
+            return c, p
+
+    torch.onnx.export(Wrap(net), dummy, out, input_names=["luma"], output_names=["coords", "presence"],
+                      opset_version=17, dynamo=False)
+    print("exported", out)
+
+
+if __name__ == "__main__":
+    main()
