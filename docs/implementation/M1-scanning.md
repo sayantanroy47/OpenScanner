@@ -332,16 +332,23 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   - *Test:* host — text on glass ≥ 4.5:1 in every tier and theme (a contrast test over the token pairs).
 
 **PR 2: Motion vocabulary**
-- [ ] **1.2-04** `core/designsystem: motion/` with the vocabulary from the DesignSystem board, each piece reading
+- [x] **1.2-04** `core/designsystem: motion/` with the vocabulary from the DesignSystem board, each piece reading
   `OsTheme.motion` springs:
   - `riseIn(index)` (staggered entry), `pressScale`, `settle` (dock and Scan orb), `fanOnPress` (page stacks),
     `processingShimmer`, `developSweep` (Review), `RollingNumber` (size estimate), `highlighterSweep` (search hits),
     spring switch;
   - camera pieces: `DetectionLight` (edge search, then lock), the 3.2 s auto-capture ring (`CountdownRing`), the
     white capture flash, `flyToTray`.
-- [ ] **1.2-05** Reduce motion and battery saver. Under either, every piece renders its resting end state with no
+  - **All eleven pieces exist** in `motion/Entry.kt`, `Content.kt`, `Camera.kt` and `Switch.kt`, each reading
+    `OsTheme.motion` and gating on `animationsEnabled`. **Wiring them into the screens is 1.2-06 and 1.2-07**,
+    which is where they get their call sites; building them was this task.
+- [x] **1.2-05** Reduce motion and battery saver. Under either, every piece renders its resting end state with no
   animation (`MainActivity` already reads both; `motion.reduced()` must cover the new pieces).
   - *Test:* host — with reduce motion on, the first frame of each screen equals its resting screenshot.
+  - **`MotionTokens.animationsEnabled`** is the flag, replacing a `scrimMillis > 0` proxy that would have read
+    `false` for any theme that zeroed a duration for an unrelated reason. `ReduceMotionTest` (7 tests) measures
+    real rendered pixels against a plain `Box` as the resting control, and covers the stagger arithmetic, which a
+    screenshot cannot see at all.
 
 **PR 3: Existing screens to their artboards**
 - [ ] **1.2-06** Library (`Main`):

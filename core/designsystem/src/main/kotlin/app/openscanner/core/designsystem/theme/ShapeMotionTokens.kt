@@ -26,10 +26,23 @@ data class ShapeTokens(
 )
 
 /**
- * Motion tokens (FR-UX-002, FR-UX-001).
+ * Motion tokens (FR-UX-002, FR-UX-001, M1 tasks 1.2-04 and 1.2-05).
  *
- * Springs are named per *interaction class*, not per screen, so a theme can retune the whole app's
- * feel. Reduce motion and battery saver map every spring to a snap (ADR-0011, FR-UX-001).
+ * Springs are named per *interaction class*, not per screen, so a theme can retune the whole app's feel.
+ *
+ * ## [animationsEnabled] is the flag reduce motion actually reads
+ *
+ * It replaces the proxy this file used to expose — `decorativeMotionEnabled()` computed
+ * `motion.scrimMillis > 0`, which is true today and would silently become *false* for any theme that set a
+ * zero scrim duration for an unrelated reason. A boolean that says what it means cannot be broken by a
+ * duration being retuned, and it is the one thing a motion piece must consult.
+ *
+ * **It is a flag rather than "all durations are zero" because a duration and a spring are different
+ * questions.** A spring animating to its target still *moves* even at `StiffnessHigh`; a piece that reads
+ * only durations would keep animating. So a piece checks [animationsEnabled] and, when false, renders its
+ * **end state directly** — not its start state, and not a fast animation to the end. That distinction is the
+ * whole of 1.2-05: `reduceMotionRestFramesEqualRestingScreens` fails if a piece animates over 40 ms instead
+ * of not animating at all.
  */
 data class MotionTokens(
     /** The dock and orb responding to a tap. */
@@ -44,8 +57,29 @@ data class MotionTokens(
     val scrimMillis: Int = 180,
     val chipMillis: Int = 140,
     val snackbarMillis: Int = 220,
+    /**
+     * False when the user asked for reduced motion or the device is in battery saver.
+     *
+     * Every motion piece reads this; nothing reads a duration to decide whether to move. See this class's
+     * KDoc.
+     */
+    val animationsEnabled: Boolean = true,
+    /**
+     * How long a staggered entry waits between consecutive items.
+     *
+     * Zero under reduce motion, which makes `riseIn(index)` collapse to "immediately at rest" with no
+     * branch at the call site.
+     */
+    val staggerMillis: Int = 45,
 ) {
-    /** A motion-free variant, used when the user or the system asks for reduced motion. */
+    /**
+     * A motion-free variant, used when the user or the system asks for reduced motion (FR-UX-001).
+     *
+     * The springs are set to a **no-bounce, high-stiffness** spec rather than left alone, and the durations
+     * to zero. Neither is what makes the pieces stop — [animationsEnabled] is — but a piece that reads a
+     * duration directly (a scrim's fade, say) would otherwise still fade, so the token itself has to be
+     * inert as well as flagged.
+     */
     fun reduced(): MotionTokens = MotionTokens(
         press = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
         settle = SpringSpec(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
@@ -54,6 +88,8 @@ data class MotionTokens(
         scrimMillis = 0,
         chipMillis = 0,
         snackbarMillis = 0,
+        animationsEnabled = false,
+        staggerMillis = 0,
     )
 }
 

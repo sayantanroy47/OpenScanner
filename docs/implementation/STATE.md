@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **1.2-01, 1.2-02 and 1.2-03 done, which is the whole of its PR 1** |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **four of nine tasks done: PR 1 (type, paper, tokens) and PR 2 (motion)** |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1239,6 +1239,53 @@ rather than skipped), and a guard that the eight audited values still hold the b
 **The audit's guard is the part worth keeping.** A future "tidy" that rounds `0.80` to `0.8` or flattens
 `#4B4234` back to an alpha fails there, and the failure message says the value is the *board's* — so a diff in
 that test reads as "re-read the board" rather than as "adjust the number".
+
+---
+
+### 1.2-04 and 1.2-05 Motion — eleven pieces, and a flag that replaced a proxy
+
+**All eleven pieces exist**, in `core/designsystem/.../motion/`: `riseIn`, `pressScale`, `settle`, `fadeIn`,
+`fanOnPress`, `processingShimmer`, `developSweep`, `RollingNumber`, `highlighterSweep`, `OsSpringSwitch`,
+`detectionLight`, `CaptureFlash`, `rememberFlyToTrayProgress`, `rememberAutoCaptureProgress` and
+`AutoCaptureRing`. Each reads `OsTheme.motion` and gates on one flag. **Wiring them into screens is 1.2-06 and
+1.2-07**, which is where they get call sites; building the vocabulary is what this task was.
+
+**`MotionTokens.animationsEnabled` replaced `decorativeMotionEnabled()`, which computed `scrimMillis > 0`.** That
+is a duration standing in for a different question: true today, and silently *false* for any theme that zeroed a
+scrim duration for its own reasons. A motion state inferred from a duration is a motion state that a typography
+change can break, so the flag now says what it means and `motionEnabled()` reads the same one — one answer to
+"is motion on" in the app.
+
+**The reduce-motion tests measure pixels, against a plain `Box` as the control.** The plan asks for "the first
+frame equals its resting screenshot", and the obvious implementation — capture two images and compare — is
+*weaker than it looks*: a screenshot shows where a thing ended up, not how it got there, so a piece that
+animated over 40 ms and one that never moved produce the same final frame. `ReduceMotionTest` instead renders a
+red square and measures **which row it starts on**, with `Modifier`-less as the definition of rest. Seven tests,
+all green.
+
+**Three of them are worth naming because the first drafts were wrong:**
+
+1. **`riseIn`'s control was mislabelled.** The first version compared the reduce-motion case against the
+   *motion-on* case and asserted they were equal — which passes for a piece that never moved, i.e. it proved
+   nothing. The control is now the same square with no motion modifier at all.
+2. **A pixel test cannot see a delay**, so the stagger's arithmetic was extracted to
+   `riseInDelayMillis(index, staggerMillis)` and tested directly. That is also where the cap lives: without it a
+   hundred-row list staggers for four and a half seconds, which reads as a hang rather than as an entrance.
+3. **One control had to be deleted rather than fixed.** The attempt to measure `riseIn` mid-animation with the
+   test clock stopped was not reliable under Robolectric, and a flaky assertion is worse than a missing one, so
+   it was removed and the remaining test strengthened with a `waitForIdle` *after* the piece appears — which is
+   what catches an implementation that animates.
+
+**Two deliberate omissions, both stated in code rather than left to be discovered:**
+
+- **`OsSpringSwitch` wraps Material's `Switch`, and its thumb travels on Material's own spec.** `Switch` takes
+  no `animationSpec`, so the spring cannot be injected. The colours come from the theme and the control's
+  *state* is correct under reduce motion, which is what a switch communicates. A hand-drawn track would have
+  traded the 48 dp target, the ripple, the `ToggleableState` semantics TalkBack reads and the RTL mirroring for
+  an animation nobody asked to keep.
+- **The countdown ring returns `null` under reduce motion rather than freezing at 100 %.** A ring is a timer
+  *made visible*, so it is exactly what the setting removes — and **the shutter still fires**, because
+  `autoCaptureMillis` remains the authority on when. A frozen ring would say "about to fire" for ever.
 
 ---
 

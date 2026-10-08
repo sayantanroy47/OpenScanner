@@ -179,10 +179,17 @@ object OsTheme {
         get() = LocalOsTheme.current.dark
 }
 
-/** True when decorative motion should play (FR-UX-001). */
+/**
+ * True when motion should play (FR-UX-001).
+ *
+ * **This used to read `motion.scrimMillis > 0`**, which is a duration standing in for a different question —
+ * true today, and silently *false* for any theme that zeroed a scrim duration for its own reasons. It now
+ * reads the flag that means what it says, and the motion pieces read the same one, so there is exactly one
+ * answer to "is motion on" in the app.
+ */
 @Composable
 @ReadOnlyComposable
-fun decorativeMotionEnabled(): Boolean = LocalOsTheme.current.motion.scrimMillis > 0
+fun motionEnabled(): Boolean = LocalOsTheme.current.motion.animationsEnabled
 
 /** Provides a resolved theme to [content]; used by the app shell and by screenshot tests. */
 @Composable
