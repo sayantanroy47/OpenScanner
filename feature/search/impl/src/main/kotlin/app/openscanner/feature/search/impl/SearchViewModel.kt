@@ -190,12 +190,16 @@ class SearchViewModel(
         else -> SearchHeading.BODY_MATCH
     }
 
-    private companion object {
+    internal companion object {
         /**
          * Long enough that a fast typist produces one query instead of seven, short enough that a slow
          * one does not notice the wait.
+         *
+         * **`internal`, not private**, because the one test that drives a query has to advance virtual time past
+         * it — and a test that hard-coded `220` would silently stop testing the debounce the day the constant
+         * changed, which is the kind of drift that turns an assertion into decoration.
          */
-        const val DEBOUNCE_MS = 220L
+        internal const val DEBOUNCE_MS = 220L
 
         const val RESULT_LIMIT = 60
     }

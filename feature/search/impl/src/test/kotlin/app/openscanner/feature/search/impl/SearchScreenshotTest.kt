@@ -11,6 +11,13 @@ import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.ThemeVariant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.setMain
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -20,6 +27,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The search screen in every variant of the matrix (M1 plan 1.1-11).
@@ -32,6 +41,7 @@ import java.nio.ByteOrder
  * Three states get a baseline, because they are three different layouts rather than one layout with
  * different text: nothing typed, nothing found, and a list of results.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,15 +65,28 @@ class SearchScreenshotTest(
     @Test
     fun searchNoResults() {
         // A query that ran and matched nothing. `hasSearched` is what makes this different from the prompt
-        // above, and the two messages are different sentences.
+        // above, and the two messages are different sentences — which is exactly why it needs the same
+        // dispatcher treatment as `searchWithResults`: without it `hasSearched` stays false and this baseline
+        // is a **second copy of the prompt** under a name that claims otherwise.
+        setMainDispatcher()
         screenshot.setContent { SearchScreen(viewModel = viewModel(indexed = 12)) }
         val model = lastViewModel!!
         model.onAction(SearchAction.SetQuery("nothing matches this"))
+        advancePastDebounce()
+        assertTrue(
+            model.uiState.value.hasSearched,
+            "the query must have run, or this baseline is the prompt state wearing a different filename",
+        )
         screenshot.capture("search_no_results")
     }
 
     @Test
     fun searchWithResults() {
+        // **Before `setContent`, and that ordering is the whole fix.** The view model is constructed *inside*
+        // the composition, and its `init` block launches the collector that runs the search — so a main
+        // dispatcher installed after `setContent` arrives too late, and the collector ends up launching on a
+        // `Dispatchers.Main` that nothing drives.
+        setMainDispatcher()
         screenshot.setContent {
             SearchScreen(
                 viewModel = viewModel(
@@ -76,7 +99,38 @@ class SearchScreenshotTest(
                 ),
             )
         }
-        lastViewModel!!.onAction(SearchAction.SetQuery("invoice"))
+        val model = lastViewModel!!
+        // **The `search_results` baseline was pinning the prompt state, and nothing caught it.**
+        //
+        // Two defects, stacked, and the assertions below are what surfaced them:
+        //
+        // 1. `viewModelScope` runs on `Dispatchers.Main`, and **nothing in the screenshot lane provides one**.
+        //    So `onAction(SetQuery)` updated `state` synchronously — which is why the field showed "invoice" —
+        //    but the `init` block's collector, which is what actually runs the search, never ran. The screen
+        //    took the `results.isEmpty()` branch and rendered "Search your scans" under the name
+        //    `search_results`.
+        // 2. The search is behind a `debounce(250)`, so even with a Main dispatcher installed the work needs
+        //    **virtual time advanced** before the results arrive.
+        //
+        // Both are fixed here rather than in the lane, because this is the only screenshot that drives an
+        // action after composition — so installing a main dispatcher into `OsScreenshotRule` would change the
+        // behaviour of twenty other baselines to fix one test.
+        setMainDispatcher()
+        model.onAction(SearchAction.SetQuery("invoice"))
+        advancePastDebounce()
+        assertEquals(
+            "invoice",
+            model.uiState.value.query,
+            "the query must reach the view model before the capture, or this test photographs the prompt",
+        )
+        // This is the assertion that makes the defect above impossible to reintroduce: a screenshot test whose
+        // subject did not render is worse than no test, because it looks like coverage.
+        assertTrue(
+            model.uiState.value.results.isNotEmpty(),
+            "the results must have arrived before the capture. Found results=${model.uiState.value.results.size} " +
+                "hasSearched=${model.uiState.value.hasSearched} searching=${model.uiState.value.searching} — " +
+                "without this the baseline silently pins the prompt state again.",
+        )
         screenshot.capture("search_results")
     }
 
@@ -104,6 +158,36 @@ class SearchScreenshotTest(
 
     /** Set by [viewModel] so a test can drive the screen after `setContent`, which takes no return value. */
     private var lastViewModel: SearchViewModel? = null
+
+    /** The main dispatcher installed for a test that drives an action; null when none is installed. */
+    private var mainDispatcher: TestDispatcher? = null
+
+    /**
+     * Installs the main dispatcher `viewModelScope` needs.
+     *
+     * `Dispatchers.setMain` is global state, so it is paired with [advancePastDebounce], which resets it. It is
+     * confined to this class rather than added to `OsScreenshotRule` because **this is the only screenshot test
+     * that drives an action after composition** — installing a main dispatcher into the shared rule would
+     * change how twenty other baselines settle in order to fix one.
+     */
+    private fun setMainDispatcher() {
+        val dispatcher = UnconfinedTestDispatcher()
+        mainDispatcher = dispatcher
+        Dispatchers.setMain(dispatcher)
+    }
+
+    /**
+     * Advances virtual time past the view model's debounce, then removes the main dispatcher again.
+     *
+     * The advance is the whole point: the search sits behind `debounce(DEBOUNCE_MS)`, so installing a main
+     * dispatcher alone gets the collector running but yields no results until time moves.
+     */
+    private fun advancePastDebounce() {
+        mainDispatcher?.scheduler?.advanceTimeBy(SearchViewModel.DEBOUNCE_MS + 50)
+        mainDispatcher?.scheduler?.runCurrent()
+        Dispatchers.resetMain()
+        mainDispatcher = null
+    }
 
     /** A DAO that answers from memory; the screen's layout is what is under test. */
     private class FakeSearchDao(

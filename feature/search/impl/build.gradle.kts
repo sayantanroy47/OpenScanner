@@ -27,6 +27,10 @@ dependencies {
     testImplementation(project(":core:database"))
     // The screenshot fixture (1.1-11): `OsScreenshotRule`, `ThemeVariant`, `TestDispatchers`.
     testImplementation(project(":core:testing"))
+    // `Dispatchers.setMain`, because this is the only screenshot test that drives a ViewModel action *after*
+    // composition — and `viewModelScope` runs on `Dispatchers.Main`, which the lane does not provide. Without
+    // it the search never ran and `search_results` pinned the prompt state (found in 1.2-07).
+    testImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

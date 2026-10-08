@@ -1441,6 +1441,27 @@ tests all passed. It took the artboard next to the screen.
 - **The report lists unmatched baselines rather than dropping them**, on the principle that a screenshot missing
   from the report is a screen nobody reviews.
 
+**And it found a second defect, in the screenshot lane itself.** The `search_results` baseline was pinning the
+**prompt** state — "Search your scans" under a filename that claims results. Two causes, stacked:
+
+1. **`viewModelScope` runs on `Dispatchers.Main`, and nothing in the screenshot lane provides one.** So
+   `onAction(SetQuery)` updated `state` synchronously (which is why the field showed the typed query) while the
+   `init` block's collector — the thing that actually runs the search — never ran.
+2. **The search sits behind `debounce(220)`, so even with a dispatcher installed the work needs virtual time
+   advanced** before results arrive.
+
+Both are fixed in the Search test, not in `OsScreenshotRule`: it is the **only** screenshot test that drives an
+action after composition (verified by grepping `onAction(` across the lane), so installing a main dispatcher into
+the shared rule would have changed how twenty other baselines settle in order to fix one. The test now installs
+an `UnconfinedTestDispatcher` *before* `setContent` — the ordering is the fix, because the ViewModel is
+constructed inside the composition — advances past the debounce, and **asserts the results actually arrived**.
+
+**Three tests could have been lying and only one was, which is the useful lesson.** `search_prompt` was correct.
+`searchNoResults` claimed to show "a query that ran and matched nothing" and was really a second copy of the
+prompt. `searchWithResults` claimed to show results and showed the prompt. Both now assert their own
+precondition, because **a screenshot test whose subject did not render is worse than no test — it looks like
+coverage.**
+
 ---
 
 ## 3. The two root gates (1.1-07, 1.1-12)
