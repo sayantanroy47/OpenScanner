@@ -17,13 +17,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.app.AppContainer
+import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.R
-import app.openscanner.app.createAppGraph
 import app.openscanner.core.designsystem.component.OsDockSlot
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.ScanOrb
@@ -66,11 +67,18 @@ fun OpenScannerShell(
     // is what lets a feature navigate without holding a reference to either.
     LaunchedEffect(backStack) { container.navigator.attach(backStack) }
 
-    val installers = remember(container) {
-        // The graph is built here rather than in `Application.onCreate`, per ADR-0008: lazily, on the path
-        // that actually needs it, so its cost stays off the cold start (NFR-PERF-001). The two sources are
-        // merged in one place because a caller should not have to know which installers came from where.
-        val contributed = createAppGraph(container).entryInstallers.sortedBy { it.order }
+    // Read outside `remember`: `LocalContext.current` is a composable read, and the graph is a
+    // process-lifetime singleton, so capturing it once per composition is correct and cheap.
+    val application = LocalContext.current.applicationContext as OpenScannerApplication
+    val installers = remember(container, application) {
+        // **The application's one graph, not a fresh one.** Calling `createAppGraph(container)` here would
+        // build a *second* graph, and every `@SingleIn(AppScope::class)` binding would then exist twice —
+        // two navigators, two capture states, two views of the file store. The bindings happen to return the
+        // same container instances today, so the bug would hide until a binding stopped delegating.
+        //
+        // Built lazily on this path rather than in `Application.onCreate`, per ADR-0008, so its cost stays
+        // off the cold start (NFR-PERF-001).
+        val contributed = application.graph.entryInstallers.sortedBy { it.order }
         appContainerEntryInstallers(container, contributed)
     }
 

@@ -26,6 +26,33 @@ class OpenScannerApplication : Application(), Configuration.Provider {
     val container: AppContainer by lazy { AppContainer(this) }
 
     /**
+     * The dependency graph, built once per process on first use (1.1-19).
+     *
+     * **One instance, and that is a correctness requirement rather than an optimisation.** The graph holds
+     * `@SingleIn(AppScope::class)` bindings — the navigator, the repositories, the capture state — so two
+     * graphs would mean two of each: two navigators with one attached back stack, two views of the file
+     * store. `LibraryEntries` would install against one and the shell would attach the other.
+     *
+     * Lazy, per ADR-0008: the graph is created when something first needs it, which keeps its cost off the
+     * cold-start path (NFR-PERF-001).
+     */
+    val graph: AppGraph by lazy { createAppGraph(container) }
+
+    /**
+     * The graph, or null when it cannot be built yet.
+     *
+     * For [app.openscanner.core.domain.work.WorkerRegistry]'s resolvers, which run while WorkManager is
+     * constructing a worker — possibly before the app has finished starting, after a reboot or in a process
+     * the user never opened. Null means "cannot build yet", and WorkManager then does not run the work,
+     * which is the right answer for a purge with nothing to read.
+     *
+     * Swallowing the failure is deliberate here and only here: a worker waking in a half-started process
+     * must not crash the process it just woke in. Nothing else in the app should take this shape — the
+     * screens want a graph that works, and a silent null there would be a blank screen.
+     */
+    fun graphOrNull(): AppGraph? = runCatching { graph }.getOrNull()
+
+    /**
      * WorkManager's configuration, with a factory that can build the app's workers.
      *
      * Built from a snapshot taken at the time it is first asked for, which is **after** `onCreate`

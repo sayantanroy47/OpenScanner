@@ -182,6 +182,16 @@ interface AppGraph {
     fun documentSession(container: AppContainer): DocumentSession = container.documentSession
 
     /**
+     * `DocumentActions`, reached through the graph rather than through the container.
+     *
+     * **This is an accessor, not a fourth source.** `@Provides fun documentActions(container)` above is the
+     * binding; this property asks the graph for it, and Metro generates a field. It exists for
+     * `WorkerRegistry`'s resolver, which should read a dependency *from the graph* — that is what makes the
+     * registry graph-aware rather than a second global, which is what 1.1-17 replaced.
+     */
+    val documentActionsAccessor: DocumentActions
+
+    /**
      * How the graph is built.
      *
      * The first version of this graph had no factory, because it had no inputs. It has one now that

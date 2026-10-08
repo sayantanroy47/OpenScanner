@@ -263,23 +263,17 @@ class AppContainer(private val application: Application) {
      * file there.
      */
     val workerRegistry: WorkerRegistry = run {
+        // Cast rather than a constructor parameter, because the graph *takes* this container as its input:
+        // passing the graph in would be a cycle. The cast cannot fail — this class is only ever constructed
+        // by `OpenScannerApplication`, which the manifest declares as the application class — and the
+        // alternative, a settable lateinit, would trade a cast for a field that can be read before it is set.
+        val app = application as? app.openscanner.app.OpenScannerApplication
         Workers.register(
             TrashPurgeWorker::class.java,
-            TrashPurgeWorker.resolver { documentActionsOrNull },
+            TrashPurgeWorker.resolver { app?.graphOrNull()?.documentActionsAccessor },
         )
         Workers.drain()
     }
-
-    /**
-     * `DocumentActions`, or null before the pieces it needs exist.
-     *
-     * A resolver is called while WorkManager is building a worker, which can happen before the app has
-     * finished starting — after a reboot, or in a process the user never opened. Null means "cannot build
-     * yet", and WorkManager does not run the work, which is the right answer for a purge with nothing to
-     * read.
-     */
-    private val documentActionsOrNull: app.openscanner.core.domain.document.DocumentActions?
-        get() = runCatching { documentActions }.getOrNull()
 
     val trashScheduler: TrashScheduler by lazy {
         TrashScheduler(application)
