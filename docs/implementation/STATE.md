@@ -38,6 +38,9 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-17** WorkManager | Done | `OpenScannerApplication` implements `Configuration.Provider`; `WorkManagerInitializer` **actually removed** (it never had been — verified against the merged manifest); `WorkerRegistry` replaces the static `TrashWorkerFactory`. |
 | **1.1-18** `EngineMemory` | Done | Moved to `core:common`. It had been an `object` in `app` that **nothing could register with**, because an engine cannot depend on `app`. 6 tests. |
 | **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains. See §2b item 9. |
+| **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
+| **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
+| **1.1-24** Acceptance tests | **Not done** | The FR-SEC-009 test is written and **unverified**; FR-LIB-005 and FR-UX-005 are unwritten. Blocked by an emulator fault, see §2b item 14. |
 | **Konsist rules** | **Fixed — they had never checked anything** | `declareImplementationsOf` returned an empty list for every rule since 1.1-06. Fixed in round 34; a non-emptiness assertion now guards it. See §2b item 10. |
 | **`ktlintFormat`** | **Fixed — it was dead** | It passed `--experimental`, removed in ktlint 1.8. Unknown option is fatal, so it exited 1 and rewrote nothing. Proven fixed by introducing a violation and watching it be rewritten. |
 
@@ -671,8 +674,48 @@ rather than half-fixed now.
      release."* `renovate.json` currently groups `org.jetbrains.kotlin**` without Metro, so a Kotlin bump
      could arrive alone and break the build.
 
-### 2c. Exit checklist
+14. **The emulator cannot run the device lane reliably (round 39, unresolved).** `connectedDebugAndroidTest`
+    fails intermittently with:
 
+    ```
+    Skipping device 'Rekindle_API36(AVD)' for ':core:data:': Unknown API Level
+    Found 1 connected device(s), 0 of which were compatible.
+    ```
+
+    **Both messages blame the emulator and the emulator is fine.** `adb shell getprop ro.build.version.sdk`
+    answers `36` every time, and `adb devices` shows `device` rather than `offline`. The stack trace puts the
+    fault in **ddmlib's `PropertyFetcher`**, which runs `getprop` over its own connection and throws
+    `UnsupportedOperationException`. It succeeded once, immediately after an `adb kill-server`, and then
+    failed on every subsequent attempt — the signature of a race in the daemon rather than a configuration
+    error.
+
+    Four attempts to work around it, all recorded because three of them look like they should work:
+
+    | Tried | Result |
+    |---|---|
+    | `--serial emulator-5554` | Changed the message to `UnsupportedOperationException`; still failed |
+    | Restarting the emulator (twice) | No change |
+    | `adb kill-server` then run immediately | **Worked once**, then not again |
+    | `testOptions.targetSdk = 36` in `core:data` | No change — reverted rather than left in as cargo cult |
+    | AGP-internal `DeviceProviderInstrumentTestTask` config | Never compiled; abandoned as guesswork |
+
+    **A green build here means nothing.** Two runs reported `BUILD SUCCESSFUL` while the emulator was dying
+    mid-run, with `Broken pipe` warnings and **no test-results XML at all**. Always check for the results
+    file: `core/data/build/outputs/androidTest-results/**/*.xml`.
+
+    **What unblocks it:** a newer emulator image, a physical device, or `adb` from a newer platform-tools.
+    None of those is a code change.
+
+    **What is written but unverified:** `ScansStayOutOfTheGalleryTest` (FR-SEC-009). It is two tests on
+    purpose — one runs the real capture path and asserts `MediaStore` holds no row for this app, and the
+    other inserts a row the way an exporter would and requires the query to find it. **Without the second,
+    the first is vacuous**: a wrong URI or a missing permission returns zero rows, which is exactly what a
+    passing "no scans in the gallery" looks like.
+
+    The structural half is already true and was checked by reading: **nothing in the repository writes to
+    `MediaStore` or `DCIM`.**
+
+### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
@@ -731,9 +774,21 @@ and nothing else. 1.8-13 fixes it and the test beside it asserts the corrected n
 | Gradle | 9.8.0 through the wrapper; `GRADLE_USER_HOME=D:\Gradle` |
 | Android SDK | `B:\AndroidSDK\Sdk` |
 | AVD | `Rekindle_API36` (API 36 google_apis_playstore x86_64). No API 26/30/35 image is installed. |
-| NDK | 25.1.8937393, 26.3.11579264, 27.0.12077973 — **28.2 is not present** |
+| NDK | 25.1.8937393, 26.3.11579264, 27.0.12077973 — **28.2.13676358 is not present**, which blocks 1.1-21 |
 | CMake | 3.22.1 |
 | Network | available (Maven Central, Google Maven, GitHub all reachable) |
+| platform-tools | `adb` works (`getprop ro.build.version.sdk` answers `36`), but **ddmlib's property fetch fails intermittently** and takes the device lane with it — see §2b item 14. `adb kill-server` fixes it once, not reliably. |
+
+**Two environment gaps need an owner action, and neither is a code change:**
+
+1. **NDK 28.2.13676358** for 1.1-21 (the native convention and libjpeg-turbo). Only 25.1/26.3/27.0 are
+   installed. ADR-0013 pins 28.2 for 16 KB page support, so substituting an older NDK is not equivalent.
+2. **A working emulator** for the device lane. `Rekindle_API36` boots and `adb` sees it; what fails is
+   ddmlib's `getprop` over its own connection. A newer emulator image, a physical device, or newer
+   platform-tools would each settle it.
+
+The AVD is also the only system image present, so `connectedDebugAndroidTest` runs against API 36 where the
+plan names 26/30/35.
 
 ---
 
@@ -755,9 +810,20 @@ and nothing else. 1.8-13 fixes it and the test beside it asserts the corrected n
 # Lint, no baseline
 .\gradlew.bat :app:lintFossDebug --console=plain
 
+# The device lane — and CHECK FOR THE XML, because a green build here proves nothing
+.\gradlew.bat :core:data:connectedDebugAndroidTest --console=plain
+Get-ChildItem -Recurse core\data\build\outputs\androidTest-results -Filter *.xml
+
 # The full text report
 # app\build\intermediates\lint_intermediate_text_report\fossDebug\lintReportFossDebug\lint-results-fossDebug.txt
 ```
 
-The emulator lane needs an AVD with a matching system image; `Rekindle_API36` is the only one present, so
-`connectedFossDebugAndroidTest` currently runs against API 36 rather than the API 26/30/35 the plan names.
+### The one rule that matters most when picking this up
+
+**A gate is only real once you have watched it fail.** Six gates in Phase 1.1 were found green while
+inspecting nothing — `checkFossClasspath` twice, `verifyRoborazzi`, the screenshot baseline, dependency
+verification, and both Konsist rules. Every one looked exactly like a passing gate.
+
+So when adding a check, prove it fails first. That is how `checkFossClasspath`, `verifyRoborazzi`,
+`verification-metadata.xml`, the screenshot lane, the corrected Konsist rules, `the graph is built in exactly
+one place` and `ktlintFormat` were each confirmed to be doing something.

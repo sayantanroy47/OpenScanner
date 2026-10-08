@@ -7,9 +7,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
-import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.TemporaryFileStoreRule
@@ -50,7 +50,6 @@ import kotlin.test.assertTrue
  */
 @RunWith(AndroidJUnit4::class)
 class ScansStayOutOfTheGalleryTest {
-
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
