@@ -33,6 +33,14 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
 
+    // The screenshot lane's fixtures (1.1-11). The camera chrome is photographed through a fake
+    // `CameraFacade` and a `ConfigOnlyCaptureMode` defined in the test itself — **not** through
+    // `capture:document`, which `checkModuleGraph` correctly refuses: a `feature-impl` may not depend on a
+    // `capture` module, and a test dependency is still a dependency (ADR-0014). The chrome only needs *a*
+    // mode to render, so reaching for a real one would have coupled this test to a module that must stay
+    // pluggable.
+    testImplementation(project(":core:testing"))
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

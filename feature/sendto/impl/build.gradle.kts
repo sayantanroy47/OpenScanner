@@ -26,6 +26,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)
 
+    // `FakeDocumentStore` and the screenshot fixtures: the share sheet is a pure function of a document and
+    // a page source, and neither needs SQLite (1.1-11).
+    testImplementation(project(":core:testing"))
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

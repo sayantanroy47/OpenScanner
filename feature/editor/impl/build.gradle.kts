@@ -28,6 +28,10 @@ dependencies {
     // AsyncImage itself lives in coil-compose-core; coil-compose only adds the singleton loader.
     implementation(libs.coil.compose.core)
 
+    // `FakeDocumentStore` and the screenshot fixtures: the editor needs a page and a cached render, and
+    // neither needs SQLite (1.1-11).
+    testImplementation(project(":core:testing"))
+
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

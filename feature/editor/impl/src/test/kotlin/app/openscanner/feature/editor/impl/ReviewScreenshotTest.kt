@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.editor.impl
+
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Ids
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.OsScreenshotRule
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.ThemeVariant
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The review screen in every variant of the matrix (M1 plan 1.1-11).
+ *
+ * ## The one screenshot test that has to provide a render, and why that is easy
+ *
+ * `ReviewScreen` draws `CropEditorSurface` only when `state.imagePath != null`, and that path comes from
+ * `PageRenderer.render(page)`. So unlike every other screen here, the test cannot just supply rows — it has
+ * to make the renderer succeed.
+ *
+ * **A cached render is the honest way to do that.** `PageRenderer.render` checks the cache first and returns
+ * the existing file without invoking the pipeline at all, and `renderKey(page, recipe)` is public and
+ * deterministic — a hash of the recipe plus the file prefix — so the test can compute the exact path the
+ * renderer will look for and write a real PNG there. The `RenderPipeline` is therefore empty, which is
+ * correct rather than a shortcut: **the pipeline never runs**, so stubbing it would be describing a code path
+ * this screenshot does not exercise. What is being pinned is the *editor's* layout, and the image behind it is
+ * one pixel, because the page's dimensions drive the crop surface's geometry, not the image's.
+ *
+ * ## What this pins
+ *
+ * The crop surface, the enhance panel with the filter strip, the page strip and the toolbar. Phase 1.5
+ * rebuilds all of it against the `Review`/`ReviewLight` artboards, and this baseline is what will show that
+ * rebuild as a diff rather than as a claim.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ReviewScreenshotTest(
+    private val variant: ThemeVariant,
+) {
+    private val screenshot = OsScreenshotRule(variant)
+
+    /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */
+    @get:Rule
+    val rule: TestRule get() = screenshot.rule
+
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    @Test
+    fun reviewEditor() {
+        val store = FakeDocumentStore()
+        val dispatchers = TestDispatchers(eager = true)
+        val repository = DocumentRepository(
+            documents = store.documents,
+            pages = store.pages,
+            versions = store.versions,
+            fileStore = temp.store,
+            dispatchers = dispatchers,
+        )
+        val renderer = PageRenderer(temp.store, RenderPipeline(emptyList()), dispatchers)
+        val documentId = seedDocument(store)
+        val page = runBlocking { addPage(repository, renderer, documentId, index = 0) }
+
+        screenshot.setContent {
+            ReviewScreen(
+                documentId = documentId,
+                startPageId = page.id,
+                filters = FilterRegistry.defaults().all,
+                repository = repository,
+                renderer = renderer,
+                onDone = {},
+                onAddPages = {},
+                onRetake = {},
+            )
+        }
+        screenshot.capture("review_editor")
+    }
+
+    private fun seedDocument(store: FakeDocumentStore): DocumentId {
+        val documentId = Ids.document()
+        store.seedDocument(
+            DocumentEntity(
+                id = documentId.value,
+                kind = "SCAN",
+                title = "Invoice March",
+                docType = "document",
+                typeConfidence = null,
+                pageCount = 1,
+                sizeBytes = 148_000,
+                pinned = false,
+                color = null,
+                sourceMode = "document",
+                processingState = "IDLE",
+                createdAt = UPDATED_AT,
+                updatedAt = UPDATED_AT,
+                trashedAt = null,
+                isDraft = false,
+            ),
+        )
+        return documentId
+    }
+
+    /**
+     * Adds a page **and gives it a cached render**, so the editor has an image to draw.
+     *
+     * The render path is the one the production renderer will look for — computed with the renderer's own
+     * public `renderKey`, not guessed — so the cache check hits and the empty pipeline is never reached.
+     */
+    private suspend fun addPage(
+        repository: DocumentRepository,
+        renderer: PageRenderer,
+        documentId: DocumentId,
+        index: Int,
+    ): app.openscanner.core.model.Page {
+        val pageId = Ids.page()
+        val original = temp.store.originalFile(documentId, pageId)
+        original.parentFile?.mkdirs()
+        original.writeBytes(ONE_PIXEL_PNG)
+
+        val page = repository.addPage(
+            documentId = documentId,
+            originalPath = original.absolutePath,
+            originalHash = "hash-$index",
+            engineVersion = "test",
+            width = RENDER_WIDTH,
+            height = RENDER_HEIGHT,
+            pageId = pageId,
+        )
+        val renderFile = temp.store.renderFile(documentId, pageId, renderer.renderKey(page, page.recipe))
+        renderFile.parentFile?.mkdirs()
+        renderFile.writeBytes(ONE_PIXEL_PNG)
+        return page
+    }
+
+    companion object {
+        private const val UPDATED_AT = 1_760_000_000_000L
+
+        /** A4-ish proportions, so the crop surface is not a square and a rotation bug would show. */
+        private const val RENDER_WIDTH = 1240
+        private const val RENDER_HEIGHT = 1754
+
+        /**
+         * A 1×1 PNG.
+         *
+         * The *page's* dimensions drive the surface's geometry; the image only has to be decodable. A real
+         * scan fixture would make the baseline depend on `BitmapRegionDecoder`'s downsampling, which 1.5-02
+         * changes.
+         */
+        private val ONE_PIXEL_PNG: ByteArray = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15.toByte(), 0xC4.toByte(),
+            0x89.toByte(), 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+            0x54, 0x78, 0x9C.toByte(), 0x63, 0x00, 0x01, 0x00, 0x00,
+            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4.toByte(), 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(),
+            0x42, 0x60, 0x82.toByte(),
+        )
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun variants(): List<ThemeVariant> = ThemeVariant.all
+    }
+}

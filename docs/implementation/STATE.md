@@ -30,7 +30,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | Build fixes found on the way | Done | The catalog pinned `androidx.test:runner 1.8.0` and `espresso 3.8.0`, which **do not exist** on Google Maven; they are now 1.7.0 / 3.7.0. The Compose BOM is applied to `test` and `androidTest` as well as `implementation`, without which `ui-test-junit4` resolves with no version. 197 duplicated test-dependency lines across 28 modules moved into `prepareLibraryUnitTests()` / `prepareUnitTests()`. |
 | **1.1-09** Licences and supply chain | **Done** | `licensee` 1.14.1 with an OSI allowlist; `checkFossClasspath` (479 components, none proprietary); `gradle/verification-metadata.xml` for **952 components**; `renovate.json`. Two of the three gates were **vacuous** before they were proven — see §2b item 4. |
 | **1.1-10** SPDX headers | Done, green | `spdxCheck` on every module. Placement rules are per-format: XML needs the declaration first, and a precompiled script plugin needs the identifier **below** its imports. |
-| **1.1-11** Screenshot lane | **Done — and the lane was drawing overlays until 1.1-24 made it visible** | 4 screens, **216 baselines**: design gallery (18), settings (36), licences (36), search (54), library (72). Each is a real render now. The blocker that parked five screens — "no test can use a real `DocumentRepository`" — is **gone**: `FakeDocumentStore` (1.1-24) is the seam, and the library screen is photographed over it. Two silent defects found and fixed: `@GraphicsMode(NATIVE)` was missing, so every baseline was a semantics overlay; and the baselines were not `Test` inputs, so a cached run skipped verification. See §2b item 20. |
+| **1.1-11** Screenshot lane | **Done — and the lane was drawing overlays until 1.1-24 made it visible** | **7 screens, 342 baselines, all real renders**: design gallery (18), library (72, four states), document (36, two), review (18), share (18), camera (36, two), settings (36), licences (36), search (54). Every screen the plan names is covered. Two silent defects found and fixed: `@GraphicsMode(NATIVE)` was missing, so every baseline was a semantics overlay; and the baselines were not `Test` inputs, so a cached run skipped verification. Both are proven fixed, and a Konsist rule keeps the first from returning. See §2b item 20. |
 | **1.1-13** `androidTest` source sets | Mostly done, 8 tests green | 5 in `core:database`, 3 in `core:data`, all on the emulator. `MigrationTestHelper` is deferred — no migration exists to test yet. Three device-lane rules in §2b item 7. |
 | **1.1-14** Database baseline | Done | v2 is the baseline, `fallbackToDestructiveMigrationFrom(1)`, `docs/database.md` written. The KDoc that claimed a 1→2 migration existed is corrected. **The fallback firing is not tested** — the gap is stated in `docs/database.md` §1. |
 | **1.1-15** Reconciliation data loss | **Done, proven** | `allIdsIncludingTrashed()`, no filtered variant left. A trashed document's files used to be deleted while its row still pointed at them. **Proven by reinstating the bug**: the device test fails, then passes. |
@@ -938,11 +938,47 @@ rather than half-fixed now.
     (`SearchScreenshotTest`, not `SearchScreenshotTest.kt`), so `endsWith("ScreenshotTest.kt")` matched
     nothing while looking entirely correct.
 
-    **The five-screen blocker is gone.** The earlier note said no test could use a real `DocumentRepository`
-    because `sqlite-bundled` ships no host-JVM native library. `FakeDocumentStore` (item 19) is the seam, and
-    `LibraryScreenshotTest` photographs the library over it in four states — empty, a list, a list with the
-    trash chip, and the draft-recovery banner — across the full 18-variant matrix (72 images). `DocumentScreen`
-    and `ReviewScreen` take a repository or an actions object and are unblocked the same way.
+    **The five-screen blocker is gone, and all five screens are now covered.** The earlier note said no test
+    could use a real `DocumentRepository` because `sqlite-bundled` ships no host-JVM native library.
+    `FakeDocumentStore` (item 19) is the seam, and every remaining screen is photographed over it or over a
+    seam of its own — **342 baselines across seven screens, all compared in one `--rerun-tasks` pass, 0
+    failures**:
+
+    | Screen | Module | States | Baselines |
+    |---|---|---|---|
+    | design gallery | `app` | 1 | 18 |
+    | library | `feature/library/impl` | empty, list, trash chip, draft recovery | 72 |
+    | document | `feature/document/impl` | with pages, empty | 36 |
+    | review | `feature/editor/impl` | editor | 18 |
+    | share | `feature/sendto/impl` | sheet | 18 |
+    | camera | `feature/camera/impl` | chrome, unavailable | 36 |
+    | settings, licences, search | `feature/settings/impl`, `feature/search/impl` | sections/empty, list/empty, three search states | 126 |
+
+    **Four things each of those needed, and each is a pattern for the next screen:**
+
+    - **The camera's permission has to be granted**, or `CameraScreen` draws its permission card and nothing
+      else. The first run of that test produced **byte-identical images for both of its states** — a
+      duplicated baseline, which is worse than a missing one because `verifyRoborazzi` compares each against
+      itself and passes. `grantCameraPermission()` is now called by every state.
+    - **A `Test` dependency on `capture:*` is refused by `checkModuleGraph`**, correctly: a `feature-impl`
+      may not depend on a `capture` module (ADR-0014). The camera test was reaching for
+      `capture:document`'s mode and now uses a local `ConfigOnlyCaptureMode`, which is also the better test —
+      the camera core is supposed to work with *any* registered mode.
+    - **The review editor needs a render, and a cached one is the honest way to give it one.**
+      `PageRenderer.render` checks the cache before it touches the pipeline, and `renderKey(page, recipe)` is
+      public and deterministic — so the test computes the exact path the renderer will look for and writes a
+      real PNG there. The `RenderPipeline` is empty and **never runs**, which is why stubbing it would have
+      been describing a code path the screenshot does not exercise.
+    - **A screen that builds its own ViewModel cannot be handed a state**, so the tests seed a
+      `FakeDocumentStore` and let the screen read it. `runBlocking` covers the seeding, because the repository
+      writes on its IO dispatcher and a JUnit test body is not a coroutine.
+
+    **One asymmetry worth knowing before the next person reads these images.** `light_reduced_*` and
+    `light_full_*` are **byte-identical for the document and review screens** — `GlassTier` does not reach
+    them, because neither draws a glass surface. That is information, not a duplicate to remove: an
+    assertion that they differ would have to be special-cased per screen, and the day a glass surface is
+    added there, the two diverge and the baseline records it. The library's tiers *do* differ, which is what
+    "the tier reaches the screen" looks like.
 
     **The rule for the next person: a screenshot lane is not proven by a green verification task.** Both
     halves of this lane were mechanically correct — images were written, differences were detected — and the

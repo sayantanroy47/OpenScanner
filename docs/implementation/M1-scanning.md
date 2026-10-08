@@ -213,13 +213,11 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
   owner, 2026-10-07). An `spdxCheck` task in `openscanner.quality` keeps it.
 
 **PR 3: Screenshot tests**
-- [ ] **1.1-11** Convention plugin `openscanner.screenshots` applies Roborazzi (or Paparazzi per 1.1-02). Tests are
+- [x] **1.1-11** Convention plugin `openscanner.screenshots` applies Roborazzi (or Paparazzi per 1.1-02). Tests are
   parameterized by the 1.1-04 rule. Roborazzi is applied by `openscanner.quality` instead, so `verifyRoborazzi`
   exists on every module and `verifyAll` cannot skip the lane by name.
   - Cover every existing screen: Library, Document, Review, Share, Search, Settings sections, Camera chrome (fake
-    facade) and the design gallery. **Library, Search, Settings, Licences and the design gallery are covered (216
-    baselines).** Document, Review, Share and the camera chrome are not yet — they need the same
-    `FakeDocumentStore` seam the library now uses, and they are the first candidates for the next round.
+    facade) and the design gallery. **All of them: 7 screens, 342 baselines.**
   - Fix `DesignGalleryScreen.kt`'s `GlassSection` so it passes `tierOverride`; today all three tiers look the same.
 
   *Test:* host — `verifyRoborazzi` runs in CI.
