@@ -43,7 +43,6 @@ sealed interface LibraryAction {
     data class TrashDocument(val id: DocumentId) : LibraryAction
     data object UndoTrash : LibraryAction
     data object DismissUndo : LibraryAction
-    data class ResumeDraft(val id: DocumentId) : LibraryAction
     data class DiscardDraft(val id: DocumentId) : LibraryAction
 }
 
@@ -135,10 +134,6 @@ class LibraryViewModel(
 
                 LibraryAction.DismissUndo -> {
                     lastTrashed.value = null
-                }
-
-                is LibraryAction.ResumeDraft -> {
-                    actions.finishDraft(action.id)
                 }
 
                 is LibraryAction.DiscardDraft -> {

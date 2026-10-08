@@ -30,6 +30,19 @@
     <string name="os_feature_camera_impl_permission_settings">Open settings</string>
     <string name="os_feature_camera_impl_session_title">Scan %1$s</string>
     <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
+    <!-- Live guidance (FR-CAP-003): one instruction at a time, the worst problem only. -->
+    <string name="os_feature_camera_impl_hint_no_page">Looking for a page</string>
+    <string name="os_feature_camera_impl_hint_center_page">Center the page</string>
+    <string name="os_feature_camera_impl_hint_blurry">Too blurry. Hold still</string>
+    <string name="os_feature_camera_impl_hint_too_dark">Too dark. Add light</string>
+    <string name="os_feature_camera_impl_hint_too_bright">Too bright. Reduce glare</string>
+    <string name="os_feature_camera_impl_hint_moving">Hold still</string>
+    <string name="os_feature_camera_impl_hint_hold_still">Hold still</string>
+    <string name="os_feature_camera_impl_hint_next_page">Ready for the next page</string>
+    <string name="os_feature_camera_impl_page_found">Page found</string>
+    <string name="os_feature_camera_impl_page_lost">Page lost</string>
+    <string name="os_feature_camera_impl_auto">Auto</string>
+    <string name="os_feature_camera_impl_page_captured">Captured page %1$d</string>
     <!-- Settings -> Scanning (1.2-07). The board's own wording where it has one. -->
     <string name="os_feature_camera_impl_scanning_title">Scanning</string>
     <string name="os_feature_camera_impl_auto_capture_title">Auto-capture</string>

@@ -22,8 +22,20 @@ data object LibraryRoute : NavKey
 @Serializable
 data object SearchRoute : NavKey
 
+/**
+ * The viewfinder (FR-CAP-009, FR-CAP-010).
+ *
+ * @param documentId when set, the camera reopens that document instead of starting a new one: a draft the user
+ *   left mid-scan, or a finished document they are adding pages to.
+ * @param modeId the capture mode to open in, or null for the default.
+ * @param retakePageId when set, the next capture replaces this page in place rather than adding one.
+ */
 @Serializable
-data object CameraRoute : NavKey
+data class CameraRoute(
+    val documentId: String? = null,
+    val modeId: String? = null,
+    val retakePageId: String? = null,
+) : NavKey
 
 @Serializable
 data object SettingsRoute : NavKey
@@ -58,7 +70,7 @@ data class SearchResultsRoute(val query: String) : NavKey
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
-    SCAN(CameraRoute, "nav_scan"),
+    SCAN(CameraRoute(), "nav_scan"),
     SETTINGS(SettingsRoute, "nav_settings"),
     ;
 

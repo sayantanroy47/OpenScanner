@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.imaging.ml
+
+import ai.onnxruntime.OnnxTensor
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionSource
+import app.openscanner.engine.imaging.DocumentDetector
+import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.ml.onnx.ModelSpec
+import app.openscanner.engine.ml.onnx.OrtRuntime
+import java.nio.FloatBuffer
+import kotlin.math.abs
+import kotlin.math.exp
+
+/**
+ * Page detection on a learned model (FR-CAP-002, M1 1.3-08).
+ *
+ * The network (see `docs/models.md`, `tools/train/detector`) takes the whole frame as a 192x192 grayscale
+ * picture and answers with the four page corners and whether there is a page at all. The soft-argmax that
+ * turns corner heatmaps into coordinates is inside the exported graph, so everything this class does around
+ * the model is: shrink the frame, run it, and refuse an answer that is not a plausible page.
+ *
+ * ## "Plausible" is a check, not a hope
+ *
+ * A network asked for four corners always gives four corners. A frame of a wall gets a quad too, only with a
+ * low presence score - but a confident wrong answer exists as well, so the geometry is checked independently:
+ * the corners must make a convex quadrilateral that covers a sensible part of the frame. An answer that fails
+ * is reported as confidence 0, which the registry reads as "no page" and falls through to the classic detector.
+ *
+ * ## Availability
+ *
+ * The model is opened on first use. If the file fails its hash, or the runtime cannot create a session, the
+ * detector marks itself unavailable and says why through [onUnavailable] once; the registry then uses the
+ * classic detector (FR-CAP-002: a missing model degrades, it does not stop the camera).
+ */
+class MlDocumentDetector(
+    private val runtime: OrtRuntime,
+    private val modelBytes: () -> ByteArray,
+    private val spec: ModelSpec = PageCornerModel.SPEC,
+    private val clockNanos: () -> Long = System::nanoTime,
+    private val onUnavailable: (String) -> Unit = {},
+) : DocumentDetector {
+    override val source: DetectionSource = DetectionSource.ML
+
+    @Volatile
+    private var failed = false
+
+    private val input = FloatBuffer.allocate(SIZE * SIZE)
+
+    override val isAvailable: Boolean get() = !failed
+
+    override suspend fun detect(frame: LumaImage): Detection = detectBlocking(frame)
+
+    /** The synchronous core, which is what the eval runner and the host tests call. */
+    @Synchronized
+    fun detectBlocking(frame: LumaImage): Detection {
+        if (failed) return Detection.fullFrame(source = DetectionSource.ML)
+        val started = clockNanos()
+        return try {
+            val session = runtime.session(spec, modelBytes)
+            shrinkInto(frame, input)
+            input.rewind()
+            OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, 1, SIZE.toLong(), SIZE.toLong())).use { tensor ->
+                session.run(mapOf(INPUT_NAME to tensor)).use { result ->
+                    val coords = FloatArray(COORD_COUNT)
+                    (result.get(COORDS_NAME).get() as OnnxTensor).floatBuffer.get(coords)
+                    val logit = (result.get(PRESENCE_NAME).get() as OnnxTensor).floatBuffer.get(0)
+                    interpret(coords, logit, (clockNanos() - started) / NANOS_PER_MILLI)
+                }
+            }
+        } catch (t: Throwable) {
+            failed = true
+            onUnavailable("${t.javaClass.simpleName}: ${t.message}")
+            Detection.fullFrame(source = DetectionSource.ML)
+        }
+    }
+
+    companion object {
+        const val SIZE = 192
+        private const val INPUT_NAME = "luma"
+        private const val COORDS_NAME = "coords"
+        private const val PRESENCE_NAME = "presence"
+        private const val COORD_COUNT = 8
+        private const val NANOS_PER_MILLI = 1_000_000L
+
+        /** The smallest share of the frame a page may cover before it is probably something else. */
+        private const val MIN_AREA = 0.02f
+
+        /**
+         * Box-filters [frame] down to the model's square input and normalises it as the network was trained:
+         * `(y / 255 - 0.5) / 0.5`. The aspect ratio is stretched, not letterboxed, because the network was
+         * trained on stretched frames and its quad is a fraction of the frame either way.
+         */
+        internal fun shrinkInto(frame: LumaImage, out: FloatBuffer) {
+            val w = frame.width
+            val h = frame.height
+            val data = frame.luminance
+            for (oy in 0 until SIZE) {
+                val y0 = oy * h / SIZE
+                val y1 = maxOf(y0 + 1, (oy + 1) * h / SIZE)
+                for (ox in 0 until SIZE) {
+                    val x0 = ox * w / SIZE
+                    val x1 = maxOf(x0 + 1, (ox + 1) * w / SIZE)
+                    var sum = 0
+                    for (y in y0 until y1) {
+                        val row = y * w
+                        for (x in x0 until x1) sum += data[row + x].toInt() and 0xFF
+                    }
+                    val mean = sum.toFloat() / ((y1 - y0) * (x1 - x0))
+                    out.put(oy * SIZE + ox, (mean / 255f - 0.5f) / 0.5f)
+                }
+            }
+        }
+
+        internal fun interpret(coords: FloatArray, presenceLogit: Float, elapsedMillis: Long): Detection {
+            val presence = 1f / (1f + exp(-presenceLogit))
+            val quad = Quad(
+                Point(coords[0].coerceIn(0f, 1f), coords[1].coerceIn(0f, 1f)),
+                Point(coords[2].coerceIn(0f, 1f), coords[3].coerceIn(0f, 1f)),
+                Point(coords[4].coerceIn(0f, 1f), coords[5].coerceIn(0f, 1f)),
+                Point(coords[6].coerceIn(0f, 1f), coords[7].coerceIn(0f, 1f)),
+            )
+            val plausible = isConvex(quad) && area(quad) >= MIN_AREA
+            return Detection(
+                quad = quad,
+                confidence = if (plausible) presence else 0f,
+                source = DetectionSource.ML,
+                elapsedMillis = elapsedMillis,
+            )
+        }
+
+        /** Shoelace area of the quad, as a share of the unit frame. */
+        internal fun area(q: Quad): Float {
+            val p = q.points
+            var sum = 0f
+            for (i in 0 until 4) {
+                val a = p[i]
+                val b = p[(i + 1) % 4]
+                sum += a.x * b.y - b.x * a.y
+            }
+            return abs(sum) / 2f
+        }
+
+        /** True when every turn of the outline goes the same way, i.e. the page does not fold over itself. */
+        internal fun isConvex(q: Quad): Boolean {
+            val p = q.points
+            var sign = 0
+            for (i in 0 until 4) {
+                val a = p[i]
+                val b = p[(i + 1) % 4]
+                val c = p[(i + 2) % 4]
+                val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+                if (abs(cross) < 1e-9f) return false
+                val s = if (cross > 0) 1 else -1
+                if (sign == 0) {
+                    sign = s
+                } else if (s != sign) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+}
+
+/** The model this detector ships with (docs/models.md). */
+object PageCornerModel {
+    const val ASSET_PATH = "models/detector/page_corners_v1.onnx"
+
+    /** The hash of the shipped file; `PageCornerModelTest` fails if the asset and this value disagree. */
+    val SPEC = ModelSpec(
+        id = "page_corners_v1",
+        sha256 = "0000000000000000000000000000000000000000000000000000000000000000",
+    )
+}

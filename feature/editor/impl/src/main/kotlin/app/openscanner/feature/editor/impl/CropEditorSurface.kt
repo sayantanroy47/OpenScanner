@@ -119,7 +119,7 @@ fun CropEditorSurface(
         // render is a few megabytes and decoding it in composition would drop frames.
         val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, imagePath) {
             value = withContext(Dispatchers.IO) {
-                runCatching { android.graphics.BitmapFactory.decodeFile(imagePath) }.getOrNull()
+                runCatching { app.openscanner.core.common.UprightBitmap.decodeFile(imagePath) }.getOrNull()
             }
         }
         bitmap?.let { decoded ->

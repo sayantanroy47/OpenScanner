@@ -50,8 +50,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,17 +63,24 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CountdownRing
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.ScanOrb
+import app.openscanner.core.designsystem.motion.AutoCaptureRing
+import app.openscanner.core.designsystem.motion.CaptureFlash
+import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -104,6 +115,12 @@ fun CameraScreen(
     modifier: Modifier = Modifier,
     /** The page detector, or null when this build has none (FR-CAP-002). */
     detectors: DetectorRegistry? = null,
+    /** The scanning settings, so auto-capture follows what the user chose (Settings, Scanning). */
+    scanning: TypedSettingsStore<ScanningSettings>? = null,
+    /** A document to reopen, or null to start a new one (FR-CAP-010). */
+    resumeDocumentId: DocumentId? = null,
+    /** A page the next capture replaces (FR-CAP-009). */
+    retakePageId: PageId? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -146,10 +163,20 @@ fun CameraScreen(
             modes = modes,
             facade = facade,
             requestedModeId = requestedModeId,
+            resumeDocumentId = resumeDocumentId,
+            retakePageId = retakePageId,
+            scanning = scanning,
             sessionTitle = sessionTitle,
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Finishing is the view model job (the mode post-processing and promoting the draft); the screen only
+    // leaves once it says the document is ready.
+    val currentOnFinished by androidx.compose.runtime.rememberUpdatedState(onFinished)
+    LaunchedEffect(state.finishedDocumentId) {
+        state.finishedDocumentId?.let { currentOnFinished(it.value) }
+    }
 
     DisposableEffect(facade) {
         onDispose { /* the ViewModel stops the camera in onCleared */ }
@@ -166,10 +193,27 @@ fun CameraScreen(
             onState = viewModel::onCameraState,
             framePool = viewModel.framePool,
             onFrame = viewModel::onAnalysisFrame,
+            onCapture = { viewModel.onAction(CameraAction.Shutter) },
             modifier = Modifier.fillMaxSize(),
         )
 
-        QuadOverlay(quad = state.detectedQuad)
+        QuadOverlay(
+            quad = state.detectedQuad,
+            searching = state.camera is CameraState.Previewing && state.session != null,
+        )
+
+        GuidanceChip(
+            hint = state.guidance.hint,
+            visible = state.camera is CameraState.Previewing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp),
+        )
+
+        CaptureFlash(visible = state.capturing)
+
+        AccessibilityStatus(state = state)
 
         if (state.session?.gridVisible == true) {
             GridOverlay(Modifier.fillMaxSize())
@@ -235,9 +279,11 @@ private fun ViewFinder(
     onState: (CameraState) -> Unit,
     framePool: LumaPool,
     onFrame: (LumaImage) -> Unit,
+    onCapture: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val previewLabel = stringResource(R.string.os_feature_camera_impl_cd_preview)
+    val captureLabel = stringResource(R.string.os_feature_camera_impl_capture)
     val currentOnState by androidx.compose.runtime.rememberUpdatedState(onState)
     val currentOnFrame by androidx.compose.runtime.rememberUpdatedState(onFrame)
 
@@ -274,7 +320,17 @@ private fun ViewFinder(
     }
 
     AndroidView(
-        modifier = modifier.semantics { contentDescription = previewLabel },
+        // The viewfinder carries a Capture action of its own, so a TalkBack user can take the picture from the
+        // preview they are pointing without hunting for the shutter button beneath it (FR-CAP-005).
+        modifier = modifier.semantics {
+            contentDescription = previewLabel
+            customActions = listOf(
+                CustomAccessibilityAction(captureLabel) {
+                    onCapture()
+                    true
+                },
+            )
+        },
         factory = { context ->
             PreviewView(context).apply {
                 scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -336,6 +392,12 @@ private fun TopControls(
         )
         Spacer(Modifier.weight(1f))
         OsChip(
+            text = stringResource(R.string.os_feature_camera_impl_auto),
+            onClick = { onAction(CameraAction.ToggleAutoCapture) },
+            selected = state.autoCapture,
+        )
+        Spacer(Modifier.width(8.dp))
+        OsChip(
             text = stringResource(R.string.os_feature_camera_impl_grid),
             onClick = { onAction(CameraAction.ToggleGrid) },
             selected = state.session?.gridVisible == true,
@@ -390,17 +452,27 @@ private fun BottomControls(
             if (state.canFinish) {
                 OsPrimaryButton(
                     text = stringResource(R.string.os_feature_camera_impl_finish),
-                    onClick = { state.session?.let { onFinished(it.documentId.value) } },
+                    onClick = { onAction(CameraAction.Finish) },
                 )
                 Spacer(Modifier.width(16.dp))
             }
 
-            ScanOrb(
-                onClick = { onAction(CameraAction.Shutter) },
-                contentDescription = stringResource(R.string.os_feature_camera_impl_capture),
-                size = 72.dp,
-                busy = state.capturing,
+            // The countdown ring wraps the orb while auto-capture is counting: the page is locked and steady, and
+            // the shutter fires when the ring closes. Under reduce motion there is no ring and the shutter still fires.
+            val countdown = rememberAutoCaptureProgress(
+                active = state.autoCapture && state.guidance.readyToCapture,
+                key = state.pageCount,
+                autoCaptureMillis = state.autoCaptureMillis,
             )
+            Box(contentAlignment = Alignment.Center) {
+                AutoCaptureRing(progress = countdown, size = 88.dp)
+                ScanOrb(
+                    onClick = { onAction(CameraAction.Shutter) },
+                    contentDescription = stringResource(R.string.os_feature_camera_impl_capture),
+                    size = 72.dp,
+                    busy = state.capturing,
+                )
+            }
 
             Spacer(Modifier.width(16.dp))
             if (state.canFinish) {
@@ -646,3 +718,78 @@ internal val trayAspect: Float = 0.72f
 
 /** Resource used by the screen; declared here so the aspect helper has a neighbour. */
 internal val trayAspectRatio = trayAspect
+
+/**
+ * The one instruction the viewfinder gives (FR-CAP-003), as a live region so TalkBack reads each change aloud
+ * without the user having to find it (M1 1.4-14). Politely: a hint that changes every few frames must not
+ * interrupt a sentence that is still being spoken.
+ */
+@Composable
+private fun GuidanceChip(
+    hint: Guidance.Hint,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val text = hintText(hint)
+    if (!visible || text == null) return
+    Text(
+        text = text,
+        color = OsTheme.colors.onGlass,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(OsTheme.colors.scrim)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun hintText(hint: Guidance.Hint): String? = when (hint) {
+    Guidance.Hint.NONE -> null
+    Guidance.Hint.NO_PAGE -> stringResource(R.string.os_feature_camera_impl_hint_no_page)
+    Guidance.Hint.CENTER_PAGE -> stringResource(R.string.os_feature_camera_impl_hint_center_page)
+    Guidance.Hint.BLURRY -> stringResource(R.string.os_feature_camera_impl_hint_blurry)
+    Guidance.Hint.TOO_DARK -> stringResource(R.string.os_feature_camera_impl_hint_too_dark)
+    Guidance.Hint.TOO_BRIGHT -> stringResource(R.string.os_feature_camera_impl_hint_too_bright)
+    Guidance.Hint.MOVING -> stringResource(R.string.os_feature_camera_impl_hint_moving)
+    Guidance.Hint.HOLD_STILL -> stringResource(R.string.os_feature_camera_impl_hint_hold_still)
+    Guidance.Hint.NEXT_PAGE -> stringResource(R.string.os_feature_camera_impl_hint_next_page)
+}
+
+/**
+ * What a screen reader hears while the user is pointing the phone (FR-CAP-005, M1 1.4-14).
+ *
+ * A sighted user sees the outline lock and the page land in the tray. This node says the same things: "Page
+ * found", "Page lost" and "Page 3 captured", as a polite live region that is not drawn. The found/lost
+ * announcements wait for the new state to hold for 600 ms first, because a detector that drops one frame would
+ * otherwise have the user hearing "lost, found, lost, found" for as long as the page is at the edge of detection.
+ */
+@Composable
+private fun AccessibilityStatus(state: CameraUiState) {
+    val found = stringResource(R.string.os_feature_camera_impl_page_found)
+    val lost = stringResource(R.string.os_feature_camera_impl_page_lost)
+    val captured = stringResource(R.string.os_feature_camera_impl_page_captured, state.pageCount)
+    var message by remember { mutableStateOf("") }
+    val hasPage = state.detectedQuad != null
+    val previewing = state.camera is CameraState.Previewing
+
+    LaunchedEffect(hasPage, previewing) {
+        if (!previewing) return@LaunchedEffect
+        kotlinx.coroutines.delay(STATUS_SETTLE_MILLIS)
+        message = if (hasPage) found else lost
+    }
+    LaunchedEffect(state.pageCount) {
+        if (state.pageCount > 0) message = captured
+    }
+    Box(
+        Modifier
+            .size(1.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = message
+            },
+    )
+}
+
+private const val STATUS_SETTLE_MILLIS = 600L

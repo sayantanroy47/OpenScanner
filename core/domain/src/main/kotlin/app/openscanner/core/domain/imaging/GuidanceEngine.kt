@@ -45,6 +45,12 @@ data class Guidance(
         /** The page is found and sharp but the phone is still moving. */
         MOVING,
 
+        /** The page is found but sits too far from the middle of the frame (FR-CAP-004). */
+        CENTER_PAGE,
+
+        /** A page was just captured; auto-capture waits for the next one to be brought in (FR-CAP-003). */
+        NEXT_PAGE,
+
         /** Everything is good but the frame has not been good for long enough yet. */
         HOLD_STILL,
     }
@@ -95,7 +101,12 @@ class GuidanceEngine(
     private val config: Config = Config(),
 ) {
     private var previousFrame: LumaImage? = null
+    private var previousQuad: Quad? = null
     private var consecutiveGoodFrames: Int = 0
+
+    /** True after a capture fires, until the page has visibly been taken away or the scene has changed. */
+    private var awaitingMoveAway: Boolean = false
+    private var framesWithoutPage: Int = 0
 
     /** The tuning, exposed so a test can pin behaviour without reaching into the algorithm. */
     data class Config(
@@ -124,12 +135,39 @@ class GuidanceEngine(
         val detectionFloor: Float = Detection.DETECTION_CONFIDENCE_FLOOR,
         /** The area fraction of the frame the page must cover to be worth capturing. */
         val minimumCoverage: Float = 0.12f,
+        /** The centring score below which the page counts as off to one side. 0 disables the check. */
+        val centringFloor: Float = 0.3f,
+        /**
+         * The largest corner movement between two detections, as a fraction of the frame, that still counts as
+         * steady. The detector's quad shakes before the pixels visibly differ, so this catches a hand that has
+         * not settled when a frame difference would already call it still.
+         */
+        val jitterCeiling: Float = 0.02f,
+        /** Consecutive frames without a usable page that count as the page having been taken away. */
+        val moveAwayFrames: Int = 3,
     )
 
     /** Forgets the history; called when the viewfinder restarts. */
     fun reset() {
         previousFrame = null
+        previousQuad = null
         consecutiveGoodFrames = 0
+        awaitingMoveAway = false
+        framesWithoutPage = 0
+    }
+
+    /**
+     * Tells the engine a capture fired.
+     *
+     * A page that is still sitting under the phone is a good frame, and without this the engine would fire
+     * on it again as soon as its streak rebuilt: ten photographs of one page. After a fire the engine stays
+     * quiet until the page is gone (no detection for [Config.moveAwayFrames] frames) or the scene has moved
+     * enough to be a different page, and says so with [Guidance.Hint.NEXT_PAGE].
+     */
+    fun noteFired() {
+        consecutiveGoodFrames = 0
+        awaitingMoveAway = true
+        framesWithoutPage = 0
     }
 
     /**
@@ -158,7 +196,9 @@ class GuidanceEngine(
         }
         val sharpness = sharpnessScore(frame)
         val exposure = exposureScore(frame)
-        val steadiness = steadinessScore(frame)
+        val steadiness = min(steadinessScore(frame), jitterScore(detection))
+        val centring = if (detection.isUsable) centringScore(detection.quad) else 0f
+        previousQuad = detection.quad.takeIf { detection.isUsable }
 
         val scores = GuidanceScores(
             detection = detectionScore,
@@ -171,15 +211,26 @@ class GuidanceEngine(
 
         previousFrame = frame
 
+        if (awaitingMoveAway) {
+            framesWithoutPage = if (detection.isUsable) 0 else framesWithoutPage + 1
+            if (framesWithoutPage >= config.moveAwayFrames || steadiness < MOVED_SCENE) awaitingMoveAway = false
+        }
+
         val good = detection.isUsable &&
             coverage >= 1f &&
+            centring >= config.centringFloor &&
+            !awaitingMoveAway &&
             sharpness >= config.readyThreshold &&
             exposure >= config.readyThreshold &&
             steadiness >= config.readyThreshold
 
         consecutiveGoodFrames = if (good) consecutiveGoodFrames + 1 else 0
 
-        val hint = hintFor(detection, sharpness, exposure, steadiness, coverage)
+        val hint = if (awaitingMoveAway && detection.isUsable) {
+            Guidance.Hint.NEXT_PAGE
+        } else {
+            hintFor(detection, sharpness, exposure, steadiness, coverage, centring)
+        }
         val ready = autoCaptureEnabled && good && consecutiveGoodFrames >= config.consecutiveFrames
 
         return Guidance(hint = hint, scores = scores, readyToCapture = ready)
@@ -198,8 +249,10 @@ class GuidanceEngine(
         exposure: Float,
         steadiness: Float,
         coverage: Float,
+        centring: Float,
     ): Guidance.Hint = when {
         !detection.isUsable || coverage < 1f -> Guidance.Hint.NO_PAGE
+        centring < config.centringFloor -> Guidance.Hint.CENTER_PAGE
         exposure < config.readyThreshold && lastMeanLuminance < config.darkMean -> Guidance.Hint.TOO_DARK
         exposure < config.readyThreshold -> Guidance.Hint.TOO_BRIGHT
         sharpness < config.readyThreshold -> Guidance.Hint.BLURRY
@@ -348,6 +401,19 @@ class GuidanceEngine(
     }
 
     /**
+     * Steadiness of the detected outline itself: the largest corner movement since the last detection.
+     * A page the user is still moving jitters here before its pixels differ enough to show in the frame
+     * difference, and a missing previous quad (the first detection, or one after a loss) is not evidence of
+     * stillness, so it scores 0 rather than 1.
+     */
+    private fun jitterScore(detection: Detection): Float {
+        if (!detection.isUsable) return 0f
+        val before = previousQuad ?: return 0f
+        val moved = before.points.zip(detection.quad.points).maxOf { (a, b) -> hypot(a.x - b.x, a.y - b.y) }
+        return (1f - moved / config.jitterCeiling).coerceIn(0f, 1f)
+    }
+
+    /**
      * Nudges a detected quad towards the frame's centre and fills more of it (FR-CAP-004).
      *
      * A detector finds the page; it does not know that a page half out of frame is worth a hint. This
@@ -386,6 +452,9 @@ class GuidanceEngine(
 
         /** How far off-centre a page may be before centring scores 0. */
         const val MAX_CENTRE_OFFSET = 0.35f
+
+        /** A steadiness below this after a capture means the scene changed: the next page is coming in. */
+        const val MOVED_SCENE = 0.3f
     }
 }
 /**

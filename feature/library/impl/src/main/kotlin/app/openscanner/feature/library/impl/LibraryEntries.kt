@@ -70,7 +70,8 @@ class LibraryEntries
                 LibraryScreen(
                     onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
                     onOpenTrash = { navigator.goTo(TrashRoute) },
-                    onScan = { navigator.goTo(CameraRoute) },
+                    onScan = { navigator.goTo(CameraRoute()) },
+                    onResumeDraft = { documentId -> navigator.goTo(CameraRoute(documentId = documentId.value)) },
                     onSearch = { navigator.goTo(SearchRoute) },
                     undoHost = LocalUndoHost.current,
                 )

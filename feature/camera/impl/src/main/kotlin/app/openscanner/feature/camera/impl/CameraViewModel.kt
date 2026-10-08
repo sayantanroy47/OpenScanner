@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
@@ -22,6 +24,7 @@ import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionHints
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
@@ -36,10 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.CoroutineContext
@@ -73,10 +73,21 @@ data class CameraUiState(
     val detectedQuad: app.openscanner.core.model.Quad? = null,
     /** True while auto-capture is armed; a mode or the user can turn it off. */
     val autoCapture: Boolean = true,
+    /** How long the page must stay locked and steady before auto-capture fires (FR-CAP-003). */
+    val autoCaptureMillis: Int = ScanningSettings.DEFAULT_AUTO_CAPTURE_MILLIS,
     /** Set for one frame when auto-capture fired, so the screen can show the flash it always shows. */
     val autoCaptureJustFired: Boolean = false,
+    /**
+     * The pages that were already in the document when the camera opened: a resumed draft's earlier pages, or a
+     * finished document's. Only pages outside this set are this session's to finish or discard.
+     */
+    val baselinePageIds: Set<PageId> = emptySet(),
+    /** Set once the session has been finished, so the screen can leave; null until then. */
+    val finishedDocumentId: DocumentId? = null,
 ) {
-    val canFinish: Boolean get() = session?.isEmpty == false && !busy
+    /** How many pages this session added, which is what Finish and Discard are about. */
+    val addedCount: Int get() = session?.pages?.count { it.id !in baselinePageIds } ?: 0
+    val canFinish: Boolean get() = addedCount > 0 && !busy
     val pageCount: Int get() = session?.pages?.size ?: 0
 }
 
@@ -91,6 +102,7 @@ sealed interface CameraAction {
     data object ToggleGrid : CameraAction
     data object ToggleLevel : CameraAction
     data object ToggleShutterSound : CameraAction
+    data object ToggleAutoCapture : CameraAction
     data object Finish : CameraAction
     data object Discard : CameraAction
     data object DismissError : CameraAction
@@ -108,7 +120,15 @@ class CameraViewModel(
     private val guidanceEngine: GuidanceEngine = GuidanceEngine(),
     /** Where detection runs. One lane, so frames are processed one at a time and in order. */
     analysisContext: CoroutineContext = Dispatchers.Default.limitedParallelism(1),
+    /** The user's scanning settings, or null for the defaults (Settings, Scanning). */
+    private val scanning: TypedSettingsStore<ScanningSettings>? = null,
+    /** A monotonic clock in milliseconds, injected so a test can step through the auto-capture window. */
+    private val nowMillis: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
     private val requestedModeId: String?,
+    /** A document to reopen instead of starting a new one (FR-CAP-010). */
+    private val resumeDocumentId: DocumentId? = null,
+    /** A page to replace with the next capture (FR-CAP-009). */
+    private val retakePageId: PageId? = null,
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
 ) : ViewModel() {
@@ -120,15 +140,6 @@ class CameraViewModel(
     )
 
     val uiState: StateFlow<CameraUiState> = state
-
-    val pages: StateFlow<List<CapturedPage>> = combine(
-        repository.observeDrafts(),
-        state,
-    ) { drafts, _ ->
-        // The document id is known only after the session starts; deriving the page list from the
-        // session keeps this flow cheap and correct for the UI.
-        emptyList<CapturedPage>()
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** True once a draft document exists for this session. */
     private var documentId: DocumentId? = null
@@ -154,7 +165,17 @@ class CameraViewModel(
     @Volatile
     private var guidanceResetRequested = false
 
+    /** When the page became ready for auto-capture, or 0 while it is not. Touched only on the analysis lane. */
+    private var readySince = 0L
+
     init {
+        viewModelScope.launch {
+            scanning?.flow?.collect { settings ->
+                state.update {
+                    it.copy(autoCapture = settings.autoCapture, autoCaptureMillis = settings.autoCaptureMillis)
+                }
+            }
+        }
         viewModelScope.launch { startSession() }
         viewModelScope.launch(analysisContext) {
             for (frame in frames) {
@@ -168,6 +189,18 @@ class CameraViewModel(
     }
 
     private suspend fun startSession() {
+        val resumeId = resumeDocumentId
+        val reopened = resumeId?.let { persistence.resumeSession(it).getOrNull() }
+        if (resumeId != null && reopened != null) {
+            documentId = resumeId
+            state.value = state.value.copy(
+                session = reopened.session,
+                baselinePageIds = reopened.session.pages.map { it.id }.toSet(),
+                activeModeId = modes.all.firstOrNull { it.info.sourceMode == reopened.session.modeId }?.id
+                    ?: state.value.activeModeId,
+            )
+            return
+        }
         val mode = modes.byId(requestedModeId)
         val result = persistence.startSession(
             title = sessionTitle,
@@ -202,6 +235,7 @@ class CameraViewModel(
             // A paused viewfinder has no steady hand to report on, and keeping the last verdict would
             // leave "hold still" on screen behind a permission prompt.
             guidanceResetRequested = true
+            detectors?.reset()
         }
     }
 
@@ -221,22 +255,33 @@ class CameraViewModel(
             guidanceEngine.reset()
             smoother.reset()
         }
-        val detection = detectors?.detect(frame) ?: Detection.fullFrame()
+        val mode = modes.byId(state.value.activeModeId)
+        val hints = DetectionHints(mode.preferredAspectRatio, mode.toleratesGlare)
+        val detection = detectors?.detect(frame, hints) ?: Detection.fullFrame()
         val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
         latestQuad = quad
-        val mode = modes.byId(state.value.activeModeId)
         val autoEnabled = state.value.autoCapture && mode.info.supportsAutoCapture
         val guidance = guidanceEngine.evaluate(frame, detection, autoEnabled)
 
-        val shouldFire = guidance.readyToCapture && !state.value.capturing && !state.value.busy
+        // The engine says the page is locked and steady; the window says for how long. Auto-capture fires only
+        // when the page has stayed ready for the whole window, and the countdown ring on screen is driven by
+        // the same `readyToCapture`, so what the user watches is what the shutter waits for.
+        val now = nowMillis()
+        if (!guidance.readyToCapture) {
+            readySince = 0L
+        } else if (readySince == 0L) {
+            readySince = now
+        }
+        val windowElapsed = readySince != 0L && now - readySince >= state.value.autoCaptureMillis
+        val shouldFire = guidance.readyToCapture && windowElapsed && !state.value.capturing && !state.value.busy
         state.update {
             it.copy(guidance = guidance, detectedQuad = quad, autoCaptureJustFired = shouldFire)
         }
         if (shouldFire) {
-            // The cooldown is the engine's own: once a capture starts, `capturing` blocks the next
-            // frame from firing, and the run of good frames is reset so the following page needs its
-            // own steady second rather than firing instantly.
-            guidanceEngine.reset()
+            // The cooldown is the engine's own: once a capture fires it stays quiet until the page is
+            // taken away, so a page left under the phone is photographed once.
+            guidanceEngine.noteFired()
+            readySince = 0L
             onAction(CameraAction.Shutter)
         }
     }
@@ -245,6 +290,7 @@ class CameraViewModel(
     fun setAutoCapture(enabled: Boolean) {
         state.value = state.value.copy(autoCapture = enabled)
         guidanceResetRequested = true
+        viewModelScope.launch { scanning?.update { it.copy(autoCapture = enabled) } }
     }
 
     fun onAction(action: CameraAction) {
@@ -296,6 +342,10 @@ class CameraViewModel(
                     val session = current.session ?: return@let current
                     current.copy(session = session.copy(levelVisible = !session.levelVisible))
                 }
+            }
+
+            CameraAction.ToggleAutoCapture -> {
+                setAutoCapture(!state.value.autoCapture)
             }
 
             CameraAction.ToggleShutterSound -> {
@@ -374,17 +424,30 @@ class CameraViewModel(
 
         persisted.fold(
             onSuccess = { page ->
-                val accepted = mode.onCaptured(contextFor(session, mode), session.pages.size)
+                // The page joins the session before the mode hears about it: a mode that asks for the last
+                // page (a book spread, an ID card second side) must get the page that was just taken.
+                val withPage = session.withPage(page)
+                state.value = state.value.copy(session = withPage, focusedPageId = page.id)
+                val accepted = mode.onCaptured(contextFor(withPage, mode), withPage.pages.size - 1)
                 if (!accepted) {
                     persistence.discardPage(page.id)
-                    state.value = state.value.copy(capturing = false)
+                    state.value = state.value.copy(
+                        capturing = false,
+                        session = state.value.session?.withoutPage(page.id),
+                        focusedPageId = null,
+                    )
                     return@fold
                 }
-                state.value = state.value.copy(
-                    capturing = false,
-                    session = session.withPage(page),
-                    focusedPageId = page.id,
-                )
+                state.value = state.value.copy(capturing = false)
+                val retaking = retakePageId
+                if (retaking != null) {
+                    persistence.replacePage(session.documentId, retaking, page.id)
+                    state.value = state.value.copy(
+                        session = state.value.session?.withoutPage(retaking),
+                        baselinePageIds = state.value.baselinePageIds - retaking,
+                    )
+                    finish()
+                }
             },
             onFailure = { error ->
                 state.value = state.value.copy(capturing = false, lastErrorKey = error.messageKey)
@@ -421,15 +484,29 @@ class CameraViewModel(
         val mode = modes.byId(state.value.activeModeId)
         mode.onSessionFinished(contextFor(session, mode))
         persistence.finishSession(session.documentId)
-        state.value = state.value.copy(busy = false)
+        state.value = state.value.copy(busy = false, finishedDocumentId = session.documentId)
     }
 
+    /**
+     * Throws away this session's pages. A new scan loses its whole draft; a document the camera was only
+     * adding pages to keeps everything it had before the camera opened (FR-CAP-010).
+     */
     private suspend fun discard() {
         val session = state.value.session ?: return
+        val baseline = state.value.baselinePageIds
         state.value = state.value.copy(busy = true)
-        persistence.discardSession(session.documentId)
-        state.value = state.value.copy(busy = false, session = null)
-        startSession()
+        if (baseline.isEmpty()) {
+            persistence.discardSession(session.documentId)
+            state.value = state.value.copy(busy = false, session = null)
+            startSession()
+        } else {
+            session.pages.filter { it.id !in baseline }.forEach { persistence.discardPage(it.id) }
+            state.value = state.value.copy(
+                busy = false,
+                session = session.copy(pages = session.pages.filter { it.id in baseline }),
+                focusedPageId = null,
+            )
+        }
     }
 
     /** The surface a mode is allowed to touch. */
@@ -518,3 +595,5 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
     height = height,
     capturedAt = kotlin.time.Instant.fromEpochMilliseconds(0),
 )
+
+private const val NANOS_PER_MILLI = 1_000_000L

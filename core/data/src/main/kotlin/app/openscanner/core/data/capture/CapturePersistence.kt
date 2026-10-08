@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -100,6 +101,50 @@ class CapturePersistence(
         )
     }
 
+    /**
+     * Reopens a document in the camera (FR-CAP-010): a draft left mid-scan, or a finished document the user is
+     * adding pages to. The session is rebuilt from the page rows, which is the truth the tray must agree with.
+     */
+    suspend fun resumeSession(documentId: DocumentId): OsResult<ResumedSession> = withContext(dispatchers.io) {
+        runCatching {
+            val document = repository.document(documentId) ?: error("No document ${documentId.value}")
+            val pages = repository.pages(documentId)
+            ResumedSession(
+                document = document,
+                session = CaptureSession(
+                    documentId = documentId,
+                    modeId = document.sourceMode,
+                    startedAt = Clock.System.now(),
+                    pages = pages.map { page ->
+                        CapturedPage(
+                            id = page.id,
+                            originalPath = page.originalPath,
+                            originalHash = "",
+                            width = page.width,
+                            height = page.height,
+                            capturedAt = document.createdAt,
+                        )
+                    },
+                ),
+            )
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.Failed("error_resume_session", it)) },
+        )
+    }
+
+    /**
+     * Puts [newPageId] where [oldPageId] was and removes the old page: a retake (FR-CAP-009). The new page is
+     * saved first, like any capture, so a failure here leaves both pages rather than neither.
+     */
+    suspend fun replacePage(documentId: DocumentId, oldPageId: PageId, newPageId: PageId): OsResult<Unit> {
+        val pages = repository.pages(documentId).map { it.id }
+        if (oldPageId !in pages || newPageId !in pages) return OsResult.failure(OsError.Failed("error_replace_page"))
+        val ordered = pages.filter { it != newPageId }.map { if (it == oldPageId) newPageId else it } + oldPageId
+        repository.reorderPages(documentId, ordered)
+        return repository.deletePage(oldPageId)
+    }
+
     /** Removes a page from the session, files included (FR-CAP-009 retake and delete). */
     suspend fun discardPage(pageId: PageId): OsResult<Unit> = repository.deletePage(pageId)
 
@@ -135,3 +180,6 @@ class CapturePersistence(
         )
     }
 }
+
+/** A reopened camera session and the document it belongs to. */
+data class ResumedSession(val document: Document, val session: CaptureSession)

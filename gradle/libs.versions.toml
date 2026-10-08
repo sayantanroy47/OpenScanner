@@ -20,6 +20,7 @@ navigation3 = "1.2.0"
 lifecycle = "2.11.0"
 activity = "1.13.0"
 coreKtx = "1.19.1"
+exifinterface = "1.4.1"
 haze = "2.0.1"
 splashscreen = "1.2.0"
 savedstate = "1.5.0"
@@ -47,7 +48,6 @@ coil = "3.6.3"
 
 # --- Engines (native, from source in P13; prebuilt AARs before that) ---
 onnxruntime = "1.30.0"
-opencv = "4.14.0"
 mupdf = "1.28.5"
 
 # --- Test ---
@@ -75,6 +75,7 @@ benchmark = "1.5.0"
 [libraries]
 # --- AndroidX core ---
 androidx-core = { module = "androidx.core:core", version.ref = "coreKtx" }
+androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
 androidx-arch-core-testing = { module = "androidx.arch.core:core-testing", version = "2.2.0" }
@@ -172,7 +173,6 @@ roborazzi-plugin = { module = "io.github.takahirom.roborazzi:roborazzi-gradle-pl
 # an unused dependency the dependency-analysis gate would flag.
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 onnxruntime-desktop = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
-opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 
 # --- DI (ADR-0008) ---
 metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }

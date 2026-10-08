@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.FilterIds
@@ -239,21 +240,10 @@ class AndroidImageOps(
      *
      * `inSampleSize` is chosen from the bounds first, so a 48 MP capture never allocates a 200 MB
      * bitmap: the decoder reads the header, we compute the sample, and only then does it decode
-     * (ARD 8 "memory").
+     * (ARD 8 "memory"). The result is upright: the original's EXIF turn is applied here, because every
+     * quad in a recipe is a fraction of the upright picture (M1 1.3-04).
      */
-    private fun decode(jpeg: ByteArray, maxEdge: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val longest = max(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (longest / (sample * 2) >= maxEdge) sample *= 2
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
-    }
+    private fun decode(jpeg: ByteArray, maxEdge: Int): Bitmap? = UprightBitmap.decode(jpeg, maxEdge)
 
     private fun encode(bitmap: Bitmap, quality: Int): ByteArray? = runCatching {
         ByteArrayOutputStream(bitmap.byteCount / 4).use { out ->
@@ -266,7 +256,11 @@ class AndroidImageOps(
     private fun fallback(jpeg: ByteArray): WarpResult {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
-        return WarpResult(jpeg, max(0, bounds.outWidth), max(0, bounds.outHeight))
+        // The bytes keep their EXIF tag, so a reader turns them upright; the size reported is the upright one.
+        val quarterTurned = UprightBitmap.rotationOf(jpeg) % 180 != 0
+        val width = max(0, if (quarterTurned) bounds.outHeight else bounds.outWidth)
+        val height = max(0, if (quarterTurned) bounds.outWidth else bounds.outHeight)
+        return WarpResult(jpeg, width, height)
     }
 
     /**

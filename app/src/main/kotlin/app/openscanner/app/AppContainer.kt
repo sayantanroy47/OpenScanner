@@ -4,6 +4,7 @@ package app.openscanner.app
 import android.app.Application
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
+import app.openscanner.core.common.DeviceTierDetector
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
@@ -41,8 +42,13 @@ import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.LkQuadTracker
+import app.openscanner.engine.imaging.TrackedDetector
+import app.openscanner.engine.imaging.ml.MlDocumentDetector
+import app.openscanner.engine.imaging.ml.PageCornerModel
 import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
+import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
@@ -165,11 +171,28 @@ class AppContainer(private val application: Application) {
         PageRenderer(fileStore = fileStore, pipeline = renderPipeline, dispatchers = dispatchers)
     }
 
-    /** The classic detector, with the learned one to follow when its model ships (Phase 6). */
+    /** ONNX Runtime, configured once for this device (D4); every model engine opens its sessions here. */
+    val ortRuntime: OrtRuntime by lazy { OrtRuntime(DeviceTierDetector.detect(application)) }
+
+    /**
+     * Page detection: the learned detector, tracked between passes, is the default on every tier. The classic
+     * detector answers only when the learned one cannot run (a model that fails its hash, or a session ONNX
+     * Runtime refuses), and the reason is logged when that happens (FR-CAP-002, M1 1.3-11).
+     */
     val detectorRegistry: DetectorRegistry by lazy {
+        val learned = MlDocumentDetector(
+            runtime = ortRuntime,
+            modelBytes = { application.assets.open(PageCornerModel.ASSET_PATH).use { it.readBytes() } },
+            onUnavailable = { reason ->
+                android.util.Log.w(
+                    "OpenScannerDetector",
+                    "Learned page detector unavailable, using the classic one: $reason",
+                )
+            },
+        )
         DetectorRegistry(
-            detectors = listOf(ClassicDocumentDetector()),
-            preferMl = flagStore.isEnabled("ml_detection"),
+            detectors = listOf(TrackedDetector(learned, LkQuadTracker()), ClassicDocumentDetector()),
+            preferMl = true,
         )
     }
 

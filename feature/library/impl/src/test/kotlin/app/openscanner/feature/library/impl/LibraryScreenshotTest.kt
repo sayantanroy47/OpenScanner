@@ -87,6 +87,7 @@ class LibraryScreenshotTest(
                     onOpenDocument = {},
                     onOpenTrash = {},
                     onScan = {},
+                    onResumeDraft = {},
                     onSearch = {},
                 )
             }

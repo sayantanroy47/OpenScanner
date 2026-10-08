@@ -29,20 +29,6 @@ data class FeatureFlag(
  * hard-codes a key.
  */
 object Flags {
-    val AUTO_CAPTURE = FeatureFlag(
-        key = "camera_auto_capture",
-        default = true,
-        stage = FeatureFlag.Stage.BETA,
-        description = "Automatic capture when the page is steady, sharp and in focus (FR-CAP-003).",
-    )
-
-    val ML_DETECTION = FeatureFlag(
-        key = "ml_detection",
-        default = true,
-        stage = FeatureFlag.Stage.BETA,
-        description = "Learned page detector; the classic detector stays as fallback (FR-CAP-002).",
-    )
-
     val AGSL_FILTER_PREVIEW = FeatureFlag(
         key = "agsl_filter_preview",
         default = true,
@@ -58,7 +44,7 @@ object Flags {
     )
 
     val all: List<FeatureFlag> =
-        listOf(AUTO_CAPTURE, ML_DETECTION, AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
+        listOf(AGSL_FILTER_PREVIEW, SIZE_OPTIMIZER)
 
     /** The flags that exist in this build: DEV flags are only present in debug builds. */
     val available: List<FeatureFlag> = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }

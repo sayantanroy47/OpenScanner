@@ -48,8 +48,10 @@ class EditorEntries
                     startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
                     filters = filters,
                     onDone = { navigator.goTo(DocumentRoute(route.documentId)) },
-                    onAddPages = { navigator.goTo(CameraRoute) },
-                    onRetake = { navigator.goTo(CameraRoute) },
+                    onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                    onRetake = { pageId ->
+                        navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
+                    },
                 )
             }
         }

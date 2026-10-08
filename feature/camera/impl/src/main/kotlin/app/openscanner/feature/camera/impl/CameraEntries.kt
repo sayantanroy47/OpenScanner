@@ -5,7 +5,11 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.EntryInstaller
@@ -13,7 +17,6 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
-import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -36,21 +39,29 @@ class CameraEntries
         private val repository: DocumentRepository,
         private val actions: DocumentActions,
         private val modes: CaptureModeRegistry,
+        private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
         private val detectors: DetectorRegistry? = null,
     ) : EntryInstaller {
         override val order: Int = 120
 
+        private val scanningStore by lazy {
+            settings.create("scanning", ScanningSettings.serializer(), ScanningSettings.Default)
+        }
+
         override fun EntryProviderScope<NavKey>.install() {
-            entry<CameraRoute> {
+            entry<CameraRoute> { route ->
                 CameraScreen(
-                    requestedModeId = null,
+                    requestedModeId = route.modeId,
+                    resumeDocumentId = route.documentId?.let(::DocumentId),
+                    retakePageId = route.retakePageId?.let(::PageId),
                     persistence = persistence,
                     repository = repository,
                     actions = actions,
                     modes = modes,
                     facadeFactory = { context -> CameraXFacade(context) },
                     detectors = detectors,
+                    scanning = scanningStore,
                     onFinished = { documentId ->
                         // The document screen owns what happens next; the camera only hands over the id.
                         navigator.goTo(app.openscanner.core.navigation.DocumentRoute(documentId))
@@ -68,10 +79,5 @@ class CameraEntries
  * so the dependency stays one-directional.
  */
 class CameraLauncherImpl : CameraLauncher {
-    override fun captureRoute(modeId: String?): NavKey = CameraRoute
-}
-
-/** The camera's façade factory, injectable so a test can substitute a fake. */
-fun interface CameraFacadeFactory {
-    fun create(context: android.content.Context): CameraFacade
+    override fun captureRoute(modeId: String?): NavKey = CameraRoute(modeId = modeId)
 }

@@ -204,7 +204,7 @@ class LongImageExporter(
     }
 
     private fun decode(jpeg: ByteArray): android.graphics.Bitmap =
-        android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+        app.openscanner.core.common.UprightBitmap.decode(jpeg)
             ?: throw ExportException("export_decode_failed")
 
     private companion object {

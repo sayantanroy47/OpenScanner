@@ -88,6 +88,7 @@ fun LibraryScreen(
     onOpenDocument: (DocumentId) -> Unit,
     onOpenTrash: () -> Unit,
     onScan: () -> Unit,
+    onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
@@ -126,7 +127,7 @@ fun LibraryScreen(
             state.recoverableDraft?.let { draft ->
                 DraftRecoveryBanner(
                     draft = draft,
-                    onResume = { viewModel.onAction(LibraryAction.ResumeDraft(draft.id)) },
+                    onResume = { onResumeDraft(draft.id) },
                     onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )

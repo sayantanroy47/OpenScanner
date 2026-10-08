@@ -437,4 +437,70 @@ class GuidanceEngineTest {
 
         assertThat(abs(guidance.scores.sharpness)).isEqualTo(0f)
     }
+
+    @Test
+    fun `a page pushed into a corner asks to be centred and does not fire`() {
+        val engine = GuidanceEngine()
+        val corner = Detection(
+            quad = Quad(Point(0.0f, 0.0f), Point(0.5f, 0.0f), Point(0.5f, 0.5f), Point(0.0f, 0.5f)),
+            confidence = 0.9f,
+            source = DetectionSource.CLASSIC,
+        )
+        val frame = sharpFrame()
+        var last = engine.evaluate(frame, corner, autoCaptureEnabled = true)
+        repeat(8) { last = engine.evaluate(frame, corner, autoCaptureEnabled = true) }
+
+        assertThat(last.hint).isEqualTo(Guidance.Hint.CENTER_PAGE)
+        assertThat(last.readyToCapture).isFalse()
+    }
+
+    @Test
+    fun `an outline that is still shaking is not steady even when the pixels are`() {
+        val engine = GuidanceEngine()
+        val frame = sharpFrame()
+        var last = engine.evaluate(frame, goodDetection(), autoCaptureEnabled = true)
+        repeat(8) { index ->
+            // The same pixels, but the detector keeps moving every corner by 3 % of the frame.
+            val shift = if (index % 2 == 0) 0.03f else -0.03f
+            val shaking = Detection(
+                quad = Quad(
+                    Point(pageQuad.topLeft.x + shift, pageQuad.topLeft.y),
+                    Point(pageQuad.topRight.x + shift, pageQuad.topRight.y),
+                    Point(pageQuad.bottomRight.x + shift, pageQuad.bottomRight.y),
+                    Point(pageQuad.bottomLeft.x + shift, pageQuad.bottomLeft.y),
+                ),
+                confidence = 0.9f,
+                source = DetectionSource.CLASSIC,
+            )
+            last = engine.evaluate(frame, shaking, autoCaptureEnabled = true)
+        }
+        assertThat(last.scores.steadiness).isLessThan(0.6f)
+        assertThat(last.readyToCapture).isFalse()
+    }
+
+    @Test
+    fun `after a capture the same page left in place is not captured again`() {
+        val engine = GuidanceEngine()
+        assertThat(settled(engine).readyToCapture).isTrue()
+        engine.noteFired()
+
+        val frame = sharpFrame()
+        var last = engine.evaluate(frame, goodDetection(), autoCaptureEnabled = true)
+        repeat(30) { last = engine.evaluate(frame, goodDetection(), autoCaptureEnabled = true) }
+
+        assertThat(last.readyToCapture).isFalse()
+        assertThat(last.hint).isEqualTo(Guidance.Hint.NEXT_PAGE)
+    }
+
+    @Test
+    fun `taking the page away lets the next one fire`() {
+        val engine = GuidanceEngine()
+        assertThat(settled(engine).readyToCapture).isTrue()
+        engine.noteFired()
+
+        val empty = flatFrame()
+        repeat(4) { engine.evaluate(empty, noDetection, autoCaptureEnabled = true) }
+
+        assertThat(settled(engine, frames = 10).readyToCapture).isTrue()
+    }
 }

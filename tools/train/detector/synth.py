@@ -239,7 +239,7 @@ def _skin(rng):
     return base[::-1]  # BGR
 
 
-def sample(seed):
+def sample(seed, raw=False):
     """One training or evaluation sample: (gray uint8 SIZE x SIZE, corners float32 [8] in 0..1, present)."""
     rng = np.random.default_rng(seed)
     aw, ah = ASPECTS[rng.integers(0, len(ASPECTS))]
@@ -310,7 +310,8 @@ def sample(seed):
     gamma = rng.uniform(0.7, 1.5)
     gray = (255.0 * (gray.astype(np.float32) / 255.0) ** gamma).astype(np.uint8)
     gray = np.clip(gray.astype(np.float32) + rng.normal(0, rng.uniform(0, 7), gray.shape), 0, 255).astype(np.uint8)
-    gray = cv2.resize(gray, (SIZE, SIZE), interpolation=cv2.INTER_AREA)
+    if not raw:
+        gray = cv2.resize(gray, (SIZE, SIZE), interpolation=cv2.INTER_AREA)
     if rng.random() < 0.5:
         ok, enc = cv2.imencode(".jpg", gray, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(35, 95))])
         gray = cv2.imdecode(enc, cv2.IMREAD_GRAYSCALE)

@@ -71,16 +71,34 @@ Adding a vendored library is therefore three steps: a row here, an entry in
 
 ## Two entries that need a decision before they ship
 
-### The page-corner detector has no chosen model
+### The page-corner detector: chosen, and why it is not one of the published ones
 
-`FR-CAP-002` needs a document-boundary model, and the research named candidates — RT-DETR, D-FINE, DEIM,
-YOLOv10, and MobileSAM/EfficientSAM — without choosing one. **No row above can be filled in until a
-bake-off picks one**, and the choice is a licence decision as much as an accuracy one: MobileSAM and
-EfficientSAM are Apache-2.0 but prompt-based and far from real-time on a phone CPU, and DocTr/DocTr++ are
-excluded outright because they carry an "All Rights Reserved" non-commercial licence.
+The bake-off the first plan imagined (RT-DETR, D-FINE, DEIM, YOLOv10, MobileSAM) was the wrong shape: those
+are general object detectors, and a page needs four ordered corners and an in-frame flag, not boxes. What
+exists for exactly that job is a handful of small corner networks (DocAligner, DocCornerNet and similar), and
+**none of them can be shipped under NFR-LEGAL-002 as published**:
 
-This is recorded as a gap rather than a blank row, because a register that omits a required model reads as
-"nothing is missing".
+| Candidate | Code | Weights | Why not |
+|---|---|---|---|
+| DocAligner (DocsaidLab) | Apache-2.0 | no separate licence stated | Weights not downloadable on their own; no ONNX spec; training data not stated |
+| DocCornerNet / scanic-ml | MIT | no licence stated | Trained on `DocCornerDataset`, which compiles MIDV-500/2019 and SmartDoc, **research use only**; a model trained on them is not clean to redistribute |
+| DocTr / DocTr++ | all rights reserved | non-commercial | Excluded outright (kept from the earlier register) |
+
+So the weights are **trained here, from nothing but procedurally generated images**
+([`synth.py`](../tools/train/detector/synth.py): backgrounds, paper, print, lighting, shadows, fingers, glare,
+blur, noise, JPEG damage; the only external asset is OpenCV's built-in Hershey vector fonts, BSD-3-Clause).
+There is no third-party training data to carry a licence, and the weights are AGPL-3.0-or-later like the rest
+of the repository. The cost is honest and recorded in the numbers below: the model has never seen a photograph.
+
+**Architecture.** 412 K parameters, one 192x192 grayscale input (the camera's Y plane, so there is no colour
+conversion), four corner heatmaps at 48x48 with a soft-argmax *inside* the graph, and a presence logit. It uses
+only Conv, Relu, Resize(nearest), Add, Softmax, ReduceSum and Gemm.
+
+**Where the measurements stand** (see �"Detector measurements" once trained): the held-out synthetic set is a
+regression gate, **not** the 95 % acceptance number, which needs photographed pages. That corpus does not exist
+yet, so the 1.3 *Done when* criterion on real photographs is **open** and is recorded as such in
+`docs/implementation/STATE.md`. The fine-tune track (task 1.3-13) is the same scripts with real photographs
+added to the generator's output once there are photographs the project has the right to use.
 
 ### fastText `lid.176.ftz` is CC-BY-SA-3.0, which this app cannot ship
 
