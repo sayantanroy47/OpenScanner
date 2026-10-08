@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **six of nine tasks** (PR 1 type/paper/tokens, PR 2 motion, 1.2-06 Library, 1.2-07's two new Settings sections) |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **eight of nine tasks**; only 1.2-07's Document/Share/Search artboard pass remains |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1369,6 +1369,77 @@ The torch is re-read on every camera start and nothing consults `rememberTorch`;
 `DocumentCaptureMode` from its own registry value. **A settings row that writes a value nothing reads is a worse
 lie than a missing row**, because it looks like it worked. They arrive with their readers in 1.4-12 and 1.4-17.
 The same reasoning leaves the board's *Page size* row out: it belongs to the export presets, which is Phase 11.
+
+---
+
+### 1.2-09 Design gallery — a motion section, and the tokens the audit had added
+
+**A `Motion` section, and the reasoning for why a gallery needs one at all.** Every other section shows a
+*state*, and a state can be reviewed in a screenshot. Motion is the one part of the design system whose entire
+subject is the transition, and the screenshot lane photographs a single instant of it — which is to say, none of
+it. So this section exists to be **looked at on a device**: `riseIn`, `settle`, `PageStackThumbnail`'s press fan,
+`processingShimmer` and `developSweep`, each with a replay control where one is meaningful.
+
+**`key(...)` is what makes replay work, and it is a composable rather than a modifier.** My first version wrote
+`Modifier.key(riseKey)`, which does not compile — and the distinction is the whole mechanism: `key(...)`
+*replaces the subtree* when its argument changes, which is what restarts the piece's `Animatable`. Re-setting a
+value under the same key would leave the effect running and the replay would appear to do nothing.
+
+**The two pieces with no replay chip pass `null` rather than showing a dead control.** A shimmer runs for as long
+as it is mounted and the page stack responds to a press, so neither has a "replay" — and **a control that appears
+to act and does not is worse than no control**.
+
+**`field` and `card` were missing from the token gallery**, which is how the 1.2-03 audit's two new roles would
+have stayed invisible to a reviewer. They are drawn **composited over the background** rather than as raw values,
+because both are low-alpha washes and a swatch of 5 % white on a black card shows nothing at all — the same shape
+as the paper-texture bug, where an asset that measured correctly rendered as nothing. The gallery now shows what
+a token looks like *in use*.
+
+**The "move literals to strings" item was already largely true, and the exceptions are deliberate.** The gallery's
+prose is all in `strings.xml`; what remains hard-coded is the **type-scale labels** (`displayLarge`,
+`AppType.metadata`) and the **colour token names** (`inkMuted`, `onGlass`). Those are not user-facing copy — they
+are the *identifiers* the design board uses, and the gallery's documented purpose is to be compared side by side
+with that board. Translating `displayLarge` into a word would make the board unusable as a reference, so they stay
+as they are, and that is recorded here rather than discovered later as an oversight.
+
+---
+
+### 1.2-08 The fidelity report — and the mismatch it found on its first run
+
+`./gradlew designFidelity` renders all **13 artboards** (7 screens, 6 of them with a light variant) and builds
+`build/design-fidelity/index.html`: every artboard beside the **324** Roborazzi baselines for the same screen,
+grouped by theme, glass tier and RTL. Reviewed by eye, as the plan says — font rasterisation differs between
+Chrome and Android, so a diff would be dominated by type and would say nothing about layout, colour or glass.
+
+**The whole thing runs on tools already on the machine: no dependency was added.** The prototype's own
+`generator/check.js` expands the `.dc.html` templates with Node, and Chrome's `--headless --screenshot`
+rasterises them. Puppeteer or Playwright would each have meant a Node dependency tree downloaded at build time,
+which is precisely what the supply-chain gates (1.1-09, `checkFossClasspath`, the verification metadata) exist to
+keep out. So the task **finds** its tools or says so: `onlyIf` skips it with a message naming what was missing,
+because a developer with no browser cannot fix that by editing the repository and a hard failure would make
+`check` unpassable for them — which is how a gate gets commented out. It is deliberately **not** in `check` or
+`verifyAll`: it is a review artefact, and a report regenerated on every build would either be committed and go
+stale or slow every build down.
+
+**It found a real mismatch within minutes of first running, which is the entire point of building it.** The
+`SettingsLight` render showed the board drawing **one `Scanning` card with a divider between rows**, while the
+section I had written invented two nested sub-headings, `Capture` and `Timing`. Tidier, arguably — and not the
+board. The section was rewritten to one card and the sub-headings deleted. **That is a defect no gate in this
+repository could have caught**: lint cannot see layout, a screenshot baseline pins whatever was written, and the
+tests all passed. It took the artboard next to the screen.
+
+**Three implementation notes worth keeping:**
+
+- **`tasks.create` rather than `tasks.register`.** The Kotlin DSL's generated `TaskContainer` accessor
+  (`register(name, Action<in Task>)`) **shadows** Kotlin's typed `register<T>` overload inside a precompiled
+  script plugin, so `register<Exec>("designFidelity")` fails with "No type arguments expected" and
+  `register("designFidelity", Exec::class.java)` hands back a `Task` with no `commandLine`. `create(name, type,
+  action)` has no generated accessor.
+- **The screenshot walk only descends into `src/test/screenshots`.** A plain recursive walk found **345** PNGs,
+  because Roborazzi writes copies under `build/outputs/roborazzi` — a report that listed every screen twice, once
+  from the baseline and once from its own output copy.
+- **The report lists unmatched baselines rather than dropping them**, on the principle that a screenshot missing
+  from the report is a screen nobody reviews.
 
 ---
 

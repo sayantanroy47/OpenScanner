@@ -46,4 +46,14 @@
     <string name="os_gallery_banner">An informational banner</string>
     <string name="os_gallery_empty_title">Empty state</string>
     <string name="os_gallery_empty_message">Explains what to do next rather than only that there is nothing here</string>
+    <!-- Design gallery: the motion vocabulary (1.2-09). -->
+    <string name="os_gallery_section_motion">Motion</string>
+    <string name="os_gallery_motion_on">Motion is on. Replay a piece to watch it again.</string>
+    <string name="os_gallery_motion_reduced">Reduce motion is on, so every piece below is at its resting state and the replay controls do nothing.</string>
+    <string name="os_gallery_motion_replay">Replay</string>
+    <string name="os_gallery_motion_rise_in">riseIn</string>
+    <string name="os_gallery_motion_settle">settle</string>
+    <string name="os_gallery_motion_fan">page stack fan (press and hold)</string>
+    <string name="os_gallery_motion_shimmer">processingShimmer</string>
+    <string name="os_gallery_motion_develop">developSweep</string>
 </resources>

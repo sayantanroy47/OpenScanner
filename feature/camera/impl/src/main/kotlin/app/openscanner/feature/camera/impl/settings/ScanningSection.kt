@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsDivider
+import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsSettingsSectionFrame
@@ -57,8 +58,13 @@ class ScanningSection : SettingsSection {
         val viewModel = osViewModel<ScanningViewModel>(key = "scanning")
         val state by viewModel.state.collectAsStateWithLifecycle()
 
+        // **One card, not two, and no nested sub-headers.** The first draft split these under invented
+        // "Capture" and "Timing" labels. The artboard this is compared against (`SettingsLight.dc.html`, via
+        // `designFidelity`) draws a single `Scanning` card with a divider between rows — and the fidelity
+        // report is what showed the difference. That is the check doing its job, so the fix is to follow the
+        // board rather than to argue for the tidier grouping.
         Column(modifier.fillMaxWidth()) {
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_camera_impl_capture_label)) {
+            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_camera_impl_scanning_title)) {
                 OsSwitchRow(
                     title = stringResource(R.string.os_feature_camera_impl_auto_capture_title),
                     subtitle = stringResource(R.string.os_feature_camera_impl_auto_capture_subtitle),
@@ -74,23 +80,21 @@ class ScanningSection : SettingsSection {
                     checked = state.shutterSound,
                     onCheckedChange = { viewModel.onAction(ScanningAction.SetShutterSound(it)) },
                 )
-            }
-
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_camera_impl_window_label)) {
+                OsDivider()
+                // The board's "Default filter" and "Page size" slots are not drawn, for the reason in this
+                // class's KDoc: both write values nothing reads yet, and a row that looks like it worked is
+                // worse than a row that is missing. These two timing rows *do* have readers — the countdown
+                // ring and the session window consume them — so they take those slots.
                 val seconds = state.autoCaptureMillis / 1000f
-                Text(
-                    text = stringResource(R.string.os_feature_camera_impl_auto_capture_window, seconds),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                OsListRow(
+                    title = stringResource(R.string.os_feature_camera_impl_auto_capture_window_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_auto_capture_window, seconds),
                 )
                 OsDivider()
                 val continuation = state.continuationMillis / 1000f
-                Text(
-                    text = stringResource(R.string.os_feature_camera_impl_continuation_window, continuation),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                OsListRow(
+                    title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_continuation_window, continuation),
                 )
             }
         }

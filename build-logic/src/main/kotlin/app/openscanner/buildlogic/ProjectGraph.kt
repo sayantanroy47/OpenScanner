@@ -2,6 +2,8 @@
 package app.openscanner.buildlogic
 
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.tasks.Exec
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskProvider
 
 /**
@@ -151,6 +153,129 @@ fun org.gradle.api.invocation.Gradle.registerGateTasks() {
     projectsEvaluated {
         rootProject.registerModuleGraphCheck()
         rootProject.registerVerifyAll()
+    }
+}
+
+/**
+ * `./gradlew designFidelity` — the design-fidelity report (M1 task 1.2-08).
+ *
+ * Renders every approved artboard from `docs/design/prototype` and builds
+ * `build/design-fidelity/index.html`, which puts each Roborazzi baseline next to the artboard for the same
+ * screen. **It is reviewed by eye and not pixel-diffed**, which is the plan's own instruction and the right
+ * one: font rasterisation differs between Chrome and Android, so a diff would be dominated by type and would
+ * say nothing about layout, colour or glass.
+ *
+ * ## Why an `Exec` over a Node script rather than a task that does the work
+ *
+ * The job needs a **Node** runtime (the prototype's own `generator/check.js` expands its `.dc.html` templates)
+ * and a **browser** (to rasterise them). Neither is a JVM library and neither belongs in
+ * `gradle/libs.versions.toml`: a Node toolchain pulled in through a plugin would add a dependency tree the
+ * supply-chain gates (1.1-09, `checkFossClasspath`, the dependency-verification metadata) exist to keep out.
+ * So Gradle's part is to *find* the two tools and to report what is missing.
+ *
+ * ## Why it is skipped rather than failed when the tools are absent
+ *
+ * A developer on a machine with no Chrome cannot fix that by editing the repository, and a hard failure would
+ * make `check` unpassable for them — which is how a gate gets commented out. So the task is `onlyIf` the tools
+ * resolve, and **the skip is loud**: it logs what was not found. `verifyAll` therefore stays green where the
+ * report cannot be built, and the report is still built wherever it can.
+ *
+ * **It is deliberately not part of `check` or `verifyAll`.** It is a review artefact; a report that had to
+ * regenerate on every build would either be committed (and go stale) or slow every build down.
+ */
+fun org.gradle.api.Project.registerDesignFidelityTask() {
+    val reportDir = layout.buildDirectory.dir("design-fidelity")
+    val rendererScript = file("tools/design/render-artboards/render-artboards.mjs")
+
+    // Resolved at configuration time so `onlyIf` can report *which* tool is absent rather than a generic
+    // failure. `node.exe` as well as `node`, because a Windows PATH lookup does not add the extension for a
+    // plain file test and the failure would be a silent "not found" on a machine that has Node installed.
+    val nodeExecutable = sequenceOf(
+        providers.environmentVariable("NODE").orNull,
+        "node",
+        "node.exe",
+    ).filterNotNull().firstOrNull { candidate ->
+        if (candidate.contains('/') || candidate.contains('\\')) file(candidate).exists() else isOnPath(candidate)
+    }
+
+    val chromeExecutable = sequenceOf(
+        providers.environmentVariable("CHROME_PATH").orNull,
+        "C:/Program Files/Google/Chrome/Application/chrome.exe",
+        "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+        "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+    ).filterNotNull().firstOrNull { file(it).exists() }
+
+    // `tasks.create` rather than `tasks.register`, and the difference is not stylistic: the Kotlin DSL's
+    // generated `TaskContainer` accessor (`register(name, Action<in Task>)`) **shadows** Kotlin's typed
+    // `register<T>` overload inside a precompiled script plugin. `register<Exec>("designFidelity")` therefore
+    // fails with "No type arguments expected", and `register("designFidelity", Exec::class.java)` hands back a
+    // `Task` with no `commandLine`. `create(name, type, action)` has no generated accessor and keeps the `Exec`
+    // receiver; the cost is eager creation, which for one task at configuration time is nothing.
+    tasks.create("designFidelity", Exec::class.java) {
+        group = "verification"
+        description =
+            "Builds build/design-fidelity/index.html: each artboard beside its Roborazzi baseline (M1 1.2-08)."
+
+        // **Every input is declared, so a re-recorded baseline re-runs the report and nothing else does.** The
+        // screenshot tree is the half that matters: a baseline changing in a feature module is exactly what
+        // makes the report worth looking at again.
+        inputs.dir(file("docs/design/prototype")).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.file(rendererScript)
+        inputs.files(
+            fileTree(projectDir) {
+                include("**/src/test/screenshots/**/*.png")
+                exclude("**/build/**")
+            },
+        ).withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.dir(reportDir)
+
+        onlyIf {
+            val missing = buildList {
+                if (nodeExecutable == null) add("Node")
+                if (chromeExecutable == null) add("Chrome or Edge")
+            }
+            if (missing.isNotEmpty()) {
+                logger.lifecycle(
+                    "[designFidelity] SKIPPED: no ${missing.joinToString(" and ")} found. The report needs " +
+                        "Node (the prototype's generator/check.js expands the .dc.html templates) and a " +
+                        "browser (to rasterise them). Set NODE and CHROME_PATH, or install either. " +
+                        "Everything else in `verifyAll` still runs.",
+                )
+            }
+            missing.isEmpty()
+        }
+
+        doFirst { reportDir.get().asFile.mkdirs() }
+
+        val arguments = mutableListOf(
+            rendererScript.absolutePath,
+            "--out",
+            reportDir.get().asFile.absolutePath,
+            "--screenshots",
+            projectDir.absolutePath,
+            "--prototype",
+            file("docs/design/prototype").absolutePath,
+        )
+        if (chromeExecutable != null) {
+            arguments += listOf("--chrome", chromeExecutable)
+        }
+        commandLine(listOf(nodeExecutable ?: "node") + arguments)
+    }
+}
+
+/**
+ * `true` when [name] resolves on `PATH`.
+ *
+ * Gradle has no portable "which", and the alternative — letting the task run and fail inside Node — loses the
+ * specific message naming the missing tool.
+ */
+private fun org.gradle.api.Project.isOnPath(name: String): Boolean {
+    val path = System.getenv("PATH") ?: return false
+    return path.split(java.io.File.pathSeparator).any { dir ->
+        dir.isNotBlank() && file("$dir${java.io.File.separator}$name").exists()
     }
 }
 

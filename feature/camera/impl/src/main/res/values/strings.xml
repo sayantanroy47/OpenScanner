@@ -32,12 +32,12 @@
     <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
     <!-- Settings -> Scanning (1.2-07). The board's own wording where it has one. -->
     <string name="os_feature_camera_impl_scanning_title">Scanning</string>
-    <string name="os_feature_camera_impl_capture_label">Capture</string>
     <string name="os_feature_camera_impl_auto_capture_title">Auto-capture</string>
     <string name="os_feature_camera_impl_auto_capture_subtitle">Captures when the page is steady and sharp</string>
     <string name="os_feature_camera_impl_shutter_sound_title">Shutter sound</string>
     <string name="os_feature_camera_impl_shutter_sound_subtitle">Always on where the law requires it</string>
-    <string name="os_feature_camera_impl_window_label">Timing</string>
+    <string name="os_feature_camera_impl_auto_capture_window_title">Auto-capture window</string>
     <string name="os_feature_camera_impl_auto_capture_window">Auto-capture after %1$.1f s</string>
+    <string name="os_feature_camera_impl_continuation_window_title">Keep session open</string>
     <string name="os_feature_camera_impl_continuation_window">Keep the session open for %1$.1f s</string>
 </resources>

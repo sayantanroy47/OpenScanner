@@ -2,6 +2,7 @@
 package app.openscanner.app.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -25,10 +27,16 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.openscanner.app.R
@@ -45,9 +53,14 @@ import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PageStackThumbnail
 import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.motion.developSweep
+import app.openscanner.core.designsystem.motion.processingShimmer
+import app.openscanner.core.designsystem.motion.riseIn
+import app.openscanner.core.designsystem.motion.settle
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -86,11 +99,151 @@ fun DesignGalleryScreen(modifier: Modifier = Modifier) {
             item { ColourSection() }
             item { TypeSection() }
             item { GlassSection() }
+            item { MotionSection() }
             item { ButtonsSection() }
             item { RowsSection() }
             item { FeedbackSection() }
             item { OrbSection() }
             item { Spacer(Modifier.height(96.dp)) }
+        }
+    }
+}
+
+/**
+ * The motion vocabulary, each piece replayable (M1 task 1.2-09).
+ *
+ * ## Why a gallery has a motion section at all
+ *
+ * Every other section shows a *state*, and a state can be reviewed in a screenshot. Motion cannot: it is the
+ * one part of the design system whose whole subject is the transition, and the screenshot lane photographs a
+ * single instant of it — which is to say, none of it. So this section exists to be **looked at on a device**,
+ * and each piece gets a replay control because a one-shot animation fires once and is gone.
+ *
+ * ## What it deliberately does not do
+ *
+ * It does not try to be a timeline editor, and the pieces are **not** driven by a shared clock. Each one runs
+ * on its own `Animatable` exactly as it does in the app, so what a reviewer watches here is the real
+ * behaviour — including its real duration — rather than a re-timed demonstration. A gallery that showed a
+ * slower version of a spring would be a gallery that lied about the thing it exists to check.
+ *
+ * Under reduce motion the pieces render their resting end states and the replay chips say so, which is itself
+ * worth seeing: it is how a reviewer confirms 1.2-05 without turning the system setting off and on.
+ */
+@Composable
+private fun MotionSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_section_motion))
+    val motion = OsTheme.motion
+
+    Text(
+        text = if (motion.animationsEnabled) {
+            stringResource(R.string.os_gallery_motion_on)
+        } else {
+            stringResource(R.string.os_gallery_motion_reduced)
+        },
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    )
+
+    // A rising replay: bumping the key re-runs `riseIn`, which is how a one-shot is watched twice.
+    var riseKey by remember { mutableIntStateOf(0) }
+    MotionPiece(
+        name = stringResource(R.string.os_gallery_motion_rise_in),
+        onReplay = { riseKey++ },
+    ) {
+        // `key(...)` is a composable that **replaces the subtree** when its argument changes, and that is what
+        // restarts `riseIn`'s `Animatable`. Re-setting a value under the same key would leave the effect
+        // running and the piece would never rise again — the replay would appear to do nothing at all.
+        key(riseKey) {
+            Box(
+                Modifier
+                    .size(width = 120.dp, height = 32.dp)
+                    .riseIn(index = 0),
+            ) {
+                Box(Modifier.fillMaxSize().background(OsTheme.colors.accentSoft))
+            }
+        }
+    }
+
+    var settleKey by remember { mutableIntStateOf(0) }
+    MotionPiece(
+        name = stringResource(R.string.os_gallery_motion_settle),
+        onReplay = { settleKey++ },
+    ) {
+        key(settleKey) {
+            Box(
+                Modifier
+                    .size(width = 120.dp, height = 32.dp)
+                    .settle(visible = true, fromScale = 0.5f, fromAlpha = 0f),
+            ) {
+                Box(Modifier.fillMaxSize().background(OsTheme.colors.accentSoft))
+            }
+        }
+    }
+
+    // A page stack, so `PageStackThumbnail`'s press fan is reviewable — it is the piece the library uses and
+    // the one a screenshot most obviously cannot show, because the fan only exists while a finger is down.
+    val stackInteraction = remember { MutableInteractionSource() }
+    MotionPiece(name = stringResource(R.string.os_gallery_motion_fan), onReplay = null) {
+        PageStackThumbnail(pageCount = 3, interaction = stackInteraction)
+    }
+
+    MotionPiece(name = stringResource(R.string.os_gallery_motion_shimmer), onReplay = null) {
+        Box(
+            Modifier
+                .size(width = 120.dp, height = 32.dp)
+                .clip(RoundedCornerShape(OsTheme.shape.chip))
+                .background(OsTheme.colors.surfaceRaised)
+                .processingShimmer(),
+        )
+    }
+
+    var developKey by remember { mutableIntStateOf(0) }
+    MotionPiece(
+        name = stringResource(R.string.os_gallery_motion_develop),
+        onReplay = { developKey++ },
+    ) {
+        Box(
+            Modifier
+                .size(width = 120.dp, height = 48.dp)
+                .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
+                .background(OsTheme.colors.surface)
+                .developSweep(key = developKey),
+        )
+    }
+}
+
+/**
+ * One motion piece: its name, an optional replay chip, and the piece itself.
+ *
+ * The replay control is `null` for the two continuous pieces — a shimmer runs for as long as it is mounted and
+ * `PageStackThumbnail` responds to a press — and passing `null` rather than showing a chip that does nothing is
+ * the point: a control that appears to act and does not is worse than no control.
+ */
+@Composable
+private fun MotionPiece(
+    name: String,
+    onReplay: (() -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { content() }
+        Text(
+            text = name,
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        if (onReplay != null) {
+            OsTextButton(
+                text = stringResource(R.string.os_gallery_motion_replay),
+                onClick = onReplay,
+            )
         }
     }
 }
@@ -110,6 +263,13 @@ private fun ColourSection() {
         "background" to colors.background,
         "surface" to colors.surface,
         "surfaceRaised" to colors.surfaceRaised,
+        // The two roles the 1.2-03 audit added: the board names `--field` and `--card`, and the code did not
+        // have them. They are drawn **composited over the background**, because both are low-alpha washes and
+        // a swatch of a 5 % white on a black card would show nothing at all — which is exactly the way the
+        // paper-texture bug hid, and the reason a token gallery has to show what a token looks like *in use*
+        // rather than what its raw value is.
+        "field (over background)" to colors.field.compositeOver(colors.background),
+        "card (over background)" to colors.card.compositeOver(colors.background),
         "outline" to colors.outline,
         "scrim" to colors.scrim,
         "onGlass" to colors.onGlass,

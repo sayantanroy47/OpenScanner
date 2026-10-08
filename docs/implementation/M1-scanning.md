@@ -379,13 +379,28 @@ Stage A phases therefore **finish and connect** before they extend. Each task be
     filter) and **Text recognition** (languages entry from 1.9, recognition on/off) sections. They are contributed by
     `feature/camera/impl` and a new settings section in `feature/document/impl`, each over its own DataStore.
     Camera and Review are brought to their artboards in 1.4-17 and 1.5-15, where their behaviour changes.
-- [ ] **1.2-08** Fidelity report.
+- [x] **1.2-08** Fidelity report.
   - `tools/design/render-artboards` renders the approved artboards to PNG through `generator/check.js` and a
     headless browser.
   - `./gradlew designFidelity` builds `build/design-fidelity/index.html`, which puts each Roborazzi screenshot next to
     its artboard (or the one named in the [fidelity table](#design-fidelity)), per theme and glass tier.
   - It is reviewed by eye, not pixel-diffed, because font rendering differs between Chrome and Android.
-- [ ] **1.2-09** Design gallery.
+  - **Done**, on tools already present: the prototype's own `check.js` under Node, and Chrome's
+    `--headless --screenshot`. **No dependency was added** — Puppeteer or Playwright would have meant a Node tree
+    downloaded at build time, which is what the supply-chain gates exist to prevent. The task `onlyIf` skips with a
+    message naming any missing tool, and is **not** part of `check`/`verifyAll` because it is a review artefact.
+    **13 artboards beside 324 baselines.** It found a real mismatch on its first run: the board draws one
+    `Scanning` card, and the new Settings section had invented two nested sub-headings. See STATE §2d.
+- [x] **1.2-09** Design gallery.
+  - **Done**: `GlassSection` already passed the tier itself rather than only its label (fixed in 1.1-11). New
+    **`MotionSection`** with replay for `riseIn`, `settle`, the page-stack press fan, `processingShimmer` and
+    `developSweep` — a gallery needs one because every other section shows a *state* and motion is the one part
+    of the system whose whole subject is the transition, which a single frame cannot show. `field` and `card`
+    were missing from the token list and are now drawn **composited over the background**, since both are
+    low-alpha washes that show nothing as raw swatches.
+  - The literals-to-strings item was already mostly true. The type-scale labels and colour token names stay
+    hard-coded **on purpose**: they are the board's own identifiers, and the gallery's documented job is to be
+    compared side by side with that board, so translating `displayLarge` would defeat it.
   - Fix `GlassSection` so it passes `tierOverride`.
   - Add the motion pieces with replay buttons.
   - Move every hard-coded literal to strings.
