@@ -70,7 +70,7 @@ fun OpenScannerShell(
         // The graph is built here rather than in `Application.onCreate`, per ADR-0008: lazily, on the path
         // that actually needs it, so its cost stays off the cold start (NFR-PERF-001). The two sources are
         // merged in one place because a caller should not have to know which installers came from where.
-        val contributed = createAppGraph().entryInstallers.sortedBy { it.order }
+        val contributed = createAppGraph(container).entryInstallers.sortedBy { it.order }
         appContainerEntryInstallers(container, contributed)
     }
 

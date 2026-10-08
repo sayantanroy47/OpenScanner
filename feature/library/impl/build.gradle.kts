@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 plugins {
     id("openscanner.android.compose")
+    // This module contributes an `EntryInstaller` to the app's graph (1.1-19), which needs Metro to
+    // process its annotations here. ADR-0008 keeps the *graph* in `app`; a module only contributes to it.
+    id("openscanner.metro")
 }
 
 dependencies {

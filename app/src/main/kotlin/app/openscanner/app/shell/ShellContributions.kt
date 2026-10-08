@@ -17,7 +17,6 @@ import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraEntries
 import app.openscanner.feature.document.impl.DocumentEntries
 import app.openscanner.feature.editor.impl.EditorEntries
-import app.openscanner.feature.library.impl.LibraryEntries
 import app.openscanner.feature.search.impl.SearchEntries
 import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.AboutSection
@@ -61,11 +60,8 @@ fun appContainerEntryInstallers(
             searchProvider = container.searchProvider,
             actions = container.documentActions,
         ),
-        LibraryEntries(
-            navigator = container.navigator,
-            repository = container.documentRepository,
-            actions = container.documentActions,
-        ),
+        // `LibraryEntries` used to be constructed here. It contributes itself now (1.1-19), which is why
+        // this file no longer imports it — if it reappears here the contribution is being double-counted.
         CameraEntries(
             navigator = container.navigator,
             persistence = container.capturePersistence,

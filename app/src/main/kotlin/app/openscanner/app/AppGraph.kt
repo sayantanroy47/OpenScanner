@@ -2,13 +2,16 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.createGraph
+import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +60,63 @@ interface AppGraph {
      */
     @Multibinds(allowEmpty = true)
     val entryInstallers: Set<EntryInstaller>
+
+    /**
+     * The app's navigator (ADR 5.2 rule 1).
+     *
+     * **The first binding that comes from [AppContainer], and the model for the rest.** The container stays
+     * the thing that creates and owns it; the graph's only job is to make it injectable, so a contributed
+     * `EntryInstaller` can receive one without `ShellContributions` constructing that installer by hand.
+     *
+     * `@SingleIn(AppScope::class)` is not decoration: an unscoped `@Provides` returns a new value per
+     * injection. Here that would hand two installers two different navigators, only one of which the shell
+     * had attached its back stack to — a navigation bug that compiles.
+     *
+     * Taking [AppContainer] as a parameter is deliberate and is how the container enters the graph: Metro
+     * resolves it from the create-call, so `createAppGraph(container)` is the single point where the
+     * container and the graph meet. Nothing mutates the container through the graph.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun navigator(container: AppContainer): AppNavigator = container.navigator
+
+    /**
+     * The document store. The second binding, and the one six of the eight installers need.
+     *
+     * `DocumentRepository` is what makes `LibraryEntries`, `CameraEntries`, `EditorEntries`,
+     * `SendToEntries`, `DocumentEntries` and `SearchEntries` contributable, so it is the binding that
+     * unblocks the bulk of this migration.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentRepository(container: AppContainer): DocumentRepository = container.documentRepository
+
+    /**
+     * The document commands, separated from the repository because most callers want one or the other.
+     *
+     * They come from the same container and are already singletons there, so providing both is not two
+     * sources of truth — it is two *names* for two different objects the container owns.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentActions(container: AppContainer): DocumentActions = container.documentActions
+
+    /**
+     * How the graph is built.
+     *
+     * The first version of this graph had no factory, because it had no inputs. It has one now that
+     * [navigator] takes the container: **Metro resolves a `@Provides` method's parameters from the graph,
+     * so a binding that depends on [AppContainer] makes the container an input to the graph itself.** A
+     * create-call with no factory would have nothing to pass it.
+     *
+     * The parameter is `@Provides` rather than `@Includes`: the container is a plain object being handed
+     * over, not a container of bindings for Metro to read. Its accessors become bindings one at a time,
+     * through the methods above, which is what keeps this migration reviewable.
+     */
+    @DependencyGraph.Factory
+    fun interface Factory {
+        fun create(@Provides container: AppContainer): AppGraph
+    }
 }
 
 /**
@@ -67,16 +127,22 @@ interface AppGraph {
  * builds it on the path that installs destinations, so a process that never reaches a screen never builds a
  * graph at all.
  *
+ * **`createGraphFactory`, not `createGraph`** — and this is the second attempt at it in this task. 1.1-19's
+ * first pass found `createGraphFactory` unresolvable from this module while the graph took no inputs, and
+ * used `createGraph` instead. With a real factory the resolver works, which is the useful half of the
+ * finding: the earlier failure was about a graph that needed no factory, not about the intrinsic.
+ *
  * ## A binding this graph deliberately does not have
  *
- * The first version provided an application `CoroutineScope` here, on the reasoning that [AppContainer] has
- * one and the graph would need it as bindings moved. **It was removed, and the reason is the point:** nothing
- * consumed it, so it was unverifiable — and a `CoroutineScope(SupervisorJob() + Dispatchers.Default)` created
- * lazily inside a Robolectric test is a scope nobody cancels, which is exactly the shape of a leak that
+ * The first version provided an application `CoroutineScope`, on the reasoning that [AppContainer] has one
+ * and the graph would need it as bindings moved. **It was removed, and the reason is the point:** nothing
+ * consumed it, so it was unverifiable — and a `CoroutineScope(SupervisorJob() + Dispatchers.Default)`
+ * created lazily inside a Robolectric test is a scope nobody cancels, which is the shape of a leak that
  * surfaces later as an unrelated flake.
  *
  * It goes back when something needs it, with the test that needs it. A binding added ahead of its consumer
- * cannot be shown to be correct, and this project has already paid three times in this phase for a thing that
- * looked wired and was not.
+ * cannot be shown to be correct, and this phase has already paid three times for a thing that looked wired
+ * and was not.
  */
-fun createAppGraph(): AppGraph = createGraph<AppGraph>()
+fun createAppGraph(container: AppContainer): AppGraph =
+    createGraphFactory<AppGraph.Factory>().create(container = container)

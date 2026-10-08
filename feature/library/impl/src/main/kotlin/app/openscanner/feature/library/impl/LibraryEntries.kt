@@ -5,7 +5,6 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
-import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -14,6 +13,10 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.ui.LocalUndoHost
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The library's navigation entries (ADR-0014).
@@ -25,35 +28,58 @@ import app.openscanner.core.ui.LocalUndoHost
  * module and a route belongs with the screen that answers it. The shell keeps only the destinations no
  * feature owns.
  *
- * `FlagStore` was a constructor parameter until 1.1-16, when the sample card it drove was deleted. It is
- * gone rather than left unused: a parameter nobody reads is an invitation to assume it matters.
+ * ## Contributed, not named (1.1-19)
+ *
+ * This is the **first feature module to contribute itself to the app's graph**. Until now,
+ * `ShellContributions.appContainerEntryInstallers` constructed it by hand, naming `navigator`,
+ * `repository` and `actions` for it — so this module's dependencies were written down in `app`, and a
+ * forgotten line meant screens that silently did not exist.
+ *
+ * [Inject] is what makes the constructor the wiring: Metro reads the three parameters and resolves each
+ * from `AppGraph`, whose `@Provides` methods take them from `AppContainer`. **`app` no longer names this
+ * class at all**, which is the property ADR-0014 calls "add, don't edit" and which the hand-written list
+ * never actually delivered.
+ *
+ * ## Why `@Inject` is on its own line, and the body is indented one extra step
+ *
+ * Metro's examples write `class LibraryEntries @Inject constructor(...) : EntryInstaller`, and **ktlint
+ * rejects that form** with `Expected newline before annotation`. Putting `@Inject` on its own line satisfies
+ * that rule and then trips `indent`, which expects the body of a class with a multi-line header at 8 rather
+ * than 4. The shape below satisfies both. It reads oddly, and it is what this project's own gates require —
+ * no rule is suppressed and no `@Suppress` was added to get around it.
+ *
+ * A future contributor who shortens the header can drop the extra indent with it.
  */
-class LibraryEntries(
-    private val navigator: AppNavigator,
-    private val repository: DocumentRepository,
-    private val actions: DocumentActions,
-) : EntryInstaller {
-    override val order: Int = 100
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+class LibraryEntries
+    @Inject
+    constructor(
+        private val navigator: AppNavigator,
+        private val repository: DocumentRepository,
+        private val actions: DocumentActions,
+    ) : EntryInstaller {
+        override val order: Int = 100
 
-    override fun EntryProviderScope<NavKey>.install() {
-        entry<LibraryRoute> {
-            LibraryScreen(
-                repository = repository,
-                actions = actions,
-                onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
-                onOpenTrash = { navigator.goTo(TrashRoute) },
-                onScan = { navigator.goTo(CameraRoute) },
-                onSearch = { navigator.goTo(SearchRoute) },
-                undoHost = LocalUndoHost.current,
-            )
-        }
-        entry<TrashRoute> {
-            TrashScreen(
-                repository = repository,
-                actions = actions,
-                onBack = { navigator.back() },
-                undoHost = LocalUndoHost.current,
-            )
+        override fun EntryProviderScope<NavKey>.install() {
+            entry<LibraryRoute> {
+                LibraryScreen(
+                    repository = repository,
+                    actions = actions,
+                    onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
+                    onOpenTrash = { navigator.goTo(TrashRoute) },
+                    onScan = { navigator.goTo(CameraRoute) },
+                    onSearch = { navigator.goTo(SearchRoute) },
+                    undoHost = LocalUndoHost.current,
+                )
+            }
+            entry<TrashRoute> {
+                TrashScreen(
+                    repository = repository,
+                    actions = actions,
+                    onBack = { navigator.back() },
+                    undoHost = LocalUndoHost.current,
+                )
+            }
         }
     }
-}
