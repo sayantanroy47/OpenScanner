@@ -105,7 +105,8 @@ class PageViewerViewModelTest {
         return doc.id to ids
     }
 
-    private fun viewModel(id: DocumentId, start: PageId?) = PageViewerViewModel(id, start, repository, job)
+    private fun viewModel(id: DocumentId, start: PageId?, query: String = "") =
+        PageViewerViewModel(id, start, query, repository, job)
 
     @Test
     fun it_opens_on_the_page_asked_for_and_reads_its_text() = runTest {
@@ -115,6 +116,26 @@ class PageViewerViewModelTest {
 
         assertThat(vm.state.value.index).isEqualTo(1)
         assertThat(vm.state.value.result?.text).isEqualTo("Hello world\nsecond line")
+    }
+
+    @Test
+    fun the_words_a_search_matched_are_marked_on_the_page() = runTest {
+        val (id, pages) = document(1)
+
+        val vm = viewModel(id, pages[0], query = "SECOND wor")
+
+        // Folded like the index: case is ignored, and "wor" is part of "world".
+        assertThat(vm.state.value.highlighted).containsExactly(
+            OcrSelection.WordRef(0, 1),
+            OcrSelection.WordRef(1, 0),
+        )
+    }
+
+    @Test
+    fun a_page_opened_without_a_query_marks_nothing() = runTest {
+        val (id, pages) = document(1)
+
+        assertThat(viewModel(id, pages[0]).state.value.highlighted).isEmpty()
     }
 
     @Test

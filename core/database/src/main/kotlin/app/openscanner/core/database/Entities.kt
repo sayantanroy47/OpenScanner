@@ -199,3 +199,30 @@ data class EgressEntryEntity(
     @ColumnInfo(name = "at") val at: Long,
     @ColumnInfo(name = "errorKey") val errorKey: String?,
 )
+
+/**
+ * One page's searchable text (M1 1.10-01): the record the two FTS5 indexes are built over.
+ *
+ * A real table, not a virtual one, so Room owns it (the schema is exported and migrated) and the indexes are derived
+ * from it by triggers. A corrupted index is dropped and rebuilt from here, and this table is rebuilt from the pages'
+ * `ocr.json` by the reindex worker; nothing in the chain is the only copy of anything.
+ *
+ * The primary key is an integer rather than the page id because the external-content indexes address rows by rowid, and
+ * only an `INTEGER PRIMARY KEY` is guaranteed to keep its rowid across a `VACUUM`.
+ */
+@Entity(
+    tableName = "page_text",
+    indices = [
+        Index(value = ["pageId"], unique = true),
+        Index(value = ["documentId"]),
+        Index(value = ["updatedAt"]),
+    ],
+)
+data class PageTextEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "pageId") val pageId: String,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "text") val text: String,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)

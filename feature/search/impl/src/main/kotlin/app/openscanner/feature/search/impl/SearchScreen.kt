@@ -137,7 +137,7 @@ fun SearchScreen(
                 else -> {
                     ResultList(
                         state = state,
-                        onOpen = { viewModel.onAction(SearchAction.Open(it)) },
+                        onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
                         onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
                     )
                 }
@@ -166,7 +166,7 @@ private enum class ResultFilter { ALL, TITLES, TEXT }
 @Composable
 private fun ResultList(
     state: SearchUiState,
-    onOpen: (String) -> Unit,
+    onOpen: (SearchHit) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     var filter by remember { mutableStateOf(ResultFilter.ALL) }
@@ -228,7 +228,7 @@ private fun ResultList(
                 }
             }
             items(titleMatches, key = { it.pageId + it.documentId }) { hit ->
-                ResultRow(hit = hit, onOpen = { onOpen(hit.documentId) }, onDelete = { onDelete(hit.documentId) })
+                ResultRow(hit = hit, onOpen = { onOpen(hit) }, onDelete = { onDelete(hit.documentId) })
             }
             if (showHeadings) {
                 item(key = "header-text") {
@@ -236,7 +236,7 @@ private fun ResultList(
                 }
             }
             items(textMatches, key = { it.pageId + it.documentId }) { hit ->
-                ResultRow(hit = hit, onOpen = { onOpen(hit.documentId) }, onDelete = { onDelete(hit.documentId) })
+                ResultRow(hit = hit, onOpen = { onOpen(hit) }, onDelete = { onDelete(hit.documentId) })
             }
         }
     }
@@ -277,7 +277,7 @@ private fun ResultRow(
                             R.string.os_feature_search_impl_badge_title
                         }
 
-                        hit.source == app.openscanner.core.domain.search.SearchSource.SUBSTRING -> {
+                        hit.source != app.openscanner.core.domain.search.SearchSource.WORD -> {
                             R.string.os_feature_search_impl_badge_contains
                         }
 

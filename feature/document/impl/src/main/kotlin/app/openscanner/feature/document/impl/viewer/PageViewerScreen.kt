@@ -87,10 +87,11 @@ fun PageViewerScreen(
     startPageId: PageId?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    query: String = "",
 ) {
     val viewModel = osAssistedViewModel<PageViewerViewModel>(
         key = "viewer-${documentId.value}",
-        extras = extrasOf(documentId, startPageId),
+        extras = extrasOf(documentId, startPageId, query),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboard.current
@@ -132,6 +133,7 @@ fun PageViewerScreen(
                             page = page,
                             result = state.results[page.id].takeIf { index == state.index },
                             selection = state.selection.takeIf { index == state.index },
+                            highlights = state.highlights[page.id].orEmpty(),
                             onPress = { x, y -> viewModel.onAction(PageViewerAction.Press(x, y)) },
                             onZoomed = { zoomed = it },
                         )
@@ -165,6 +167,7 @@ private fun ViewerPage(
     page: Page,
     result: OcrPageResult?,
     selection: OcrSelection.Selection?,
+    highlights: List<OcrSelection.WordRef>,
     onPress: (Float, Float) -> Unit,
     onZoomed: (Boolean) -> Unit,
 ) {
@@ -241,31 +244,38 @@ private fun ViewerPage(
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (result != null && selection != null) {
+            if (result != null && (selection != null || highlights.isNotEmpty())) {
                 val fill = OsTheme.colors.accent.copy(alpha = SELECTION_ALPHA)
+                val found = OsTheme.colors.accent
                 Canvas(Modifier.fillMaxSize()) {
-                    selection.words.forEach { ref ->
-                        val word = result.lines.getOrNull(ref.line)?.words?.getOrNull(ref.word) ?: return@forEach
-                        if (!word.hasUsableBox) return@forEach
-                        val path = Path().apply {
-                            word.corners.forEachIndexed { i, p ->
-                                if (i ==
-                                    0
-                                )
-                                    moveTo(p.x * size.width, p.y * size.height)
-                                else
-                                    lineTo(
-                                        p.x * size.width,
-                                        p.y * size.height,
-                                    )
-                            }
-                            close()
-                        }
-                        drawPath(path, fill)
+                    // What the search matched is outlined and lightly filled; a selection is filled. Both can show at once.
+                    highlights.forEach { ref ->
+                        val path = wordPath(result, ref) ?: return@forEach
+                        drawPath(path, found.copy(alpha = FOUND_ALPHA))
+                        val outline = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                        drawPath(path, found, style = outline)
+                    }
+                    selection?.words?.forEach { ref ->
+                        wordPath(result, ref)?.let { drawPath(it, fill) }
                     }
                 }
             }
         }
+    }
+}
+
+/** The outline of one word, in the canvas's own pixels; null for a word with no usable box. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.wordPath(
+    result: OcrPageResult,
+    ref: OcrSelection.WordRef,
+): Path? {
+    val word = result.lines.getOrNull(ref.line)?.words?.getOrNull(ref.word) ?: return null
+    if (!word.hasUsableBox) return null
+    return Path().apply {
+        word.corners.forEachIndexed { i, p ->
+            if (i == 0) moveTo(p.x * size.width, p.y * size.height) else lineTo(p.x * size.width, p.y * size.height)
+        }
+        close()
     }
 }
 
@@ -366,13 +376,19 @@ private fun TextEditor(initial: String, onSave: (String) -> Unit, onCancel: () -
     }
 }
 
-private fun extrasOf(documentId: DocumentId, startPageId: PageId?): androidx.lifecycle.viewmodel.CreationExtras =
+private fun extrasOf(
+    documentId: DocumentId,
+    startPageId: PageId?,
+    query: String,
+): androidx.lifecycle.viewmodel.CreationExtras =
     androidx.lifecycle.viewmodel.MutableCreationExtras().apply {
         set(PageViewerViewModel.DOCUMENT_ID, documentId)
         if (startPageId != null) set(PageViewerViewModel.START_PAGE_ID, startPageId)
+        set(PageViewerViewModel.QUERY, query)
     }
 
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
 private const val SELECTION_ALPHA = 0.32f
+private const val FOUND_ALPHA = 0.18f

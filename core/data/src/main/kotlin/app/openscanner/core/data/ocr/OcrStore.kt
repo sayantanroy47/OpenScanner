@@ -70,7 +70,7 @@ class OcrStore(
         search.unindexPage(pageId)
         if (text.isBlank()) return
         val title = documents.byId(documentId)?.title.orEmpty()
-        search.addPage(pageId = pageId, documentId = documentId, text = text, title = title)
+        search.addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = now())
     }
 
     /** Takes a page out of the index (it was deleted, or its text was cleared). */

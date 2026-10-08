@@ -48,20 +48,12 @@ missing.
 The prebuilt `fitz` AAR is ~40 MB of native code for one feature, and this machine cannot verify it
 against the eval corpus.
 
-## 3. FTS5 and the trigram tokenizer
+## 3. FTS5 and the trigram tokenizer - resolved in M1 1.10
 
-The plan asks for FTS5 word and trigram tables. The bundled SQLite the app *runs* on has FTS5, and
-`tokenize=trigram` would make `LIKE '%1234%'` an index lookup.
-
-**Room verifies every DAO query against a SQLite it compiles itself at build time, and that one has
-neither.** An `@Fts5` entity with the trigram tokenizer fails code generation with `unknown tokenizer`.
-
-So the index is FTS4 with the tokenizers both SQLites agree on, and the substring pass is a scan over the
-most recent 2,000 indexed pages. That bound is stated rather than hidden: `SearchSource` records which
-pass found each hit, so diagnostics can report it. The alternative — scanning every page on every
-keystroke — is precisely the cost ARD §11 says must not grow with the library.
-
-The queries that change when Room's verifier can see FTS5 are the two search queries in `SearchDao`.
+The index is FTS5: a word table and a trigram table, created by migration and queried with `@SkipQueryVerification`
+(Room's build-time SQLite does not know the tokenizers; the device suite checks every query against the shipped one).
+The 2,000-page substring bound is gone; only queries of one or two characters are scanned, over the 5,000 most recent
+pages, and that scan was measured at 12 ms in its worst case. What stays open is in section 8 (1.10 rows).
 
 ## 4. Robolectric: fixed, and what it still cannot do
 
@@ -191,3 +183,8 @@ deletes it says so.
 | 1.9-06 | Sideload from a folder tree | The picker takes several files or a ZIP; a document-tree walk is not built |
 | 1.9-09 | CER <= 5 % per script on rendered fixtures | The models are verified by hash and loaded by script, but the multi-script fixtures and the run are not done. Tamil and Telugu would have one test font each; Hebrew has no PP-OCRv5 recogniser |
 | 1.9-10 | The script classifier and the low-confidence suggestion chip | Not built. Recognition uses the person's chosen languages; nothing yet suggests a pack from the page's script |
+| 1.10-01 | The word index uses the `porter` stemmer on top of `unicode61 remove_diacritics 2` | The plan names `unicode61` alone. Stemming is what makes "invoices" find "invoice"; it is applied to every language, which is harmless for scripts without inflection and imperfect for others |
+| 1.10-06 | The page-jump opens the page viewer (`PageViewerRoute(documentId, pageId, query)`), not `DocumentRoute`; it marks the matching words but does not scroll or zoom to the first one | The viewer shows the whole page, and the marks are drawn on it. Zooming to the first match is not built |
+| 1.10-07 | The 10,000-page figures are an emulator guide only | A device sign-off on a real phone is open |
+| 1.10 | A UI test of the page-jump | The view-model and highlight logic are tested on the host (`PageViewerViewModelTest`, `OcrHighlightsTest`); no instrumented test taps a result |
+| 1.10 | `highlight()` offsets mapped to word boxes | The page marks words by matching the query against the recognised words (`OcrHighlights`), which agrees with the index on case, accents and the plural "s", but not on every stem the porter tokenizer reduces |

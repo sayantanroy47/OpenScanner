@@ -3,10 +3,10 @@ package app.openscanner.feature.search.impl
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.database.IndexedPageRow
-import app.openscanner.core.database.OcrFtsEntity
+import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
-import app.openscanner.core.database.WordHitRow
+import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
@@ -25,8 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -142,17 +140,16 @@ class SearchScreenshotTest(
      */
     private fun viewModel(
         indexed: Int,
-        words: List<WordHitRow> = emptyList(),
-        pages: List<IndexedPageRow> = emptyList(),
+        words: List<SearchHitRow> = emptyList(),
     ): SearchViewModel {
         val provider = SearchProvider(
-            dao = FakeSearchDao(words = words, pages = pages, indexed = indexed),
+            dao = FakeSearchDao(words = words, indexed = indexed),
             dispatchers = TestDispatchers(eager = true),
         )
         return SearchViewModel(
             searchProvider = provider,
             onDelete = { OsResult.success(Unit) },
-            onOpen = {},
+            onOpen = { _, _, _ -> },
         ).also { lastViewModel = it }
     }
 
@@ -191,13 +188,11 @@ class SearchScreenshotTest(
 
     /** A DAO that answers from memory; the screen's layout is what is under test. */
     private class FakeSearchDao(
-        private val words: List<WordHitRow>,
-        private val pages: List<IndexedPageRow>,
+        private val words: List<SearchHitRow>,
         private val indexed: Int,
     ) : SearchDao {
-        override suspend fun index(row: OcrFtsEntity) = Unit
-
-        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String) = Unit
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) =
+            Unit
 
         override suspend fun retitle(documentId: String, title: String) = Unit
 
@@ -205,9 +200,11 @@ class SearchScreenshotTest(
 
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> = words
+        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> = words
 
-        override suspend fun recentPages(limit: Int): List<IndexedPageRow> = pages
+        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> = emptyList()
+
+        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = emptyList()
 
         override suspend fun indexedPageCount(): Int = indexed
 
@@ -218,37 +215,29 @@ class SearchScreenshotTest(
         override suspend fun indexedTextOf(pageId: String): String? = null
 
         override suspend fun hasPage(pageId: String): Int = 0
+
+        override suspend fun unindexed(after: String, limit: Int): List<UnindexedRow> = emptyList()
+
+        override suspend fun rebuildWords() = Unit
+
+        override suspend fun rebuildSubstrings() = Unit
     }
 
-    /**
-     * One word-pass hit.
-     *
-     * `matchInfo` is a real `matchinfo` blob rather than zeros, because the screen decodes it to decide
-     * whether to badge the row: a blob that said "no columns matched" would render a different row from a
-     * real hit and the baseline would pin the wrong thing.
-     */
+    /** One word-pass hit; a title hit is a row the screen badges. */
     private fun wordHit(
         pageId: String,
         title: String,
         snippet: String,
         titleHit: Boolean = false,
-    ): WordHitRow = WordHitRow(
+    ): SearchHitRow = SearchHitRow(
         pageId = pageId,
         documentId = "d_$pageId",
         title = title,
         snippet = snippet,
-        matchInfo = matchInfo(textHits = if (titleHit) 0 else 1, titleHits = if (titleHit) 1 else 0),
+        score = -1.0,
+        titleMatched = titleHit,
+        updatedAt = 0L,
     )
-
-    /** A `matchinfo` blob for one phrase across four columns, little-endian as SQLite writes it. */
-    private fun matchInfo(textHits: Int, titleHits: Int): ByteArray {
-        val buffer = ByteBuffer.allocate((3 + 4 + 1 + 4) * 4).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.putInt(1)
-        buffer.putInt(1)
-        buffer.putInt(4)
-        buffer.putInt(0).putInt(0).putInt(textHits).putInt(titleHits)
-        return buffer.array()
-    }
 
     companion object {
         @JvmStatic

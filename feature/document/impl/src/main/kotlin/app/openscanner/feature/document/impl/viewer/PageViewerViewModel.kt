@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.search.FtsQuery
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.engine.ocr.OcrEdit
+import app.openscanner.engine.ocr.OcrHighlights
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrSelection
 import app.openscanner.engine.ocr.OcrText
@@ -35,6 +37,8 @@ data class PageViewerState(
     /** The recognised text of each page that has been opened, by page; absent until the page is first shown. */
     val results: Map<PageId, OcrPageResult?> = emptyMap(),
     val selection: OcrSelection.Selection? = null,
+    /** The words the search that led here matched, by page; empty when the person opened the page themselves. */
+    val highlights: Map<PageId, List<OcrSelection.WordRef>> = emptyMap(),
     /** The text being edited, or null while the editor is closed. */
     val editing: String? = null,
     /** True while a page's text is being read for the first time on this screen. */
@@ -42,6 +46,7 @@ data class PageViewerState(
 ) {
     val page: Page? get() = pages.getOrNull(index)
     val result: OcrPageResult? get() = page?.let { results[it.id] }
+    val highlighted: List<OcrSelection.WordRef> get() = page?.let { highlights[it.id] }.orEmpty()
     val selectedText: String?
         get() = result?.let { r -> selection?.let { OcrSelection.textOf(r, it) } }
 }
@@ -72,6 +77,7 @@ sealed interface PageViewerAction {
 class PageViewerViewModel(
     @Assisted private val documentId: DocumentId,
     @Assisted private val startPageId: PageId?,
+    @Assisted private val query: String,
     private val repository: DocumentRepository,
     private val ocr: OcrJob,
 ) : ViewModel() {
@@ -82,15 +88,23 @@ class PageViewerViewModel(
         override fun create(extras: CreationExtras): PageViewerViewModel = create(
             extras.get(DOCUMENT_ID) ?: error("PageViewerViewModel needs $DOCUMENT_ID"),
             extras.get(START_PAGE_ID),
+            extras.get(QUERY).orEmpty(),
         )
 
-        fun create(@Assisted documentId: DocumentId, @Assisted startPageId: PageId?): PageViewerViewModel
+        fun create(
+            @Assisted documentId: DocumentId,
+            @Assisted startPageId: PageId?,
+            @Assisted query: String,
+        ): PageViewerViewModel
     }
 
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
         val START_PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
+        val QUERY: CreationExtras.Key<String> = object : CreationExtras.Key<String> {}
     }
+
+    private val terms = FtsQuery.termsOf(query)
 
     private val mutable = MutableStateFlow(PageViewerState())
     val state: StateFlow<PageViewerState> = mutable.asStateFlow()
@@ -152,7 +166,14 @@ class PageViewerViewModel(
         if (page.id in mutable.value.results) return
         mutable.update { it.copy(reading = true) }
         val recorded = ocr.readRecorded(page) ?: ocr.recognize(page).getOrNull()
-        mutable.update { it.copy(results = it.results + (page.id to recorded), reading = false) }
+        val marked = if (recorded == null || terms.isEmpty()) emptyList() else OcrHighlights.matching(recorded, terms)
+        mutable.update {
+            it.copy(
+                results = it.results + (page.id to recorded),
+                highlights = it.highlights + (page.id to marked),
+                reading = false,
+            )
+        }
     }
 
     private suspend fun save(text: String) {
@@ -161,7 +182,12 @@ class PageViewerViewModel(
         val edited = OcrEdit.apply(result, text)
         ocr.markEdited(page, edited)
         mutable.update {
-            it.copy(results = it.results + (page.id to edited), editing = null, selection = null)
+            it.copy(
+                results = it.results + (page.id to edited),
+                highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
+                editing = null,
+                selection = null,
+            )
         }
     }
 }

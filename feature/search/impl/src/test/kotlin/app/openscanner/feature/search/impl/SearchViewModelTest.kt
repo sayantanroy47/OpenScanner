@@ -4,9 +4,10 @@ package app.openscanner.feature.search.impl
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.database.IndexedPageRow
+import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
-import app.openscanner.core.database.WordHitRow
+import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
@@ -23,8 +24,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * The search screen's behaviour (FR-SRCH-001).
@@ -59,8 +58,9 @@ class SearchViewModelTest {
 
     /** A DAO that answers from memory, so the view model's behaviour is what is under test. */
     private class FakeSearchDao(
-        private val words: List<WordHitRow> = emptyList(),
-        private val pages: List<IndexedPageRow> = emptyList(),
+        private val words: List<SearchHitRow> = emptyList(),
+        private val substrings: List<ScanHitRow> = emptyList(),
+        private val scans: List<ScanHitRow> = emptyList(),
         private val indexed: Int = 1,
     ) : SearchDao {
         var wordQueries = 0
@@ -68,49 +68,46 @@ class SearchViewModelTest {
         var lastMatch: String? = null
             private set
 
-        override suspend fun index(row: app.openscanner.core.database.OcrFtsEntity) = Unit
-        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String) = Unit
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) =
+            Unit
+
         override suspend fun retitle(documentId: String, title: String) = Unit
         override suspend fun unindexPage(pageId: String) = Unit
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> {
+        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> {
             wordQueries++
             lastMatch = match
             return words
         }
 
-        override suspend fun recentPages(limit: Int): List<IndexedPageRow> = pages
+        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> =
+            substrings
+        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = scans
         override suspend fun indexedPageCount(): Int = indexed
         override suspend fun indexedDocumentCount(): Int = 1
         override suspend fun clear() = Unit
         override suspend fun indexedTextOf(pageId: String): String? = null
         override suspend fun hasPage(pageId: String): Int = 0
+        override suspend fun unindexed(after: String, limit: Int): List<UnindexedRow> = emptyList()
+        override suspend fun rebuildWords() = Unit
+        override suspend fun rebuildSubstrings() = Unit
     }
 
-    /** A `matchinfo` blob for one phrase in the text column, which is what the ranking decoder reads. */
-    private fun matchInfo(textHits: Int = 1, titleHits: Int = 0): ByteArray {
-        val buffer = ByteBuffer.allocate((3 + 4 + 1 + 4) * 4).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.putInt(1)
-        buffer.putInt(1)
-        buffer.putInt(4)
-        buffer.putInt(0).putInt(0).putInt(textHits).putInt(titleHits)
-        buffer.putInt(1)
-        buffer.putInt(8).putInt(12).putInt(200).putInt(6)
-        return buffer.array()
-    }
-
-    private fun wordHit(pageId: String, documentId: String, title: String) = WordHitRow(
-        pageId = pageId,
-        documentId = documentId,
-        title = title,
-        snippet = "an [invoice] for March",
-        matchInfo = matchInfo(),
-    )
+    private fun wordHit(pageId: String, documentId: String, title: String, titleMatched: Boolean = false) =
+        SearchHitRow(
+            pageId = pageId,
+            documentId = documentId,
+            title = title,
+            snippet = "an [invoice] for March",
+            score = -1.0,
+            titleMatched = titleMatched,
+            updatedAt = 0L,
+        )
 
     private fun viewModel(
         dao: SearchDao,
-        onOpen: (String) -> Unit = {},
+        onOpen: (String, String, String) -> Unit = { _, _, _ -> },
     ): SearchViewModel {
         val provider = SearchProvider(dao, TestDispatchers())
         return SearchViewModel(
@@ -151,7 +148,7 @@ class SearchViewModelTest {
     fun `results carry the badge that says which pass found them`() = runTest {
         val dao = FakeSearchDao(
             words = listOf(
-                wordHit("p1", "d1", "Invoice").withMatchInfo(matchInfo(titleHits = 1)),
+                wordHit("p1", "d1", "Invoice", titleMatched = true),
                 wordHit("p2", "d2", "Receipt"),
             ),
         )
@@ -168,8 +165,9 @@ class SearchViewModelTest {
     @Test
     fun `a substring result is badged as a contains match`() = runTest {
         val dao = FakeSearchDao(
-            words = emptyList(),
-            pages = listOf(IndexedPageRow("p9", "d9", "Statement", "account 12345678 balance")),
+            substrings = listOf(
+                ScanHitRow("p9", "d9", "Statement", "account 12345678 balance", false, 0L),
+            ),
         )
         val viewModel = viewModel(dao)
 
@@ -177,7 +175,7 @@ class SearchViewModelTest {
         advanceUntilIdle()
 
         val hit = viewModel.uiState.value.results.single()
-        assertThat(hit.source).isEqualTo(SearchSource.SUBSTRING)
+        assertThat(hit.source).isEqualTo(SearchSource.TRIGRAM)
         assertThat(viewModel.headingFor(hit)).isEqualTo(SearchHeading.CONTAINS)
         assertThat(hit.snippet).contains("[1234]")
     }
@@ -202,7 +200,7 @@ class SearchViewModelTest {
 
     @Test
     fun `a query with no results reports an empty result rather than an idle screen`() = runTest {
-        val dao = FakeSearchDao(words = emptyList(), pages = emptyList())
+        val dao = FakeSearchDao(words = emptyList())
         val viewModel = viewModel(dao)
 
         viewModel.onAction(SearchAction.SetQuery("nothing matches this"))
@@ -230,7 +228,7 @@ class SearchViewModelTest {
     @Test
     fun `a failed search reports a message rather than an empty list`() = runTest {
         val failing = object : SearchDao by FakeSearchDao() {
-            override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> =
+            override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> =
                 error("the database is gone")
         }
         val viewModel = viewModel(failing)
@@ -245,16 +243,16 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `opening a result reports its document`() = runTest {
+    fun `opening a result reports its page and the query`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
-        var opened: String? = null
-        val viewModel = viewModel(dao) { opened = it }
+        var opened: Triple<String, String, String>? = null
+        val viewModel = viewModel(dao) { document, page, query -> opened = Triple(document, page, query) }
         viewModel.onAction(SearchAction.SetQuery("invoice"))
         advanceUntilIdle()
 
-        viewModel.onAction(SearchAction.Open("d1"))
+        viewModel.onAction(SearchAction.Open("d1", "p1"))
 
-        assertThat(opened).isEqualTo("d1")
+        assertThat(opened).isEqualTo(Triple("d1", "p1", "invoice"))
     }
 
     @Test

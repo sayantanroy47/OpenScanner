@@ -7,6 +7,8 @@ import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -26,6 +28,7 @@ class MigrationTest {
         file = instrumentation.targetContext.getDatabasePath("migration-${System.nanoTime()}.db"),
         driver = BundledSQLiteDriver(),
         databaseClass = OpenScannerDatabase::class,
+        autoMigrationSpecs = listOf(Migration6To7()),
     )
 
     @Test
@@ -55,6 +58,53 @@ class MigrationTest {
             count.step()
             assertEquals(1L, count.getLong(0))
         }
+    }
+
+    @Test
+    fun migrate6To7ReplacesTheFts4IndexWithFts5AndKeepsTheDocuments() = runTest {
+        val before = helper.createDatabase(6)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, coverThumb) " +
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, " +
+                "NULL, 0, NULL)",
+        )
+        before.execSQL(
+            "INSERT INTO ocr_fts (rowid, pageId, documentId, text, title) " +
+                "VALUES (1, 'p1', 'd1', 'old words', 'Letter')",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(7)
+
+        after.prepare("SELECT title FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("Letter", row.getText(0))
+        }
+        // The old FTS4 table is gone; the new tables and the triggers that feed them are there.
+        val names = buildSet {
+            after.prepare("SELECT name FROM sqlite_master").use { row -> while (row.step()) add(row.getText(0)) }
+        }
+        assertFalse(names.contains("ocr_fts"))
+        listOf("page_text", "page_text_fts", "page_text_tri", "page_text_after_insert").forEach {
+            assertTrue("$it is missing from $names", it in names)
+        }
+        // A row written to page_text reaches both indexes, and an update and a delete follow.
+        after.execSQL(
+            "INSERT INTO page_text (pageId, documentId, title, text, updatedAt) " +
+                "VALUES ('p1', 'd1', 'Letter', 'invoice 5551234', 5)",
+        )
+        fun count(sql: String): Long = after.prepare(sql).use { row ->
+            row.step()
+            row.getLong(0)
+        }
+        assertEquals(1L, count("SELECT COUNT(*) FROM page_text_fts WHERE page_text_fts MATCH 'invoice'"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM page_text_tri WHERE page_text_tri MATCH '\"1234\"'"))
+        after.execSQL("UPDATE page_text SET text = 'receipt only' WHERE pageId = 'p1'")
+        assertEquals(0L, count("SELECT COUNT(*) FROM page_text_fts WHERE page_text_fts MATCH 'invoice'"))
+        assertEquals(1L, count("SELECT COUNT(*) FROM page_text_fts WHERE page_text_fts MATCH 'receipt'"))
+        after.execSQL("DELETE FROM page_text WHERE pageId = 'p1'")
+        assertEquals(0L, count("SELECT COUNT(*) FROM page_text_fts WHERE page_text_fts MATCH 'receipt'"))
     }
 
     @Test

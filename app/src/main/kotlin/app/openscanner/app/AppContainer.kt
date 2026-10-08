@@ -46,6 +46,9 @@ import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SearchReindexScheduler
+import app.openscanner.core.domain.search.SearchReindexWorker
+import app.openscanner.core.domain.search.SearchReindexer
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.work.WorkerRegistry
@@ -429,6 +432,11 @@ class AppContainer(
         SearchProvider(database.searchDao(), dispatchers)
     }
 
+    /** Builds the search index from the text on disk, which an upgrade and a crash both leave to be done (M1 1.10-05). */
+    val searchReindexer: SearchReindexer by lazy { SearchReindexer(database.searchDao(), dispatchers) }
+
+    val searchReindexScheduler: SearchReindexScheduler by lazy { SearchReindexScheduler(application) }
+
     /**
      * The filters this build has (FR-EDT-004).
      *
@@ -470,6 +478,10 @@ class AppContainer(
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
         Workers.register(
+            SearchReindexWorker::class.java,
+            SearchReindexWorker.resolver { app?.container?.searchReindexer },
+        )
+        Workers.register(
             PackDownloadWorker::class.java,
             PackDownloadWorker.resolver { app?.graphOrNull()?.languagePacksAccessor },
         )
@@ -503,6 +515,10 @@ class AppContainer(
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+        }
+        // Pages with text on disk and no row in the index are indexed in the background (M1 1.10-05).
+        applicationScope.launch {
+            runCatching { if (searchReindexer.hasWork()) searchReindexScheduler.enqueue() }
         }
         // The camera provider is warmed in the background so the first tap on Scan finds it ready (spike S12).
         applicationScope.launch(kotlinx.coroutines.Dispatchers.Default) {

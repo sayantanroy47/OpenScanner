@@ -59,9 +59,14 @@ data class DocumentRoute(val documentId: String) : NavKey
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey
 
-/** One document's pages with the text on them: select, copy and correct (FR-OCR-005, FR-OCR-006). */
+/**
+ * One document's pages with the text on them: select, copy and correct (FR-OCR-005, FR-OCR-006).
+ *
+ * [query] is what a search was for, when the page was reached from a result (M1 1.10-06); the page marks the words that
+ * matched it. Empty when the person opened the page themselves.
+ */
 @Serializable
-data class PageViewerRoute(val documentId: String, val pageId: String) : NavKey
+data class PageViewerRoute(val documentId: String, val pageId: String, val query: String = "") : NavKey
 
 /** What the barcode mode has read, newest first, with clear (M1 1.7-09). */
 @Serializable

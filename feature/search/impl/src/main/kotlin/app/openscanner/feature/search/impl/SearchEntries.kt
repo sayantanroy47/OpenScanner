@@ -6,8 +6,8 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
-import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.core.ui.osViewModel
@@ -19,9 +19,8 @@ import dev.zacsweers.metro.SingleIn
 /**
  * The search destination (ADR-0014).
  *
- * Opening a result goes to the document rather than to a page, because the extract the user saw is a
- * *page* of it and landing on the document is what lets them find the rest. The page-level jump needs the
- * reader's own scroll-to-match, which is Phase 13's work.
+ * Opening a result goes to the page that matched, in the page viewer, with the query: the viewer marks the words that
+ * matched (M1 1.10-06). The rest of the document is a swipe away, and Back returns to the results.
  *
  * ## Why this one builds its ViewModel by hand while six others moved to the graph (1.1-19 step 5)
  *
@@ -59,7 +58,9 @@ class SearchEntries
                     SearchViewModel(
                         searchProvider = searchProvider,
                         onDelete = { documentId -> actions.trash(documentId) },
-                        onOpen = { documentId -> navigator.goTo(DocumentRoute(documentId)) },
+                        onOpen = { documentId, pageId, query ->
+                            navigator.goTo(PageViewerRoute(documentId, pageId, query))
+                        },
                     )
                 }
                 SearchScreen(viewModel = viewModel)

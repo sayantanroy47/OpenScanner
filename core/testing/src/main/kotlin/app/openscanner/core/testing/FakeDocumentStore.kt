@@ -7,16 +7,16 @@ import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.EgressEntryDao
 import app.openscanner.core.database.EgressEntryEntity
-import app.openscanner.core.database.IndexedPageRow
-import app.openscanner.core.database.OcrFtsEntity
 import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
+import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.database.VersionDao
 import app.openscanner.core.database.VersionEntity
-import app.openscanner.core.database.WordHitRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -77,6 +77,10 @@ class FakeDocumentStore {
     private val searchRows = ArrayList<IndexedRow>()
     private val egressRows = ArrayList<EgressEntryEntity>()
     private val ocrRows = LinkedHashMap<String, OcrResultEntity>()
+
+    private companion object {
+        const val EXCERPT = 96
+    }
 
     private data class IndexedRow(val pageId: String, val documentId: String, val text: String, val title: String)
     private val barcodeScansFlow = MutableStateFlow<List<BarcodeScanEntity>>(emptyList())
@@ -416,12 +420,7 @@ class FakeDocumentStore {
     }
 
     private inner class FakeSearchDao : SearchDao {
-        override suspend fun index(row: OcrFtsEntity) {
-            searchRows.removeAll { it.pageId == row.pageId }
-            searchRows += IndexedRow(row.pageId, row.documentId, row.text, row.title)
-        }
-
-        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String) {
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) {
             searchRows += IndexedRow(pageId, documentId, text, title)
         }
 
@@ -437,11 +436,20 @@ class FakeDocumentStore {
             searchRows.removeAll { it.documentId == documentId }
         }
 
-        override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> =
+        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> =
             error("The fake index does not rank; a test about ranking runs on the device")
 
-        override suspend fun recentPages(limit: Int): List<IndexedPageRow> =
-            searchRows.asReversed().take(limit).map { IndexedPageRow(it.pageId, it.documentId, it.title, it.text) }
+        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> =
+            error("The fake index has no trigrams; a test about substrings runs on the device")
+
+        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> =
+            searchRows.asReversed().take(scanned)
+                .filter { it.text.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true) }
+                .take(limit)
+                .map {
+                    val inTitle = it.title.contains(query, ignoreCase = true)
+                    ScanHitRow(it.pageId, it.documentId, it.title, it.text.take(EXCERPT), inTitle, 0L)
+                }
 
         override suspend fun indexedPageCount(): Int = searchRows.size
 
@@ -455,6 +463,20 @@ class FakeDocumentStore {
             searchRows.firstOrNull { it.pageId == pageId }?.text
 
         override suspend fun hasPage(pageId: String): Int = searchRows.count { it.pageId == pageId }
+
+        override suspend fun unindexed(after: String, limit: Int): List<UnindexedRow> = ocrRows.values
+            .filter { it.pageId > after && searchRows.none { row -> row.pageId == it.pageId } }
+            .sortedBy { it.pageId }
+            .take(limit)
+            .mapNotNull { result ->
+                val page = pageRows[result.pageId] ?: return@mapNotNull null
+                val title = documentRows[page.documentId]?.title.orEmpty()
+                UnindexedRow(result.pageId, page.documentId, title, result.resultPath)
+            }
+
+        override suspend fun rebuildWords() = Unit
+
+        override suspend fun rebuildSubstrings() = Unit
     }
 
     private inner class FakeOcrResultDao : OcrResultDao {

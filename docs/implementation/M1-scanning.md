@@ -1000,27 +1000,27 @@ notification, and a folder-tree sideload.
 **Goal.** Fast search across the whole library with diacritics, substrings and CJK, landing on the matched page
 ([roadmap](../ROADMAP.md#phase-110-search-on-fts5-m)).
 
-- [ ] **1.10-01** Schema migration.
+- [x] **1.10-01** Schema migration.
   - New entity `page_text(page_id TEXT PRIMARY KEY, document_id, title, text, updated_at)`.
   - The migration creates FTS5 `page_text_fts` (`tokenize='unicode61 remove_diacritics 2'`) and `page_text_tri`
     (`tokenize='trigram'`) as external-content tables with sync triggers.
   - The same SQL runs in `RoomDatabase.Callback.onCreate`.
   - Drop `ocr_fts` and `OcrFtsEntity` (which use Int-hash rowids).
-- [ ] **1.10-02** S5 check on the emulator: `sqlite_version()` and `compile_options` of `sqlite-bundled` 2.7.1 include
+- [x] **1.10-02** S5 check on the emulator: `sqlite_version()` and `compile_options` of `sqlite-bundled` 2.7.1 include
   FTS5 and trigram; the result is recorded.
-- [ ] **1.10-03** Queries in `SearchDao` with `@SkipQueryVerification`:
+- [x] **1.10-03** Queries in `SearchDao` with `@SkipQueryVerification`:
   - word search with `bm25()` (title weight 4), plus `snippet()` and `highlight()`;
   - prefix search;
   - trigram substring search for ≥ 3 characters;
   - a bounded scan for 1–2 character CJK queries, time-boxed and measured.
   - Recency comes from `updated_at`.
-- [ ] **1.10-04** Delete `MatchInfo.kt` (which decodes the wrong layout), `SearchSource.SUBSTRING` and
+- [x] **1.10-04** Delete `MatchInfo.kt` (which decodes the wrong layout), `SearchSource.SUBSTRING` and
   `SUBSTRING_SCAN_LIMIT`. Rewrite `SearchProvider` and `FtsQuery` for FTS5 syntax.
-- [ ] **1.10-05** Reindex worker: build `page_text` from every `ocr.json` and title; resumable.
-- [ ] **1.10-06** Page-jump.
+- [x] **1.10-05** Reindex worker: build `page_text` from every `ocr.json` and title; resumable.
+- [x] **1.10-06** Page-jump.
   - `SearchAction.Open(documentId, pageId, query)` → `DocumentRoute(documentId, pageId, query)`.
   - `PageViewerScreen` (1.8-09) opens at the page and highlights the matching word boxes from `ocr.json`.
-- [ ] **1.10-07** Performance: a 10,000-page synthetic library generator (androidTest utility), query < 150 ms as an
+- [x] **1.10-07** Performance: a 10,000-page synthetic library generator (androidTest utility), query < 150 ms as an
   emulator guide, index size recorded in ARD §7.6.
 
 **Tests:**
@@ -1030,10 +1030,19 @@ notification, and a folder-tree sideload.
 
 **Device sign-off:** 10 k-page query < 150 ms.
 
+**Status, recorded 2026-10-09.**
+
+Built: schema 7 (`page_text` plus the FTS5 word and trigram indexes and their triggers, by `AutoMigration` with a spec and
+by `onCreate`); `SearchDao` rewritten with the ranking query done in two stages; `SearchProvider` (words, substrings,
+and a scan for one- and two-character queries); `SearchReindexer` and its worker, which runs at start-up when pages have
+text but no row; results open the page viewer on the matched page with the matching words marked. Measured on the
+emulator: 46 ms for a word query over 10,000 pages (docs/database.md section 6). Not done, in DEFERRALS section 8: a
+page-jump UI test, zooming to the first match, and the real-phone sign-off.
+
 **Exit checklist**
-- [ ] No FTS4 left.
-- [ ] No scan bound.
-- [ ] Results open on the right page.
+- [x] No FTS4 left.
+- [x] No scan bound (one- and two-character queries only).
+- [x] Results open on the right page.
 
 ---
 

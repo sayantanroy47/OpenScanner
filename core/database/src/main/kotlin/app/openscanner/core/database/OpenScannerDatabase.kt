@@ -6,6 +6,7 @@ import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 
@@ -25,9 +26,9 @@ import kotlinx.coroutines.Dispatchers
         OcrResultEntity::class,
         VersionEntity::class,
         ExportPresetEntity::class,
-        // The search index. A derived view of the documents, which is why it is its own table: a
-        // corrupted index is dropped and rebuilt without touching a single document.
-        OcrFtsEntity::class,
+        // The text the search indexes are built over (M1 1.10-01). The FTS5 tables and their triggers sit beside it,
+        // created by `SearchSchema`, because Room cannot verify their tokenizers at build time.
+        PageTextEntity::class,
         // What the barcode mode read (M1 1.7-09): a log the person can clear, kept apart from the documents because a
         // scanned code is not a document and clearing one must never touch the other.
         BarcodeScanEntity::class,
@@ -48,6 +49,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 4, to = 5),
         // 5 -> 6 (M1 1.9-02): the `egress_entry` table, new.
         AutoMigration(from = 5, to = 6),
+        // 6 -> 7 (M1 1.10-01): `ocr_fts` (FTS4) goes, `page_text` arrives, and the spec adds the FTS5 indexes.
+        AutoMigration(from = 6, to = 7, spec = Migration6To7::class),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -85,7 +88,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 6
+        const val VERSION: Int = 7
 
         const val NAME: String = "openscanner.db"
 
@@ -125,6 +128,7 @@ object DatabaseFactory {
         )
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
+            .addCallback(SearchIndexCallback)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the
@@ -140,5 +144,13 @@ object DatabaseFactory {
         Room.inMemoryDatabaseBuilder<OpenScannerDatabase>(context.applicationContext)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
+            .addCallback(SearchIndexCallback)
             .build()
+}
+
+/** Creates the FTS5 indexes when the database is created from nothing (an upgrade gets them from `Migration6To7`). */
+private object SearchIndexCallback : RoomDatabase.Callback() {
+    override suspend fun onCreate(connection: SQLiteConnection) {
+        SearchSchema.create(connection)
+    }
 }

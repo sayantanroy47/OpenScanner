@@ -51,8 +51,8 @@ sealed interface SearchAction {
     data object Clear : SearchAction
     data object Retry : SearchAction
 
-    /** Opens a result's document. */
-    data class Open(val documentId: String) : SearchAction
+    /** Opens a result on the page that matched, with the query so the page can show where. */
+    data class Open(val documentId: String, val pageId: String) : SearchAction
 
     /** Deletes a result's document, with undo handled by the caller. */
     data class Delete(val documentId: String) : SearchAction
@@ -87,7 +87,7 @@ class SearchViewModel(
      */
     private val onDelete: suspend (DocumentId) -> OsResult<Unit>,
     /** Called when a result is opened, so the screen can navigate without the view model knowing routes. */
-    private val onOpen: (String) -> Unit,
+    private val onOpen: (documentId: String, pageId: String, query: String) -> Unit,
 ) : ViewModel() {
     private val state = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = state.asStateFlow()
@@ -122,7 +122,7 @@ class SearchViewModel(
             }
 
             is SearchAction.Open -> {
-                onOpen(action.documentId)
+                onOpen(action.documentId, action.pageId, state.value.query.trim())
             }
 
             is SearchAction.Delete -> {
@@ -186,7 +186,7 @@ class SearchViewModel(
     /** The headings the list uses, so the screen does not decide them. */
     fun headingFor(hit: SearchHit): SearchHeading = when {
         hit.matchedInTitle -> SearchHeading.TITLE_MATCH
-        hit.source == SearchSource.SUBSTRING -> SearchHeading.CONTAINS
+        hit.source != SearchSource.WORD -> SearchHeading.CONTAINS
         else -> SearchHeading.BODY_MATCH
     }
 

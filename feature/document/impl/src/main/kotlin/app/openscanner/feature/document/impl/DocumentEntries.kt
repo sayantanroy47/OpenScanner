@@ -67,6 +67,7 @@ class DocumentEntries
                 PageViewerScreen(
                     documentId = DocumentId(route.documentId),
                     startPageId = PageId(route.pageId),
+                    query = route.query,
                     onBack = { navigator.back() },
                 )
             }

@@ -472,7 +472,11 @@ Decided in [ADR-0010](adr/0010-room3-fts5-search.md).
   `androidx.sqlite:sqlite-bundled` 2.7.1. The bundled SQLite gives one SQLite version, with FTS5 compiled
   in, on all API levels. A test asserts `sqlite_version()` and `pragma compile_options`, because the
   released artifact's SQLite version isn't documented (spike S5).
-- **Two `@Fts5` tables:**
+- **Built as** (M1 1.10): `page_text` is a Room entity; the two FTS5 tables are external-content tables over it, created
+  by `SearchSchema` (raw SQL, because Room cannot verify the tokenizers at build time) and fed by triggers. Queries that
+  name them carry `@SkipQueryVerification` and are run against the shipped SQLite by `SearchDaoDeviceTest`. Index size:
+  26.8 MB for 9.7 MB of text on 10,000 pages ([database.md section 6](database.md)).
+- **Two FTS5 tables:**
   - **Words:** `unicode61 remove_diacritics 2` (the only mode that removes all Latin diacritics) with
     prefix indexes, ranked with `bm25()`, for word and prefix search.
   - **Substrings:** the `trigram` tokenizer (`TOKENIZER_TRIGRAM`) for partial-word and CJK matching.
