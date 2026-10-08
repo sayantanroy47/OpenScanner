@@ -14,15 +14,9 @@ import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
-import app.openscanner.feature.camera.impl.CameraEntries
-import app.openscanner.feature.document.impl.DocumentEntries
-import app.openscanner.feature.editor.impl.EditorEntries
-import app.openscanner.feature.search.impl.SearchEntries
-import app.openscanner.feature.sendto.impl.SendToEntries
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.settings.impl.PrivacySection
-import app.openscanner.feature.settings.impl.SettingsEntries
 
 /**
  * The shell's contribution points (ADR-0014).
@@ -53,47 +47,8 @@ fun appContainerEntryInstallers(
     container: AppContainer,
     contributedInstallers: List<EntryInstaller>,
 ): List<EntryInstaller> {
-    requireContributed(contributedInstallers, "ShellEntries")
-    return listOf(
-        SearchEntries(
-            navigator = container.navigator,
-            searchProvider = container.searchProvider,
-            actions = container.documentActions,
-        ),
-        // `LibraryEntries` used to be constructed here. It contributes itself now (1.1-19), which is why
-        // this file no longer imports it — if it reappears here the contribution is being double-counted.
-        CameraEntries(
-            navigator = container.navigator,
-            persistence = container.capturePersistence,
-            repository = container.documentRepository,
-            actions = container.documentActions,
-            modes = container.captureModes,
-            detectors = container.detectorRegistry,
-        ),
-        EditorEntries(
-            navigator = container.navigator,
-            repository = container.documentRepository,
-            renderer = container.pageRenderer,
-            filters = container.filterRegistry.all,
-        ),
-        SendToEntries(
-            navigator = container.navigator,
-            repository = container.documentRepository,
-            exportDocument = container.exportDocument,
-        ),
-        DocumentEntries(
-            navigator = container.navigator,
-            session = container.documentSession,
-            repository = container.documentRepository,
-            actions = container.documentActions,
-        ),
-        SettingsEntries(
-            sections = settingsSections(container),
-            navigator = container.navigator,
-        ),
-        // The shell's own destination. Contributed, not named: see this function's KDoc.
-        *contributedInstallers.toTypedArray(),
-    )
+    requireContributed(contributedInstallers, "the contributed installers")
+    return contributedInstallers.sortedBy { it.order }
 }
 
 /**
@@ -132,7 +87,7 @@ fun captureModes(): List<CaptureMode> = listOf(
 fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes())
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
-fun settingsSections(container: AppContainer): List<SettingsSection> = listOf(
+fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     AppearanceSection(container.settingsStoreFactory),
     PrivacySection(
         auditLog = container.egressAuditLog,

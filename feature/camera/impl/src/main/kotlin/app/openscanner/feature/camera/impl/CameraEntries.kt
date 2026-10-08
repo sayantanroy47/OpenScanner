@@ -15,6 +15,10 @@ import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The camera destination (ADR-0014).
@@ -22,36 +26,40 @@ import app.openscanner.feature.camera.impl.facade.CameraXFacade
  * The Scan orb and, from v1.1, the launcher shortcut both arrive here; the route replaces the whole
  * stack so nothing else composes on the way to the viewfinder (ARD 6).
  */
-class CameraEntries(
-    private val navigator: AppNavigator,
-    private val persistence: CapturePersistence,
-    private val repository: DocumentRepository,
-    private val actions: DocumentActions,
-    private val modes: CaptureModeRegistry,
-    /** The page detector, or null when this build has none (FR-CAP-002). */
-    private val detectors: DetectorRegistry? = null,
-) : EntryInstaller {
-    override val order: Int = 120
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+class CameraEntries
+    @Inject
+    constructor(
+        private val navigator: AppNavigator,
+        private val persistence: CapturePersistence,
+        private val repository: DocumentRepository,
+        private val actions: DocumentActions,
+        private val modes: CaptureModeRegistry,
+        /** The page detector (FR-CAP-002). */
+        private val detectors: DetectorRegistry? = null,
+    ) : EntryInstaller {
+        override val order: Int = 120
 
-    override fun EntryProviderScope<NavKey>.install() {
-        entry<CameraRoute> {
-            CameraScreen(
-                requestedModeId = null,
-                persistence = persistence,
-                repository = repository,
-                actions = actions,
-                modes = modes,
-                facadeFactory = { context -> CameraXFacade(context) },
-                detectors = detectors,
-                onFinished = { documentId ->
-                    // The document screen owns what happens next; the camera only hands over the id.
-                    navigator.goTo(app.openscanner.core.navigation.DocumentRoute(documentId))
-                },
-                onDismiss = { navigator.goTo(LibraryRoute) },
-            )
+        override fun EntryProviderScope<NavKey>.install() {
+            entry<CameraRoute> {
+                CameraScreen(
+                    requestedModeId = null,
+                    persistence = persistence,
+                    repository = repository,
+                    actions = actions,
+                    modes = modes,
+                    facadeFactory = { context -> CameraXFacade(context) },
+                    detectors = detectors,
+                    onFinished = { documentId ->
+                        // The document screen owns what happens next; the camera only hands over the id.
+                        navigator.goTo(app.openscanner.core.navigation.DocumentRoute(documentId))
+                    },
+                    onDismiss = { navigator.goTo(LibraryRoute) },
+                )
+            }
         }
     }
-}
 
 /**
  * The camera's public contract (ADR-0014).

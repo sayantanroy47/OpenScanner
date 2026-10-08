@@ -13,6 +13,10 @@ import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.ui.LocalUndoHost
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The document destination (ADR-0014).
@@ -21,27 +25,31 @@ import app.openscanner.core.ui.LocalUndoHost
  * state. Everything else arrives through the constructor, so app is still the only module that
  * knows this feature exists.
  */
-class DocumentEntries(
-    private val navigator: AppNavigator,
-    private val session: DocumentSession,
-    private val repository: DocumentRepository,
-    private val actions: DocumentActions,
-) : EntryInstaller {
-    override val order: Int = 150
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+class DocumentEntries
+    @Inject
+    constructor(
+        private val navigator: AppNavigator,
+        private val session: DocumentSession,
+        private val repository: DocumentRepository,
+        private val actions: DocumentActions,
+    ) : EntryInstaller {
+        override val order: Int = 150
 
-    override fun EntryProviderScope<NavKey>.install() {
-        entry<DocumentRoute> { route ->
-            DocumentScreenHost(
-                documentId = DocumentId(route.documentId),
-                session = session,
-                repository = repository,
-                actions = actions,
-                onBack = { navigator.goTo(LibraryRoute) },
-                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-            )
+        override fun EntryProviderScope<NavKey>.install() {
+            entry<DocumentRoute> { route ->
+                DocumentScreenHost(
+                    documentId = DocumentId(route.documentId),
+                    session = session,
+                    repository = repository,
+                    actions = actions,
+                    onBack = { navigator.goTo(LibraryRoute) },
+                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                )
+            }
         }
     }
-}
 
 @Composable
 private fun DocumentScreenHost(

@@ -186,17 +186,23 @@ private fun Project.registerKtlintTask(
         // `--relative` keeps the output readable from the repository root; `--log-level=error` keeps it
         // to violations rather than to ktlint's own progress.
         //
-        // Formatting is `-F`, not `--format`: ktlint 1.8's own help lists `-F` as the auto-correct flag,
-        // and it accepts `--format` without complaint while rewriting nothing at all. A long form that
-        // silently does not format is worse than an unknown flag, because the task still exits 1 and
-        // reads like a violation that cannot be fixed. It is spelled out here so it costs an hour once.
+        // Formatting is `-F`, not `--format`: ktlint's own help lists `-F` as the auto-correct flag, and it
+        // accepts `--format` without complaint while rewriting nothing at all. A long form that silently
+        // does not format is worse than an unknown flag, because the task still exits 1 and reads like a
+        // violation that cannot be fixed. It is spelled out here so it costs an hour once.
+        //
+        // **`--experimental` is gone, and its removal is why this task was broken (round 32).** ktlint 1.8
+        // dropped the flag when auto-correct stopped being experimental, and passing an unknown option is
+        // fatal: `Error: no such option --experimental`, exit 1, no formatting. So `ktlintFormat` had been
+        // dead since the catalog moved to 1.8 — and the task's own KDoc above explains the *other* way this
+        // task silently does nothing, which is how a second one went unnoticed. A formatter that fails loudly
+        // is recoverable; one that appears to run and rewrites nothing is not.
         args(
             buildList {
                 add("--relative")
                 add("--log-level=error")
                 if (formatting) {
                     add("-F")
-                    add("--experimental")
                 }
                 addAll(sources.files.map { it.relativeTo(projectDir).invariantSeparatorsPath })
             },

@@ -10,6 +10,10 @@ import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.ui.osViewModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The search destination (ADR-0014).
@@ -18,23 +22,27 @@ import app.openscanner.core.ui.osViewModel
  * *page* of it and landing on the document is what lets them find the rest. The page-level jump needs the
  * reader's own scroll-to-match, which is Phase 13's work.
  */
-class SearchEntries(
-    private val navigator: AppNavigator,
-    private val searchProvider: SearchProvider,
-    private val actions: DocumentActions,
-) : EntryInstaller {
-    override val order: Int = 40
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+class SearchEntries
+    @Inject
+    constructor(
+        private val navigator: AppNavigator,
+        private val searchProvider: SearchProvider,
+        private val actions: DocumentActions,
+    ) : EntryInstaller {
+        override val order: Int = 40
 
-    override fun EntryProviderScope<NavKey>.install() {
-        entry<SearchRoute> {
-            val viewModel = osViewModel(key = "search") {
-                SearchViewModel(
-                    searchProvider = searchProvider,
-                    onDelete = { documentId -> actions.trash(documentId) },
-                    onOpen = { documentId -> navigator.goTo(DocumentRoute(documentId)) },
-                )
+        override fun EntryProviderScope<NavKey>.install() {
+            entry<SearchRoute> {
+                val viewModel = osViewModel(key = "search") {
+                    SearchViewModel(
+                        searchProvider = searchProvider,
+                        onDelete = { documentId -> actions.trash(documentId) },
+                        onOpen = { documentId -> navigator.goTo(DocumentRoute(documentId)) },
+                    )
+                }
+                SearchScreen(viewModel = viewModel)
             }
-            SearchScreen(viewModel = viewModel)
         }
     }
-}

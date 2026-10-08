@@ -8,6 +8,10 @@ import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.SettingsRoute
 import app.openscanner.core.ui.SettingsSection
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 
 /**
  * The settings destinations (ADR-0014).
@@ -17,18 +21,22 @@ import app.openscanner.core.ui.SettingsSection
  * **The licences screen is registered here (1.1-16)**, beside the About section that links to it: a route
  * belongs with the screen that answers it, and the shell keeps only destinations no feature owns.
  */
-class SettingsEntries(
-    private val sections: List<SettingsSection>,
-    private val navigator: AppNavigator,
-) : EntryInstaller {
-    override val order: Int = 200
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+class SettingsEntries
+    @Inject
+    constructor(
+        private val sections: List<SettingsSection>,
+        private val navigator: AppNavigator,
+    ) : EntryInstaller {
+        override val order: Int = 200
 
-    override fun EntryProviderScope<NavKey>.install() {
-        entry<SettingsRoute> {
-            SettingsScreen(sections = sections)
-        }
-        entry<LicensesRoute> {
-            LicensesEntryScreen(onBack = { navigator.back() })
+        override fun EntryProviderScope<NavKey>.install() {
+            entry<SettingsRoute> {
+                SettingsScreen(sections = sections)
+            }
+            entry<LicensesRoute> {
+                LicensesEntryScreen(onBack = { navigator.back() })
+            }
         }
     }
-}

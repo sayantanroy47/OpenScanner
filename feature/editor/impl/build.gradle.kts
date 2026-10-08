@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 plugins {
     id("openscanner.android.compose")
+    // Contributes its EntryInstaller to the app's graph (1.1-19).
+    id("openscanner.metro")
 }
 
 dependencies {

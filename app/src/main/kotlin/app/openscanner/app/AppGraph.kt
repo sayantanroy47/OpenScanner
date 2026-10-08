@@ -2,10 +2,21 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.app.shell.settingsSectionsOf
+import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.filter.FilterSpec
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.ui.SettingsSection
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.document.impl.DocumentSession
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -100,6 +111,75 @@ interface AppGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentActions(container: AppContainer): DocumentActions = container.documentActions
+
+    /**
+     * The rest of what the eight navigation installers need.
+     *
+     * Added together, in one place, because they arrived together: with these the last six installers can be
+     * contributed exactly as `LibraryEntries` was, and every one of them is a container accessor being made
+     * injectable rather than a new object. The container still creates them; the graph only names them.
+     *
+     * **All `@SingleIn(AppScope::class)`, and that is not boilerplate.** An unscoped `@Provides` returns a new
+     * value per injection, so `CapturePersistence` would become two objects, each with its own view of a
+     * file store — and the failure would be a page written by one and not found by the other. The container
+     * already returns the same instance for each of these, so scoping preserves its behaviour rather than
+     * adding to it.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun capturePersistence(container: AppContainer): CapturePersistence = container.capturePersistence
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun captureModeRegistry(container: AppContainer): CaptureModeRegistry = container.captureModes
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun exportDocument(container: AppContainer): ExportDocument = container.exportDocument
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pageRenderer(container: AppContainer): PageRenderer = container.pageRenderer
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun detectorRegistry(container: AppContainer): DetectorRegistry = container.detectorRegistry
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun searchProvider(container: AppContainer): SearchProvider = container.searchProvider
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun filterRegistry(container: AppContainer): FilterRegistry = container.filterRegistry
+
+    /**
+     * The filters the review screen offers, bound as the list rather than as the registry.
+     *
+     * `EditorEntries` takes `List<FilterSpec>`, and **Metro cannot build a `List` from a single binding** —
+     * a `List` parameter is a multibinding, and this is not one: the container holds one registry whose
+     * `all` is the list. Binding the list directly is what the caller wants, and it keeps the `@Provides`
+     * methods here from needing a qualifier to tell "the registry" from "its contents".
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun filterSpecs(container: AppContainer): List<FilterSpec> = container.filterRegistry.all
+
+    /**
+     * The settings sections the Settings screen renders.
+     *
+     * Bound here rather than assembled inside `SettingsEntries`, because the list is the shell's business:
+     * `settingsSections` takes the whole container, so it cannot live in a feature module that is not
+     * allowed to know the other features. The order the sections appear in is still `SettingsSection.order`.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun settingsSections(container: AppContainer): List<SettingsSection> =
+        settingsSectionsOf(container)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentSession(container: AppContainer): DocumentSession = container.documentSession
 
     /**
      * How the graph is built.
