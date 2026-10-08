@@ -8,6 +8,8 @@ import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
@@ -19,6 +21,7 @@ import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
@@ -166,6 +169,14 @@ interface AppGraph : ViewModelGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun packDownloads(container: AppContainer): PackDownloadScheduler = container.packDownloads
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun privacySettings(container: AppContainer): TypedSettingsStore<PrivacySettings> = container.privacySettings
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun ocrJob(container: AppContainer): OcrJob = container.ocrJob
 
     @Provides
@@ -290,6 +301,9 @@ interface AppGraph : ViewModelGraph {
 
     /** The document pipeline, for the pipeline worker's resolver (the same reasoning as above). */
     val documentPipelineAccessor: DocumentPipeline
+
+    /** The language pack manager, for the pack download worker's resolver (the same reasoning as above). */
+    val languagePacksAccessor: LanguagePackManager
 
     /**
      * How the graph is built.

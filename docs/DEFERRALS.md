@@ -186,3 +186,8 @@ deletes it says so.
 | 1.8-10 | Draggable selection handles | Long press widens the selection by word, line, block and page; Copy, Select all and Copy all are in the bar |
 | 1.8-14 | OCR worker concurrency by device tier | Pages are read one at a time, in order, which is the memory-safe default |
 | 1.8-11 | Edited text keeps boxes only when the line count is unchanged | A larger edit keeps the text and the search, and loses the highlight boxes |
+| 1.9-03 | The `TrafficStats` zero-egress run on the emulator | Host tests prove `EgressClient` refuses without consent and records every call, and Konsist keeps `java.net` out of every module but `core:security`. The measured device run is not written |
+| 1.9-05 | A download progress notification | Progress is in the Languages section and in the work's progress data; a foreground notification is not built |
+| 1.9-06 | Sideload from a folder tree | The picker takes several files or a ZIP; a document-tree walk is not built |
+| 1.9-09 | CER <= 5 % per script on rendered fixtures | The models are verified by hash and loaded by script, but the multi-script fixtures and the run are not done. Tamil and Telugu would have one test font each; Hebrew has no PP-OCRv5 recogniser |
+| 1.9-10 | The script classifier and the low-confidence suggestion chip | Not built. Recognition uses the person's chosen languages; nothing yet suggests a pack from the page's script |

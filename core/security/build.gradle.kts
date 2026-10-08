@@ -11,3 +11,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.core)
 }
+
+dependencies {
+    testImplementation(libs.kotlinx.coroutines.test)
+}

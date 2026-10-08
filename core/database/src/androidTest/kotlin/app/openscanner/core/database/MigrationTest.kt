@@ -58,12 +58,38 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate5To6KeepsEveryRowAndAddsAnEmptyEgressLedger() = runTest {
+        val before = helper.createDatabase(5)
+        before.execSQL(
+            "INSERT INTO barcode_scan (id, text, symbology, scannedAt) VALUES ('b1', 'kept', 'QR_CODE', 5)",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(6)
+
+        after.prepare("SELECT text FROM barcode_scan WHERE id = 'b1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("kept", row.getText(0))
+        }
+        after.execSQL(
+            "INSERT INTO egress_entry (purpose, destination, outcome, bytesSent, bytesReceived, at, errorKey) " +
+                "VALUES ('LANGUAGE_PACK_DOWNLOAD', 'huggingface.co', 'ALLOWED', 120, 8000000, 9, NULL)",
+        )
+        after.prepare("SELECT COUNT(*), MAX(bytesReceived) FROM egress_entry").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(1L, row.getLong(0))
+            assertEquals(8_000_000L, row.getLong(1))
+        }
+    }
+
+    @Test
     fun migrate4To5KeepsEveryRowAndAddsAnEmptyBarcodeLog() = runTest {
         val before = helper.createDatabase(4)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, coverThumb) " +
-                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, NULL, 0, NULL)",
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, " +
+                "NULL, 0, NULL)",
         )
         before.close()
 

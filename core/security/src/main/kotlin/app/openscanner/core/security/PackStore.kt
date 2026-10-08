@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.security
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Where installed packs live on disk, and the one rule about them: **a pack is installed only when a manifest says it
+ * is and every file the manifest lists is there at the size it lists** (M1 1.9-05).
+ *
+ * A pack is built in a staging directory beside the packs and moved into place by a rename, so a killed process leaves
+ * either the old pack or the new one, never half of one. The manifest is written last, so a directory with files and no
+ * manifest is an interrupted install and counts as nothing. Reading the manifest is how the app tells what is installed
+ * without hashing eight megabytes at every start; the hash is checked once, when the file arrives.
+ */
+class PackStore(private val root: File) {
+    /** The directory an installed pack lives in. */
+    fun directory(packId: String): File = File(root, packId)
+
+    /** Where a pack is assembled before it is moved into place; also where `.part` files wait for a resume. */
+    fun staging(packId: String): File = File(File(root, STAGING), packId)
+
+    /** The ids of the catalogue's downloadable packs that are completely installed. */
+    fun installedIds(catalogue: List<LanguagePack>): Set<String> =
+        catalogue.filter { !it.bundled && isInstalled(it) }.map { it.id }.toSet()
+
+    /** True when [pack]'s manifest is there, current, and every file it lists is present at its recorded size. */
+    fun isInstalled(pack: LanguagePack): Boolean {
+        val manifest = manifest(pack.id) ?: return false
+        if (manifest.version != pack.version || manifest.id != pack.id) return false
+        return manifest.files.isNotEmpty() && manifest.files.all { (name, entry) ->
+            File(directory(pack.id), name).let { it.isFile && it.length() == entry.bytes }
+        }
+    }
+
+    /** The files of an installed pack. */
+    fun modelFile(packId: String): File = File(directory(packId), PackCatalogue.MODEL_FILE)
+
+    fun dictionaryFile(packId: String): File = File(directory(packId), PackCatalogue.DICTIONARY_FILE)
+
+    /** The model's hash as recorded when it was verified, which is what the recogniser checks again when loading it. */
+    fun modelSha256(packId: String): String? = manifest(packId)?.files?.get(PackCatalogue.MODEL_FILE)?.sha256
+
+    fun manifest(packId: String): PackManifest? {
+        val file = File(directory(packId), MANIFEST)
+        if (!file.isFile) return null
+        return runCatching { JSON.decodeFromString<PackManifest>(file.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    /**
+     * Moves a finished staging directory into place.
+     *
+     * The manifest is written into the staging directory first, the old pack is removed, and then the rename makes the
+     * new one appear in one step.
+     */
+    fun commit(pack: LanguagePack, files: Map<String, PackManifest.Entry>): Boolean {
+        val staging = staging(pack.id)
+        File(staging, MANIFEST).writeText(
+            JSON.encodeToString(PackManifest.serializer(), PackManifest(pack.id, pack.version, files)),
+            Charsets.UTF_8,
+        )
+        val target = directory(pack.id)
+        target.deleteRecursively()
+        target.parentFile?.mkdirs()
+        return staging.renameTo(target)
+    }
+
+    /** Removes a pack and anything half-built for it. */
+    fun remove(packId: String): Boolean {
+        staging(packId).deleteRecursively()
+        return directory(packId).deleteRecursively() || !directory(packId).exists()
+    }
+
+    /** The recorded facts about an installed pack. */
+    @Serializable
+    data class PackManifest(
+        val id: String,
+        val version: Int,
+        val files: Map<String, Entry>,
+    ) {
+        @Serializable
+        data class Entry(val bytes: Long, val sha256: String)
+    }
+
+    companion object {
+        const val MANIFEST = "pack.json"
+        private const val STAGING = ".staging"
+        private val JSON = Json { ignoreUnknownKeys = true }
+
+        /** Lower-case hex SHA-256 of a file, read in blocks. */
+        fun sha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(BLOCK)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        private const val BLOCK = 64 * 1024
+    }
+}

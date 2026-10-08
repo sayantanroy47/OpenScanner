@@ -114,8 +114,7 @@ sealed interface PrivacyAction {
     data object Refresh : PrivacyAction
     data object ClearLog : PrivacyAction
     data class SetConsent(val consent: EgressConsent) : PrivacyAction
-    data class InstallPack(val languageTag: String) : PrivacyAction
-    data class RemovePack(val languageTag: String) : PrivacyAction
+    data class RemovePack(val packId: String) : PrivacyAction
 }
 
 @ViewModelKey
@@ -163,15 +162,9 @@ class PrivacyViewModel(
                 mutableState.value = mutableState.value.copy(consent = action.consent)
             }
 
-            is PrivacyAction.InstallPack -> {
-                viewModelScope.launch {
-                    languagePacks.install(action.languageTag)
-                }
-            }
-
             is PrivacyAction.RemovePack -> {
                 viewModelScope.launch {
-                    languagePacks.remove(action.languageTag)
+                    languagePacks.remove(action.packId)
                 }
             }
         }
@@ -299,7 +292,7 @@ private fun PrivacyContent(
             )
         } else {
             installed.forEach { status ->
-                PackRow(status) { onAction(PrivacyAction.RemovePack(status.pack.languageTag)) }
+                PackRow(status) { onAction(PrivacyAction.RemovePack(status.pack.id)) }
                 OsDivider()
             }
         }
@@ -346,12 +339,12 @@ private fun PackRow(status: LanguagePackStatus, onRemove: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = status.pack.languageTag,
+                text = status.pack.id,
                 color = OsTheme.colors.ink,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = formatBytes(status.pack.installedBytes),
+                text = formatBytes(status.pack.downloadBytes),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.labelSmall,
             )

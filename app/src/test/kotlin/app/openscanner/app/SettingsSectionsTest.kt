@@ -12,6 +12,7 @@ import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.designsystem.theme.ThemeRegistry
+import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.core.ui.SettingsSection
 import org.junit.Rule
@@ -51,18 +52,22 @@ import kotlin.test.assertTrue
  * re-record for every theme change.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@Config(sdk = [android.os.Build.VERSION_CODES.O], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsSectionsTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val graph: AppGraph by lazy {
-        createAppGraph(AppContainer(ApplicationProvider.getApplicationContext<Application>()))
+    // One container, shared by the graph and the sections: a second would open the same DataStore files twice, which
+    // DataStore refuses. The ledger is in memory because Room's bundled SQLite has no host-JVM library.
+    private val container: AppContainer by lazy {
+        AppContainer(ApplicationProvider.getApplicationContext<Application>(), InMemoryEgressAuditLog())
     }
 
+    private val graph: AppGraph by lazy { createAppGraph(container) }
+
     private fun sections(): List<SettingsSection> =
-        settingsSectionsOf(AppContainer(ApplicationProvider.getApplicationContext()))
+        settingsSectionsOf(container)
 
     @Test
     fun `the app contributes the sections the design board lists`() {

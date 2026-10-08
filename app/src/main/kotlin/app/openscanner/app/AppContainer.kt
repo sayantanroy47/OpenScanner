@@ -10,9 +10,12 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.privacy.RoomEgressAuditLog
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
@@ -35,6 +38,8 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.pack.PackDownloadScheduler
+import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
@@ -55,6 +60,9 @@ import app.openscanner.core.security.EgressClient
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
+import app.openscanner.core.security.PackInstaller
+import app.openscanner.core.security.PackSideloader
+import app.openscanner.core.security.PackStore
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -67,9 +75,11 @@ import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
 import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
+import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
+import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
@@ -95,7 +105,14 @@ import java.io.File
  * of work (ARD 16). Features never see each other (ARD 5.2): each receives what it needs through its
  * own constructor.
  */
-class AppContainer(private val application: Application) {
+class AppContainer(
+    private val application: Application,
+    /**
+     * The egress ledger, when the caller has one of its own. The app leaves it null and gets the Room-backed ledger;
+     * a host-JVM test passes an in-memory one, because Room's bundled SQLite has no host-JVM library.
+     */
+    ledger: EgressAuditLog? = null,
+) {
     val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers() }
 
     /** A process-lifetime scope for work that must outlive a screen. */
@@ -139,6 +156,7 @@ class AppContainer(private val application: Application) {
                     runtime = ortRuntime,
                     dispatchers = dispatchers,
                     readFile = { path -> application.assets.open(path).use { it.readBytes() } },
+                    installed = ::installedRecognitionModels,
                 ),
             ),
         )
@@ -151,8 +169,24 @@ class AppContainer(private val application: Application) {
      */
     private fun recognitionLanguages(): List<String> {
         val locales = application.resources.configuration.locales
-        return (0 until locales.size()).map { locales[it].toLanguageTag() } + "en"
+        return languagePacks.registry.value.defaultFor((0 until locales.size()).map { locales[it].toLanguageTag() })
     }
+
+    /** The language packs on the device, as recognition models (M1 1.9-09); asked afresh for every page. */
+    private fun installedRecognitionModels(): List<RecModel> = languagePacks.registry.value.usable()
+        .filter { !it.bundled }
+        .mapNotNull { pack ->
+            val hash = packStore.modelSha256(pack.id) ?: return@mapNotNull null
+            RecModel(
+                id = pack.id,
+                languages = pack.languageTags.toSet(),
+                spec = ModelSpec(id = "pack-${pack.id}", sha256 = hash),
+                readModel = { packStore.modelFile(pack.id).readBytes() },
+                readDictionary = {
+                    packStore.dictionaryFile(pack.id).readText(Charsets.UTF_8).lines().filter { it.isNotEmpty() }
+                },
+            )
+        }
 
     /** Records a page's text and indexes it for search (M1 1.8-05, 1.8-08). */
     val ocrStore: OcrStore by lazy {
@@ -328,48 +362,59 @@ class AppContainer(private val application: Application) {
     }
 
     /**
-     * The egress ledger, and the policy that decides what may leave.
+     * The egress ledger, and the policy that decides what may leave (M1 1.9-02).
      *
-     * The consent is held in memory and defaults to [EgressConsent.None], which is what a fresh install
-     * is: nothing leaves until the user turns something on. Persisting the user's choice is Phase 13's
-     * settings work; what matters here is that the *absence* of a stored choice is refusal rather than
-     * permission.
+     * The consent is the person's stored choice, read at start-up. Until it has been read it is
+     * [EgressConsent.None], which is what a fresh install is: nothing leaves until the person turns something on, and
+     * the *absence* of a stored choice is refusal rather than permission.
      */
     private val egressConsent = kotlinx.coroutines.flow.MutableStateFlow(EgressConsent.None)
 
-    val egressAuditLog: EgressAuditLog by lazy { InMemoryEgressAuditLog() }
+    private val privacyStore by lazy {
+        settingsStoreFactory.create("privacy", PrivacySettings.serializer(), PrivacySettings.Default)
+    }
+
+    /** Reads the stored consent into [egressConsent] and keeps it current; called once at start-up. */
+    fun startPrivacy() {
+        applicationScope.launch {
+            privacyStore.flow.collect { stored ->
+                egressConsent.value =
+                    EgressConsent.entries.firstOrNull { it.name == stored.consent } ?: EgressConsent.None
+            }
+        }
+    }
+
+    /** The ledger, in the database, so it survives a restart. */
+    val egressAuditLog: EgressAuditLog by lazy {
+        ledger ?: RoomEgressAuditLog(database.egressEntryDao(), dispatchers)
+    }
 
     val egressClient: EgressClient by lazy {
         EgressClient(egressAuditLog, dispatchers) { egressConsent.value }
     }
 
-    /** Changes what may leave the device, which only the privacy screen calls. */
+    /** Changes what may leave the device, which only the privacy screen calls; the choice is stored. */
     fun setEgressConsent(consent: EgressConsent) {
         egressConsent.value = consent
+        applicationScope.launch { privacyStore.update { it.copy(consent = consent.name) } }
     }
+
+    /** Whether a pack may be downloaded over mobile data (Settings, Languages). */
+    val privacySettings: TypedSettingsStore<PrivacySettings> get() = privacyStore
+
+    /** Where installed packs live: `files/models/<pack id>/`. */
+    val packStore: PackStore by lazy { PackStore(File(application.filesDir, "models")) }
+
+    val packInstaller: PackInstaller by lazy { PackInstaller(egressClient, packStore, dispatchers) }
+
+    val packDownloads: PackDownloadScheduler by lazy { PackDownloadScheduler(application) }
 
     val languagePacks: LanguagePackManager by lazy {
         LanguagePackManager(
-            egress = egressClient,
+            installer = packInstaller,
+            sideloader = PackSideloader(packInstaller, packStore, dispatchers),
+            store = packStore,
             dispatchers = dispatchers,
-            config = object : LanguagePackManager.Config {
-                override fun packDirectory(languageTag: String): File =
-                    File(File(application.filesDir, "models"), languageTag)
-
-                override fun installedTags(): Set<String> =
-                    File(application.filesDir, "models").listFiles()
-                        ?.filter { it.isDirectory }
-                        ?.map { it.name }
-                        ?.toSet()
-                        .orEmpty()
-
-                override suspend fun fetch(url: String): ByteArray {
-                    // No HTTP client is constructed in this build: `foss` declares no INTERNET
-                    // permission, so a fetch would fail in the platform, and the failure is reported
-                    // rather than hidden behind a client that could never work.
-                    error("This build has no network access")
-                }
-            },
             scope = applicationScope,
         )
     }
@@ -424,6 +469,10 @@ class AppContainer(private val application: Application) {
             PipelineWorker::class.java,
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
+        Workers.register(
+            PackDownloadWorker::class.java,
+            PackDownloadWorker.resolver { app?.graphOrNull()?.languagePacksAccessor },
+        )
         Workers.drain()
     }
 
@@ -443,6 +492,8 @@ class AppContainer(private val application: Application) {
      * of use is a hot path that must not carry recovery logic.
      */
     fun prime() {
+        // The stored consent is read first: until it is, the answer to every request is "no".
+        startPrivacy()
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
         applicationScope.launch {
             // Scheduling is the app's first genuine need for background work, and it is what initialises

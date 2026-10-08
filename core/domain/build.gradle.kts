@@ -9,6 +9,7 @@ dependencies {
     api(project(":core:common"))
     implementation(project(":core:data"))
     implementation(project(":core:database"))
+    implementation(project(":core:security"))
     implementation(project(":core:presets"))
     implementation(project(":engine:pdf:api"))
     implementation(project(":engine:imaging:api"))

@@ -246,3 +246,26 @@ interface BarcodeScanDao {
     )
     suspend fun trimTo(keep: Int)
 }
+
+/** The egress ledger (M1 1.9-02). */
+@Dao
+interface EgressEntryDao {
+    @Insert
+    suspend fun insert(entry: EgressEntryEntity)
+
+    @Query("SELECT * FROM egress_entry ORDER BY at DESC, id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<EgressEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM egress_entry WHERE outcome = :outcome")
+    suspend fun countOf(outcome: String): Int
+
+    @Query("DELETE FROM egress_entry")
+    suspend fun clear()
+
+    /** Drops everything but the newest [keep] rows, so the ledger cannot grow without bound. */
+    @Query(
+        "DELETE FROM egress_entry WHERE id NOT IN " +
+            "(SELECT id FROM egress_entry ORDER BY at DESC, id DESC LIMIT :keep)",
+    )
+    suspend fun trimTo(keep: Int)
+}

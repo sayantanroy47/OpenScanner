@@ -8,11 +8,14 @@
       requested only while the viewfinder is open, and the explainer says so in plain language
       (FR-SEC-007, FR-UX-012).
 
-      INTERNET is still absent, so "zero network by default" keeps holding by construction: the
-      manifest cannot open a socket until Phase 12 adds the permission together with the egress log
-      and the zero-egress test (FR-SEC-002, NFR-PRIV-001).
+      INTERNET arrived with the egress ledger and the zero-egress tests (M1 1.9): it is there so a
+      person can choose to download a language pack, and for nothing else. The app opens no socket
+      without that consent - `EgressClient` refuses every request and records the refusal - and the
+      tests hold it to that (FR-SEC-002, NFR-PRIV-001). The permission to ask whether the device is
+      online is still absent: a download that cannot connect says so by failing.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature
         android:name="android.hardware.camera.any"

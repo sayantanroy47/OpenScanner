@@ -44,13 +44,15 @@ class EgressClient(
      * @param purpose what the request is for. It is required rather than optional: a request whose
      *   purpose cannot be named is a request that should not be made, and making the parameter
      *   mandatory means that thought happens at the call site.
-     * @param perform the work. It is not called at all when consent is absent, which is the strongest
-     *   form of "the bytes never leave": there is no code path that could send them.
+     * @param perform the work, given the [EgressMeter] it reports the bytes it moves to. It is not called at all
+     *   when consent is absent, which is the strongest form of "the bytes never leave": there is no code path
+     *   that could send them. The ledger's byte counts are what the meter says, which is what makes them true
+     *   (M1 1.9-01): a request that counted nothing would record a zero that nobody could tell from a real one.
      */
     suspend fun <T> request(
         purpose: EgressPurpose,
         url: String,
-        perform: suspend () -> T,
+        perform: suspend (EgressMeter) -> T,
     ): EgressResult<T> = withContext(dispatchers.io) {
         val current = consent()
         val host = hostOf(url)
@@ -71,26 +73,41 @@ class EgressClient(
         }
 
         inFlight.value += 1
+        val meter = EgressMeter()
         try {
-            val value = perform()
+            val value = perform(meter)
             auditLog.record(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
                     outcome = EgressOutcome.ALLOWED,
-                    bytesSent = 0,
-                    bytesReceived = 0,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
                 ),
             )
             EgressResult.Sent(value)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
+            // left the device and belong in the ledger.
+            auditLog.record(
+                EgressEntry(
+                    purpose = purpose,
+                    destination = host,
+                    outcome = EgressOutcome.FAILED,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
+                    errorKey = "error_egress_cancelled",
+                ),
+            )
+            throw cancelled
         } catch (throwable: Throwable) {
             auditLog.record(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
                     outcome = EgressOutcome.FAILED,
-                    bytesSent = 0,
-                    bytesReceived = 0,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
                     errorKey = "error_egress_failed",
                 ),
             )
@@ -113,6 +130,28 @@ class EgressClient(
 
     private fun hostOf(url: String): String =
         runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+}
+
+/**
+ * What one request moved, as its own code counted it.
+ *
+ * The only two writers are the HTTPS fetcher (bytes read and written on the socket) and a test. The numbers are plain
+ * `Long`s behind atomics because a download reports from its own coroutine while the ledger reads when it finishes.
+ */
+class EgressMeter {
+    private val sentBytes = java.util.concurrent.atomic.AtomicLong()
+    private val receivedBytes = java.util.concurrent.atomic.AtomicLong()
+
+    val sent: Long get() = sentBytes.get()
+    val received: Long get() = receivedBytes.get()
+
+    fun addSent(bytes: Long) {
+        sentBytes.addAndGet(bytes)
+    }
+
+    fun addReceived(bytes: Long) {
+        receivedBytes.addAndGet(bytes)
+    }
 }
 
 /** What a request was for (ARD 14's table). */

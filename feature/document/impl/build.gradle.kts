@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
     implementation(project(":engine:ocr:api"))
+    implementation(libs.androidx.activity.compose)
     // `SettingsStoreFactory` and `RecognitionSettings` for the Settings → Text recognition section (1.2-07),
     // and `LanguagePackRegistry`/`Script` for the pack state those rows report. `core:security` owns the pack
     // catalogue and the egress ledger, so the section reads the truth about what is installed rather than

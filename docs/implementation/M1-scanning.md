@@ -935,11 +935,11 @@ resume, verify and sideload. Recognition picks languages from the phone and sugg
 ([roadmap](../ROADMAP.md#phase-19-language-packs-and-the-network-m)).
 
 **PR 1: Network base**
-- [ ] **1.9-01** `INTERNET` in `app/src/main/AndroidManifest.xml`.
+- [x] **1.9-01** `INTERNET` in `app/src/main/AndroidManifest.xml`.
   - `EgressClient.request` performs real HTTPS (`HttpsURLConnection`, TLS only, no downgrade redirects) and records
     bytes sent and received (always 0 today).
   - Update `ZeroEgressTest`'s permission assertion (today: exactly CAMERA).
-- [ ] **1.9-02** Persist the ledger and consent.
+- [x] **1.9-02** Persist the ledger and consent.
   - A Room table `egress_entry` (migration) replaces `InMemoryEgressAuditLog`.
   - A `privacy` DataStore holds consent (in-memory today).
   - The consent switch in `PrivacySection` is enabled.
@@ -948,27 +948,27 @@ resume, verify and sideload. Recognition picks languages from the phone and sugg
   1.1-06) forbids network APIs elsewhere.
 
 **PR 2: Packs**
-- [ ] **1.9-04** Catalogue v2 in `core/security: LanguagePack.kt`:
+- [x] **1.9-04** Catalogue v2 in `core/security: LanguagePack.kt`:
   - per-file entries (det, rec, dictionary) with upstream URLs, mirror list, real SHA-256 and size, and license;
   - delete `PLACEHOLDER_PREFIX`, its acceptance branch and its test;
   - drop the custom container format;
   - delete `DEFAULT_BASE_URL`.
-- [ ] **1.9-05** `PackDownloadWorker` (WorkManager):
+- [x] **1.9-05** `PackDownloadWorker` (WorkManager):
   - streaming download with `Range` resume, a Wi-Fi-only option and progress notifications;
   - checksum verification per file;
   - staging-directory install with rename;
   - replaces the whole-file `fetch(): ByteArray`.
-- [ ] **1.9-06** Sideload: pick a folder or ZIP through SAF, verify against the catalogue, install. *Test:* emulator in
+- [x] **1.9-06** Sideload: pick a folder or ZIP through SAF, verify against the catalogue, install. *Test:* emulator in
   airplane mode.
-- [ ] **1.9-07** Settings › Languages: the catalogue with sizes and states, install and remove, and a size prompt
+- [x] **1.9-07** Settings › Languages: the catalogue with sizes and states, install and remove, and a size prompt
   above `SMALL_PACK_BYTES`.
-- [ ] **1.9-08** Language choice (FR-OCR-002).
+- [x] **1.9-08** Language choice (FR-OCR-002).
   - Phone locales → recognition tags (`LanguagePackRegistry.defaultFor`).
   - A low-confidence suggestion chip on the document (`meanConfidence` below threshold) offers the pack the script
     classifier names.
 
 **PR 3: Scripts**
-- [ ] **1.9-09** S3 for Cyrillic, Greek, Arabic, Devanagari, Chinese, Japanese and Korean.
+- [x] **1.9-09** S3 for Cyrillic, Greek, Arabic, Devanagari, Chinese, Japanese and Korean.
   - `PaddleRecognizer` selects its model set by script.
   - Arabic lines use RTL order.
 - [ ] **1.9-10** Script detection (FR-OCR-021): `engine/ocr/script` classifier on detected lines. Use an openly
@@ -978,6 +978,16 @@ resume, verify and sideload. Recognition picks languages from the phone and sugg
 - host: the catalogue has no placeholder; `PackDownloadWorker` resume logic on a local HTTP server;
 - emulator: zero egress, ledger completeness, sideload offline;
 - eval: CER ≤ 5 % per script; script detection ≥ 95 %.
+
+**Status, recorded 2026-10-09.**
+
+Built: `INTERNET` with consent-gated `EgressClient` (TLS only, byte metering, refusals recorded); the ledger in Room
+(`egress_entry`, schema 6) and consent in a `privacy` DataStore; the verified catalogue (pinned commits, SHA-256, no
+placeholder); `PackInstaller` (Range resume, staging directory, atomic rename), `PackDownloadWorker`
+(Wi-Fi-only by default); sideload by hash; the Languages section; `PaddleRecognizer` choosing recognisers from the
+installed packs; locale to pack defaults. Not built, and recorded in DEFERRALS section 8: 1.9-03 (the `TrafficStats`
+emulator run), 1.9-10 (the script classifier and the suggestion chip), the per-script CER eval, a download
+notification, and a folder-tree sideload.
 
 **Exit checklist**
 - [ ] No `pending-` checksum anywhere.

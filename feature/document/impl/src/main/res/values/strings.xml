@@ -33,8 +33,6 @@
     <string name="os_feature_document_impl_recognition_enabled_subtitle">Makes scans searchable; runs on this device</string>
     <string name="os_feature_document_impl_languages_label">Languages</string>
     <string name="os_feature_document_impl_languages_from_phone">From your phone</string>
-    <string name="os_feature_document_impl_add_language">Add a language</string>
-    <string name="os_feature_document_impl_add_language_subtitle">Cyrillic, Greek, Arabic, Devanagari, Chinese, Japanese, Korean</string>
     <string name="os_feature_document_impl_language_missing">Not installed</string>
     <string name="os_feature_document_impl_language_downloading">Downloading\u2026</string>
     <string name="os_feature_document_impl_language_failed">Download failed</string>
@@ -43,11 +41,10 @@
     <string name="os_feature_document_impl_script_cyrillic">Cyrillic</string>
     <string name="os_feature_document_impl_script_greek">Greek</string>
     <string name="os_feature_document_impl_script_arabic">Arabic</string>
-    <string name="os_feature_document_impl_script_hebrew">Hebrew</string>
+    <string name="os_feature_document_impl_script_tamil">Tamil</string>
+    <string name="os_feature_document_impl_script_telugu">Telugu</string>
     <string name="os_feature_document_impl_script_devanagari">Devanagari</string>
-    <string name="os_feature_document_impl_script_cjk_simplified">Chinese (simplified)</string>
-    <string name="os_feature_document_impl_script_cjk_traditional">Chinese (traditional)</string>
-    <string name="os_feature_document_impl_script_japanese">Japanese</string>
+    <string name="os_feature_document_impl_script_cjk">Chinese and Japanese</string>
     <string name="os_feature_document_impl_script_korean">Korean</string>
     <string name="os_feature_document_impl_script_thai">Thai</string>
     <plurals name="os_feature_document_impl_meta_pages">
@@ -75,4 +72,26 @@
     <string name="os_feature_document_impl_viewer_save">Save</string>
     <string name="os_feature_document_impl_cd_scrubber">Go to page</string>
     <string name="os_feature_document_impl_scrubber_position">%1$d / %2$d</string>
+    <!-- Language packs (M1 1.9-07). -->
+    <string name="os_feature_document_impl_packs_title">Language packs</string>
+    <string name="os_feature_document_impl_packs_intro">Latin text is read with what comes in the app. Other scripts need a small model, downloaded once and kept on this phone. Nothing is sent while you read; only the download itself uses the internet.</string>
+    <string name="os_feature_document_impl_pack_included">Included in the app</string>
+    <string name="os_feature_document_impl_pack_downloading">Downloading, %1$d%%</string>
+    <string name="os_feature_document_impl_pack_failed">The download did not finish</string>
+    <string name="os_feature_document_impl_pack_size">%1$s - %2$s</string>
+    <string name="os_feature_document_impl_pack_install">Download</string>
+    <string name="os_feature_document_impl_pack_retry">Try again</string>
+    <string name="os_feature_document_impl_pack_remove">Remove</string>
+    <string name="os_feature_document_impl_pack_confirm">Download %1$s from %2$s? This is the only thing OpenScanner sends over the network, and it is recorded in the privacy ledger.</string>
+    <string name="os_feature_document_impl_pack_confirm_yes">Allow and download</string>
+    <string name="os_feature_document_impl_packs_mobile_title">Download on mobile data</string>
+    <string name="os_feature_document_impl_packs_mobile_subtitle">Off: packs wait for Wi-Fi.</string>
+    <string name="os_feature_document_impl_packs_sideload_title">Install from files</string>
+    <string name="os_feature_document_impl_packs_sideload_subtitle">Pick the downloaded model files, or a ZIP of them. No connection needed.</string>
+    <plurals name="os_feature_document_impl_sideload_installed">
+        <item quantity="one">Installed %1$d pack from your files.</item>
+        <item quantity="other">Installed %1$d packs from your files.</item>
+    </plurals>
+    <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a pack needs all of its files.</string>
+    <string name="os_feature_document_impl_sideload_nothing">None of those files belongs to a language pack.</string>
 </resources>

@@ -176,3 +176,26 @@ data class BarcodeScanEntity(
     @ColumnInfo(name = "symbology") val symbology: String,
     @ColumnInfo(name = "scannedAt") val scannedAt: Long,
 )
+
+/**
+ * One row of the egress ledger (M1 1.9-02): a request the app made, or one it was refused.
+ *
+ * The destination of a refused request is a digest, never a host (`EgressClient` writes it that way), so this table
+ * holds nothing the person did not consent to keep.
+ */
+@Entity(
+    tableName = "egress_entry",
+    indices = [Index(value = ["at"])],
+)
+data class EgressEntryEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    /** `EgressPurpose.name`. */
+    @ColumnInfo(name = "purpose") val purpose: String,
+    @ColumnInfo(name = "destination") val destination: String,
+    /** `EgressOutcome.name`. */
+    @ColumnInfo(name = "outcome") val outcome: String,
+    @ColumnInfo(name = "bytesSent") val bytesSent: Long,
+    @ColumnInfo(name = "bytesReceived") val bytesReceived: Long,
+    @ColumnInfo(name = "at") val at: Long,
+    @ColumnInfo(name = "errorKey") val errorKey: String?,
+)

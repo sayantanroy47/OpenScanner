@@ -5,6 +5,8 @@ import app.openscanner.core.database.BarcodeScanDao
 import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.EgressEntryDao
+import app.openscanner.core.database.EgressEntryEntity
 import app.openscanner.core.database.IndexedPageRow
 import app.openscanner.core.database.OcrFtsEntity
 import app.openscanner.core.database.OcrResultDao
@@ -73,6 +75,7 @@ class FakeDocumentStore {
     private val versionEntities = LinkedHashMap<String, VersionEntity>()
     private val barcodeScanRows = LinkedHashMap<String, BarcodeScanEntity>()
     private val searchRows = ArrayList<IndexedRow>()
+    private val egressRows = ArrayList<EgressEntryEntity>()
     private val ocrRows = LinkedHashMap<String, OcrResultEntity>()
 
     private data class IndexedRow(val pageId: String, val documentId: String, val text: String, val title: String)
@@ -101,6 +104,9 @@ class FakeDocumentStore {
 
     /** The `barcode_scan` table. */
     val barcodeScans: BarcodeScanDao = FakeBarcodeScanDao()
+
+    /** The `egress_entry` table. */
+    val egressEntries: EgressEntryDao = FakeEgressEntryDao()
 
     // ---------------------------------------------------------------- seeding and inspection
 
@@ -462,6 +468,30 @@ class FakeDocumentStore {
 
         override suspend fun deleteForPage(pageId: String) {
             ocrRows.remove(pageId)
+        }
+    }
+
+    private inner class FakeEgressEntryDao : EgressEntryDao {
+        private var nextId = 1L
+
+        override suspend fun insert(entry: EgressEntryEntity) {
+            egressRows += entry.copy(id = nextId++)
+        }
+
+        override suspend fun recent(limit: Int): List<EgressEntryEntity> =
+            egressRows
+                .sortedWith(compareByDescending<EgressEntryEntity> { it.at }.thenByDescending { it.id })
+                .take(limit)
+
+        override suspend fun countOf(outcome: String): Int = egressRows.count { it.outcome == outcome }
+
+        override suspend fun clear() {
+            egressRows.clear()
+        }
+
+        override suspend fun trimTo(keep: Int) {
+            val surplus = recent(Int.MAX_VALUE).drop(keep).map { it.id }.toSet()
+            egressRows.removeAll { it.id in surplus }
         }
     }
 }

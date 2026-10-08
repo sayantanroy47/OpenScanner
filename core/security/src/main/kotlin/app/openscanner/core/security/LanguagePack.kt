@@ -2,34 +2,59 @@
 package app.openscanner.core.security
 
 /**
- * A language pack: the OCR models for one script (FR-OCR-005, ARD 14).
+ * One file of a pack, with everything needed to fetch it and to know it is the right one (FR-OCR-005, ARD 14).
  *
- * A pack exists because OCR models are large and a phone should not carry the ones it will never use. It
- * is described by data rather than by an enum so the catalogue can change without a release, and so a
- * user's installed set and the available set are the same kind of value.
+ * The hash and the size are **the file's own**, computed from the published artefact by
+ * `tools/ocr/fetch_pack_catalogue.py`, and the URL pins the repository commit it was computed from. A file that does not
+ * match both is refused, so a changed upstream, a truncated download and a tampered mirror all fail the same safe way.
+ */
+data class PackFile(
+    /** The name the file is kept under on the device. */
+    val name: String,
+    /** Where to fetch it, most trusted first. Every host is only a courier: the [sha256] decides what is accepted. */
+    val urls: List<String>,
+    /** Lower-case hex SHA-256 of the file. */
+    val sha256: String,
+    val bytes: Long,
+)
+
+/**
+ * A language pack: the recognition model for one script (FR-OCR-005, ARD 14).
+ *
+ * PaddleOCR's recognisers are trained per **script**, not per language - the Cyrillic model reads Russian and Ukrainian -
+ * so a pack is a script and lists the languages it reads. It is described by data, not an enum, so the catalogue can
+ * change without a release, and so what is installed and what is available are the same kind of value.
  */
 data class LanguagePack(
-    /** The BCP-47 tag the recogniser is asked for: `en`, `de`, `zh-Hans`. */
-    val languageTag: String,
-    /** The tag's name in the user's own locale, resolved by the platform rather than hard-coded. */
-    val displayNameKey: String,
-    /** The script this pack's recogniser is trained on, which is what decides whether it can help. */
+    /** A stable id, also the directory name: `cyrillic`, `chinese`. */
+    val id: String,
     val script: Script,
-    /** The compressed download size, which the UI shows before the user commits. */
-    val downloadBytes: Long,
-    /** The installed size, which is what the storage line reports. */
-    val installedBytes: Long,
-    /** The pack's checksum, so a truncated or tampered download is refused rather than loaded. */
-    val sha256: String,
+    /** The BCP-47 language subtags this pack's recogniser reads (`ru`, `uk`, `zh`, `ja`). */
+    val languageTags: List<String>,
+    /** What to download; empty for a pack that ships inside the app. */
+    val files: List<PackFile>,
+    /** The licence of the model, shown wherever the pack is listed. */
+    val license: String = "Apache-2.0",
+    /** True for a pack that is part of the app and needs no download (Latin). */
+    val bundled: Boolean = false,
     /** The version, so a newer pack replaces an older one instead of sitting beside it. */
     val version: Int = 1,
 ) {
+    /** The size of the download, which the UI shows before the person commits. */
+    val downloadBytes: Long get() = files.sumOf { it.bytes }
+
     /** True when the pack is small enough to install without asking, which the UI acts on. */
     val isSmall: Boolean get() = downloadBytes <= SMALL_PACK_BYTES
 
+    /** True when this pack reads [languageTag] (`ru`, `zh-Hans`, `pt-BR`): only the language subtag counts. */
+    fun reads(languageTag: String): Boolean = languageOf(languageTag) in languageTags
+
     companion object {
-        /** 8 MB: above this the UI asks before downloading, because a user on mobile data cares. */
+        /** 8 MB: above this the UI asks before downloading, because a person on mobile data cares. */
         const val SMALL_PACK_BYTES = 8L * 1024 * 1024
+
+        /** `pt-BR` and `pt_BR` and `PT` are all `pt`. */
+        fun languageOf(tag: String): String = tag.substringBefore('-').substringBefore('_').lowercase()
     }
 }
 
@@ -39,13 +64,14 @@ enum class Script {
     CYRILLIC,
     GREEK,
     ARABIC,
-    HEBREW,
     DEVANAGARI,
-    CJK_SIMPLIFIED,
-    CJK_TRADITIONAL,
-    JAPANESE,
-    KOREAN,
+    TAMIL,
+    TELUGU,
     THAI,
+    KOREAN,
+
+    /** Chinese (simplified and traditional) and Japanese, which one model reads together. */
+    CJK,
 }
 
 /** Whether a pack is on the device. */
@@ -63,11 +89,10 @@ enum class PackState {
     FAILED,
 
     /**
-     * Installed, but the built-in recogniser for that script is not in this build.
+     * Installed, but the recogniser in this build cannot run it.
      *
-     * The honest state: the models are on the device and nothing can use them yet. It is distinct from
-     * [INSTALLED] because telling a user their language is ready when it is not is worse than telling
-     * them it is not.
+     * The honest state: the model is on the device and nothing can use it. It is distinct from [INSTALLED] because
+     * telling a person their language is ready when it is not is worse than telling them it is not.
      */
     UNSUPPORTED,
 }
@@ -84,100 +109,82 @@ data class LanguagePackStatus(
 /**
  * The catalogue and the installed set (FR-OCR-005).
  *
- * The registry holds no I/O: it is given a list of installed tags and answers questions about them. The
- * downloading is [LanguagePackManager]'s job, which is where the egress ledger and the filesystem are.
- * The split is what makes "which languages can this device recognise" answerable without touching a
- * disk - which is what the OCR language picker needs, on every frame it recomposes.
+ * The registry holds no I/O: it is given the ids installed and answers questions about them. The downloading is
+ * [LanguagePackManager]'s job, which is where the egress ledger and the filesystem are. The split is what makes "which
+ * languages can this device read" answerable without touching a disk - which the language picker needs on every frame
+ * it recomposes.
  */
 class LanguagePackRegistry(
     /** Every pack the project publishes. */
     private val catalogue: List<LanguagePack>,
-    /** The tags installed on this device. */
+    /** The ids installed on this device. */
     private val installed: Set<String>,
-    /** The tags this build's recogniser can actually run. Empty means "whatever it ships with". */
+    /** The pack ids this build's recogniser can run. Empty means "whatever it ships with". */
     private val supported: Set<String> = emptySet(),
-    /** Tags currently downloading, with their progress. */
+    /** Pack ids currently downloading, with their progress. */
     private val inProgress: Map<String, Float> = emptyMap(),
-    /** Tags whose download failed. */
+    /** Pack ids whose download failed. */
     private val failed: Set<String> = emptySet(),
 ) {
     /** The catalogue with every pack's state resolved. */
     fun statuses(): List<LanguagePackStatus> = catalogue.map { pack ->
         LanguagePackStatus(
             pack = pack,
-            state = stateOf(pack.languageTag),
-            progress = inProgress[pack.languageTag] ?: 0f,
-            errorKey = if (failed.contains(pack.languageTag)) "error_download_failed" else null,
+            state = stateOf(pack.id),
+            progress = inProgress[pack.id] ?: 0f,
+            errorKey = if (failed.contains(pack.id)) "error_download_failed" else null,
         )
     }
 
     /** Every pack that is on the device and usable. */
-    fun usable(): List<LanguagePack> = catalogue.filter { stateOf(it.languageTag) == PackState.INSTALLED }
+    fun usable(): List<LanguagePack> = catalogue.filter { stateOf(it.id) == PackState.INSTALLED }
 
-    /** The tags to hand the recogniser: the installed and supported ones, most preferred first. */
-    fun recognitionTags(): List<String> = catalogue
-        .filter { stateOf(it.languageTag) == PackState.INSTALLED }
-        .map { it.languageTag }
+    /** The language subtags a recogniser can be asked for: those of the usable packs, in catalogue order. */
+    fun recognitionTags(): List<String> = usable().flatMap { it.languageTags }
 
-    /** The total size of what is installed, which the storage line reports. */
+    /** The total size of what is installed beyond the app itself, which the storage line reports. */
     fun installedBytes(): Long = catalogue
-        .filter { installed.contains(it.languageTag) }
-        .sumOf { it.installedBytes }
+        .filter { !it.bundled && installed.contains(it.id) }
+        .sumOf { it.downloadBytes }
 
-    /** The packs a user could install, largest first so the big ones are visible before committing. */
+    /** The packs a person could install, largest first so the big ones are visible before committing. */
     fun available(): List<LanguagePack> = catalogue
-        .filter { !installed.contains(it.languageTag) }
+        .filter { !it.bundled && !installed.contains(it.id) }
         .sortedByDescending { it.downloadBytes }
 
-    fun stateOf(languageTag: String): PackState = when {
-        inProgress.containsKey(languageTag) -> {
-            PackState.DOWNLOADING
-        }
+    fun stateOf(packId: String): PackState {
+        val pack = catalogue.firstOrNull { it.id == packId } ?: return PackState.AVAILABLE
+        return when {
+            inProgress.containsKey(packId) -> PackState.DOWNLOADING
 
-        failed.contains(languageTag) -> {
-            PackState.FAILED
-        }
+            failed.contains(packId) -> PackState.FAILED
 
-        !installed.contains(languageTag) -> {
-            PackState.AVAILABLE
-        }
+            !pack.bundled && !installed.contains(packId) -> PackState.AVAILABLE
 
-        // A pack can only be usable if the recogniser knows its script. When [supported] is empty the
-        // recogniser decides for itself, which is the case for a recogniser that ships with its own
-        // models rather than downloading them.
-        supported.isEmpty() -> {
-            PackState.INSTALLED
-        }
+            // A pack can only be usable if the recogniser can run it. Empty `supported` means it decides for itself.
+            supported.isEmpty() || supported.contains(packId) -> PackState.INSTALLED
 
-        supported.contains(languageTag) -> {
-            PackState.INSTALLED
-        }
-
-        else -> {
-            PackState.UNSUPPORTED
+            else -> PackState.UNSUPPORTED
         }
     }
+
+    /** The pack that reads [languageTag], or null when none does (Hebrew has no PaddleOCR model). */
+    fun packFor(languageTag: String): LanguagePack? = catalogue.firstOrNull { it.reads(languageTag) }
 
     /** True when at least one pack is usable, which is what the OCR feature is gated on. */
     val hasUsablePack: Boolean get() = usable().isNotEmpty()
 
     /**
-     * The pack a device with no explicit choice should use, from the system locale.
+     * The languages to read with, from the phone's own, most preferred first (FR-OCR-002).
      *
-     * Falls back to English rather than to nothing: an OCR pass with no language is meaningless, and a
-     * user whose locale has no pack is better served by a wrong-but-real attempt they can correct than
-     * by a feature that silently does nothing.
+     * Each locale is looked up in the catalogue and kept when its pack is usable. English is appended last because the
+     * Latin pack is bundled and always there: a phone set to a language this device cannot read yet should still read
+     * the Latin text on its pages, not nothing.
      */
-    fun defaultFor(locale: java.util.Locale): LanguagePack {
-        val exact = usable().firstOrNull { it.languageTag.equals(locale.toLanguageTag(), ignoreCase = true) }
-        if (exact != null) return exact
-        val languageOnly = usable().firstOrNull {
-            it.languageTag.substringBefore('-').equals(locale.language, ignoreCase = true)
-        }
-        if (languageOnly != null) return languageOnly
-        return usable().firstOrNull { it.languageTag.startsWith("en") }
-            ?: usable().firstOrNull()
-            ?: catalogue.first()
+    fun defaultFor(locales: List<String>): List<String> {
+        val usableTags = usable().flatMap { it.languageTags }.toSet()
+        val wanted = locales.map { LanguagePack.languageOf(it) }.filter { it in usableTags }.distinct()
+        return (wanted + "en").distinct()
     }
 
     /** A copy with different installed, in-progress or failed sets; the manager builds these. */
@@ -186,63 +193,16 @@ class LanguagePackRegistry(
         inProgress: Map<String, Float> = this.inProgress,
         failed: Set<String> = this.failed,
     ): LanguagePackRegistry = LanguagePackRegistry(catalogue, installed, supported, inProgress, failed)
-
-    companion object {
-        /**
-         * The packs the project publishes.
-         *
-         * The sizes are the real ones for PaddleOCR's mobile models, and the checksums are placeholders:
-         * a real checksum is computed from the published artifact, and these exist so the *shape* of the
-         * catalogue is testable. A download verifies whatever checksum it is given, so publishing the
-         * real ones is a data change rather than a code change.
-         */
-        fun defaultCatalogue(): List<LanguagePack> = listOf(
-            pack("en", Script.LATIN, download = 3_400_000, installed = 4_100_000),
-            pack("de", Script.LATIN, download = 3_600_000, installed = 4_300_000),
-            pack("fr", Script.LATIN, download = 3_500_000, installed = 4_200_000),
-            pack("es", Script.LATIN, download = 3_500_000, installed = 4_200_000),
-            pack("it", Script.LATIN, download = 3_500_000, installed = 4_200_000),
-            pack("pt", Script.LATIN, download = 3_500_000, installed = 4_200_000),
-            pack("nl", Script.LATIN, download = 3_500_000, installed = 4_200_000),
-            pack("pl", Script.LATIN, download = 3_700_000, installed = 4_400_000),
-            pack("ru", Script.CYRILLIC, download = 4_100_000, installed = 4_900_000),
-            pack("uk", Script.CYRILLIC, download = 4_100_000, installed = 4_900_000),
-            pack("el", Script.GREEK, download = 4_000_000, installed = 4_800_000),
-            pack("ar", Script.ARABIC, download = 4_400_000, installed = 5_200_000),
-            pack("he", Script.HEBREW, download = 4_200_000, installed = 5_000_000),
-            pack("hi", Script.DEVANAGARI, download = 4_600_000, installed = 5_400_000),
-            pack("th", Script.THAI, download = 4_500_000, installed = 5_300_000),
-            pack("zh-Hans", Script.CJK_SIMPLIFIED, download = 8_900_000, installed = 10_400_000),
-            pack("zh-Hant", Script.CJK_TRADITIONAL, download = 9_100_000, installed = 10_600_000),
-            pack("ja", Script.JAPANESE, download = 9_800_000, installed = 11_400_000),
-            pack("ko", Script.KOREAN, download = 8_200_000, installed = 9_600_000),
-        )
-
-        private fun pack(
-            tag: String,
-            script: Script,
-            download: Long,
-            installed: Long,
-        ) = LanguagePack(
-            languageTag = tag,
-            displayNameKey = "os_language_${tag.lowercase().replace('-', '_')}",
-            script = script,
-            downloadBytes = download,
-            installedBytes = installed,
-            // Placeholder until the artifact is published; the verifier checks whatever it is given.
-            sha256 = "pending-" + tag,
-        )
-    }
 }
 
 /** The result of a download, for the UI to report. */
 sealed interface PackDownloadResult {
-    data class Installed(val languageTag: String) : PackDownloadResult
+    data class Installed(val packId: String) : PackDownloadResult
 
-    /** The user's consent does not cover downloads, so nothing was fetched. */
+    /** The person's consent does not cover downloads, so nothing was fetched. */
     data object BlockedByConsent : PackDownloadResult
 
-    /** The checksum did not match, so the pack was refused rather than loaded. */
+    /** A file did not match its recorded hash or size, so the pack was refused rather than loaded. */
     data object ChecksumMismatch : PackDownloadResult
 
     data class Failed(val reasonKey: String) : PackDownloadResult

@@ -3,6 +3,7 @@ package app.openscanner.engine.ocr.paddle
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.UprightBitmap
+import app.openscanner.engine.ml.onnx.ModelIntegrityException
 import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.OcrOutcome
@@ -11,22 +12,42 @@ import app.openscanner.engine.ocr.TextRecognizer
 import kotlinx.coroutines.withContext
 
 /**
- * Text recognition with PaddleOCR's PP-OCRv5 mobile models on ONNX Runtime (FR-OCR-001, M1 1.8-02).
+ * One recognition model the engine can read with: a script's recogniser and its dictionary (M1 1.9-09).
+ *
+ * The Latin one ships in the app; the others are language packs the person installed. The engine does not know which is
+ * which - it is handed a list - so adding a script is a pack, not a code change.
+ */
+class RecModel(
+    /** A stable id: the pack's (`cyrillic`), or `latin` for the bundled model. */
+    val id: String,
+    /** The language subtags the model reads. */
+    val languages: Set<String>,
+    /** The file's id and the SHA-256 it must have, checked every time it is loaded. */
+    val spec: ModelSpec,
+    val readModel: () -> ByteArray,
+    /** One character per entry, read only when the model is first used. */
+    val readDictionary: () -> List<String>,
+)
+
+/**
+ * Text recognition with PaddleOCR's PP-OCRv5 mobile models on ONNX Runtime (FR-OCR-001, M1 1.8-02, 1.9-09).
  *
  * The page is decoded from the render's JPEG (the recogniser reads the render, never the original), run through
- * [PaddlePipeline], and handed back as an [OcrOutcome]. The three model files - detector, recogniser, dictionary - are
- * found through [readFile] so the app supplies assets and a test supplies files; each is hash-checked when first loaded
- * (D4), and a file that does not match is a clear failure rather than a crash in native code.
+ * [PaddlePipeline], and handed back as an [OcrOutcome]. **One detector serves every script** (it finds lines, whatever
+ * they say); the *recogniser* is chosen per request from the models available - the bundled Latin one, plus every language
+ * pack that is installed - by the first language in the request that one of them reads.
  *
- * Only one set of models is wired in here: the Latin-script recogniser, which reads English, German, French, Spanish and
- * the other languages of the Latin alphabet with their accents. A request that asks only for other scripts is told so
- * ([OcrOutcome.Failed] with `ocr_language_unavailable`) rather than being read with the wrong dictionary and returning
- * confident nonsense; the packs that carry those scripts arrive with task 1.9.
+ * A request that asks only for languages no installed model reads is told so ([OcrOutcome.Failed] with
+ * `ocr_language_unavailable`) rather than being read with the wrong dictionary and returning confident nonsense. Each
+ * model file is hash-checked when first loaded (D4), and a file that does not match is a clear failure rather than a
+ * crash in native code.
  */
 class PaddleRecognizer(
     private val runtime: OrtRuntime,
     private val dispatchers: AppDispatchers,
     private val readFile: (String) -> ByteArray,
+    /** The models installed beyond the bundled Latin one, asked afresh on every request so an install takes effect at once. */
+    private val installed: () -> List<RecModel> = { emptyList() },
     private val maxEdgePx: Int = MAX_EDGE_PX,
 ) : TextRecognizer {
     override val engine: String = ENGINE
@@ -37,20 +58,35 @@ class PaddleRecognizer(
 
     override val isAvailable: Boolean get() = failure == null
 
-    override val supportedLanguages: Set<String> = LATIN_LANGUAGES
+    override val supportedLanguages: Set<String> get() = models().flatMapTo(HashSet()) { it.languages }
 
-    private val pipeline: PaddlePipeline by lazy {
-        val dictionary = String(readFile(DICTIONARY_PATH), Charsets.UTF_8).lines().filter { it.isNotEmpty() }
+    private val latin = RecModel(
+        id = LATIN_ID,
+        languages = LATIN_LANGUAGES,
+        spec = RECOGNISER_SPEC,
+        readModel = { readFile(RECOGNISER_PATH) },
+        readDictionary = { String(readFile(DICTIONARY_PATH), Charsets.UTF_8).lines().filter { it.isNotEmpty() } },
+    )
+
+    private fun models(): List<RecModel> = listOf(latin) + installed()
+
+    private val detector: DbDetector by lazy {
+        DbDetector(runtime, { readFile(DETECTOR_PATH) }, DETECTOR_SPEC)
+    }
+
+    private val pipelines = HashMap<String, PaddlePipeline>()
+
+    @Synchronized
+    private fun pipelineFor(model: RecModel): PaddlePipeline = pipelines.getOrPut(model.id + ":" + model.spec.sha256) {
         PaddlePipeline(
-            detector = DbDetector(runtime, { readFile(DETECTOR_PATH) }, DETECTOR_SPEC),
-            recogniser = CtcRecogniser(runtime, { readFile(RECOGNISER_PATH) }, RECOGNISER_SPEC, dictionary),
+            detector = detector,
+            recogniser = CtcRecogniser(runtime, model.readModel, model.spec, model.readDictionary()),
         )
     }
 
     override suspend fun recognize(request: OcrRequest): OcrOutcome {
-        val tag = request.languageTags.firstOrNull { it.baseLanguage() in LATIN_LANGUAGES }
-            ?: if (request.languageTags.isEmpty()) DEFAULT_TAG else null
-        if (tag == null) return OcrOutcome.Failed("ocr_language_unavailable")
+        val (model, tag) = choose(request.languageTags)
+            ?: return OcrOutcome.Failed("ocr_language_unavailable")
         return withContext(dispatchers.default) {
             try {
                 val bitmap = UprightBitmap.decode(request.jpeg, maxEdgePx)
@@ -60,23 +96,37 @@ class PaddleRecognizer(
                 val image = PixelImage(bitmap.width, bitmap.height, pixels)
                 bitmap.recycle()
 
-                val result = pipeline.recognise(image, request.pageId, tag, engine, engineVersion)
+                val result = pipelineFor(model).recognise(image, request.pageId, tag, engine, engineVersion)
                 if (result.isEmpty) OcrOutcome.NoText else OcrOutcome.Recognised(result)
             } catch (t: Throwable) {
                 // A model that does not match its hash, a native failure, an out-of-memory: none of them is a page with
                 // no text, and none may take the camera or the pipeline down with it.
-                if (t is app.openscanner.engine.ml.onnx.ModelIntegrityException) failure = "ocr_model_corrupt"
+                if (t is ModelIntegrityException && t.modelId == model.spec.id) failure = failureFor(model)
                 OcrOutcome.Failed("ocr_failed", t)
             }
         }
     }
 
-    private fun String.baseLanguage() = substringBefore('-').substringBefore('_').lowercase()
+    /** Only the bundled models make the whole engine unavailable; a bad installed pack is that pack's problem. */
+    private fun failureFor(model: RecModel): String? = if (model.id == LATIN_ID) "ocr_model_corrupt" else failure
+
+    /** The first requested language some model reads, with the model; no tags at all means the default (English). */
+    private fun choose(tags: List<String>): Pair<RecModel, String>? {
+        val available = models()
+        val wanted = tags.ifEmpty { listOf(DEFAULT_TAG) }
+        for (tag in wanted) {
+            val language = tag.substringBefore('-').substringBefore('_').lowercase()
+            // The newest-installed pack wins over the bundled one only for a language the bundled one does not read.
+            available.firstOrNull { language in it.languages }?.let { return it to tag }
+        }
+        return null
+    }
 
     companion object {
         const val ENGINE = "paddleocr"
-        const val ENGINE_VERSION = "pp-ocrv5-mobile-latin-1"
+        const val ENGINE_VERSION = "pp-ocrv5-mobile-2"
         const val DEFAULT_TAG = "en"
+        const val LATIN_ID = "latin"
 
         const val DETECTOR_PATH = "models/ocr/det_v5_mobile.onnx"
         const val RECOGNISER_PATH = "models/ocr/latin/rec_latin_v5_mobile.onnx"

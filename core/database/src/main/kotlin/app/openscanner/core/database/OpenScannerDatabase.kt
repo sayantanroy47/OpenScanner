@@ -31,6 +31,9 @@ import kotlinx.coroutines.Dispatchers
         // What the barcode mode read (M1 1.7-09): a log the person can clear, kept apart from the documents because a
         // scanned code is not a document and clearing one must never touch the other.
         BarcodeScanEntity::class,
+        // The ledger of every request the app made or was refused (M1 1.9-02): kept across restarts, because a ledger
+        // that forgets at every launch is not evidence of anything.
+        EgressEntryEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -43,6 +46,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 3, to = 4),
         // 4 -> 5 (M1 1.7-09): the `barcode_scan` table, new, which is the other change Room migrates unaided.
         AutoMigration(from = 4, to = 5),
+        // 5 -> 6 (M1 1.9-02): the `egress_entry` table, new.
+        AutoMigration(from = 5, to = 6),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -57,6 +62,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun exportPresetDao(): ExportPresetDao
 
     abstract fun barcodeScanDao(): BarcodeScanDao
+
+    abstract fun egressEntryDao(): EgressEntryDao
 
     abstract fun searchDao(): SearchDao
 
@@ -78,7 +85,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 5
+        const val VERSION: Int = 6
 
         const val NAME: String = "openscanner.db"
 

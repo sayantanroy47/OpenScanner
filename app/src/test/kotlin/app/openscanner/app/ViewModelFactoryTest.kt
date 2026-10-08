@@ -43,7 +43,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 class ViewModelFactoryTest {
     private val graph: AppGraph by lazy {
-        createAppGraph(AppContainer(ApplicationProvider.getApplicationContext<Application>()))
+        createAppGraph((ApplicationProvider.getApplicationContext<Application>() as OpenScannerApplication).container)
     }
 
     @Test

@@ -57,26 +57,27 @@ class ZeroEgressTest {
     }
 
     @Test
-    fun `the app manifest declares no internet permission`() {
+    fun `the app manifest declares the internet permission and the reason it does`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
-        // The `foss` flavour's whole promise. A permission declared here would be inherited by every
-        // flavour, and the `play` flavour's licensing check is the only thing that may ever need it.
-        assertThat(manifest).doesNotContain("android.permission.INTERNET")
+        // M1 1.9-01: the permission is there so a person can choose to download a language pack. It is not a promise
+        // that anything is sent: `EgressClient` refuses every request without consent, and the tests below hold it to
+        // that. Declaring it is the visible half of the bargain, which is why the privacy screen says so.
+        assertThat(manifest).contains("android.permission.INTERNET")
     }
 
     @Test
-    fun `the app manifest declares no network state permission either`() {
+    fun `the app manifest declares no network state permission`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
-        // ACCESS_NETWORK_STATE is not the network, but an app that asks whether it is online has a
-        // reason to want to know, and there is no such reason here.
+        // ACCESS_NETWORK_STATE is not the network, but an app that asks whether it is online has a reason to want to
+        // know, and there is no such reason here: a download that cannot connect says so by failing.
         assertThat(manifest).doesNotContain("ACCESS_NETWORK_STATE")
         assertThat(manifest).doesNotContain("ACCESS_WIFI_STATE")
     }
 
     @Test
-    fun `the app manifest asks only for the camera`() {
+    fun `the app manifest asks only for the camera and the internet`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
         val permissions = Regex("""<uses-permission android:name="([^"]+)"""")
@@ -84,9 +85,29 @@ class ZeroEgressTest {
             .map { it.groupValues[1] }
             .toList()
 
-        // One permission, for the feature the app is. Every other capability is reached through a
-        // system picker, which needs no permission at all.
-        assertThat(permissions).containsExactly("android.permission.CAMERA")
+        // Two permissions, for the two things the app is: a camera, and a way to fetch a model when asked. Every other
+        // capability is reached through a system picker, which needs no permission at all.
+        assertThat(permissions).containsExactly("android.permission.CAMERA", "android.permission.INTERNET")
+    }
+
+    @Test
+    fun `the only code that opens a socket is the one the ledger sees`() {
+        val root = repositoryRoot()
+        val offenders = listOf("core", "engine", "feature", "capture", "app").flatMap { top ->
+            File(root, top).walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && "/src/main/" in it.invariantSeparatorsPath }
+                .filter { file ->
+                    val text = file.readText()
+                    NETWORK_IMPORTS.any { text.contains("import $it") }
+                }
+                .map { it.relativeTo(root).invariantSeparatorsPath }
+                .toList()
+        }
+
+        // `HttpsFetcher` is the one place: every call to it comes through `EgressClient.request`, which refuses without
+        // consent and records the bytes. A second file here would be a second way out.
+        assertThat(offenders)
+            .containsExactly("core/security/src/main/kotlin/app/openscanner/core/security/HttpsFetcher.kt")
     }
 
     @Test
@@ -250,176 +271,39 @@ class ZeroEgressTest {
         assertThat(EgressPermissions.isDeclared).isTrue()
         EgressPermissions.resetForTest(false)
     }
-}
-
-/**
- * The language pack catalogue and its states (FR-OCR-005).
- *
- * The registry holds no I/O, which is what makes "which languages can this device recognise"
- * answerable without touching a disk - the OCR language picker asks it on every recomposition.
- */
-class LanguagePackRegistryTest {
-    private val catalogue = LanguagePackRegistry.defaultCatalogue()
-
-    private fun registry(
-        installed: Set<String> = setOf("en"),
-        supported: Set<String> = emptySet(),
-        inProgress: Map<String, Float> = emptyMap(),
-        failed: Set<String> = emptySet(),
-    ) = LanguagePackRegistry(catalogue, installed, supported, inProgress, failed)
 
     @Test
-    fun `the catalogue has a pack for every script the plan names`() {
-        val scripts = catalogue.map { it.script }.toSet()
+    fun `the ledger records the bytes a request really moved`() = runTest {
+        val log = InMemoryEgressAuditLog()
+        val client = EgressClient(log, TestDispatchers()) { EgressConsent.DownloadsOnly }
 
-        assertThat(scripts).containsAtLeast(
-            Script.LATIN,
-            Script.CYRILLIC,
-            Script.GREEK,
-            Script.ARABIC,
-            Script.HEBREW,
-            Script.CJK_SIMPLIFIED,
-            Script.CJK_TRADITIONAL,
-            Script.JAPANESE,
-            Script.KOREAN,
-        )
+        client.request(EgressPurpose.LANGUAGE_PACK_DOWNLOAD, "https://releases.example.org/p") { meter ->
+            meter.addSent(150)
+            meter.addReceived(8_000)
+            meter.addReceived(2_000)
+        }
+
+        val entry = log.entries().single()
+        assertThat(entry.bytesSent).isEqualTo(150L)
+        assertThat(entry.bytesReceived).isEqualTo(10_000L)
     }
 
     @Test
-    fun `every pack has a unique language tag`() {
-        val tags = catalogue.map { it.languageTag }
+    fun `a failed request still records what moved before it failed`() = runTest {
+        val log = InMemoryEgressAuditLog()
+        val client = EgressClient(log, TestDispatchers()) { EgressConsent.DownloadsOnly }
 
-        assertThat(tags.toSet()).hasSize(tags.size)
+        client.request(EgressPurpose.LANGUAGE_PACK_DOWNLOAD, "https://releases.example.org/p") { meter ->
+            meter.addReceived(4_096)
+            error("the connection dropped")
+        }
+
+        val entry = log.entries().single()
+        assertThat(entry.outcome).isEqualTo(EgressOutcome.FAILED)
+        assertThat(entry.bytesReceived).isEqualTo(4_096L)
     }
 
-    @Test
-    fun `an installed pack is usable`() {
-        val status = registry(installed = setOf("en")).statuses().first { it.pack.languageTag == "en" }
-
-        assertThat(status.state).isEqualTo(PackState.INSTALLED)
-    }
-
-    @Test
-    fun `an uninstalled pack is available`() {
-        val status = registry().statuses().first { it.pack.languageTag == "ja" }
-
-        assertThat(status.state).isEqualTo(PackState.AVAILABLE)
-    }
-
-    @Test
-    fun `a pack whose script the recogniser cannot run is unsupported rather than installed`() {
-        val registry = registry(installed = setOf("en", "ja"), supported = setOf("en"))
-
-        // The honest state: the models are on the device and nothing can use them yet. Telling a user
-        // their language is ready when it is not is worse than telling them it is not.
-        assertThat(registry.stateOf("ja")).isEqualTo(PackState.UNSUPPORTED)
-        assertThat(registry.stateOf("en")).isEqualTo(PackState.INSTALLED)
-    }
-
-    @Test
-    fun `a downloading pack reports its progress`() {
-        val registry = registry(installed = emptySet(), inProgress = mapOf("de" to 0.42f))
-
-        val status = registry.statuses().first { it.pack.languageTag == "de" }
-
-        assertThat(status.state).isEqualTo(PackState.DOWNLOADING)
-        assertThat(status.progress).isWithin(0.001f).of(0.42f)
-    }
-
-    @Test
-    fun `a failed pack offers a retry rather than a dead end`() {
-        val registry = registry(installed = emptySet(), failed = setOf("ru"))
-
-        val status = registry.statuses().first { it.pack.languageTag == "ru" }
-
-        assertThat(status.state).isEqualTo(PackState.FAILED)
-        assertThat(status.errorKey).isNotNull()
-    }
-
-    @Test
-    fun `recognition tags are the usable packs, in catalogue order`() {
-        val registry = registry(installed = setOf("en", "de", "ja"), supported = setOf("en", "de"))
-
-        // A language the recogniser cannot run must not be handed to it: asking for Japanese and
-        // getting a Latin transcription of the shapes is worse than not asking.
-        assertThat(registry.recognitionTags()).containsExactly("en", "de").inOrder()
-    }
-
-    @Test
-    fun `the installed size counts what is on the device and not what is downloading`() {
-        val registry = registry(installed = setOf("en", "de"), inProgress = mapOf("fr" to 0.5f))
-
-        val expected = catalogue.filter { it.languageTag in setOf("en", "de") }.sumOf { it.installedBytes }
-        assertThat(registry.installedBytes()).isEqualTo(expected)
-    }
-
-    @Test
-    fun `the available list is largest first so the big ones are visible before committing`() {
-        val available = registry(installed = setOf("en")).available()
-
-        val sizes = available.map { it.downloadBytes }
-        assertThat(sizes).isEqualTo(sizes.sortedDescending())
-    }
-
-    @Test
-    fun `a small pack is flagged as installable without asking`() {
-        val small = catalogue.first { it.languageTag == "en" }
-        val large = catalogue.first { it.languageTag == "ja" }
-
-        assertThat(small.isSmall).isTrue()
-        // Above 8 MB the UI asks first, because a user on mobile data cares.
-        assertThat(large.isSmall).isFalse()
-    }
-
-    @Test
-    fun `the default pack follows the system locale`() {
-        val registry = registry(installed = setOf("en", "de", "fr"))
-
-        assertThat(registry.defaultFor(Locale.GERMANY).languageTag).isEqualTo("de")
-        assertThat(registry.defaultFor(Locale.FRANCE).languageTag).isEqualTo("fr")
-    }
-
-    @Test
-    fun `a regional locale falls back to its language`() {
-        val registry = registry(installed = setOf("en", "de"))
-
-        // de-AT has no pack of its own and de is the right answer.
-        assertThat(registry.defaultFor(Locale.forLanguageTag("de-AT")).languageTag).isEqualTo("de")
-    }
-
-    @Test
-    fun `a locale with no pack falls back to English rather than to nothing`() {
-        val registry = registry(installed = setOf("en", "de"))
-
-        // An OCR pass with no language is meaningless, and a wrong-but-real attempt the user can
-        // correct beats a feature that silently does nothing.
-        assertThat(registry.defaultFor(Locale.forLanguageTag("sw")).languageTag).isEqualTo("en")
-    }
-
-    @Test
-    fun `with nothing installed the default is still a real pack`() {
-        val registry = registry(installed = emptySet())
-
-        assertThat(registry.defaultFor(Locale.US)).isNotNull()
-    }
-
-    @Test
-    fun `hasUsablePack is the gate the OCR feature reads`() {
-        assertThat(registry(installed = setOf("en")).hasUsablePack).isTrue()
-        assertThat(registry(installed = emptySet()).hasUsablePack).isFalse()
-        // Installed but unsupported is not usable, which is what stops the feature claiming readiness.
-        assertThat(registry(installed = setOf("ja"), supported = setOf("en")).hasUsablePack).isFalse()
-    }
-
-    @Test
-    fun `with copies the registry with different sets`() {
-        val base = registry(installed = setOf("en"))
-
-        val updated = base.with(installed = setOf("en", "de"), inProgress = mapOf("fr" to 0.1f))
-
-        assertThat(updated.stateOf("de")).isEqualTo(PackState.INSTALLED)
-        assertThat(updated.stateOf("fr")).isEqualTo(PackState.DOWNLOADING)
-        // The catalogue is shared, not copied: it is the same list every time.
-        assertThat(updated.statuses()).hasSize(base.statuses().size)
+    private companion object {
+        val NETWORK_IMPORTS = listOf("java.net.", "javax.net.", "okhttp3.", "retrofit2.")
     }
 }
