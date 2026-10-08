@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 Foundations on JDK 24 — **7 of 24 tasks done and verified** |
-| **Last verified** | commit `3ef033c`; `./gradlew checkModuleGraph check :app:lintFossDebug --continue` → BUILD SUCCESSFUL |
+| **Current phase** | 1.1 Foundations on JDK 24 — **21 of 24 tasks done and verified** |
+| **Last verified** | `checkModuleGraph check :app:lintFossDebug ktlintCheck spdxCheck --continue` → BUILD SUCCESSFUL, `[checkModuleGraph] 62 projects, 262 dependency edges, no violation` |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
 Each verified step is committed, so `git log` is the record of what actually passed.
@@ -21,7 +21,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | Task | State | Evidence |
 |---|---|---|
 | **1.1-01** JDK 24 | Done | `ANDROID_JAVA_TOOLCHAIN` is gone; `JDK_TOOLCHAIN = 24` in `build-logic`. Gradle, `build-logic` and every module compile and test on JDK 24.0.2, the only JDK on this machine. The foojay resolver is removed from both `settings.gradle.kts` files and the `jdk-toolchain` catalog entry is deleted. `jvmTarget` is now actually set (`AndroidConfig.JVM_TARGET`) for Android and JVM modules alike. |
-| **1.1-02** Robolectric on JDK 24 | Done, canary green | Robolectric 4.17 **is** the newest release, so the plan's first choice (upgrade) was already exhausted. The fix is the second choice: `ROBOLECTRIC_JVM_ARGS` in `AndroidCommon.kt` opens the packages Robolectric reflects into. `core/testing/src/test/…/RobolectricCanaryTest.kt` proves the framework loads, a `View` constructs, a descriptor-backed stream reads, every `ThemeVariant` qualifier parses, and night mode reaches the configuration. 5 tests, 0 failures. |
+| **1.1-02** Robolectric on JDK 24 | Done, canary green | Robolectric 4.17 **is** the newest release, so the plan's first choice (upgrade) was already exhausted. The fix is the second choice: `ROBOLECTRIC_JVM_ARGS` in `AndroidCommon.kt` opens the packages Robolectric reflects into. `core/testing/src/test/…/RobolectricCanaryTest.kt` proves the framework loads, a `View` constructs, a descriptor-backed stream reads, every `ThemeVariant` qualifier parses, and night mode reaches the configuration. 5 tests, 0 failures. **Amended in 1.1-24**: a package also has to be *exported*, not only opened, and that only shows at API 34+ — see §2b item 19. |
 | **1.1-04** `core/testing` | Done | `TestDispatchers`, `TemporaryFileStoreRule`, `FakeClock`, `ThemeVariant` (the 24-combination matrix), `OsScreenshotRule`. The seven private `TestDispatchers` copies are gone; `FileStoreTest` uses the shared rule. `app` and `core:data` depend on it as `testImplementation` only. |
 | **1.1-03** Build hygiene (partial) | Mostly done | `TEMPORARY PROBE` deleted; `app/proguard-rules.pro` written; `applyCommonPolicy` de-duplicated with honest KDoc; the orphaned KDoc reattached; the `Â§` mojibake fixed in the files touched; dead `AndroidConfig` helpers removed (`Project.libs`, `Project.version`, `Project.nativeProvider`, `reportLine`); the stale Metro comment in `gradle.properties` replaced with the real `openscanner.native` note; the duplicate `zxing-cpp-android` alias deleted. |
 | **1.1-07 `checkModuleGraph`** | Done, green | `[checkModuleGraph] 58 projects, 250 dependency edges, no violation`. One real inversion was found and fixed: see §3. |
@@ -42,7 +42,7 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
 | **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so` linking **vendored libjpeg-turbo 3.2.0**. `JpegCodecTest` — **9 tests on the emulator**, all green. See §2b item 15. |
 | **`verifyAll` (1.1-12)** | **Ran for the first time** | 186 tasks. It had only ever been `--dry-run`, and running it found **two real defects**: `verifyAll`'s own action crashed under the configuration cache, and `proguard-rules.pro` had a malformed rule that failed R8 on both release variants. Both fixed. See §2b item 16. |
-| **1.1-24** Acceptance tests | **1 of 3 done, verified** | **FR-SEC-009** verified on the device: `ScansStayOutOfTheGalleryTest`, 2 tests, and the second exists so the first cannot pass vacuously. FR-LIB-005 (rename + details sheet) and FR-UX-005 (undo-first) are still unwritten. |
+| **1.1-24** Acceptance tests | **2 of 3 done, verified** | **FR-SEC-009** verified on the device: `ScansStayOutOfTheGalleryTest`, 2 tests, and the second exists so the first cannot pass vacuously. **FR-LIB-005** and **FR-UX-005** are host tests now — 5 + 9 tests, green. See §2b item 19. |
 | **Konsist rules** | **Fixed — they had never checked anything** | `declareImplementationsOf` returned an empty list for every rule since 1.1-06. Fixed in round 34; a non-emptiness assertion now guards it. See §2b item 10. |
 | **`ktlintFormat`** | **Fixed — it was dead** | It passed `--experimental`, removed in ktlint 1.8. Unknown option is fatal, so it exited 1 and rewrote nothing. Proven fixed by introducing a violation and watching it be rewritten. |
 
@@ -842,6 +842,66 @@ rather than half-fixed now.
     screenshot test now renders the libjpeg-turbo row so the path is visible rather than assumed.
 
     `tools/` is now `konsist/`, `eval/`, `licenses/` and the four one-shot ktlint scripts.
+
+19. **1.1-24 — the two remaining acceptance tests, and the reason neither could be written before.**
+
+    **FR-LIB-005** (`feature/document/impl: DocumentDetailsTest`, 5 tests) and **FR-UX-005**
+    (`core/domain: UndoContractTest`, 9 tests) are green in the host lane. Together with 1.1-13's device
+    tests, that closes the acceptance half of 1.1. Both were blocked on the same thing, and it was not the
+    assertions:
+
+    **`DocumentRepository` was untestable off a device.** `sqlite-bundled` ships no host-JVM native
+    library, so opening the database under Robolectric fails with `UnsatisfiedLinkError: no sqliteJni`
+    (1.1-15, confirmed twice). The new `core/testing: FakeDocumentStore` is the way through: it keeps the
+    rows in memory and **enforces the two constraints `Entities.kt` declares** — the unique
+    `(documentId, pageIndex)` index and the page→document `CASCADE`. That is what makes it worth having
+    rather than a call recorder: the repository's undo decides "delete the pages, resequence the survivors,
+    then put the removed page back at its old index", and a fake without the index would confirm a sequence
+    a device rejects.
+
+    **It is three DAOs, not one class, and Kotlin forced that.** `DocumentDao` and `PageDao` both declare
+    `delete(String)` and `observeById(String)` with different return types, and `PageDao` and `VersionDao`
+    both declare `forDocument(String)`. One class implementing two of them is `CONFLICTING_OVERLOADS`.
+
+    **A fixture that has never been watched failing is the failure mode this file keeps recording, so it was
+    watched.** With the unique-index check commented out of `FakeDocumentStore`, **every test still passed** —
+    the repository's undo is correct, so it never produces a collision for the fake to catch. The constraint
+    is therefore a guard against a *future* regression rather than something today's code exercises, and
+    `the fake store refuses a page index collision` now fires it on purpose. Without that test the honest
+    description of this fixture would be "a fake that might be enforcing nothing".
+
+    **Four things the device lane and the existing tests could not have told us:**
+
+    1. **`--add-exports`, not `--add-opens`, is what Robolectric 4.17 needs on JDK 24.** 1.1-24 is the first
+       test in this repository to run at the module's real `compileSdk`; every earlier Robolectric test pins
+       `@Config(sdk = [O])`. That matters because `AndroidTestEnvironment.setUpApplicationState` reaches
+       `ApplicationSharedMemory.create()` **only at API 34 and above**, and that call needs
+       `jdk.internal.access` *exported*. `opens` on a package does not grant it: they are different flags, and
+       all 23 lines added by 1.1-02 were `opens`. The failure reads
+       `Failed to interact with raw FileDescriptor internals; perhaps JRE has changed?`, which looks like a
+       JDK-version problem and is a missing flag. Added as the first line of `ROBOLECTRIC_JVM_ARGS`, with the
+       diagnosis in its KDoc.
+    2. **JUnit constructs the test class before it runs the `@Rule`s.** Reading `TemporaryFileStoreRule.store`
+       from a field initialiser fails every test in a class with
+       `UninitializedPropertyAccessException: lateinit property root has not been initialized` — naming the
+       rule and not the ordering. `DocumentRepository` is therefore built in a `by lazy`.
+    3. **`stateIn(…, WhileSubscribed)` collects nothing until something subscribes.** A test that calls
+       `onAction` and reads `state.value` gets `DocumentUiState()` — `document = null`, `detailsVisible =
+       false` — however well the ViewModel works. The first version of `DocumentDetailsTest` did exactly that
+       and produced four failures whose messages all described the ViewModel as broken when the test was. The
+       fix is one collector in `backgroundScope`, and it is documented at the helper.
+    4. **`pageCount` is a denormalised column, not a live count.** `DocumentDao.refreshCounters` maintains it
+       with a correlated subquery, and it is called from `addPage`/`deletePage(s)`/`reinsertPage`/
+       `duplicatePage` — so a test that seeds page rows straight into the table sees `0`. That is a real rule
+       for later phases rather than a test artefact: **a page written directly to the table is invisible to
+       the details sheet and the document grid.**
+
+    **One more Kotlin fact worth keeping, because it cost a debugging round.** `hasMethodNamed` used an exact
+    name match and reported six of seven `DocumentActions` methods as missing. Kotlin **mangles the JVM name
+    of any function that takes a value class** — `deletePages(List<PageId>)` is emitted as
+    `deletePages-EQgToX8(List, Continuation)`, `purge(DocumentId)` as `purge-jfO-6xg`. Only `purgeExpired`
+    matched, because its parameters are plain types. The prefix is the stable part. Any future reflection over
+    this codebase hits the same thing.
 
 ### 2c. Exit checklist
 - A fresh clone builds and checks green with only JDK 24 installed.
