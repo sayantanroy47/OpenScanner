@@ -16,6 +16,12 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
+    // `SettingsStoreFactory` and `RecognitionSettings` for the Settings → Text recognition section (1.2-07),
+    // and `LanguagePackRegistry`/`Script` for the pack state those rows report. `core:security` owns the pack
+    // catalogue and the egress ledger, so the section reads the truth about what is installed rather than
+    // keeping a second list that could disagree.
+    implementation(project(":core:datastore"))
+    implementation(project(":core:security"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

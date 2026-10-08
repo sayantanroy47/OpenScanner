@@ -15,6 +15,10 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
     implementation(project(":core:presets"))
+    // `SettingsStoreFactory` and `ScanningSettings`: this module contributes the Settings → Scanning section
+    // (1.2-07), and the schema lives in `core:datastore` so the capture pipeline can read it without depending
+    // on a feature module.
+    implementation(project(":core:datastore"))
     implementation(project(":engine:imaging:api"))
     implementation(project(":engine:imaging:native"))
     implementation(project(":engine:ocr:api"))

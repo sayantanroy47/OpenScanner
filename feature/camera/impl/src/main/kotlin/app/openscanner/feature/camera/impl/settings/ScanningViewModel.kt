@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.camera.impl.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.scanning.ScanningSettings
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Scanning settings state (M1 task 1.2-07, FR-CAP-003, FR-CAP-011).
+ *
+ * The camera's half of Settings. It follows `AppearanceViewModel`'s shape exactly — a `SettingsStoreFactory`
+ * store, a `StateFlow` of the settings, and an `onAction` — so there is one way a settings section works in
+ * this app rather than one per feature.
+ */
+sealed interface ScanningAction {
+    data class SetAutoCapture(val enabled: Boolean) : ScanningAction
+    data class SetAutoCaptureMillis(val millis: Int) : ScanningAction
+    data class SetShutterSound(val enabled: Boolean) : ScanningAction
+    data class SetRememberTorch(val enabled: Boolean) : ScanningAction
+    data class SetContinuationMillis(val millis: Int) : ScanningAction
+    data class SetDefaultMode(val modeId: String) : ScanningAction
+    data class SetDefaultFilter(val filterId: String) : ScanningAction
+}
+
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class ScanningViewModel(
+    private val factory: SettingsStoreFactory,
+) : ViewModel() {
+    private val store = factory.create(
+        name = "scanning",
+        serializer = ScanningSettings.serializer(),
+        default = ScanningSettings.Default,
+    )
+
+    private val _state = MutableStateFlow(ScanningSettings.Default)
+    val state: StateFlow<ScanningSettings> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch { _state.value = store.get() }
+        viewModelScope.launch { store.flow.collect { _state.value = it } }
+    }
+
+    fun onAction(action: ScanningAction) {
+        viewModelScope.launch {
+            store.update { current ->
+                when (action) {
+                    is ScanningAction.SetAutoCapture -> {
+                        current.copy(autoCapture = action.enabled)
+                    }
+
+                    is ScanningAction.SetAutoCaptureMillis -> {
+                        current.copy(autoCaptureMillis = action.millis.coerceIn(ScanningSettings.AUTO_CAPTURE_RANGE))
+                    }
+
+                    is ScanningAction.SetShutterSound -> {
+                        current.copy(shutterSound = action.enabled)
+                    }
+
+                    is ScanningAction.SetRememberTorch -> {
+                        current.copy(rememberTorch = action.enabled)
+                    }
+
+                    is ScanningAction.SetContinuationMillis -> {
+                        current.copy(
+                            continuationMillis = action.millis.coerceIn(ScanningSettings.CONTINUATION_RANGE),
+                        )
+                    }
+
+                    is ScanningAction.SetDefaultMode -> {
+                        current.copy(defaultModeId = action.modeId)
+                    }
+
+                    is ScanningAction.SetDefaultFilter -> {
+                        current.copy(defaultFilterId = action.filterId)
+                    }
+                }
+            }
+        }
+    }
+}

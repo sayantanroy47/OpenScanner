@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **five of nine tasks done** (PR 1 type/paper/tokens, PR 2 motion, and 1.2-06 Library) |
+| **Current phase** | 1.1 complete (24 of 24); 1.2 Quiet glass — **six of nine tasks** (PR 1 type/paper/tokens, PR 2 motion, 1.2-06 Library, 1.2-07's two new Settings sections) |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `[checkModuleGraph] 62 projects, 265 dependency edges, no violation`; **324 screenshot comparisons**, 0 failures |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 
@@ -1315,6 +1315,60 @@ all green.
 **A latent bug fixed on the way:** `OsPrimaryButton`'s press scale was hard-coded to a constant, so the most
 noticeable motion on the library screen — a button springing — ignored reduce motion entirely. It now reads
 `OsTheme.motion` like every other piece.
+
+---
+
+### 1.2-07 Settings — two new sections, and a test that claimed to exist
+
+**Settings → Scanning** (from `feature:camera:impl`) and **Settings → Text recognition** (from
+`feature:document:impl`). Each is contributed by the module that owns the behaviour its rows control, which is
+the ADR-0014 seam working: `app` names both sections and neither feature names the other.
+
+Two new schemas in `core:datastore`, `ScanningSettings` and `RecognitionSettings`, each with a default for
+every field — which is what makes the sections *safe* to add rather than merely additive. A user who never opens
+Settings gets exactly the app they had, and a file written by an older build deserialises into the defaults
+instead of failing.
+
+**`RecognitionSettings.languageTags` is an empty list meaning "follow the phone", not an empty list meaning
+"none".** The board's row reads *"From your phone: English"* with a count of 1, and that is a real state rather
+than a placeholder — so pre-filling `["en"]` would have frozen the device's language at the moment the section
+was first opened, and a user who later switched their phone to German would keep recognising English with no
+indication why. The section renders the device's own language and says that is what it is doing.
+
+**Then the interesting part: the screenshot lane could not see any of it.**
+
+`SettingsScreenshotTest` photographs the screen with **stub sections**, deliberately — a screenshot pins the
+screen's *layout*, and real sections would make the baseline churn on unrelated wording. Its KDoc said the real
+list was covered by "`SettingsSectionsPlaceholderTest` below". **That class did not exist.** The comment named a
+test that was never written, in the one place a reader would have trusted it, and so *nothing rendered the app's
+real Settings sections* — a claim that was false rather than merely incomplete.
+
+It matters much more now than it did. Both new sections build their own ViewModel through `osViewModel`, and a
+ViewModel whose dependencies Metro cannot resolve throws `MissingBinding` **when the section renders** — which
+is when the user scrolls to it. A screenshot of the top of Settings never sees it, and the build stays green
+either way.
+
+So `SettingsSectionsTest` now exists, in `app` because that is the only module allowed to see both
+`settingsSectionsOf` and every `feature:*:impl`. Three tests: the five sections the board lists are present; the
+orders are distinct and sort to the board's own sequence (10, 100, 150, 210, 900 — the shell owns 0–99); and
+**every section renders its content through the real ViewModel factory**, which is the assertion that would have
+caught a `MissingBinding`.
+
+**Its first run failed**, and the failure was worth having: `No OsTheme provided`. That was a defect in the new
+test rather than in the sections — `LocalOsTheme` is a `staticCompositionLocalOf` that throws rather than
+defaulting, and the screenshot lane gets a theme from `OsScreenshotRule` where this test had to supply one.
+
+**One duplication, made safe rather than left silent.** The auto-capture window is 3.2 s in `core:designsystem`
+(the ring's animation) and 3.2 s in `core:datastore` (the row's number), because the theme may not depend on a
+settings schema. `ViewModelFactoryTest` asserts the two constants are equal, so a change to one cannot make the
+ring count down over a window the Settings screen describes differently.
+
+**Two rows the board draws are deliberately absent, and the reason is the same for both:** the board shows
+*Torch memory* and the *default filter*, and both exist in `ScanningSettings` — but neither has a **reader** yet.
+The torch is re-read on every camera start and nothing consults `rememberTorch`; the filter is applied by
+`DocumentCaptureMode` from its own registry value. **A settings row that writes a value nothing reads is a worse
+lie than a missing row**, because it looks like it worked. They arrive with their readers in 1.4-12 and 1.4-17.
+The same reasoning leaves the board's *Page size* row out: it belongs to the export presets, which is Phase 11.
 
 ---
 

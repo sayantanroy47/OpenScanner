@@ -27,4 +27,27 @@
     <string name="os_feature_document_impl_cd_rotate">Rotate this page</string>
     <string name="os_feature_document_impl_cd_reset">Reset this page to the original</string>
     <string name="os_feature_document_impl_edited">Edited</string>
+    <!-- Settings -> Text recognition (1.2-07). -->
+    <string name="os_feature_document_impl_recognition_title">Text recognition</string>
+    <string name="os_feature_document_impl_recognition_enabled_title">Recognise text</string>
+    <string name="os_feature_document_impl_recognition_enabled_subtitle">Makes scans searchable; runs on this device</string>
+    <string name="os_feature_document_impl_languages_label">Languages</string>
+    <string name="os_feature_document_impl_languages_from_phone">From your phone</string>
+    <string name="os_feature_document_impl_add_language">Add a language</string>
+    <string name="os_feature_document_impl_add_language_subtitle">Cyrillic, Greek, Arabic, Devanagari, Chinese, Japanese, Korean</string>
+    <string name="os_feature_document_impl_language_missing">Not installed</string>
+    <string name="os_feature_document_impl_language_downloading">Downloading\u2026</string>
+    <string name="os_feature_document_impl_language_failed">Download failed</string>
+    <string name="os_feature_document_impl_language_unsupported">Not supported in this build</string>
+    <string name="os_feature_document_impl_script_latin">Latin</string>
+    <string name="os_feature_document_impl_script_cyrillic">Cyrillic</string>
+    <string name="os_feature_document_impl_script_greek">Greek</string>
+    <string name="os_feature_document_impl_script_arabic">Arabic</string>
+    <string name="os_feature_document_impl_script_hebrew">Hebrew</string>
+    <string name="os_feature_document_impl_script_devanagari">Devanagari</string>
+    <string name="os_feature_document_impl_script_cjk_simplified">Chinese (simplified)</string>
+    <string name="os_feature_document_impl_script_cjk_traditional">Chinese (traditional)</string>
+    <string name="os_feature_document_impl_script_japanese">Japanese</string>
+    <string name="os_feature_document_impl_script_korean">Korean</string>
+    <string name="os_feature_document_impl_script_thai">Thai</string>
 </resources>

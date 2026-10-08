@@ -28,8 +28,14 @@ import org.robolectric.annotation.GraphicsMode
  *
  * The sections here are **not** the app's real ones. A screenshot's job is to pin the *screen's* layout,
  * and the real sections come from `AppContainer`; using stand-ins keeps the baseline stable when an
- * unrelated section changes its wording. `SettingsSectionsPlaceholderTest` below is the exception and
- * covers the real list, because a section that fails to render is a bug this screen cannot show.
+ * unrelated section changes its wording.
+ *
+ * **The real list is covered by `SettingsSectionsTest` in the `app` module**, which renders every contributed
+ * section through the real ViewModel factory. It is there rather than here because `checkModuleGraph` forbids
+ * a `feature-impl` from reaching another feature's impl — and `settingsSectionsOf` lives in the composition
+ * root precisely because it names all of them. This KDoc previously claimed a
+ * "`SettingsSectionsPlaceholderTest` below" covered it; that class never existed, so nothing rendered the
+ * app's real sections until 1.2-07 needed it to.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])

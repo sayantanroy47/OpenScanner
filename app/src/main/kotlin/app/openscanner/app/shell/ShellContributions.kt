@@ -14,6 +14,8 @@ import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.impl.settings.ScanningSection
+import app.openscanner.feature.document.impl.settings.RecognitionSection
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.settings.impl.PrivacySection
@@ -88,11 +90,18 @@ fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureMode
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
-    // Both sections take nothing now (1.1-19 step 5): their ViewModels are injected, so the container has
-    // nothing to hand them. They stay listed here rather than becoming `@ContributesIntoSet`, because a
-    // `SettingsSection` is a *value* the screen renders in order and not a binding — turning it into a
-    // sorted multibinding is Phase 1.2's work, alongside the Scanning and Text-recognition sections.
+    // Ordered by each section's own `order`: Appearance 10, Scanning 100, Text recognition 150, Privacy 210,
+    // About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
+    // for, and what lets a feature module contribute a section without `app` knowing where it goes.
+    //
+    // **Two are contributed by feature modules** (1.2-07), each because it owns the behaviour those rows
+    // control: `ScanningSection` by `feature:camera:impl` (the capture pipeline reads `ScanningSettings`) and
+    // `RecognitionSection` by `feature:document:impl` (it owns the recognised-text panel). They are constructed
+    // here rather than `@ContributesIntoSet` because a `SettingsSection` is a *value* the screen renders in
+    // order and not a binding — and neither takes anything, so there is nothing to inject.
     AppearanceSection(),
+    ScanningSection(),
+    RecognitionSection(),
     PrivacySection(),
     AboutSection(onOpenLicenses = { container.navigator.goTo(LicensesRoute) }),
 )
