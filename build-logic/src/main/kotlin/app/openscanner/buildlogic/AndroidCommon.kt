@@ -45,6 +45,77 @@ fun Project.configureAndroidLibrary(namespace: String) {
     }
 }
 
+/**
+ * CMake and the NDK for a module that builds native code (ADR-0013, M1 task 1.1-21).
+ *
+ * ## Why the NDK is pinned rather than left to AGP
+ *
+ * `28.2.13676358` is the first NDK that emits **16 KB-page-aligned** shared libraries, and Play requires
+ * 16 KB alignment. AGP has its own default, which drifts with the AGP version, so a module that relied on it
+ * would silently produce a library that fails Play's check after an AGP upgrade. Pinning is what makes the
+ * requirement a build input rather than a coincidence.
+ *
+ * ## `OS_NATIVE_SOURCE` is what `openscanner.native` actually decides
+ *
+ * The property has existed at the root since before this plugin, with the value unused: `prebuilt` until a
+ * phase builds the library from source, then `source`. Passing it through as a CMake define is what gives it
+ * meaning — the module's `CMakeLists.txt` branches on it, so the same build file selects a fetched artifact
+ * or a from-source build, and **the switch is visible in the build rather than in a comment**.
+ *
+ * No prebuilt native artefact may ship in a release (ADR-0013), so `source` is the intended end state and
+ * `prebuilt` is a development convenience. That is stated here rather than enforced, because enforcing it
+ * would mean guessing which phase has finished building what.
+ *
+ * ## The ABIs, and why there are three
+ *
+ * `arm64-v8a` and `armeabi-v7a` are the phones; `x86_64` exists so the emulator lane can run the same code
+ * the device does. The plan's own acceptance test for 1.1-21 is an emulator round trip, which is impossible
+ * without `x86_64` — that is the whole reason it is in the list rather than an afterthought.
+ */
+fun Project.configureAndroidNative(namespace: String, cmakeDir: String = "src/main/cpp") {
+    configureAndroidLibrary(namespace)
+    extensions.configure<LibraryExtension> {
+        ndkVersion = AndroidConfig.NDK_VERSION
+        defaultConfig {
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DOS_NATIVE_SOURCE=${nativeMode()}")
+                }
+            }
+            ndk {
+                abiFilters += AndroidConfig.NATIVE_ABIS
+            }
+        }
+        externalNativeBuild {
+            cmake {
+                path = file("$cmakeDir/CMakeLists.txt")
+                version = AndroidConfig.CMAKE_VERSION
+            }
+        }
+    }
+}
+
+/**
+ * The `openscanner.native` mode — `prebuilt` or `source`.
+ *
+ * **A string, not a boolean, and that was a real bug rather than a style choice.** The first version passed
+ * `-DOS_NATIVE_SOURCE=${nativeSourceEnabled()}`, which renders as `-DOS_NATIVE_SOURCE=false` — a *boolean*
+ * where CMake and C expect the mode's name. The emulator test caught it: `nativeBuildKind` returned
+ * `"false"`, which is neither `prebuilt` nor `source`, so a `CMakeLists.txt` branch like
+ * `if(OS_NATIVE_SOURCE STREQUAL "prebuilt")` would silently take the wrong path — in a release build, with
+ * no error.
+ *
+ * That is exactly what the acceptance test was for, and it is worth noting which half caught it: not the
+ * round trip, which passed, but the test that asks the *library* how it was built rather than trusting the
+ * Gradle file.
+ *
+ * The value is read through `providers` so a `prebuilt` run and a `source` run are different build inputs
+ * the configuration cache tracks — they produce different native code, and a task cached on neither would
+ * serve one for the other.
+ */
+private fun Project.nativeMode(): String =
+    providers.gradleProperty("openscanner.native").orElse("prebuilt").get()
+
 fun Project.configureAndroidApplication(namespace: String) {
     applyJavaToolchain()
     extensions.configure<ApplicationExtension> {

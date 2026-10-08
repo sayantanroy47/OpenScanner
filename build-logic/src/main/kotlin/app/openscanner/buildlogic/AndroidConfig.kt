@@ -21,4 +21,26 @@ internal object AndroidConfig {
 
     /** ADR-0006: `foss` (no proprietary dependencies) and `play`. */
     const val FLAVOR_DIMENSION = "store"
+
+    /**
+     * The NDK every native module builds with (ADR-0013).
+     *
+     * Pinned rather than inherited from AGP, because this is the first release that emits
+     * **16 KB-page-aligned** shared libraries and Play requires that alignment. AGP's own default moves with
+     * the AGP version, so a module relying on it would silently produce a library that fails Play's check
+     * after an upgrade — a failure that appears at submission rather than at build time.
+     */
+    const val NDK_VERSION = "28.2.13676358"
+
+    /** The CMake AGP is told to use, matching what the SDK ships so the version is not left to chance. */
+    const val CMAKE_VERSION = "3.22.1"
+
+    /**
+     * The ABIs a native module builds for.
+     *
+     * `arm64-v8a` and `armeabi-v7a` are the phones. **`x86_64` is not an afterthought**: the plan's own
+     * acceptance test for 1.1-21 is a round trip *on the emulator*, and the only images installed here are
+     * x86_64 — so without it the native code could be built but never run in this repository.
+     */
+    val NATIVE_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 }

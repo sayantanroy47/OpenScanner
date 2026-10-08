@@ -40,7 +40,8 @@ Everything in this section was run and passed. Nothing else may be assumed.
 | **1.1-19** Metro | **4 of 5 steps** | Convention plugin, `AppGraph`, all eight installers contributed via `@ContributesIntoSet`, and `WorkerRegistry` reading through the graph. `metrox-viewmodel` remains. See §2b item 9. |
 | **1.1-22** Eval harness | Done | `tools/eval` (JVM): `Corpus` manifest loader with hashes, the `Runner` seam, JSON + Markdown reports, and `fetch`. 10 tests. **No runners are registered** — an engine arrives in Phase 1.3, and a placeholder runner returning a fixed number would make a report of `0.0`, which reads as a measurement. `docs/models.md` and `docs/eval.md` written. |
 | **1.1-23** Docs | Done | PRD §13 renumbered to the ROADMAP's milestone map (M1=v1.0 … M9=v1.8); ADR-0013's Decision says JDK 24; ARD §17's AGP row clarified; DEFERRALS §4 rewritten — it claimed Robolectric could not run at all, which 1.1-02 had already disproved. `settings.gradle.kts` had no stale JDK text to remove. |
-| **1.1-24** Acceptance tests | **Not done** | The FR-SEC-009 test is written and **unverified**; FR-LIB-005 and FR-UX-005 are unwritten. Blocked by an emulator fault, see §2b item 14. |
+| **1.1-21** Native convention | **Done, verified on the emulator** | `openscanner.android.native` sets NDK `28.2.13676358`, CMake 3.22.1, three ABIs and `-DOS_NATIVE_SOURCE`, and `engine/imaging/codec` builds `libos_codec.so`. `NativeRoundTripTest` — 4 tests on the emulator, all green. **The native side is not libjpeg-turbo**; see §2b item 15. |
+| **1.1-24** Acceptance tests | **1 of 3 done, verified** | **FR-SEC-009** verified on the device: `ScansStayOutOfTheGalleryTest`, 2 tests, and the second exists so the first cannot pass vacuously. FR-LIB-005 (rename + details sheet) and FR-UX-005 (undo-first) are still unwritten. |
 | **Konsist rules** | **Fixed — they had never checked anything** | `declareImplementationsOf` returned an empty list for every rule since 1.1-06. Fixed in round 34; a non-emptiness assertion now guards it. See §2b item 10. |
 | **`ktlintFormat`** | **Fixed — it was dead** | It passed `--experimental`, removed in ktlint 1.8. Unknown option is fatal, so it exited 1 and rewrote nothing. Proven fixed by introducing a violation and watching it be rewritten. |
 
@@ -674,49 +675,87 @@ rather than half-fixed now.
      release."* `renovate.json` currently groups `org.jetbrains.kotlin**` without Metro, so a Kotlin bump
      could arrive alone and break the build.
 
-14. **The emulator cannot run the device lane reliably (round 39, unresolved).** `connectedDebugAndroidTest`
-    fails intermittently with:
+14. **The device lane: RESOLVED, and the cause was the AVD (round 41).**
+
+    It failed intermittently with:
 
     ```
     Skipping device 'Rekindle_API36(AVD)' for ':core:data:': Unknown API Level
     Found 1 connected device(s), 0 of which were compatible.
     ```
 
-    **Both messages blame the emulator and the emulator is fine.** `adb shell getprop ro.build.version.sdk`
-    answers `36` every time, and `adb devices` shows `device` rather than `offline`. The stack trace puts the
-    fault in **ddmlib's `PropertyFetcher`**, which runs `getprop` over its own connection and throws
-    `UnsupportedOperationException`. It succeeded once, immediately after an `adb kill-server`, and then
-    failed on every subsequent attempt — the signature of a race in the daemon rather than a configuration
-    error.
-
-    Four attempts to work around it, all recorded because three of them look like they should work:
+    **Both messages blame the emulator, and `Rekindle_API36` was the problem — just not in the way they
+    suggest.** `adb shell getprop ro.build.version.sdk` answered `36` every time, which is why four
+    workarounds were tried and all failed:
 
     | Tried | Result |
     |---|---|
     | `--serial emulator-5554` | Changed the message to `UnsupportedOperationException`; still failed |
-    | Restarting the emulator (twice) | No change |
-    | `adb kill-server` then run immediately | **Worked once**, then not again |
-    | `testOptions.targetSdk = 36` in `core:data` | No change — reverted rather than left in as cargo cult |
+    | Restarting `Rekindle_API36` (twice) | No change |
+    | `adb kill-server` then run immediately | Worked **once**, then not again |
+    | `testOptions.targetSdk = 36` | No change — reverted rather than left in as cargo cult |
     | AGP-internal `DeviceProviderInstrumentTestTask` config | Never compiled; abandoned as guesswork |
 
-    **A green build here means nothing.** Two runs reported `BUILD SUCCESSFUL` while the emulator was dying
-    mid-run, with `Broken pipe` warnings and **no test-results XML at all**. Always check for the results
-    file: `core/data/build/outputs/androidTest-results/**/*.xml`.
+    **A freshly created AVD fixes it outright.** `OpenScanner_API36` (same image, same API 36, same ABI,
+    `-no-snapshot`) booted and the whole lane ran first time — then again under `--rerun-tasks`:
 
-    **What unblocks it:** a newer emulator image, a physical device, or `adb` from a newer platform-tools.
-    None of those is a code change.
+    ```
+    :core:data:connectedDebugAndroidTest      tests=5 failures=0 errors=0
+    :core:database:connectedDebugAndroidTest  tests=5 failures=0 errors=0
+    ```
 
-    **What is written but unverified:** `ScansStayOutOfTheGalleryTest` (FR-SEC-009). It is two tests on
-    purpose — one runs the real capture path and asserts `MediaStore` holds no row for this app, and the
-    other inserts a row the way an exporter would and requires the query to find it. **Without the second,
-    the first is vacuous**: a wrong URI or a missing permission returns zero rows, which is exactly what a
-    passing "no scans in the gallery" looks like.
+    So the fault was in `Rekindle_API36`'s own persisted state — an AVD carries snapshots and a `config.ini`
+    that outlive the emulator process, and something in them defeated ddmlib's property fetch. **A stale AVD
+    is a device problem that no amount of Gradle configuration can fix**, which is why every workaround above
+    was aimed at the wrong layer.
 
-    The structural half is already true and was checked by reading: **nothing in the repository writes to
-    `MediaStore` or `DCIM`.**
+    **Recreate, do not reconfigure:** `avdmanager create avd -n OpenScanner_API36 -k
+    "system-images;android-36;google_apis_playstore;x86_64" -d pixel_7`. Note `google_apis_playstore_ps16k`
+    exists on disk but `avdmanager` rejects it as *"Package path is not valid"*, so the 16 KB-page image is
+    not usable for an AVD here despite being installed.
 
-### 2c. Exit checklist
-- A fresh clone builds and checks green with only JDK 24 installed.
+    **A green build still proves nothing.** Two earlier runs reported `BUILD SUCCESSFUL` while the emulator
+    died mid-run, with `Broken pipe` warnings and **no test-results XML at all**. Check for
+    `core/data/build/outputs/androidTest-results/**/*.xml` rather than trusting the exit code.
+
+15. **1.1-21: the native toolchain works; the codec itself is not libjpeg-turbo.**
+
+    **What is proven, on the emulator:**
+
+    | Link | Evidence |
+    |---|---|
+    | Pinned NDK 28.2.13676358 | `:engine:imaging:codec:configureCMakeDebug[x86_64 \| arm64-v8a \| armeabi-v7a]` |
+    | CMake builds a shared library | `buildCMakeDebug[<abi>]`, `mergeDebugNativeLibs` |
+    | JNI binds it | `NativeRoundTripTest`, 4 tests green |
+    | The buffer crosses intact | 0/1/2/255/256/1024/4097-byte round trips, plus a checksum compared against Kotlin's own FNV-1a |
+    | `OS_NATIVE_SOURCE` reaches C | `buildKind` returns `prebuilt` |
+
+    **`x86_64` is in `NATIVE_ABIS` for this reason and not as a formality**: the plan's acceptance test is a
+    round trip *on the emulator*, and the only images installed here are x86_64. Without it the criterion
+    could be written and never met.
+
+    **The one bug the tests caught, and it is instructive.** The first version passed
+    `-DOS_NATIVE_SOURCE=${nativeSourceEnabled()}` where that function returned a `Boolean`, so C received
+    `"false"` — neither `prebuilt` nor `source`. **The round trip passed anyway**; what failed was the test
+    that asks the *library* how it was built instead of trusting the Gradle file. A `CMakeLists.txt` branch
+    like `if(OS_NATIVE_SOURCE STREQUAL "prebuilt")` would have taken the wrong path silently, in a release
+    build, with no error. Fixed by passing the mode string.
+
+    **What is not done: the codec.** The plan vendors libjpeg-turbo 3.2.0 under `third_party/libjpeg-turbo`.
+    That directory does not exist and the library is not vendored, so building it means fetching ~2 MB at
+    build time — which this project refuses everywhere else (`tools/eval:fetch` refuses for the same reason:
+    a build that reaches the network fails when the network does). `JpegCodec` therefore exposes the plan's
+    surface with a round trip behind it, and says so in its own KDoc.
+
+    **Vendoring it is a source drop plus an `add_subdirectory` and a link line** — the `.so` name, the JNI
+    symbols and the three ABIs do not change, which is why the proof was worth having first.
+
+    **One observation worth keeping:** the build logs
+    `[CXX5304] Observed package id 'emulator' in inconsistent location 'B:\AndroidSDK\Sdk\emulator-2'`.
+    There is a second emulator package directory. AGP tolerates it; it is recorded because it is the kind of
+    SDK-state oddity that produces a confusing failure later.
+
+### 2c. Exit checklist- A fresh clone builds and checks green with only JDK 24 installed.
 - `./gradlew verifyAll` and the local emulator lane pass.
 - `grep -rn "PendingScreen\|sample_placeholder\|TEMPORARY PROBE" --include=*.kt --include=*.kts` finds nothing.
 - D2 resolved and recorded.
@@ -774,21 +813,19 @@ and nothing else. 1.8-13 fixes it and the test beside it asserts the corrected n
 | Gradle | 9.8.0 through the wrapper; `GRADLE_USER_HOME=D:\Gradle` |
 | Android SDK | `B:\AndroidSDK\Sdk` |
 | AVD | `Rekindle_API36` (API 36 google_apis_playstore x86_64). No API 26/30/35 image is installed. |
-| NDK | 25.1.8937393, 26.3.11579264, 27.0.12077973 — **28.2.13676358 is not present**, which blocks 1.1-21 |
+| NDK | 25.1.8937393, 26.3.11579264, 27.0.12077973, **28.2.13676358** — 1.1-21 is unblocked |
 | CMake | 3.22.1 |
 | Network | available (Maven Central, Google Maven, GitHub all reachable) |
-| platform-tools | `adb` works (`getprop ro.build.version.sdk` answers `36`), but **ddmlib's property fetch fails intermittently** and takes the device lane with it — see §2b item 14. `adb kill-server` fixes it once, not reliably. |
+| AVD | `OpenScanner_API36` (created in round 41) **and** `Rekindle_API36`. **Use `OpenScanner_API36`**: `Rekindle_API36`'s persisted state defeats ddmlib's property fetch and fails the device lane — see §2b item 14. |
+| platform-tools | `adb` works; `google_apis_playstore_ps16k` is installed but `avdmanager` rejects it as *"Package path is not valid"*, so no AVD can use the 16 KB-page image. |
 
-**Two environment gaps need an owner action, and neither is a code change:**
+**Both environment gaps are now closed.** NDK 28.2.13676358 is installed (it was one `sdkmanager` command),
+and a freshly created AVD runs the device lane reliably. Neither needed a code change, and both had been
+recorded as owner actions — which is a reminder that "blocked on the environment" deserves a second look
+before it is written down as a blocker.
 
-1. **NDK 28.2.13676358** for 1.1-21 (the native convention and libjpeg-turbo). Only 25.1/26.3/27.0 are
-   installed. ADR-0013 pins 28.2 for 16 KB page support, so substituting an older NDK is not equivalent.
-2. **A working emulator** for the device lane. `Rekindle_API36` boots and `adb` sees it; what fails is
-   ddmlib's `getprop` over its own connection. A newer emulator image, a physical device, or newer
-   platform-tools would each settle it.
-
-The AVD is also the only system image present, so `connectedDebugAndroidTest` runs against API 36 where the
-plan names 26/30/35.
+The only remaining gap is the AVD/image mismatch with the plan, which names API 26/30/35: only API 36 images
+are installed, so `connectedDebugAndroidTest` runs against 36.
 
 ---
 
