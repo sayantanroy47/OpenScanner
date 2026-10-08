@@ -41,7 +41,19 @@
     <string name="os_feature_camera_impl_hint_next_page">Ready for the next page</string>
     <string name="os_feature_camera_impl_page_found">Page found</string>
     <string name="os_feature_camera_impl_page_lost">Page lost</string>
-    <string name="os_feature_camera_impl_auto">Auto</string>
+    <string name="os_feature_camera_impl_auto_on">Auto</string>
+    <string name="os_feature_camera_impl_auto_off">Manual</string>
+    <string name="os_feature_camera_impl_torch">Torch</string>
+    <string name="os_feature_camera_impl_retake_prompt">Retake?</string>
+    <string name="os_feature_camera_impl_keep_page">Keep this page</string>
+    <string name="os_feature_camera_impl_retake_page">Retake page</string>
+    <string name="os_feature_camera_impl_mode_document">Document</string>
+    <string name="os_feature_camera_impl_mode_idcard">ID card</string>
+    <string name="os_feature_camera_impl_mode_receipt">Receipt</string>
+    <string name="os_feature_camera_impl_mode_whiteboard">Whiteboard</string>
+    <string name="os_feature_camera_impl_mode_book">Book</string>
+    <string name="os_feature_camera_impl_mode_barcode">QR and barcode</string>
+    <string name="os_feature_camera_impl_lens">Lens</string>
     <string name="os_feature_camera_impl_page_captured">Captured page %1$d</string>
     <!-- Settings -> Scanning (1.2-07). The board's own wording where it has one. -->
     <string name="os_feature_camera_impl_scanning_title">Scanning</string>

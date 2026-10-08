@@ -120,7 +120,7 @@ def _paper(rng, w, h):
         base = _color(rng, 20, 220)  # coloured or dark stock
     img = np.tile(base.astype(np.float32), (h, w, 1))
     img *= (0.95 + 0.07 * _noise(rng, w, h, 3))[..., None]
-    img += rng.normal(0, rng.uniform(0.5, 4), (h, w, 1)).astype(np.float32)
+    img += rng.standard_normal((h, w, 1), dtype=np.float32) * np.float32(rng.uniform(0.5, 4))
     return img
 
 
@@ -252,16 +252,16 @@ def sample(seed, raw=False):
         for _ in range(12):
             kind = rng.random()
             if kind < 0.12:
-                dw, dh = 2 * 450, 450
+                dw, dh = 2 * 280, 280
                 doc = book_spread(rng, dw, dh)
             elif kind < 0.22:  # receipt
-                dw, dh = 260, int(260 * rng.uniform(2.5, 5.0))
+                dw, dh = 160, int(160 * rng.uniform(2.5, 5.0))
                 doc = document(rng, dw, dh)
             elif kind < 0.30:  # card
-                dw, dh = 540, 340
+                dw, dh = 340, 214
                 doc = document(rng, dw, dh)
             else:
-                dh = 640
+                dh = 400
                 dw = int(dh * rng.choice([0.707, 0.707, 0.773, 1.0, 1.414, 0.65, 0.8]))
                 doc = document(rng, dw, dh)
             quad = _project(rng, dw, dh, fw, fh, small=rng.random() < 0.15)

@@ -43,6 +43,11 @@ class DocumentRepository(
     private val versions: VersionDao,
     private val fileStore: FileStore,
     private val dispatchers: AppDispatchers,
+    /**
+     * The time every write stamps, in epoch milliseconds. The wall clock in the app; a test passes a fixed one,
+     * because a screenshot of "saved 8:29 PM" is a baseline that fails an hour later.
+     */
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     // ---------------------------------------------------------------- reads
 
@@ -122,7 +127,7 @@ class DocumentRepository(
         isDraft: Boolean = false,
         id: DocumentId = Ids.document(),
     ): Document = withContext(dispatchers.io) {
-        val now = Clock.System.now().toEpochMilliseconds()
+        val now = now()
         val entity = DocumentEntity(
             id = id.value,
             kind = kind.name,
@@ -146,14 +151,14 @@ class DocumentRepository(
     }
 
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.rename(id.value, title.trim(), Clock.System.now().toEpochMilliseconds()) }
+        runCatching { documents.rename(id.value, title.trim(), now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_rename", it)) })
     }
 
     suspend fun setPinned(id: DocumentId, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(current.copy(pinned = pinned, updatedAt = Clock.System.now().toEpochMilliseconds()))
+            documents.update(current.copy(pinned = pinned, updatedAt = now()))
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
     }
 
@@ -161,7 +166,7 @@ class DocumentRepository(
         runCatching {
             val current = documents.byId(id.value) ?: return@runCatching
             documents.update(
-                current.copy(color = color?.name, updatedAt = Clock.System.now().toEpochMilliseconds()),
+                current.copy(color = color?.name, updatedAt = now()),
             )
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
     }
@@ -172,13 +177,13 @@ class DocumentRepository(
      */
     suspend fun trash(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
-            val now = Clock.System.now().toEpochMilliseconds()
+            val now = now()
             documents.setTrashed(id.value, now, now)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_trash", it)) })
     }
 
     suspend fun restore(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setTrashed(id.value, null, Clock.System.now().toEpochMilliseconds()) }
+        runCatching { documents.setTrashed(id.value, null, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore", it)) })
     }
 
@@ -197,7 +202,7 @@ class DocumentRepository(
     suspend fun setProcessingState(id: DocumentId, state: ProcessingState): OsResult<Unit> =
         withContext(dispatchers.io) {
             runCatching {
-                documents.setProcessingState(id.value, state.name, Clock.System.now().toEpochMilliseconds())
+                documents.setProcessingState(id.value, state.name, now())
             }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_state", it)) })
         }
 
@@ -213,7 +218,7 @@ class DocumentRepository(
                 current.copy(
                     docType = docType.id,
                     typeConfidence = confidence,
-                    updatedAt = Clock.System.now().toEpochMilliseconds(),
+                    updatedAt = now(),
                 ),
             )
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
@@ -221,7 +226,7 @@ class DocumentRepository(
 
     suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
-            documents.setDraft(id.value, isDraft, Clock.System.now().toEpochMilliseconds())
+            documents.setDraft(id.value, isDraft, now())
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_draft", it)) })
     }
 
@@ -373,6 +378,25 @@ class DocumentRepository(
         withContext(dispatchers.io) { pages.setRender(pageId.value, path, width, height, engineVersion) }
     }
 
+    /** Records what the capture-time quality check found; resets any earlier dismissal (FR-CAP-008). */
+    suspend fun setQuality(pageId: PageId, flags: Int) {
+        withContext(dispatchers.io) { pages.setQuality(pageId.value, flags) }
+    }
+
+    /** The user said a flagged page is fine, so it is not offered for retake again. */
+    suspend fun dismissQuality(pageId: PageId) {
+        withContext(dispatchers.io) { pages.dismissQuality(pageId.value) }
+    }
+
+    /** Writes [jpeg] as the page's thumbnail file and points the page at it (FR-LIB, M1 1.4-15). */
+    suspend fun writeThumbnail(pageId: PageId, jpeg: ByteArray): String? = withContext(dispatchers.io) {
+        val page = pages.byId(pageId.value) ?: return@withContext null
+        val file = fileStore.thumbFile(DocumentId(page.documentId), pageId)
+        fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withContext null
+        pages.setThumbnail(pageId.value, file.absolutePath)
+        file.absolutePath
+    }
+
     suspend fun setThumbnail(pageId: PageId, path: String) {
         withContext(dispatchers.io) { pages.setThumbnail(pageId.value, path) }
     }
@@ -411,7 +435,7 @@ class DocumentRepository(
                         documentId = documentId.value,
                         path = target.absolutePath,
                         reason = reason,
-                        createdAt = Clock.System.now().toEpochMilliseconds(),
+                        createdAt = now(),
                     ),
                 )
                 versionId.value
@@ -436,7 +460,7 @@ class DocumentRepository(
         documents.refreshCounters(
             id = documentId.value,
             sizeBytes = size,
-            updatedAt = Clock.System.now().toEpochMilliseconds(),
+            updatedAt = now(),
         )
     }
 }
@@ -472,4 +496,6 @@ internal fun PageEntity.toDomain(): Page = Page(
     thumbPath = thumbPath,
     width = width,
     height = height,
+    qualityFlags = qualityFlags,
+    qualityDismissed = qualityDismissed,
 )

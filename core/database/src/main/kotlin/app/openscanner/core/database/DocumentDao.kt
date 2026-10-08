@@ -156,6 +156,12 @@ interface PageDao {
     @Query("UPDATE page SET thumbPath = :path WHERE id = :id")
     suspend fun setThumbnail(id: String, path: String)
 
+    @Query("UPDATE page SET qualityFlags = :flags, qualityDismissed = 0 WHERE id = :id")
+    suspend fun setQuality(id: String, flags: Int)
+
+    @Query("UPDATE page SET qualityDismissed = 1 WHERE id = :id")
+    suspend fun dismissQuality(id: String)
+
     /**
      * Rewrites the order of a document pages. Two passes, because the unique
      * (documentId, pageIndex) index would reject a single pass that collides.

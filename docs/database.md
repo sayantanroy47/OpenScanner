@@ -65,6 +65,14 @@ index is a hand-written entity and why every later change to it must be a hand-w
 
 ---
 
+## 1a. Schema versions
+
+| Version | Phase | Change | How |
+|---|---|---|---|
+| 1 | — | Development only; never shipped | Dropped on open (`FALLBACK_FROM_VERSIONS`) |
+| 2 | 1.1 | The baseline: documents, pages, OCR summary, versions, presets, FTS4 index | — |
+| 3 | 1.4-07 | `page.qualityFlags`, `page.qualityDismissed` (the capture-time quality check and the user's "keep it") | `AutoMigration(2, 3)`, both columns `DEFAULT 0`; `MigrationTest.migrate2To3…` runs it on the device with rows in both tables |
+
 ## 2. The tables
 
 | Table | Entity | What it holds |

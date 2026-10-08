@@ -96,6 +96,10 @@ class OsScreenshotRule(
         override fun apply(base: Statement, description: Description): Statement =
             object : Statement() {
                 override fun evaluate() {
+                    // A screen that prints a time prints it in the machine's zone, so a baseline recorded in one
+                    // zone fails in another. Every screenshot is taken in UTC, which is nobody's local time and
+                    // therefore the same everywhere.
+                    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
                     RuntimeEnvironment.setQualifiers(variant.qualifiers)
                     RuntimeEnvironment.setFontScale(variant.fontScale)
                     base.evaluate()

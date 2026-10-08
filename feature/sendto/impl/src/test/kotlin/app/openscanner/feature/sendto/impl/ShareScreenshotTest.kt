@@ -10,6 +10,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
+import app.openscanner.core.testing.SCREENSHOT_NOW
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
@@ -64,6 +65,7 @@ class ShareScreenshotTest(
             versions = store.versions,
             fileStore = temp.store,
             dispatchers = dispatchers,
+            now = { SCREENSHOT_NOW },
         )
         val documentId = seedDocument(store)
         // Three pages of 40 KB each, so the sheet's size line is a real number rather than zero. The bytes

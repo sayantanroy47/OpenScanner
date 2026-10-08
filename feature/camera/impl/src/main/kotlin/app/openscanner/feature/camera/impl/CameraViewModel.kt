@@ -35,6 +35,7 @@ import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
 import app.openscanner.feature.camera.impl.facade.CapturedStill
+import app.openscanner.feature.camera.impl.facade.LensOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -84,6 +85,18 @@ data class CameraUiState(
     val baselinePageIds: Set<PageId> = emptySet(),
     /** Set once the session has been finished, so the screen can leave; null until then. */
     val finishedDocumentId: DocumentId? = null,
+    /** The back lenses that can focus, closest first (FR-CAP-006). */
+    val lenses: List<LensOption> = emptyList(),
+    /** The lens bound now, or null when the platform chose. */
+    val activeLensId: String? = null,
+    /** Where the user last tapped to focus, for the ring the viewfinder draws there. */
+    val focusPoint: FocusPoint? = null,
+    /** The thumbnail file of each captured page, once it has been made, for the tray and the page stack. */
+    val thumbnails: Map<PageId, String> = emptyMap(),
+    /** What the quality check found on each captured page, as `QualityFlag` bits, for the tray's retake chip. */
+    val quality: Map<PageId, Int> = emptyMap(),
+    /** A page the next capture replaces in place; set by the tray's retake chip and cleared by the capture. */
+    val pendingRetake: PageId? = null,
 ) {
     /** How many pages this session added, which is what Finish and Discard are about. */
     val addedCount: Int get() = session?.pages?.count { it.id !in baselinePageIds } ?: 0
@@ -91,11 +104,17 @@ data class CameraUiState(
     val pageCount: Int get() = session?.pages?.size ?: 0
 }
 
+/** A tap-to-focus point as fractions of the viewfinder; [token] makes two taps in one place two events. */
+data class FocusPoint(val x: Float, val y: Float, val locked: Boolean, val token: Long)
+
 sealed interface CameraAction {
+    data class FocusAt(val x: Float, val y: Float, val lock: Boolean) : CameraAction
+    data object NextLens : CameraAction
     data class SelectMode(val modeId: String) : CameraAction
     data object Shutter : CameraAction
     data class DeletePage(val pageId: PageId) : CameraAction
     data class RetakePage(val pageId: PageId) : CameraAction
+    data class DismissQuality(val pageId: PageId) : CameraAction
     data class MovePage(val pageId: PageId, val delta: Int) : CameraAction
     data class FocusPage(val pageId: PageId?) : CameraAction
     data object ToggleTorch : CameraAction
@@ -172,7 +191,11 @@ class CameraViewModel(
         viewModelScope.launch {
             scanning?.flow?.collect { settings ->
                 state.update {
-                    it.copy(autoCapture = settings.autoCapture, autoCaptureMillis = settings.autoCaptureMillis)
+                    it.copy(
+                        autoCapture = settings.autoCapture,
+                        autoCaptureMillis = settings.autoCaptureMillis,
+                        session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
+                    )
                 }
             }
         }
@@ -224,7 +247,26 @@ class CameraViewModel(
         )
     }
 
+    /** Records the lenses the camera reported when it started, so the lens control can offer them. */
+    fun onLenses(lenses: List<LensOption>, activeLensId: String?) {
+        state.update { it.copy(lenses = lenses, activeLensId = activeLensId) }
+    }
+
+    private var torchRestored = false
+
     fun onCameraState(cameraState: CameraState) {
+        if (cameraState is CameraState.Previewing && !torchRestored) {
+            torchRestored = true
+            // The torch comes back on only if the user asked for that and it was on when they left: a light that
+            // switches itself on is a battery drain in the one screen where they cannot see the setting.
+            viewModelScope.launch {
+                val settings = scanning?.get() ?: return@launch
+                if (settings.rememberTorch && settings.lastTorchOn) {
+                    facade.setTorch(true)
+                    state.update { it.copy(session = it.session?.copy(torchOn = true)) }
+                }
+            }
+        }
         state.value = state.value.copy(
             camera = cameraState,
             // A viewfinder that never starts has a reason key and nowhere else to go. Reporting it
@@ -312,7 +354,14 @@ class CameraViewModel(
             }
 
             is CameraAction.RetakePage -> {
-                viewModelScope.launch { deletePage(action.pageId) }
+                // The next capture takes this page's place; nothing is deleted until a replacement exists, so
+                // backing out of a retake never costs the page (FR-CAP-009).
+                state.update { it.copy(pendingRetake = action.pageId, focusedPageId = action.pageId) }
+            }
+
+            is CameraAction.DismissQuality -> {
+                state.update { it.copy(quality = it.quality - action.pageId) }
+                viewModelScope.launch { actions.dismissQuality(action.pageId) }
             }
 
             is CameraAction.MovePage -> {
@@ -328,6 +377,22 @@ class CameraViewModel(
                 val enabled = !session.torchOn
                 facade.setTorch(enabled)
                 state.value = state.value.copy(session = session.copy(torchOn = enabled))
+                viewModelScope.launch { scanning?.update { it.copy(lastTorchOn = enabled) } }
+            }
+
+            is CameraAction.FocusAt -> {
+                facade.focusAt(action.x, action.y, action.lock)
+                state.update { it.copy(focusPoint = FocusPoint(action.x, action.y, action.lock, nowMillis())) }
+            }
+
+            CameraAction.NextLens -> {
+                val current = state.value
+                val ids = current.lenses.map { it.id }
+                if (ids.size < 2) return
+                val next = ids[(ids.indexOf(current.activeLensId) + 1) % ids.size]
+                facade.selectLens(next)
+                // The screen restarts the camera when this changes; the lens is bound by `start`.
+                state.update { it.copy(activeLensId = next, camera = CameraState.Idle) }
             }
 
             CameraAction.ToggleGrid -> {
@@ -349,12 +414,12 @@ class CameraViewModel(
             }
 
             CameraAction.ToggleShutterSound -> {
+                val enabled = !(state.value.session?.shutterSoundEnabled ?: true)
                 state.value = state.value.let { current ->
                     val session = current.session ?: return@let current
-                    current.copy(
-                        session = session.copy(shutterSoundEnabled = !session.shutterSoundEnabled),
-                    )
+                    current.copy(session = session.copy(shutterSoundEnabled = enabled))
                 }
+                viewModelScope.launch { scanning?.update { it.copy(shutterSound = enabled) } }
             }
 
             CameraAction.Finish -> {
@@ -439,20 +504,43 @@ class CameraViewModel(
                     return@fold
                 }
                 state.value = state.value.copy(capturing = false)
-                val retaking = retakePageId
+                val retaking = state.value.pendingRetake ?: retakePageId
                 if (retaking != null) {
                     persistence.replacePage(session.documentId, retaking, page.id)
-                    state.value = state.value.copy(
-                        session = state.value.session?.withoutPage(retaking),
-                        baselinePageIds = state.value.baselinePageIds - retaking,
-                    )
-                    finish()
+                    state.update {
+                        it.copy(
+                            session = it.session?.withoutPage(retaking)?.withPageAt(page, retaking, session),
+                            baselinePageIds = it.baselinePageIds - retaking,
+                            quality = it.quality - retaking,
+                            pendingRetake = null,
+                        )
+                    }
+                    if (retakePageId != null) finish()
                 }
+                checkQuality(page.id)
             },
             onFailure = { error ->
                 state.value = state.value.copy(capturing = false, lastErrorKey = error.messageKey)
             },
         )
+    }
+
+    /** Runs the quality check off the capture path; the result only decorates the tray (FR-CAP-008). */
+    private fun checkQuality(pageId: PageId) {
+        viewModelScope.launch {
+            val inspection = actions.inspectCapture(pageId)
+            state.update { current ->
+                current.copy(
+                    quality = if (inspection.qualityFlags != 0) {
+                        current.quality + (pageId to inspection.qualityFlags)
+                    } else {
+                        current.quality
+                    },
+                    thumbnails = inspection.thumbnailPath?.let { current.thumbnails + (pageId to it) }
+                        ?: current.thumbnails,
+                )
+            }
+        }
     }
 
     private suspend fun deletePage(pageId: PageId) {
@@ -597,3 +685,13 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
 )
 
 private const val NANOS_PER_MILLI = 1_000_000L
+
+/**
+ * Puts [page] at the index [replaced] had in [before], after [replaced] has been removed from this session.
+ * A retake keeps the page's place in the tray, which is what makes it a retake and not a delete plus a capture.
+ */
+private fun CaptureSession.withPageAt(page: CapturedPage, replaced: PageId, before: CaptureSession): CaptureSession {
+    val index = before.pages.indexOfFirst { it.id == replaced }.coerceAtLeast(0)
+    val without = pages.filterNot { it.id == page.id }
+    return copy(pages = without.toMutableList().apply { add(index.coerceAtMost(size), page) })
+}

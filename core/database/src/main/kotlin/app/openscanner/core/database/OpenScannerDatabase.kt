@@ -2,6 +2,7 @@
 package app.openscanner.core.database
 
 import android.content.Context
+import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
@@ -30,6 +31,11 @@ import kotlinx.coroutines.Dispatchers
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
+    autoMigrations = [
+        // 2 -> 3 (M1 1.4-07): `page.qualityFlags` and `page.qualityDismissed`, both with a default, which is the
+        // one kind of change Room can migrate without being told how.
+        AutoMigration(from = 2, to = 3),
+    ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
@@ -62,7 +68,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 2
+        const val VERSION: Int = 3
 
         const val NAME: String = "openscanner.db"
 

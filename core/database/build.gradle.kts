@@ -18,6 +18,7 @@ dependencies {
     ksp(libs.room3.compiler)
 
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.room3.testing)
     androidTestImplementation(libs.androidx.test.ext.junit)
     // `ApplicationProvider`, and `runTest` for a DAO test. Neither is inherited from the `test`
     // configuration: they are separate source sets with separate classpaths.

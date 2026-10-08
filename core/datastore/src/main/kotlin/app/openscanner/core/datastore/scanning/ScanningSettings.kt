@@ -53,6 +53,8 @@ data class ScanningSettings(
      * for, and the camera is the one screen where they cannot see the settings.
      */
     val rememberTorch: Boolean = false,
+    /** Whether the torch was on when the camera last closed; only read when [rememberTorch] is on. */
+    val lastTorchOn: Boolean = false,
     /**
      * How long a finished session waits for another page before it ends.
      *

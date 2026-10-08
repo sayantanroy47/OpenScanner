@@ -307,6 +307,18 @@ class FakeDocumentStore {
             publish()
         }
 
+        override suspend fun setQuality(id: String, flags: Int) {
+            val page = pageRows[id] ?: error("No page with id '$id' to write a quality result to.")
+            pageRows[id] = page.copy(qualityFlags = flags, qualityDismissed = false)
+            publish()
+        }
+
+        override suspend fun dismissQuality(id: String) {
+            val page = pageRows[id] ?: error("No page with id '$id' to dismiss a quality result on.")
+            pageRows[id] = page.copy(qualityDismissed = true)
+            publish()
+        }
+
         override suspend fun setThumbnail(id: String, path: String) {
             val page = pageRows[id] ?: error("No page with id '$id' to write a thumbnail to.")
             pageRows[id] = page.copy(thumbPath = path)

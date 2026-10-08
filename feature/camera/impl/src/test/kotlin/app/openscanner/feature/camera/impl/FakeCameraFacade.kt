@@ -55,6 +55,17 @@ internal class FakeCameraFacade(
         this.listener = listener
     }
 
+    var lastFocus: Triple<Float, Float, Boolean>? = null
+    var selectedLens: String? = null
+
+    override fun focusAt(xFraction: Float, yFraction: Float, lock: Boolean) {
+        lastFocus = Triple(xFraction, yFraction, lock)
+    }
+
+    override fun selectLens(id: String?) {
+        selectedLens = id
+    }
+
     override fun setTorch(enabled: Boolean) = Unit
 
     override fun setZoom(ratio: Float) = Unit

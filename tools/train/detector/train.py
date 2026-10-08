@@ -38,7 +38,7 @@ def gaussian_target(coords, heat, sigma=1.6):
 def run_eval(net, dev, n=2000):
     net.eval()
     errs, hits1, hits2, fp, pos, neg = [], 0, 0, 0, 0, 0
-    loader = DataLoader(Synth(10_000_000, n), batch_size=200, num_workers=6)
+    loader = DataLoader(Synth(10_000_000, n), batch_size=100, num_workers=2)
     with torch.no_grad():
         for x, c, p in loader:
             co, pr, _ = net(x.to(dev))
@@ -78,7 +78,7 @@ def main():
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=a.steps, pct_start=0.08)
     data = Synth(a.seed_base, a.steps * a.batch)
-    loader = DataLoader(data, batch_size=a.batch, num_workers=7, shuffle=False, persistent_workers=True, prefetch_factor=4)
+    loader = DataLoader(data, batch_size=a.batch, num_workers=6, shuffle=False, persistent_workers=True, prefetch_factor=3)
     t0 = time.time()
     for step, (x, c, p) in enumerate(loader):
         x, c, p = x.to(dev), c.to(dev), p.to(dev)
@@ -101,9 +101,9 @@ def main():
         if step % 200 == 0:
             print(f"step {step} loss {loss.item():.4f} l1 {l1.item():.4f} kl {kl.item():.3f} p {loss_p.item():.3f} "
                   f"t {time.time() - t0:.0f}s", flush=True)
-        if step % 4000 == 3999:
-            print("eval", run_eval(net, dev, 1000), flush=True)
+        if step % 1500 == 1499:
             torch.save(net.state_dict(), a.out + ".pt")
+            print("eval", run_eval(net, dev, 600), flush=True)
     torch.save(net.state_dict(), a.out + ".pt")
     print("final eval", run_eval(net, dev, 4000))
     export(net, a.out)

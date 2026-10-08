@@ -9,6 +9,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.pluralStringResource
@@ -66,16 +69,21 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CountdownRing
+import app.openscanner.core.designsystem.component.LevelNeedle
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.ScanOrb
-import app.openscanner.core.designsystem.motion.AutoCaptureRing
+import app.openscanner.core.designsystem.glass.glassSource
+import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.motion.CaptureFlash
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
+import app.openscanner.core.designsystem.theme.HapticCue
+import app.openscanner.core.designsystem.theme.OpenScannerThemeForced
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.model.CameraState
@@ -88,6 +96,7 @@ import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.facade.CameraFacade
+import app.openscanner.feature.camera.impl.facade.LensOption
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -144,12 +153,14 @@ fun CameraScreen(
     }
 
     if (!hasPermission) {
-        CameraPermissionExplainer(
-            onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-            onOpenSettings = { openAppSettings(context) },
-            onDismiss = onDismiss,
-            modifier = modifier,
-        )
+        CameraTheme {
+            CameraPermissionExplainer(
+                onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                onOpenSettings = { openAppSettings(context) },
+                onDismiss = onDismiss,
+                modifier = modifier,
+            )
+        }
         return
     }
 
@@ -182,86 +193,113 @@ fun CameraScreen(
         onDispose { /* the ViewModel stops the camera in onCleared */ }
     }
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Black),
-    ) {
-        ViewFinder(
-            facade = facade,
-            lifecycleOwner = lifecycleOwner,
-            onState = viewModel::onCameraState,
-            framePool = viewModel.framePool,
-            onFrame = viewModel::onAnalysisFrame,
-            onCapture = { viewModel.onAction(CameraAction.Shutter) },
-            modifier = Modifier.fillMaxSize(),
-        )
+    CameraTheme {
+        val glass = rememberGlassState()
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black),
+        ) {
+            ViewFinder(
+                facade = facade,
+                lifecycleOwner = lifecycleOwner,
+                onState = viewModel::onCameraState,
+                framePool = viewModel.framePool,
+                onFrame = viewModel::onAnalysisFrame,
+                onCapture = { viewModel.onAction(CameraAction.Shutter) },
+                onLenses = viewModel::onLenses,
+                onFocus = { x, y, lock -> viewModel.onAction(CameraAction.FocusAt(x, y, lock)) },
+                lensKey = state.activeLensId,
+                modifier = Modifier.fillMaxSize().glassSource(glass),
+            )
 
-        QuadOverlay(
-            quad = state.detectedQuad,
-            searching = state.camera is CameraState.Previewing && state.session != null,
-        )
+            FocusRing(point = state.focusPoint)
 
-        GuidanceChip(
-            hint = state.guidance.hint,
-            visible = state.camera is CameraState.Previewing,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 64.dp),
-        )
+            val haptics = rememberOsHaptics()
+            LaunchedEffect(state.capturing) {
+                if (state.capturing) haptics.perform(HapticCue.CAPTURE)
+            }
+            ShutterSound(capturing = state.capturing, userWants = state.session?.shutterSoundEnabled ?: true)
 
-        CaptureFlash(visible = state.capturing)
+            if (state.session?.levelVisible == true) {
+                LevelIndicator(
+                    tilt = rememberDeviceTilt(enabled = state.camera is CameraState.Previewing),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 112.dp),
+                )
+            }
 
-        AccessibilityStatus(state = state)
+            QuadOverlay(
+                quad = state.detectedQuad,
+                searching = state.camera is CameraState.Previewing && state.session != null,
+            )
 
-        if (state.session?.gridVisible == true) {
-            GridOverlay(Modifier.fillMaxSize())
-        }
-
-        TopControls(
-            state = state,
-            onAction = viewModel::onAction,
-            onClose = onDismiss,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-
-        state.lastErrorKey?.let { key ->
-            CaptureErrorBanner(
-                message = stringResource(
-                    when (key) {
-                        "error_persist_page" -> {
-                            R.string.os_feature_camera_impl_capture_failed
-                        }
-
-                        // A device with no back camera is not a device to close other apps on.
-                        "camera_unavailable" -> {
-                            R.string.os_feature_camera_impl_unavailable
-                        }
-
-                        else -> {
-                            R.string.os_feature_camera_impl_failed
-                        }
-                    },
-                ),
-                onDismiss = { viewModel.onAction(CameraAction.DismissError) },
+            GuidanceChip(
+                hint = state.guidance.hint,
+                visible = state.camera is CameraState.Previewing,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 64.dp),
+            )
+
+            CaptureFlash(visible = state.capturing)
+
+            AccessibilityStatus(state = state)
+
+            if (state.session?.gridVisible == true) {
+                GridOverlay(Modifier.fillMaxSize())
+            }
+
+            CameraTopBar(
+                state = state,
+                glass = glass,
+                onAction = viewModel::onAction,
+                onClose = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+
+            state.lastErrorKey?.let { key ->
+                CaptureErrorBanner(
+                    message = stringResource(
+                        when (key) {
+                            "error_persist_page" -> {
+                                R.string.os_feature_camera_impl_capture_failed
+                            }
+
+                            // A device with no back camera is not a device to close other apps on.
+                            "camera_unavailable" -> {
+                                R.string.os_feature_camera_impl_unavailable
+                            }
+
+                            else -> {
+                                R.string.os_feature_camera_impl_failed
+                            }
+                        },
+                    ),
+                    onDismiss = { viewModel.onAction(CameraAction.DismissError) },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                )
+            }
+
+            CameraBottomSheet(
+                state = state,
+                glass = glass,
+                modeTitle = modeTitle(state.activeModeId),
+                thumbnails = state.thumbnails,
+                onAction = viewModel::onAction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
             )
         }
-
-        BottomControls(
-            state = state,
-            onAction = viewModel::onAction,
-            onFinished = onFinished,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding(),
-        )
     }
 }
 
@@ -280,12 +318,16 @@ private fun ViewFinder(
     framePool: LumaPool,
     onFrame: (LumaImage) -> Unit,
     onCapture: () -> Unit,
+    onLenses: (List<LensOption>, String?) -> Unit,
+    onFocus: (Float, Float, Boolean) -> Unit,
+    lensKey: String?,
     modifier: Modifier = Modifier,
 ) {
     val previewLabel = stringResource(R.string.os_feature_camera_impl_cd_preview)
     val captureLabel = stringResource(R.string.os_feature_camera_impl_capture)
     val currentOnState by androidx.compose.runtime.rememberUpdatedState(onState)
     val currentOnFrame by androidx.compose.runtime.rememberUpdatedState(onFrame)
+    val currentOnLenses by androidx.compose.runtime.rememberUpdatedState(onLenses)
 
     // The PreviewView the factory created, published outside composition.
     //
@@ -297,12 +339,14 @@ private fun ViewFinder(
     // is the structure that actually runs.
     val holder = remember { PreviewViewHolder() }
 
-    LaunchedEffect(holder) {
+    // Keyed on the lens as well: choosing another lens rebinds the camera, which is a restart.
+    LaunchedEffect(holder, lensKey) {
         val view = holder.await() ?: return@LaunchedEffect
         currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
             is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started -> {
                 facade.setFrameListener(framePool) { frame -> currentOnFrame(frame) }
+                currentOnLenses(result.lenses, result.activeLensId)
                 currentOnState(
                     CameraState.Previewing(
                         sensorOrientationDegrees = result.sensorOrientationDegrees,
@@ -319,18 +363,28 @@ private fun ViewFinder(
         }
     }
 
+    var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     AndroidView(
         // The viewfinder carries a Capture action of its own, so a TalkBack user can take the picture from the
         // preview they are pointing without hunting for the shutter button beneath it (FR-CAP-005).
-        modifier = modifier.semantics {
-            contentDescription = previewLabel
-            customActions = listOf(
-                CustomAccessibilityAction(captureLabel) {
-                    onCapture()
-                    true
-                },
-            )
-        },
+        modifier = modifier
+            .onSizeChanged { viewSize = it }
+            .pointerInput(Unit) {
+                // A tap focuses and meters where the user points; a long press holds both there (FR-CAP-006).
+                detectTapGestures(
+                    onTap = { offset -> onFocus(offset.x / size.width, offset.y / size.height, false) },
+                    onLongPress = { offset -> onFocus(offset.x / size.width, offset.y / size.height, true) },
+                )
+            }
+            .semantics {
+                contentDescription = previewLabel
+                customActions = listOf(
+                    CustomAccessibilityAction(captureLabel) {
+                        onCapture()
+                        true
+                    },
+                )
+            },
         factory = { context ->
             PreviewView(context).apply {
                 scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -357,233 +411,6 @@ private class PreviewViewHolder {
     }
 
     suspend fun await(): androidx.camera.view.PreviewView? = deferred.await()
-}
-
-/** The top row: close, page counter, torch, grid, level and the shutter-sound toggle. */
-@Composable
-private fun TopControls(
-    state: CameraUiState,
-    onAction: (CameraAction) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        OsIconButton(
-            icon = Icons.Filled.Close,
-            contentDescription = stringResource(
-                app.openscanner.core.ui.R.string.os_core_ui_action_close,
-            ),
-            onClick = onClose,
-            tint = OsTheme.colors.onGlass,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = pluralStringResource(
-                R.plurals.os_feature_camera_impl_page_counter,
-                state.pageCount,
-                state.pageCount,
-            ),
-            color = OsTheme.colors.onGlass,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .background(OsTheme.colors.scrim)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_auto),
-            onClick = { onAction(CameraAction.ToggleAutoCapture) },
-            selected = state.autoCapture,
-        )
-        Spacer(Modifier.width(8.dp))
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_grid),
-            onClick = { onAction(CameraAction.ToggleGrid) },
-            selected = state.session?.gridVisible == true,
-        )
-        Spacer(Modifier.width(8.dp))
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_level),
-            onClick = { onAction(CameraAction.ToggleLevel) },
-            selected = state.session?.levelVisible == true,
-        )
-    }
-}
-
-/** The bottom area: the tray, the shutter and the finish controls. */
-@Composable
-private fun BottomControls(
-    state: CameraUiState,
-    onAction: (CameraAction) -> Unit,
-    onFinished: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        androidx.compose.ui.graphics.Color.Transparent,
-                        OsTheme.colors.scrim,
-                    ),
-                ),
-            )
-            .padding(top = 24.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val pages = state.session?.pages.orEmpty()
-        if (pages.isNotEmpty()) {
-            PageTray(
-                pages = pages,
-                focusedPageId = state.focusedPageId,
-                onAction = onAction,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.canFinish) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_camera_impl_finish),
-                    onClick = { onAction(CameraAction.Finish) },
-                )
-                Spacer(Modifier.width(16.dp))
-            }
-
-            // The countdown ring wraps the orb while auto-capture is counting: the page is locked and steady, and
-            // the shutter fires when the ring closes. Under reduce motion there is no ring and the shutter still fires.
-            val countdown = rememberAutoCaptureProgress(
-                active = state.autoCapture && state.guidance.readyToCapture,
-                key = state.pageCount,
-                autoCaptureMillis = state.autoCaptureMillis,
-            )
-            Box(contentAlignment = Alignment.Center) {
-                AutoCaptureRing(progress = countdown, size = 88.dp)
-                ScanOrb(
-                    onClick = { onAction(CameraAction.Shutter) },
-                    contentDescription = stringResource(R.string.os_feature_camera_impl_capture),
-                    size = 72.dp,
-                    busy = state.capturing,
-                )
-            }
-
-            Spacer(Modifier.width(16.dp))
-            if (state.canFinish) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_discard),
-                    onClick = { onAction(CameraAction.Discard) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_shutter_sound),
-            onClick = { onAction(CameraAction.ToggleShutterSound) },
-            selected = state.session?.shutterSoundEnabled == true,
-        )
-    }
-}
-
-/** The page tray: thumbnails with reorder, retake (delete) and a focus tap (FR-CAP-009). */
-@Composable
-private fun PageTray(
-    pages: List<CapturedPage>,
-    focusedPageId: PageId?,
-    onAction: (CameraAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val trayTitle = stringResource(R.string.os_feature_camera_impl_tray_title)
-    Column(modifier.padding(horizontal = 12.dp)) {
-        Text(
-            text = trayTitle.uppercase(),
-            color = OsTheme.colors.onGlassMuted,
-            style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-        ) {
-            items(items = pages, key = { it.id.value }) { page ->
-                val index = pages.indexOf(page)
-                TrayThumbnail(
-                    page = page,
-                    index = index,
-                    total = pages.size,
-                    focused = page.id == focusedPageId,
-                    onAction = onAction,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TrayThumbnail(
-    page: CapturedPage,
-    index: Int,
-    total: Int,
-    focused: Boolean,
-    onAction: (CameraAction) -> Unit,
-) {
-    val label = stringResource(R.string.os_feature_camera_impl_cd_tray_thumbnail, index + 1)
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .size(width = 64.dp, height = 84.dp)
-                .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
-                .background(OsTheme.colors.paper)
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) OsTheme.colors.accent else OsTheme.colors.rim,
-                    shape = RoundedCornerShape(OsTheme.shape.thumbnail),
-                )
-                .clickable(role = Role.Button) {
-                    onAction(CameraAction.FocusPage(if (focused) null else page.id))
-                }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = (index + 1).toString(),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.titleSmall,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowLeft,
-                contentDescription = stringResource(R.string.os_feature_camera_impl_move_left),
-                onClick = { onAction(CameraAction.MovePage(page.id, -1)) },
-                enabled = index > 0,
-                size = 32.dp,
-                tint = OsTheme.colors.onGlass,
-            )
-            OsIconButton(
-                icon = Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.os_feature_camera_impl_delete_page),
-                onClick = { onAction(CameraAction.RetakePage(page.id)) },
-                size = 32.dp,
-                tint = OsTheme.colors.onGlass,
-            )
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.os_feature_camera_impl_move_right),
-                onClick = { onAction(CameraAction.MovePage(page.id, 1)) },
-                enabled = index < total - 1,
-                size = 32.dp,
-                tint = OsTheme.colors.onGlass,
-            )
-        }
-    }
 }
 
 /** A rule-of-thirds grid (FR-CAP-007). */
@@ -793,3 +620,77 @@ private fun AccessibilityStatus(state: CameraUiState) {
 }
 
 private const val STATUS_SETTLE_MILLIS = 600L
+
+/**
+ * The ring drawn where the user tapped to focus (FR-CAP-006). It shrinks onto the point and holds, solid when the
+ * focus is locked; a new tap restarts it, which is what [FocusPoint.token] is for.
+ */
+@Composable
+private fun FocusRing(point: FocusPoint?, modifier: Modifier = Modifier) {
+    if (point == null) return
+    val color = OsTheme.colors.onGlass
+    val motion = OsTheme.motion.animationsEnabled
+    val scale = remember(point.token) { androidx.compose.animation.core.Animatable(if (motion) 1.4f else 1f) }
+    LaunchedEffect(point.token) {
+        if (motion) scale.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = FOCUS_MILLIS))
+    }
+    var visible by remember(point.token) { mutableStateOf(true) }
+    LaunchedEffect(point.token) {
+        if (!point.locked) {
+            kotlinx.coroutines.delay(FOCUS_VISIBLE_MILLIS)
+            visible = false
+        }
+    }
+    if (!visible) return
+    androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
+        val center = androidx.compose.ui.geometry.Offset(point.x * size.width, point.y * size.height)
+        drawCircle(
+            color = color,
+            radius = FOCUS_RADIUS_PX * scale.value,
+            center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (point.locked) 6f else 3f),
+        )
+    }
+}
+
+/** The level indicator: a needle toward the low side while the phone leans, and a steady dot once it is flat. */
+@Composable
+private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.os_feature_camera_impl_level)
+    Box(
+        modifier
+            .size(36.dp)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (tilt.isLevel) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(OsTheme.colors.success),
+            )
+        } else {
+            LevelNeedle(angleDegrees = tilt.directionDegrees, modifier = Modifier.size(36.dp))
+        }
+    }
+}
+
+private const val FOCUS_MILLIS = 220
+private const val FOCUS_VISIBLE_MILLIS = 1_200L
+private const val FOCUS_RADIUS_PX = 56f
+
+/**
+ * The camera is always dark (PRD 12), whatever the rest of the app is set to: a light viewfinder chrome over a live
+ * picture washes the picture out and makes the controls compete with the page. The user's glass tier and reduce-motion
+ * choices still apply, because those are about the device and the person, not about the colour of the room.
+ */
+@Composable
+private fun CameraTheme(content: @Composable () -> Unit) {
+    OpenScannerThemeForced(
+        dark = true,
+        glassTier = OsTheme.spec.glass.tier,
+        reduceMotion = !OsTheme.motion.animationsEnabled,
+        content = content,
+    )
+}

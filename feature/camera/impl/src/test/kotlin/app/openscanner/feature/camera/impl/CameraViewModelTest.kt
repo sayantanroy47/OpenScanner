@@ -24,6 +24,7 @@ import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
 import app.openscanner.feature.camera.impl.facade.CapturedStill
+import app.openscanner.feature.camera.impl.facade.LensOption
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -326,5 +327,39 @@ class CameraViewModelTest {
         }
         assertThat(rig.viewModel.uiState.value.autoCapture).isFalse()
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    @Test
+    fun a_tap_focuses_where_it_landed_and_a_long_press_locks_it() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.FocusAt(0.25f, 0.75f, lock = false))
+        assertThat(rig.facade.lastFocus).isEqualTo(Triple(0.25f, 0.75f, false))
+        assertThat(rig.viewModel.uiState.value.focusPoint!!.locked).isFalse()
+
+        rig.viewModel.onAction(CameraAction.FocusAt(0.5f, 0.5f, lock = true))
+        assertThat(rig.facade.lastFocus).isEqualTo(Triple(0.5f, 0.5f, true))
+        assertThat(rig.viewModel.uiState.value.focusPoint!!.locked).isTrue()
+    }
+
+    @Test
+    fun the_lens_control_cycles_through_the_lenses_and_asks_for_a_restart() = runTest {
+        val rig = rig()
+        rig.viewModel.onLenses(
+            listOf(LensOption("2", 13f, true), LensOption("0", 24f, true), LensOption("3", 70f, false)),
+            activeLensId = "0",
+        )
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isEqualTo("3")
+        assertThat(rig.viewModel.uiState.value.activeLensId).isEqualTo("3")
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isEqualTo("2")
+    }
+
+    @Test
+    fun a_single_lens_has_nothing_to_switch_to() = runTest {
+        val rig = rig()
+        rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isNull()
     }
 }

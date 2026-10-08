@@ -24,7 +24,14 @@ data class Page(
     val thumbPath: String? = null,
     val width: Int = 0,
     val height: Int = 0,
+    /** What the capture-time quality check found wrong with the page, as [QualityFlag] bits (FR-CAP-008). */
+    val qualityFlags: Int = 0,
+    /** True once the user has said the flagged problem is fine, so the tray stops offering a retake. */
+    val qualityDismissed: Boolean = false,
 ) {
+    /** True when the quality check found something and the user has not waved it away. */
+    val needsRetake: Boolean get() = qualityFlags != 0 && !qualityDismissed
+
     /** The cache key of the current render (ARD §7.4). */
     val renderRevision: String get() = "${recipe.contentHash()}:$engineVersion"
 }
@@ -45,5 +52,28 @@ enum class DocumentType(val id: String) {
 
     companion object {
         fun fromId(id: String): DocumentType = entries.firstOrNull { it.id == id } ?: UNKNOWN
+    }
+}
+
+/**
+ * The problems a captured page can have, as bits of [Page.qualityFlags] (FR-CAP-008).
+ *
+ * Bits rather than an enum column so a page can carry several at once and the database stays one integer wide;
+ * the values are persisted, so a bit is never reused for a different meaning.
+ */
+object QualityFlag {
+    /** The page is out of focus or smeared by movement. */
+    const val BLURRY: Int = 1
+
+    /** A bright reflection covers part of the page. */
+    const val GLARE: Int = 2
+
+    /** The page runs off the edge of the picture. */
+    const val CUT_OFF: Int = 4
+
+    fun names(flags: Int): List<String> = buildList {
+        if (flags and BLURRY != 0) add("blurry")
+        if (flags and GLARE != 0) add("glare")
+        if (flags and CUT_OFF != 0) add("cut_off")
     }
 }

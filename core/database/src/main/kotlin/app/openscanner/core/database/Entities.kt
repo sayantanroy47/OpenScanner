@@ -76,6 +76,10 @@ data class PageEntity(
     @ColumnInfo(name = "height") val height: Int,
     /** Hash of the original bytes; part of the render cache key (ARD 7.4). */
     @ColumnInfo(name = "originalHash") val originalHash: String,
+    /** The capture-time quality check's findings, as `QualityFlag` bits; 0 is "nothing found" (schema 3). */
+    @ColumnInfo(name = "qualityFlags", defaultValue = "0") val qualityFlags: Int = 0,
+    /** True once the user dismissed the retake suggestion for this page (schema 3). */
+    @ColumnInfo(name = "qualityDismissed", defaultValue = "0") val qualityDismissed: Boolean = false,
 )
 
 /**

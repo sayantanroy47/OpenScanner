@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import app.openscanner.core.designsystem.theme.OsTheme
+import coil3.compose.AsyncImage
+import java.io.File
+
+/**
+ * A page's thumbnail from the file the pipeline wrote (M1 1.4-15, 1.5-04).
+ *
+ * One composable for every place a page is shown small - the camera tray, the library card, the document grid - so
+ * they all load the same way, crop the same way and look the same while loading. Until there is a file (a page was
+ * only just captured, or its thumbnail has not been made yet) it shows the paper colour rather than nothing, so a
+ * row of thumbnails does not jump as they arrive.
+ *
+ * @param path the thumbnail file, or null when there is none yet
+ * @param contentDescription what a screen reader says; null for a thumbnail that sits inside a labelled control
+ */
+@Composable
+fun PageThumbnail(
+    path: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val paper = OsTheme.colors.paper
+    Box(modifier.background(paper)) {
+        if (path != null) {
+            val file = remember(path) { File(path) }
+            AsyncImage(
+                model = file,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}

@@ -54,6 +54,7 @@ import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
+import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -317,6 +318,10 @@ class AppContainer(private val application: Application) {
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+        }
+        // The camera provider is warmed in the background so the first tap on Scan finds it ready (spike S12).
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            CameraXFacade.warm(application)
         }
     }
 }

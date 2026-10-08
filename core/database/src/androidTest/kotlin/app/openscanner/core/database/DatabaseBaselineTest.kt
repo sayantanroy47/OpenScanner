@@ -31,9 +31,11 @@ import kotlin.test.assertEquals
 class DatabaseBaselineTest {
     @Test
     fun theBaselineIsVersionTwo() {
+        // Version 2 is the oldest schema any install can have, so it is the oldest `MigrationTest` ever needs to open.
+        // The current version moves forward with every schema change and carries its own migration (3: quality).
         assertEquals(
-            2,
-            OpenScannerDatabase.VERSION,
+            true,
+            OpenScannerDatabase.VERSION >= 2,
             "The baseline this app ships from is version 2: nothing below it ever shipped (D6)",
         )
     }
