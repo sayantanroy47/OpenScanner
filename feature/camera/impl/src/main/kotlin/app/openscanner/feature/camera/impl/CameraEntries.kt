@@ -3,6 +3,7 @@ package app.openscanner.feature.camera.impl
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
@@ -53,6 +54,7 @@ class CameraEntries
         private val textGrabber: TextGrabber,
         private val pageMoves: PageMoves,
         private val evidence: EvidenceCapture,
+        private val tier: TierPolicy,
         private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
         private val detectors: DetectorRegistry? = null,
@@ -79,6 +81,7 @@ class CameraEntries
                     textGrabber = textGrabber,
                     pageMoves = pageMoves,
                     evidence = evidence,
+                    analysisIntervalMillis = tier.analysisIntervalMillis,
                     onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
                     facadeFactory = { context -> CameraXFacade(context) },
                     detectors = detectors,

@@ -165,11 +165,17 @@ sealed interface PageRange {
     }
 }
 
-/** One page of an export, already rendered to the bytes the format needs. */
-data class ExportPage(
+/**
+ * One page of an export, rendered to the picture the format needs.
+ *
+ * The picture is **read when it is asked for**, not when the page is listed (M1 1.24): an export of a hundred pages lists a hundred
+ * pages and holds one picture at a time while the writer adds them, so a long document does not have to fit in memory twice. Asking
+ * again reads again. A page made of bytes already in hand (a test, a re-encoded page) gives those.
+ */
+class ExportPage(
     val index: Int,
-    /** The JPEG bytes of the rendered page. For a scan of originals this is the original itself. */
-    val jpeg: ByteArray,
+    /** Reads the JPEG bytes of the rendered page. For a scan of originals this is the original itself. */
+    private val load: () -> ByteArray,
     val widthPx: Int,
     val heightPx: Int,
     /** The page's recipe, so a PDF can embed the page geometry the user sees. */
@@ -188,6 +194,21 @@ data class ExportPage(
     val sheetWidthPx: Int = widthPx,
     val sheetHeightPx: Int = heightPx,
 ) {
+    /** A page whose picture is already in hand. */
+    constructor(
+        index: Int,
+        jpeg: ByteArray,
+        widthPx: Int,
+        heightPx: Int,
+        recipe: Recipe = Recipe(),
+        bilevel: ByteArray? = null,
+        sheetWidthPx: Int = widthPx,
+        sheetHeightPx: Int = heightPx,
+    ) : this(index, { jpeg }, widthPx, heightPx, recipe, bilevel, sheetWidthPx, sheetHeightPx)
+
+    /** The JPEG bytes of the rendered page, read now. */
+    val jpeg: ByteArray get() = load()
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ExportPage) return false

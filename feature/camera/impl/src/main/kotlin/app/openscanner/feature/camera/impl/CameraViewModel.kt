@@ -288,6 +288,8 @@ class CameraViewModel(
     private val pageMoves: PageMoves? = null,
     /** What Evidence mode asks of the app: where the phone is, and the stamp; null when this build has none (M1 1.23-02). */
     private val evidence: EvidenceCapture? = null,
+    /** The shortest gap between two viewfinder frames that are looked at; a Lite phone looks less often (M1 1.24-01). */
+    private val analysisIntervalMillis: Long = 0,
     /** The title of a document cut from a session: the session's title, the number of the part and how many there are. */
     private val splitTitleTemplate: String = "%1\$s (%2\$d/%3\$d)",
 ) : ViewModel() {
@@ -461,8 +463,20 @@ class CameraViewModel(
      * up, and a newer frame replaces an unprocessed one rather than queueing behind it.
      */
     fun onAnalysisFrame(frame: LumaImage) {
+        if (analysisIntervalMillis > 0) {
+            val now = nowMillis()
+            if (now - lastFrameAt < analysisIntervalMillis) {
+                framePool.release(frame)
+                return
+            }
+            lastFrameAt = now
+        }
         if (!frames.trySend(frame).isSuccess) framePool.release(frame)
     }
+
+    /** When the last frame was let through to the detector, for [analysisIntervalMillis]. */
+    @Volatile
+    private var lastFrameAt = Long.MIN_VALUE / 2
 
     private suspend fun analyse(frame: LumaImage) {
         if (guidanceResetRequested) {

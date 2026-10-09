@@ -69,7 +69,10 @@ class ScanForResultActivity : ComponentActivity() {
             OpenScannerTheme(
                 themeMode = ThemeMode.fromId(settings.themeMode),
                 themeFamily = settings.themeFamily,
-                glassTier = rememberGlassPolicy(preference = settings.glassTier).resolve(),
+                glassTier = rememberGlassPolicy(
+                    preference = settings.glassTier,
+                    liteTier = container.tierPolicy.frostedGlassOnly,
+                ).resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
                 OpenScannerShell(

@@ -119,7 +119,7 @@ internal class CtcRecogniser(
                 }
             }
         }
-        val session = runtime.session(spec, modelBytes)
+        val session = runtime.session(spec, modelBytes, variableShapes = true)
         val shape = longArrayOf(count.toLong(), PixelImage.CHANNELS.toLong(), HEIGHT.toLong(), width.toLong())
         OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(input), shape).use { tensor ->
             session.run(mapOf(session.inputNames.first() to tensor)).use { result ->

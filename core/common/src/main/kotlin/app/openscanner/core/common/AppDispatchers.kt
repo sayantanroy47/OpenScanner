@@ -33,14 +33,20 @@ interface AppDispatchers {
 /** The production dispatchers. */
 class DefaultAppDispatchers(
     private val cpuCount: Int = Runtime.getRuntime().availableProcessors(),
+    /** The most CPU-bound jobs to run at once, from the device tier (M1 1.24-01); never more than the cores leave. */
+    maxParallelism: Int = DEFAULT_PARALLELISM,
 ) : AppDispatchers {
     override val main: CoroutineDispatcher = Dispatchers.Main.immediate
     override val io: CoroutineDispatcher = Dispatchers.IO
     override val default: CoroutineDispatcher =
-        Dispatchers.Default.limitedParallelism(maxOf(1, cpuCount - 1).coerceAtMost(4))
+        Dispatchers.Default.limitedParallelism(maxOf(1, cpuCount - 1).coerceAtMost(maxParallelism.coerceAtLeast(1)))
 
     override fun limited(name: String, parallelism: Int): CoroutineDispatcher =
         Dispatchers.IO.limitedParallelism(parallelism.coerceAtLeast(1), name)
+
+    companion object {
+        const val DEFAULT_PARALLELISM = 4
+    }
 }
 
 /** A scope that lives as long as the process; used for work that must not be cancelled by a screen. */

@@ -31,10 +31,11 @@ class RenderedPageSource(
         withContext(dispatchers.io) {
             selected(document, spec).mapNotNull { page ->
                 val render = renderer.render(page).getOrNull() ?: return@mapNotNull null
-                val bytes = runCatching { File(render.path).readBytes() }.getOrNull() ?: return@mapNotNull null
+                val file = File(render.path)
+                if (!file.isFile || file.length() == 0L) return@mapNotNull null
                 val widthPx = if (render.widthPx > 0) render.widthPx else page.width
                 val heightPx = if (render.heightPx > 0) render.heightPx else page.height
-                fitted(page, bytes, widthPx, heightPx, spec)
+                fitted(page, file, widthPx, heightPx, spec)
             }
         }
 
@@ -48,16 +49,17 @@ class RenderedPageSource(
      */
     private suspend fun fitted(
         page: Page,
-        bytes: ByteArray,
+        file: File,
         widthPx: Int,
         heightPx: Int,
         spec: ExportSpec,
     ): ExportPage {
         val ops = imageOps
-        val plain = ExportPage(page.index, bytes, widthPx, heightPx, page.recipe)
+        // The render stays on disk until the writer asks for it: a page left as it is costs no memory while it waits.
+        val plain = ExportPage(page.index, { file.readBytes() }, widthPx, heightPx, page.recipe)
         if (ops == null) return plain
         if (spec.oneBit && spec.format == ExportFormat.PDF) {
-            val bilevel = ops.bilevel(bytes, spec.maxLongEdgePx)
+            val bilevel = ops.bilevel(file.readBytes(), spec.maxLongEdgePx)
             if (bilevel.widthPx <= 0 || bilevel.heightPx <= 0) return plain
             return ExportPage(
                 index = page.index,
@@ -73,6 +75,7 @@ class RenderedPageSource(
         val tooBig = maxOf(widthPx, heightPx) > spec.maxLongEdgePx
         val tooGood = spec.quality < ExportSpec.DEFAULT_QUALITY
         if (!tooBig && !tooGood) return plain
+        val bytes = file.readBytes()
         val encoded = ops.reencode(bytes, spec.maxLongEdgePx, spec.quality)
         // An encoder that could not do better hands the picture back; a larger file than the render is never the answer.
         if (encoded.jpeg.size >= bytes.size && !tooBig) return plain

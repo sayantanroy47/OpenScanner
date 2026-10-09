@@ -123,4 +123,20 @@ class WarpDeviceTest {
         val drift = abs(inset.max() - inset.min())
         assertTrue("border drifts by $drift px", drift <= flat.width / 25)
     }
+
+    @Test
+    fun a_narrow_outline_is_drawn_smaller_in_the_same_shape_and_not_dozens_of_times_taller_than_wide() = runBlocking {
+        // A strip a tenth of the picture wide and nearly all of it tall, asked for at the usual A4 width: unbounded, that is a
+        // picture of 2480 x 18000 (45 million pixels) from one odd outline.
+        val strip = Quad(Point(0.45f, 0.02f), Point(0.55f, 0.02f), Point(0.55f, 0.98f), Point(0.45f, 0.98f))
+        val capped = AndroidImageOps(DefaultAppDispatchers(), maxWarpPixels = 4_000_000L)
+
+        val result = capped.warp(photograph(), strip, outWidthPx = 2480)
+
+        assertTrue("${result.widthPx} x ${result.heightPx}", result.widthPx.toLong() * result.heightPx <= 4_040_000L)
+        assertTrue("it is still the tall thing it was", result.heightPx > result.widthPx * 4)
+        val decoded = BitmapFactory.decodeByteArray(result.jpeg, 0, result.jpeg.size)
+        assertEquals(result.widthPx, decoded.width)
+        assertEquals(result.heightPx, decoded.height)
+    }
 }

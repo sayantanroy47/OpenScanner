@@ -8,7 +8,9 @@ import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
+import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
@@ -162,7 +164,13 @@ class AppContainer(
      */
     ledger: EgressAuditLog? = null,
 ) {
-    val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers() }
+    /** The device's tier, decided once from its memory (ARD 12.2) or as the person chose; everything that has a tier asks here. */
+    val deviceTier: DeviceTier by lazy { DeviceTierDetector.detect(application) }
+
+    /** What the tier changes: frame rate, parallel jobs, detector size, model memory, glass (M1 1.24-01). */
+    val tierPolicy: TierPolicy by lazy { TierPolicy.of(deviceTier) }
+
+    val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers(maxParallelism = tierPolicy.workerParallelism) }
 
     /** A process-lifetime scope for work that must outlive a screen. */
     val applicationScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
@@ -207,6 +215,9 @@ class AppContainer(
                     dispatchers = dispatchers,
                     readFile = { path -> application.assets.open(path).use { it.readBytes() } },
                     installed = ::installedRecognitionModels,
+                    maxEdgePx = tierPolicy.recognitionMaxEdgePx,
+                    detectorLongSide = tierPolicy.textDetectionLongSide,
+                    recognitionBatch = tierPolicy.recognitionBatchSize,
                 ),
             ),
         )
@@ -432,7 +443,7 @@ class AppContainer(
             documents = documentRasterizer,
             requester = pipelineScheduler,
             dispatchers = dispatchers,
-            tier = { DeviceTierDetector.detect(application) },
+            tier = { deviceTier },
             detector = stillDetector,
         )
     }
@@ -459,7 +470,7 @@ class AppContainer(
      * The imaging operations. One instance serves the renderer, the detector's filter path and the
      * preview thumbnails, so the decode bounds and the encoder quality are decided in one place.
      */
-    val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers) }
+    val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers, maxWarpPixels = tierPolicy.maxRenderPixels) }
 
     /** The operations a recipe may carry that this build knows how to run (M1 1.17). */
     val recipeOps: OpRegistry by lazy {
@@ -511,7 +522,7 @@ class AppContainer(
     }
 
     /** ONNX Runtime, configured once for this device (D4); every model engine opens its sessions here. */
-    val ortRuntime: OrtRuntime by lazy { OrtRuntime(DeviceTierDetector.detect(application)) }
+    val ortRuntime: OrtRuntime by lazy { OrtRuntime(deviceTier) }
 
     /**
      * Page detection: the learned detector, tracked between passes, is the default on every tier. The classic

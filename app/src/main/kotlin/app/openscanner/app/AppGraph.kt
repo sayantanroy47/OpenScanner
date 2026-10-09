@@ -4,6 +4,7 @@ package app.openscanner.app
 import android.app.Application
 import app.openscanner.app.shell.settingsSectionsOf
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
@@ -239,6 +240,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentTablesStage(container: AppContainer): DocumentTablesStage = container.documentTablesStage
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun tierPolicy(container: AppContainer): TierPolicy = container.tierPolicy
 
     @Provides
     @SingleIn(AppScope::class)

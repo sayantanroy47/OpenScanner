@@ -80,7 +80,14 @@ class CameraViewModelTest {
     private val detector = object : DocumentDetector {
         override val source = DetectionSource.ML
         var answer: Detection = Detection(page, 0.9f, DetectionSource.ML)
-        override suspend fun detect(frame: LumaImage): Detection = answer
+
+        /** How many frames the detector was asked about. */
+        var looked = 0
+
+        override suspend fun detect(frame: LumaImage): Detection {
+            looked++
+            return answer
+        }
 
         /** When set, every page in the picture, for several-documents mode. */
         var all: List<Detection>? = null
@@ -194,6 +201,7 @@ class CameraViewModelTest {
         history: BarcodeHistory? = null,
         textGrabber: TextGrabber? = null,
         evidence: app.openscanner.feature.camera.contract.EvidenceCapture? = null,
+        analysisIntervalMillis: Long = 0,
         loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
     ): Rig {
         val store = sharedStore
@@ -226,6 +234,7 @@ class CameraViewModelTest {
             barcodeHistory = history,
             textGrabber = textGrabber,
             evidence = evidence,
+            analysisIntervalMillis = analysisIntervalMillis,
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
@@ -610,6 +619,33 @@ class CameraViewModelTest {
         rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
         rig.viewModel.onAction(CameraAction.NextLens)
         assertThat(rig.facade.selectedLens).isNull()
+    }
+
+    @Test
+    fun a_lite_phone_looks_at_a_frame_only_when_the_interval_has_passed() = runTest {
+        val rig = rig(analysisIntervalMillis = 150)
+        val before = detector.looked
+
+        // Frames offered 100 ms apart: the first is looked at, the next (100 ms on) is not, the one after (200 ms on) is.
+        repeat(5) {
+            rig.viewModel.onAnalysisFrame(variantFrame(rig.viewModel, 0))
+            now += 100
+        }
+
+        assertThat(detector.looked - before).isEqualTo(3)
+    }
+
+    @Test
+    fun with_no_interval_every_frame_offered_is_looked_at() = runTest {
+        val rig = rig()
+        val before = detector.looked
+
+        repeat(5) {
+            rig.viewModel.onAnalysisFrame(variantFrame(rig.viewModel, 0))
+            now += 10
+        }
+
+        assertThat(detector.looked - before).isEqualTo(5)
     }
 
     @Test

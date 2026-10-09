@@ -78,7 +78,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by appearance.flow
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
-            val glassPolicy = rememberGlassPolicy(preference = settings.glassTier)
+            val glassPolicy = rememberGlassPolicy(
+                preference = settings.glassTier,
+                liteTier = container.tierPolicy.frostedGlassOnly,
+            )
 
             OpenScannerTheme(
                 themeMode = ThemeMode.fromId(settings.themeMode),
@@ -112,7 +115,7 @@ class MainActivity : ComponentActivity() {
  * never raise it above what the device supports.
  */
 @Composable
-internal fun rememberGlassPolicy(preference: String): GlassPolicy {
+internal fun rememberGlassPolicy(preference: String, liteTier: Boolean = false): GlassPolicy {
     val context = LocalContext.current
     val powerManager = remember(context) {
         context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -136,7 +139,8 @@ internal fun rememberGlassPolicy(preference: String): GlassPolicy {
         apiLevel = Build.VERSION.SDK_INT,
         batterySaver = batterySaver,
         reducedTransparency = reducedTransparencyEnabled(context),
-        lowRamDevice = activityManager.isLowRamDevice,
+        // The device's own low-RAM flag, and the Lite tier (M1 1.24-01), which is the same judgement from the phone's memory.
+        lowRamDevice = activityManager.isLowRamDevice || liteTier,
         userPreference = GlassTierPreference.fromId(preference),
     )
 }

@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.EngineMemory
+import app.openscanner.core.common.TierPolicy
 
 /**
  * The one place ONNX Runtime is configured (M1 1.3-05, D4).
@@ -36,6 +37,9 @@ class OrtRuntime(
     /** The environment tensors are created in. */
     val env: OrtEnvironment get() = environment
 
+    /** Whether a model fed a new shape each time keeps the memory it allocated (the arena); a Lite phone does not (M1 1.24). */
+    val keepsArena: Boolean get() = TierPolicy.of(tier).modelArena
+
     /** The intra-op thread count for [tier]; exposed so a test can assert the policy. */
     val intraOpThreads: Int
         get() = when (tier) {
@@ -50,15 +54,24 @@ class OrtRuntime(
      * @throws ModelIntegrityException when the file does not hash to [ModelSpec.sha256]
      */
     @Synchronized
-    fun session(spec: ModelSpec, readBytes: () -> ByteArray): OrtSession {
+    fun session(spec: ModelSpec, readBytes: () -> ByteArray, variableShapes: Boolean = false): OrtSession {
         sessions[spec.id]?.let { return it }
         val bytes = spec.verified(readBytes())
         val options = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(intraOpThreads)
             options.setInterOpNumThreads(1)
-            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            // The camera model runs at 10-15 Hz on a fixed shape: the memory pattern is worth planning once.
-            options.setMemoryPatternOptimization(true)
+            options.setOptimizationLevel(
+                if (keepsArena) {
+                    OrtSession.SessionOptions.OptLevel.ALL_OPT
+                } else {
+                    OrtSession.SessionOptions.OptLevel.BASIC_OPT
+                },
+            )
+            // The camera model runs at 10-15 Hz on a fixed shape: the memory pattern is worth planning once. A model that is
+            // fed a different shape for every page (the text detector, the recogniser) would have a pattern planned and kept
+            // for each of them, which is memory that grows with the pages and is never used twice (M1 1.24).
+            options.setMemoryPatternOptimization(!variableShapes)
+            if (variableShapes && !keepsArena) options.setCPUArenaAllocator(false)
             environment.createSession(bytes, options)
         }
         sessions[spec.id] = options

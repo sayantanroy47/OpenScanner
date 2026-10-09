@@ -38,7 +38,8 @@ class PdfDocumentExporter(
         destination: String,
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
-        val enginePages = pages.map { page -> page.toEnginePage(spec.pageSize) }
+        // A sequence, so each page's picture is read as the writer reaches it and let go after (M1 1.24).
+        val enginePages = pages.asSequence().map { page -> page.toEnginePage(spec.pageSize) }
         val title = FilenameTemplate.resolve(
             spec.filename ?: FilenameTemplate.DEFAULT,
             document,
@@ -53,7 +54,10 @@ class PdfDocumentExporter(
             null
         }
 
-        when (val result = pdf.write(destination, title, enginePages, textLayers)) {
+        val textFor: ((Int) -> List<PdfWord>)? = textLayers?.let { layers ->
+            { index -> layers.getOrElse(index) { emptyList() } }
+        }
+        when (val result = pdf.write(destination, title, enginePages, textFor)) {
             is PdfWriteResult.Written -> ExportArtifact(
                 path = result.path,
                 format = format,

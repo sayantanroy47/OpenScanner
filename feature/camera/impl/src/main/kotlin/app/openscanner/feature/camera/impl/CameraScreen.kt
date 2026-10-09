@@ -141,6 +141,8 @@ fun CameraScreen(
     pageMoves: PageMoves? = null,
     /** What Evidence mode asks of the app: where the phone is, and the stamp (M1 1.23-02). */
     evidence: EvidenceCapture? = null,
+    /** The shortest gap between two viewfinder frames the detector looks at, from the device tier (M1 1.24-01). */
+    analysisIntervalMillis: Long = 0,
     /** Opens that log. */
     onOpenBarcodeHistory: () -> Unit = {},
     /** The page detector, or null when this build has none (FR-CAP-002). */
@@ -200,6 +202,7 @@ fun CameraScreen(
             textGrabber = textGrabber,
             pageMoves = pageMoves,
             evidence = evidence,
+            analysisIntervalMillis = analysisIntervalMillis,
             facade = facade,
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,

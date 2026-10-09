@@ -2,6 +2,7 @@
 package app.openscanner.engine.ocr.paddle
 
 import app.openscanner.core.common.DeviceTier
+import app.openscanner.core.common.TierPolicy
 import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.OcrPageResult
 import com.google.common.truth.Truth.assertThat
@@ -28,13 +29,22 @@ class OcrFixtureTest {
     private fun dictionary() =
         String(file(PaddleRecognizer.DICTIONARY_PATH), Charsets.UTF_8).lines().filter { it.isNotEmpty() }
 
-    private fun pipeline(): PaddlePipeline {
-        val detector = DbDetector(runtime, { file(PaddleRecognizer.DETECTOR_PATH) }, PaddleRecognizer.DETECTOR_SPEC)
+    private fun pipeline(
+        longSide: Int = DbDetector.DEFAULT_LONG_SIDE,
+        batch: Int = CtcRecogniser.DEFAULT_BATCH,
+    ): PaddlePipeline {
+        val detector = DbDetector(
+            runtime,
+            { file(PaddleRecognizer.DETECTOR_PATH) },
+            PaddleRecognizer.DETECTOR_SPEC,
+            longSide = longSide,
+        )
         val recogniser = CtcRecogniser(
             runtime,
             { file(PaddleRecognizer.RECOGNISER_PATH) },
             PaddleRecognizer.RECOGNISER_SPEC,
             dictionary(),
+            batchSize = batch,
         )
         return PaddlePipeline(detector, recogniser)
     }
@@ -53,13 +63,30 @@ class OcrFixtureTest {
         }
     }
 
-    private fun read(page: Page): OcrPageResult {
+    private fun read(page: Page, pipeline: PaddlePipeline = pipeline(), maxEdge: Int = Int.MAX_VALUE): OcrPageResult {
         val png = ImageIO.read(File("src/test/resources/ocr/${page.file}"))
-        val pixels = IntArray(png.width * png.height)
-        png.getRGB(0, 0, png.width, png.height, pixels, 0, png.width)
+        val scale = minOf(1.0, maxEdge.toDouble() / maxOf(png.width, png.height))
+        val width = (png.width * scale).toInt()
+        val height = (png.height * scale).toInt()
+        val shown = if (scale < 1.0) {
+            java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB).also {
+                it.createGraphics().apply {
+                    setRenderingHint(
+                        java.awt.RenderingHints.KEY_INTERPOLATION,
+                        java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR,
+                    )
+                    drawImage(png, 0, 0, width, height, null)
+                    dispose()
+                }
+            }
+        } else {
+            png
+        }
+        val pixels = IntArray(shown.width * shown.height)
+        shown.getRGB(0, 0, shown.width, shown.height, pixels, 0, shown.width)
         val started = System.nanoTime()
-        val image = PixelImage(png.width, png.height, pixels)
-        val result = pipeline().recognise(image, page.file, "en", "paddleocr", "test")
+        val image = PixelImage(shown.width, shown.height, pixels)
+        val result = pipeline.recognise(image, page.file, "en", "paddleocr", "test")
         println("OCR ${page.file}: ${(System.nanoTime() - started) / 1_000_000} ms, ${result.lines.size} lines")
         return result
     }
@@ -109,6 +136,33 @@ class OcrFixtureTest {
     }
 
     @Test
+    fun the_lite_tiers_smaller_detector_picture_and_batches_read_the_pages_as_well() {
+        // The Lite policy (M1 1.24-01): the detector shown 960 pixels, the page decoded to 2000, two lines to a run.
+        val lite = TierPolicy.of(DeviceTier.T0_LITE)
+        val liteReader = pipeline(lite.textDetectionLongSide, lite.recognitionBatchSize)
+        val failures = mutableListOf<String>()
+        var standard = 0.0
+        var smaller = 0.0
+        pages().forEach { page ->
+            val usual = cer(page, read(page))
+            val small = cer(page, read(page, liteReader, lite.recognitionMaxEdgePx))
+            println("LITE CER ${page.file}: standard ${"%.4f".format(usual)}, lite ${"%.4f".format(small)}")
+            standard += usual
+            smaller += small
+            val limit = when (page.difficulty) {
+                "photo" -> PHOTO_LIMIT
+                "small" -> SMALL_LIMIT
+                else -> CLEAN_LIMIT
+            }
+            if (small > limit) failures += "${page.file}: lite CER ${"%.3f".format(small)} > $limit"
+        }
+        val count = pages().size
+        println("LITE CER mean: standard ${"%.4f".format(standard / count)}, lite ${"%.4f".format(smaller / count)}")
+        assertThat(failures).isEmpty()
+        assertThat(smaller / pages().size).isAtMost(standard / pages().size + LITE_MEAN_MARGIN)
+    }
+
+    @Test
     fun accented_characters_and_currency_survive() {
         val page = pages().first { it.file == "european_calibri.png" }
         val text = normalised(read(page).text.replace('\n', ' '))
@@ -151,7 +205,7 @@ class OcrFixtureTest {
     @Test
     fun the_dictionary_matches_the_models_output() {
         val dictionary = dictionary()
-        val session = runtime.session(PaddleRecognizer.RECOGNISER_SPEC) { file(PaddleRecognizer.RECOGNISER_PATH) }
+        val session = runtime.session(PaddleRecognizer.RECOGNISER_SPEC, { file(PaddleRecognizer.RECOGNISER_PATH) })
         val classes = session.outputInfo.values.first().info.let { (it as ai.onnxruntime.TensorInfo).shape.last() }
 
         // The blank, every dictionary line, and the space.
@@ -163,6 +217,9 @@ class OcrFixtureTest {
         const val CLEAN_LIMIT = 0.03
         const val PHOTO_LIMIT = 0.06
         const val SMALL_LIMIT = 0.08
+
+        /** How much worse than the standard reading the Lite tier's mean character error rate may be. */
+        const val LITE_MEAN_MARGIN = 0.01
 
         private val runtime = OrtRuntime(DeviceTier.T2_FLAGSHIP)
 

@@ -49,6 +49,10 @@ class PaddleRecognizer(
     /** The models installed beyond the bundled Latin one, asked afresh on every request so an install takes effect at once. */
     private val installed: () -> List<RecModel> = { emptyList() },
     private val maxEdgePx: Int = MAX_EDGE_PX,
+    /** The longest side the text detector is shown; a Lite phone shows it less (M1 1.24-01). */
+    private val detectorLongSide: Int = DETECTOR_LONG_SIDE,
+    /** How many lines the recogniser reads in one run; a Lite phone reads fewer (M1 1.24-01). */
+    private val recognitionBatch: Int = RECOGNITION_BATCH,
 ) : TextRecognizer {
     override val engine: String = ENGINE
     override val engineVersion: String = ENGINE_VERSION
@@ -71,7 +75,7 @@ class PaddleRecognizer(
     private fun models(): List<RecModel> = listOf(latin) + installed()
 
     private val detector: DbDetector by lazy {
-        DbDetector(runtime, { readFile(DETECTOR_PATH) }, DETECTOR_SPEC)
+        DbDetector(runtime, { readFile(DETECTOR_PATH) }, DETECTOR_SPEC, longSide = detectorLongSide)
     }
 
     private val pipelines = HashMap<String, PaddlePipeline>()
@@ -80,7 +84,9 @@ class PaddleRecognizer(
     private fun pipelineFor(model: RecModel): PaddlePipeline = pipelines.getOrPut(model.id + ":" + model.spec.sha256) {
         PaddlePipeline(
             detector = detector,
-            recogniser = CtcRecogniser(runtime, model.readModel, model.spec, model.readDictionary()),
+            recogniser = CtcRecogniser(
+                runtime, model.readModel, model.spec, model.readDictionary(), batchSize = recognitionBatch,
+            ),
         )
     }
 
@@ -153,6 +159,8 @@ class PaddleRecognizer(
 
         /** The long side the page is decoded at: a bit above A4 at 200 dpi, which is what a render is. */
         const val MAX_EDGE_PX = 2600
+        const val DETECTOR_LONG_SIDE = DbDetector.DEFAULT_LONG_SIDE
+        const val RECOGNITION_BATCH = CtcRecogniser.DEFAULT_BATCH
 
         /** The languages of the Latin alphabet the bundled recogniser's dictionary covers. */
         val LATIN_LANGUAGES: Set<String> = setOf(

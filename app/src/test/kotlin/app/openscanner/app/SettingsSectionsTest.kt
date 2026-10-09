@@ -73,10 +73,11 @@ class SettingsSectionsTest {
     fun `the app contributes the sections the design board lists`() {
         val ids = sections().map { it.id }
 
-        // The board's Settings screen, in order: Appearance, Scanning, Text recognition, Privacy, About.
+        // The board's Settings screen, in order: Appearance, Scanning, Text recognition, Privacy, About - and, from M1 1.24,
+        // Performance between Privacy and About.
         // Asserted as a set rather than a list because the *order* is each section's `order` field and is
         // checked separately below — here the question is only whether each one is present at all.
-        listOf("appearance", "scanning", "recognition", "privacy", "about").forEach { expected ->
+        listOf("appearance", "scanning", "recognition", "privacy", "performance", "about").forEach { expected ->
             assertTrue(
                 expected in ids,
                 "Settings must contribute a `$expected` section. Present: $ids. Scanning (1.2-07) comes from " +
@@ -98,7 +99,7 @@ class SettingsSectionsTest {
                 "change when a module is added. Orders: ${all.map { "${it.id}=${it.order}" }}",
         )
         assertEquals(
-            listOf(10, 100, 150, 210, 900),
+            listOf(10, 100, 150, 210, 250, 900),
             orders.sorted(),
             "The board's own order is Appearance, Scanning, Text recognition, Privacy, About. The shell " +
                 "reserves 0-99 for itself, which is why Appearance is 10 and not 0.",

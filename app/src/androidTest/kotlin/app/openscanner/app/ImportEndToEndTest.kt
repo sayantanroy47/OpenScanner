@@ -29,6 +29,10 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class ImportEndToEndTest {
+    // The fifty-file import leaves fifty pages being read in the background; the next test class must not find them (M1 1.24).
+    @get:org.junit.Rule
+    val clean = CleanLibraryRule()
+
     private val application: OpenScannerApplication
         get() = ApplicationProvider.getApplicationContext<android.app.Application>() as OpenScannerApplication
 

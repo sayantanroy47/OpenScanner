@@ -51,6 +51,12 @@ class AndroidImageOps(
     private val dispatchers: AppDispatchers,
     /** The width a render targets on the long edge; a review preview uses a fraction of it. */
     private val renderLongEdgePx: Int = DEFAULT_RENDER_LONG_EDGE,
+    /**
+     * The most pixels a straightened page may have (M1 1.24). A page's shape comes from the outline the detector found, and a
+     * narrow or odd outline asked for a picture dozens of times taller than it was wide: found when one page of a hundred
+     * made a 40-megapixel render and the filter after it took 300 MB.
+     */
+    private val maxWarpPixels: Long = DEFAULT_MAX_WARP_PIXELS,
 ) : ImageOps {
     override val engineVersion: String = EngineVersions.WARP
 
@@ -79,11 +85,18 @@ class AndroidImageOps(
                     return@withContext fallback(jpeg)
                 }
 
-                val targetWidth = outWidthPx.coerceAtLeast(MIN_EDGE_PX)
+                var targetWidth = outWidthPx.coerceAtLeast(MIN_EDGE_PX)
                 // The page's real shape, recovered from the perspective, rather than the average of its sides:
                 // a tilted A4 stays an A4 instead of coming out a little wide (M1 1.5-08).
                 val aspect = PerspectiveGeometry.estimateAspect(quad, source.width, source.height)
-                val targetHeight = (targetWidth / aspect).roundToInt().coerceAtLeast(MIN_EDGE_PX)
+                var targetHeight = (targetWidth / aspect).roundToInt().coerceAtLeast(MIN_EDGE_PX)
+                val pixels = targetWidth.toLong() * targetHeight
+                if (pixels > maxWarpPixels) {
+                    // The same shape, smaller: the page is not made worse, only no larger than the phone can afford.
+                    val shrink = kotlin.math.sqrt(maxWarpPixels.toDouble() / pixels)
+                    targetWidth = (targetWidth * shrink).roundToInt().coerceAtLeast(MIN_EDGE_PX)
+                    targetHeight = (targetHeight * shrink).roundToInt().coerceAtLeast(MIN_EDGE_PX)
+                }
 
                 val matrix = Matrix()
                 val sourcePoints = floatArrayOf(
@@ -510,6 +523,9 @@ class AndroidImageOps(
         /** Decoding is bounded well above the render target so a re-crop still has detail. */
         const val DECODE_LONG_EDGE = 3508
         const val MIN_EDGE_PX = 32
+
+        /** An A4 page at 300 dpi is 8.7 million pixels; a long receipt is twice that. */
+        const val DEFAULT_MAX_WARP_PIXELS = 24_000_000L
         const val RENDER_QUALITY = 92
         const val THUMBNAIL_QUALITY = 82
         const val RENDER_DPI = 200

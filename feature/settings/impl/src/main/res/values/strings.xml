@@ -20,6 +20,14 @@
     <string name="os_feature_settings_impl_reduce_motion_subtitle">Decorative animation is skipped; the app still responds instantly</string>
     <string name="os_feature_settings_impl_haptics_title">Haptics</string>
     <string name="os_feature_settings_impl_haptics_subtitle">A short tap when a page is captured, snapped or dropped</string>
+    <string name="os_feature_settings_impl_performance_title">Performance</string>
+    <string name="os_feature_settings_impl_performance_label">This phone</string>
+    <string name="os_feature_settings_impl_performance_detected">The app took this phone for: %1$s</string>
+    <string name="os_feature_settings_impl_performance_auto">Automatic</string>
+    <string name="os_feature_settings_impl_performance_lite">Lite</string>
+    <string name="os_feature_settings_impl_performance_standard">Standard</string>
+    <string name="os_feature_settings_impl_performance_full">Full</string>
+    <string name="os_feature_settings_impl_performance_restart">A smaller choice does less at once and keeps less in memory; every feature still works. It takes effect the next time the app starts.</string>
     <string name="os_feature_settings_impl_about_title">About</string>
     <string name="os_feature_settings_impl_version_title">Version</string>
     <string name="os_feature_settings_impl_source_title">Source code</string>
