@@ -93,6 +93,7 @@ fun LibraryScreen(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
+    onImport: () -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -110,6 +111,8 @@ fun LibraryScreen(
         title = stringResource(R.string.os_feature_library_impl_library_title),
         modifier = modifier,
         trailing = {
+            // Bringing files in is the library's job (FR-LIB-001), so its door is here beside the trash's.
+            OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
             if (state.trashCount > 0) {
                 OsChip(
                     text = stringResource(R.string.os_feature_library_impl_trash_action) +

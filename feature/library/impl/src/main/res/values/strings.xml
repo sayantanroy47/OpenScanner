@@ -43,4 +43,28 @@
         <item quantity="other">Deleted %1$s · %2$d days left</item>
     </plurals>
     <string name="os_feature_library_impl_retry_action">Retry</string>
+    <string name="os_feature_library_impl_import_action">Import</string>
+    <string name="os_feature_library_impl_import_title">Import</string>
+    <string name="os_feature_library_impl_import_photos">Photos</string>
+    <string name="os_feature_library_impl_import_photos_subtitle">Choose pictures from your gallery</string>
+    <string name="os_feature_library_impl_import_files">Files</string>
+    <string name="os_feature_library_impl_import_files_subtitle">A PDF, a TIFF or a picture from any folder</string>
+    <string name="os_feature_library_impl_import_copying">Getting your files ready</string>
+    <string name="os_feature_library_impl_import_running">Importing</string>
+    <plurals name="os_feature_library_impl_import_progress">
+        <item quantity="one">%1$d of %2$d page</item>
+        <item quantity="other">%1$d of %2$d pages</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_import_done">
+        <item quantity="one">Imported 1 page</item>
+        <item quantity="other">Imported %1$d pages</item>
+    </plurals>
+    <string name="os_feature_library_impl_import_failed">Nothing could be imported from those files.</string>
+    <string name="os_feature_library_impl_import_left_out">Left out</string>
+    <plurals name="os_feature_library_impl_import_and_more">
+        <item quantity="one">and 1 more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="os_feature_library_impl_import_open">Open</string>
+    <string name="os_feature_library_impl_import_close">Done</string>
 </resources>

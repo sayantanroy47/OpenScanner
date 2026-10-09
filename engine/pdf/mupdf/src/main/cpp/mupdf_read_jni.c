@@ -219,3 +219,60 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     free(boxes);
     return result;
 }
+
+// Page `index` drawn at `dpi` (capped so the long side is no more than `maxEdge` pixels) and encoded as a JPEG. Returns
+// Object[]{byte[], int width, int height}, or an empty array when the page cannot be drawn.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderJpeg(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge, jint quality) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_page *page = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_buffer *encoded = NULL;
+    fz_var(page);
+    fz_var(pixmap);
+    fz_var(encoded);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    unsigned char *jpeg = NULL;
+    size_t length = 0;
+    int width = 0, height = 0;
+    fz_try(ctx) {
+        page = fz_load_page(ctx, r->doc, index);
+        fz_rect bounds = fz_bound_page(ctx, page);
+        float pageWidth = bounds.x1 - bounds.x0;
+        float pageHeight = bounds.y1 - bounds.y0;
+        float scale = (float)dpi / 72.0f;
+        float longest = (pageWidth > pageHeight ? pageWidth : pageHeight) * scale;
+        if (maxEdge > 0 && longest > (float)maxEdge) scale *= (float)maxEdge / longest;
+        pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+        width = fz_pixmap_width(ctx, pixmap);
+        height = fz_pixmap_height(ctx, pixmap);
+        encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, pixmap, fz_default_color_params, quality, 0);
+        unsigned char *data = NULL;
+        length = fz_buffer_storage(ctx, encoded, &data);
+        jpeg = (unsigned char *)malloc(length);
+        if (jpeg == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        memcpy(jpeg, data, length);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, encoded);
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        free(jpeg);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)jpeg);
+    free(jpeg);
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jmethodID box = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    (*env)->SetObjectArrayElement(env, result, 0, bytes);
+    (*env)->SetObjectArrayElement(env, result, 1, (*env)->CallStaticObjectMethod(env, integer_class, box, width));
+    (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
+    return result;
+}

@@ -134,6 +134,8 @@ fun DocumentScreen(
     onEdit: (pageId: String) -> Unit = {},
     /** Opens the page viewer on a page, where its text can be selected and corrected (M1 1.8-09). */
     onReadText: (pageId: String) -> Unit = {},
+    /** Brings pictures or files in as more pages of this document (M1 1.12-01, FR-EDT-008). */
+    onInsertFile: () -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -249,6 +251,7 @@ fun DocumentScreen(
                         }
                     },
                     copyTextEnabled = true,
+                    onInsertFile = onInsertFile,
                     onDelete = { viewModel.onAction(DocumentAction.TrashDocument) },
                 )
             }
@@ -387,6 +390,7 @@ private fun DocumentActionBar(
     onEdit: () -> Unit,
     onReadText: () -> Unit,
     onCopyText: () -> Unit,
+    onInsertFile: () -> Unit,
     onDelete: () -> Unit,
     copyTextEnabled: Boolean,
     modifier: Modifier = Modifier,
@@ -415,6 +419,10 @@ private fun DocumentActionBar(
                 text = stringResource(R.string.os_feature_document_impl_action_copy_text),
                 onClick = onCopyText,
                 enabled = copyTextEnabled,
+            )
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_action_insert_file),
+                onClick = onInsertFile,
             )
             OsTextButton(
                 text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),

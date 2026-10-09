@@ -28,6 +28,13 @@ enum class SourceMode(val id: String) {
     WHITEBOARD("whiteboard"),
     RECEIPT("receipt"),
     BARCODE("barcode"),
+
+    /**
+     * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan
+     * (M1 1.12). Stored as text like the others, so adding it needs no schema change and an older build reads it as
+     * `document`.
+     */
+    IMPORT("import"),
     ;
 
     companion object {

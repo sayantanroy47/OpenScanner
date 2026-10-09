@@ -94,4 +94,5 @@
     </plurals>
     <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a pack needs all of its files.</string>
     <string name="os_feature_document_impl_sideload_nothing">None of those files belongs to a language pack.</string>
+    <string name="os_feature_document_impl_action_insert_file">Insert from file</string>
 </resources>

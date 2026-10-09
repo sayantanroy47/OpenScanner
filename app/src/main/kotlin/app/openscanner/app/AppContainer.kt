@@ -38,6 +38,10 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.importing.ImportJob
+import app.openscanner.core.domain.importing.ImportScheduler
+import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.importing.ImportWorker
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
@@ -70,10 +74,12 @@ import app.openscanner.core.security.PackStore
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.LkQuadTracker
 import app.openscanner.engine.imaging.PageOrientationClassifier
 import app.openscanner.engine.imaging.TrackedDetector
+import app.openscanner.engine.imaging.codec.AndroidImageImporter
 import app.openscanner.engine.imaging.ml.MlDocumentDetector
 import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
@@ -84,8 +90,10 @@ import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
+import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
@@ -293,6 +301,32 @@ class AppContainer(
         )
     }
 
+    /** Picture files in as upright JPEGs (M1 1.12-03). */
+    val imageImporter: ImageImporter by lazy { AndroidImageImporter(dispatchers) }
+
+    /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
+    val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+
+    /** Copies what the person chose into the app, so an import does not depend on a grant that is about to lapse. */
+    val importStager: ImportStager by lazy {
+        ImportStager(application.contentResolver, File(application.filesDir, "imports"), dispatchers)
+    }
+
+    val importScheduler: ImportScheduler by lazy { ImportScheduler(application) }
+
+    val importJob: ImportJob by lazy {
+        ImportJob(
+            repository = documentRepository,
+            persistence = capturePersistence,
+            images = imageImporter,
+            documents = documentRasterizer,
+            requester = pipelineScheduler,
+            dispatchers = dispatchers,
+            tier = { DeviceTierDetector.detect(application) },
+            detector = stillDetector,
+        )
+    }
+
     /** The person's export presets and the built-in ones (M1 1.11-09). */
     val presetRepository: PresetRepository by lazy { PresetRepository(database.exportPresetDao(), dispatchers) }
 
@@ -483,6 +517,10 @@ class AppContainer(
         Workers.register(
             PipelineWorker::class.java,
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
+        )
+        Workers.register(
+            ImportWorker::class.java,
+            ImportWorker.resolver { app?.container?.importJob },
         )
         Workers.register(
             SearchReindexWorker::class.java,

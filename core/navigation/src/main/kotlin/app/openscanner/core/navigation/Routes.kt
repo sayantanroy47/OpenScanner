@@ -68,6 +68,16 @@ data class EditorRoute(val documentId: String, val pageId: String) : NavKey
 @Serializable
 data class PageViewerRoute(val documentId: String, val pageId: String, val query: String = "") : NavKey
 
+/**
+ * Bringing files in as scan pages (M1 1.12, FR-LIB-001, FR-EDT-008).
+ *
+ * With neither argument it is the chooser: photographs or files. [target] is a document the pages are appended to
+ * ("Insert from file"). [workId] is an import that is already running - the share target starts one and opens the route to
+ * watch it - and the screen goes straight to its progress.
+ */
+@Serializable
+data class ImportRoute(val target: String? = null, val workId: String? = null) : NavKey
+
 /** What the barcode mode has read, newest first, with clear (M1 1.7-09). */
 @Serializable
 data object BarcodeHistoryRoute : NavKey

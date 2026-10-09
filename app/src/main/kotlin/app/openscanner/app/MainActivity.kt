@@ -29,6 +29,7 @@ import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
+import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 
@@ -40,6 +41,18 @@ import app.openscanner.core.navigation.rememberAppBackStack
  * contributed by their features.
  */
 class MainActivity : ComponentActivity() {
+    /** The import to show progress for, when the app was opened by the share target (M1 1.12-05); consumed once. */
+    private var pendingImport by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingImport = importIn(intent)
+    }
+
+    private fun importIn(intent: Intent?): String? =
+        if (intent?.action == ACTION_IMPORT_PROGRESS) intent.getStringExtra(EXTRA_WORK_ID) ?: "" else null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so the splash covers the first frame.
         installSplashScreen()
@@ -47,6 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val container = (application as OpenScannerApplication).container
+        if (savedInstanceState == null) pendingImport = importIn(intent)
         val appearance = container.settingsStoreFactory.create(
             name = "appearance",
             serializer = AppearanceSettings.serializer(),
@@ -65,8 +79,20 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = settings.reduceMotion,
             ) {
                 OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
+                // The share target hands over an import that is already running; the screen for it opens once, on top.
+                androidx.compose.runtime.LaunchedEffect(pendingImport) {
+                    val work = pendingImport ?: return@LaunchedEffect
+                    pendingImport = null
+                    container.navigator.goTo(ImportRoute(workId = work.ifBlank { null }))
+                }
             }
         }
+    }
+
+    companion object {
+        /** Set by [ImportActivity] when it has queued an import and wants the app to show it. */
+        const val ACTION_IMPORT_PROGRESS = "app.openscanner.action.IMPORT_PROGRESS"
+        const val EXTRA_WORK_ID = "app.openscanner.extra.WORK_ID"
     }
 }
 

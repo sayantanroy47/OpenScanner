@@ -25,8 +25,12 @@ plugins {
 }
 
 dependencies {
+    api(project(":engine:imaging:api"))
     implementation(project(":core:common"))
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.core)
 
+    androidTestImplementation(libs.androidx.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.kotlin.test)

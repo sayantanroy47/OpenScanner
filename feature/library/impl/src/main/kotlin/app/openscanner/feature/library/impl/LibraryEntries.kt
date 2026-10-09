@@ -5,14 +5,17 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.feature.library.impl.importing.ImportScreen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -73,7 +76,18 @@ class LibraryEntries
                     onScan = { navigator.goTo(CameraRoute()) },
                     onResumeDraft = { documentId -> navigator.goTo(CameraRoute(documentId = documentId.value)) },
                     onSearch = { navigator.goTo(SearchRoute) },
+                    onImport = { navigator.goTo(ImportRoute()) },
                     undoHost = LocalUndoHost.current,
+                )
+            }
+            entry<ImportRoute> { route ->
+                ImportScreen(
+                    target = route.target?.let(::DocumentId),
+                    workId = route.workId,
+                    onBack = { navigator.back() },
+                    onOpenDocument = { documentId ->
+                        navigator.replaceAll(LibraryRoute, DocumentRoute(documentId.value))
+                    },
                 )
             }
             entry<TrashRoute> {

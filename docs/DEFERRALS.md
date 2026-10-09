@@ -189,3 +189,9 @@ deletes it says so.
 | 1.11-13 | `qpdf --check` and `mutool` in the interop lane | Neither is installed on this machine; `tools/interop/run.py` runs them when they are on the PATH and says when it skipped them. pdf.js ran and passed |
 | 1.11-14 | The tap-count test (capture to share in 3 taps) | Not written |
 | 1.11 | The text layer for a bilevel page that was scaled down | The words keep their boxes as fractions of the page, so the layer still sits on the scaled page; not measured against an eval |
+| 1.12-01 | An approved artboard for Import, and a screenshot baseline of the import screen | The entry is a chip beside the Trash chip on the library and a text button on the document's action bar; the library and document baselines were re-recorded for them. The import screen itself has no baseline |
+| 1.12-03 | Encoding through `JpegCodec`; the `BitmapFactory` path for Android 8 and 8.1 | A decoded picture is written with `Bitmap.compress`. The older-platform path is the same code the capture review uses, but this machine's emulator is Android 16, so it is not exercised. HEIC and AVIF decoding depend on the device's decoders (both worked on the emulator) |
+| 1.12-04 | The migration for `SourceMode.IMPORT` | None is needed: the mode is stored as text, and an older build reads an unknown mode as `document` |
+| 1.12-05 | Sharing from the Files app's own screen, and `VIEW` of a PDF | The share target is exercised by sending its `SEND` intent, not by tapping through the Files app. `VIEW` waits for the viewer |
+| 1.12-06 | An automatic enhance of imported pictures | Imports are cropped to the page the detector finds and then go through the pipeline's render, thumbnail and OCR; the filter stays the document's default |
+| 1.12 | "The library stays interactive" measured as frame time | Measured as the latency of the library's own query on the main thread during a fifty-file import, not as jank |

@@ -19,6 +19,14 @@
     -->
     <style name="Theme.OpenScanner" parent="Theme.OpenScanner.Base" />
 
+    <!--
+      The share target's theme (M1 1.12-05): translucent, so the app that shared stays visible behind it for the moment it
+      takes to copy what was sent. It draws nothing.
+    -->
+    <style name="Theme.OpenScanner.Translucent" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- The splash screen theme; the app switches to Theme.OpenScanner in onCreate (ARD §16). -->
     <style name="Theme.OpenScanner.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/os_window_background</item>

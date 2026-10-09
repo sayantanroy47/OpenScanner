@@ -44,7 +44,7 @@ dependencies {
         ":core:designsystem", ":core:ui", ":core:datastore", ":core:database",
         ":core:data", ":core:domain", ":core:security", ":core:presets",
         ":engine:pdf:api", ":engine:pdf:mupdf",
-        ":engine:imaging:api", ":engine:imaging:native", ":engine:imaging:ml",
+        ":engine:imaging:api", ":engine:imaging:codec", ":engine:imaging:native", ":engine:imaging:ml",
         ":engine:ml:onnx",
         ":engine:barcode:api", ":engine:barcode:zxing",
         ":engine:ocr:api", ":engine:ocr:paddle",

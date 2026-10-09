@@ -50,6 +50,33 @@
         </activity>
 
         <!--
+          The share target (M1 1.12-05): "Share to OpenScanner" from the gallery, the Files app or any other app. It has no
+          screen: it copies what it was sent into the app, queues the import and opens MainActivity on its progress. The
+          translucent theme keeps the sender's screen visible for the moment that takes. `VIEW` of a PDF is not claimed
+          until the viewer exists (Phase 3.1).
+        -->
+        <activity
+            android:name=".ImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OpenScanner.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
+        <!--
           Documents are shared through FileProvider content URIs with temporary grants, never by
           path (ARD §7.3, §15.3). The provider is declared now so Phase 4 only adds the paths.
         -->

@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
@@ -61,6 +62,7 @@ class DocumentEntries
                     // looking at — so this lambda receives it rather than inventing one.
                     onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
                     onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
+                    onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
                 )
             }
             entry<PageViewerRoute> { route ->
@@ -82,6 +84,7 @@ private fun DocumentScreenHost(
     onShare: () -> Unit,
     onEdit: (String) -> Unit,
     onReadText: (String) -> Unit,
+    onInsertFile: () -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -89,6 +92,7 @@ private fun DocumentScreenHost(
         onShare = onShare,
         onEdit = onEdit,
         onReadText = onReadText,
+        onInsertFile = onInsertFile,
         undoHost = LocalUndoHost.current,
     )
 }

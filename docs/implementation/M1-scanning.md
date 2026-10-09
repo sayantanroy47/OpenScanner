@@ -1133,29 +1133,42 @@ interop lane (not installed here), the tap-count test (1.11-14), and the device 
 ## 6. Stage B: Scan from anywhere
 
 ### Phase 1.12: Import and share target (M)
-- [ ] **1.12-01** `ImportRoute` plus entry points:
+- [x] **1.12-01** `ImportRoute` plus entry points:
   - Home **Import** quick action (FR-LIB-001);
   - Document › Insert from file (FR-EDT-008).
-- [ ] **1.12-02** Pickers: `PickMultipleVisualMedia` and `OpenMultipleDocuments` (`image/*`, `application/pdf`,
+- [x] **1.12-02** Pickers: `PickMultipleVisualMedia` and `OpenMultipleDocuments` (`image/*`, `application/pdf`,
   `image/tiff`). No storage permission is needed.
-- [ ] **1.12-03** `engine/imaging/codec: ImageImporter`:
+- [x] **1.12-03** `engine/imaging/codec: ImageImporter`:
   - JPEG, PNG, WebP and BMP through `ImageDecoder` (API 28+) or `BitmapFactory` (26–27);
   - HEIC/HEIF (28+), AVIF (31+), and GIF (first frame);
   - multi-page TIFF through MuPDF's image loader (1.11-01), one page each;
   - EXIF orientation applied.
 
   Results are normalized to a JPEG original through `JpegCodec` and written with `FileStore.writeAtomically`.
-- [ ] **1.12-04** PDF **edit as scan**: MuPDF renders each page at 300 dpi (capped by `DeviceTier`) into scan pages.
+- [x] **1.12-04** PDF **edit as scan**: MuPDF renders each page at 300 dpi (capped by `DeviceTier`) into scan pages.
   Embedded text is ignored and OCR runs. The `SourceMode.IMPORT` value is added, with a migration.
-- [ ] **1.12-05** Share target: a translucent `ImportActivity` with `SEND` / `SEND_MULTIPLE` filters (`image/*`,
+- [x] **1.12-05** Share target: a translucent `ImportActivity` with `SEND` / `SEND_MULTIPLE` filters (`image/*`,
   `application/pdf`) → `ImportRoute`. `VIEW` for PDFs waits for the viewer (Phase 3.1).
-- [ ] **1.12-06** `ImportWorker`: imports run in WorkManager with progress, and then the document pipeline (detect on
+- [x] **1.12-06** `ImportWorker`: imports run in WorkManager with progress, and then the document pipeline (detect on
   still → enhance → OCR).
 
 **Tests:**
 - emulator: one decoder corpus file per format; a 50-file import while the library stays interactive; share from the
   Files app;
 - host: importer format detection.
+
+**Status, recorded 2026-10-09.**
+
+Built and tested: the Import screen (photographs through the photo picker, files through the document picker, no storage
+permission), reached from an Import chip on the library and from Insert from file on a document; `AndroidImageImporter`
+(JPEG kept byte for byte when it fits, PNG, WebP, BMP, GIF first frame, HEIC and AVIF through the platform decoder,
+transparency laid on white, orientation applied); `MuPdfRasterizer` (PDF and multi-page TIFF, 300 dpi capped by device
+tier); `ImportJob` (pictures become one document, each PDF or TIFF its own, or everything is appended to a target document;
+pictures are cropped to the page the detector finds; one bad file does not stop the others); `ImportWorker` with progress;
+`ImportActivity` as the share target. The device corpus has one file per format, written by Pillow, and every page is the
+same composition so a pass means right way up. An application-level test imports the corpus through the real container,
+imports fifty files while the library's own queries run on the main thread (the slowest answered inside the guide), and
+shares a picture to the app through its `SEND` intent. Not done, in DEFERRALS section 8.
 
 ### Phase 1.13: Quick entry and scan-for-result (M)
 - [ ] **1.13-01** Static `shortcuts.xml` per mode, plus a dynamic "Continue ‹last document›" shortcut.

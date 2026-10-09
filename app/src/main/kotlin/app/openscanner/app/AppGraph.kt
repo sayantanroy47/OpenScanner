@@ -22,6 +22,8 @@ import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
+import app.openscanner.core.domain.importing.ImportScheduler
+import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -172,6 +174,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun presetRepository(container: AppContainer): PresetRepository = container.presetRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun importStager(container: AppContainer): ImportStager = container.importStager
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun importScheduler(container: AppContainer): ImportScheduler = container.importScheduler
 
     /** Where saved exports go and what they are called (M1 1.11-10). */
     @Provides

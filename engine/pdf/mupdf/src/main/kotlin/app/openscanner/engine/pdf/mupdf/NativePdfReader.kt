@@ -25,4 +25,10 @@ internal object NativePdfReader {
      * The words on a page, as pairs: the text, then a `float[4]` of `x0, y0, x1, y1` in points from the top-left.
      */
     @JvmStatic external fun words(handle: Long, index: Int): Array<Any?>
+
+    /**
+     * Page [index] drawn at [dpi] (the long side capped at [maxEdge] pixels) as a JPEG of [quality]: `[byte[], width, height]`,
+     * or an empty array when the page cannot be drawn.
+     */
+    @JvmStatic external fun renderJpeg(handle: Long, index: Int, dpi: Int, maxEdge: Int, quality: Int): Array<Any?>
 }
