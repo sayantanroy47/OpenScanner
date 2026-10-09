@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -39,6 +40,7 @@ import app.openscanner.core.domain.filter.AdjustmentLimits
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.ui.PageThumbnail
 
 /**
@@ -64,6 +66,9 @@ fun EnhancePanel(
     onFilterSelected: (String) -> Unit,
     onAdjustmentsChange: (Adjustments) -> Unit,
     modifier: Modifier = Modifier,
+    /** The clean-up operations the page has on, by id (M1 1.17). */
+    activeOps: Set<String> = emptySet(),
+    onOpToggled: (opId: String, enabled: Boolean) -> Unit = { _, _ -> },
 ) {
     var showAdjustments by remember { mutableStateOf(false) }
 
@@ -126,6 +131,25 @@ fun EnhancePanel(
                     onClick = { onAdjustmentsChange(Adjustments()) },
                 )
             }
+        }
+
+        // Clean-up (M1 1.17): the two operations a book page most often needs, as switches, with the page's own state.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_straighten_lines),
+                selected = RecipeOpIds.DEWARP in activeOps,
+                onClick = { onOpToggled(RecipeOpIds.DEWARP, RecipeOpIds.DEWARP !in activeOps) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_remove_fingers),
+                selected = RecipeOpIds.FINGER_REMOVAL in activeOps,
+                onClick = { onOpToggled(RecipeOpIds.FINGER_REMOVAL, RecipeOpIds.FINGER_REMOVAL !in activeOps) },
+            )
         }
 
         if (showAdjustments) {

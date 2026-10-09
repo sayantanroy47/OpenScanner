@@ -46,6 +46,9 @@
     <string name="os_feature_editor_impl_undo_crop">Crop changed</string>
     <string name="os_feature_editor_impl_undo_delete">Page deleted</string>
     <string name="os_feature_editor_impl_undo_filter">Look changed</string>
+    <string name="os_feature_editor_impl_undo_cleanup">Clean-up changed</string>
+    <string name="os_feature_editor_impl_straighten_lines">Straighten lines</string>
+    <string name="os_feature_editor_impl_remove_fingers">Remove fingers</string>
 
     <!-- The filter strip and the adjustment sliders (FR-EDT-004, FR-EDT-005). -->
     <string name="os_feature_editor_impl_adjust">Adjust</string>

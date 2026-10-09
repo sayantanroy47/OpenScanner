@@ -19,6 +19,8 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.RecipeOp
+import app.openscanner.core.model.RecipeOpIds
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -80,6 +82,9 @@ data class ReviewUiState(
     /** Each filter's swatch for the current page - the page itself with that filter - as a file, by filter id (1.6-06). */
     val swatches: Map<String, String> = emptyMap(),
 ) {
+    /** The ids of the clean-up operations the current page has on. */
+    val opIds: Set<String> get() = currentPage?.recipe?.ops?.map { it.op }?.toSet().orEmpty()
+
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
     val hasPages: Boolean get() = pages.isNotEmpty()
@@ -98,6 +103,9 @@ sealed interface ReviewAction {
 
     /** Re-renders the current page, which is what commits a filter or slider change. */
     data object Render : ReviewAction
+
+    /** Switches a clean-up operation (straighten the lines, remove fingers) on or off for the current page (M1 1.17). */
+    data class SetOp(val opId: String, val enabled: Boolean) : ReviewAction
 
     /** Opens the crop editor on the original. */
     data object EnterCrop : ReviewAction
@@ -248,6 +256,17 @@ class ReviewViewModel(
 
             is ReviewAction.SetAdjustments -> {
                 state.update { it.copy(adjustments = action.adjustments) }
+            }
+
+            is ReviewAction.SetOp -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    val op = if (action.enabled) cleanUpOp(action.opId) else null
+                    val token = operations.setOp(page.id, action.opId, op).getOrNull() ?: return@launch
+                    refreshPage(page.id)
+                    state.update { it.copy(undo = token) }
+                    applyPage(state.value.currentPage, render = true)
+                }
             }
 
             ReviewAction.Render -> {
@@ -448,3 +467,9 @@ class ReviewViewModel(
 }
 
 private const val ROTATE_STEP = 90
+
+/** The recipe entry that switches the clean-up operation [opId] on, with its standard parameters. */
+private fun cleanUpOp(opId: String): RecipeOp = when (opId) {
+    RecipeOpIds.DEWARP -> RecipeOp(opId, version = 1, parameters = mapOf("mode" to "auto"))
+    else -> RecipeOp(opId, version = 1)
+}

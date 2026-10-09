@@ -182,6 +182,8 @@ fun ReviewScreen(
                     swatches = state.swatches,
                     onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
                     onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
+                    activeOps = state.opIds,
+                    onOpToggled = { id, on -> viewModel.onAction(ReviewAction.SetOp(id, on)) },
                 )
                 if (state.pageCount > 1) {
                     OsTextButton(
@@ -488,6 +490,7 @@ private fun undoMessage(operation: UndoToken.Operation): String = stringResource
         UndoToken.Operation.CROP -> R.string.os_feature_editor_impl_undo_crop
         UndoToken.Operation.DELETE -> R.string.os_feature_editor_impl_undo_delete
         UndoToken.Operation.FILTER -> R.string.os_feature_editor_impl_undo_filter
+        UndoToken.Operation.CLEANUP -> R.string.os_feature_editor_impl_undo_cleanup
     },
 )
 

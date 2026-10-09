@@ -6,6 +6,8 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.RecipeOp
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.SourceMode
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
@@ -48,6 +50,8 @@ open class BookCaptureMode(
             defaultDocType = DocumentType.BOOK,
             sourceMode = SourceMode.BOOK,
         ),
+        // A book is turned page by page with the phone on a stand (M1 1.17-02).
+        pageTurnCapture = true,
     ) {
     /**
      * Splits the captured spread into two pages.
@@ -84,6 +88,10 @@ open class BookCaptureMode(
 
         context.setFilter(spread, FilterIds.MAGIC_COLOR)
         context.setFilter(right, FilterIds.MAGIC_COLOR)
+        // A page of an open book is curved and held by thumbs: both clean-ups are on by default, and the person can switch
+        // either off in review (M1 1.17). Each decides for itself that there is nothing to do, so a flat page is left alone.
+        context.setRecipeOps(spread, DEFAULT_OPS)
+        context.setRecipeOps(right, DEFAULT_OPS)
         context.setDocumentType(DocumentType.BOOK, confidence = null)
         return true
     }
@@ -108,6 +116,12 @@ open class BookCaptureMode(
     companion object {
         const val MODE_ID = "book"
         const val MODE_ID_RTL = "book_rtl"
+
+        /** Straighten the lines (found from the text) and take the fingers out of the margins. */
+        private val DEFAULT_OPS = listOf(
+            RecipeOp(RecipeOpIds.DEWARP, version = 1, parameters = mapOf("mode" to "auto")),
+            RecipeOp(RecipeOpIds.FINGER_REMOVAL, version = 1),
+        )
 
         /**
          * How much of the join to trim from each half.

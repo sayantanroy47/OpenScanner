@@ -1314,25 +1314,47 @@ reader, a heavily compressed separator sheet read as a separator with its number
 real Room database with its files and search rows. Not done, in DEFERRALS section 8.
 
 ### Phase 1.17: Book pro (L)
-- [ ] **1.17-01** RecipeOp registry (first real consumer of `RecipeOp`):
+- [x] **1.17-01** RecipeOp registry (first real consumer of `RecipeOp`):
   - `core/domain: ops/RecipeOpStep` dispatch by `op` id;
   - typed parameter schemas;
   - op engine versions in the render key;
   - a `RecipeCodec` fix so non-string parameters don't drop the whole recipe.
 
   *Test:* host — codec and dispatch.
-- [ ] **1.17-02** Page-turn auto-capture: a motion burst, then stability, triggers capture. An interval timer is the
+- [x] **1.17-02** Page-turn auto-capture: a motion burst, then stability, triggers capture. An interval timer is the
   fallback.
-- [ ] **1.17-03** `DewarpOp`.
+- [x] **1.17-03** `DewarpOp`.
   - A spike picks an openly licensed dewarp model on ORT, whose grid output goes through OpenCV `remap`.
   - Fallback: a text-line cylinder model.
   - Manual top and bottom curve handles in review.
-- [ ] **1.17-04** `FingerRemovalOp`: skin segmentation in page margins, then inpainting (OpenCV `photo`). Available in
+- [x] **1.17-04** `FingerRemovalOp`: skin segmentation in page margins, then inpainting (OpenCV `photo`). Available in
   every mode.
 
 **Tests:**
 - eval: 100-page book with < 2 % missed or double pages; baseline straightness; finger removal without text loss;
 - device: hands-free session on a real book.
+
+**Status, recorded 2026-10-09.** Done with the classical fallback the plan names second; the learned dewarper is not.
+
+Built and tested: the recipe operation registry (`OpSchema` with typed, clamped parameters, `RecipeOpHandler`, `OpRegistry`,
+`RecipeOpStep` between the warp and the rotation; an unknown or newer operation is skipped and stays in the recipe, a failing one
+is skipped, no operation means no decode; each handler's engine version is part of the render key, so improving one re-renders
+only the pages that use it) and the `RecipeCodec` fix (a parameter written as a number or a flag is read as the text it spells,
+and a recipe that still will not decode keeps its crop, turn and filter, with the operations set aside); `PixelImage` and
+`PixelCodec` (libjpeg-turbo through `NativePixelCodec`); `DewarpOp` (two bowed curves, found by tracking the text lines across
+the page and fitting a parabola to the first and last full-width line, or set by hand through `top`, `bottom` and `apex`; a
+straight page or one it cannot read is returned as it was); `FingerRemovalOp` (skin in YCbCr, regions that lie mostly in the
+margin band, painted over by push-pull interpolation; only those pixels change); `PageTurnPolicy` (a burst of movement, then
+stillness, with a timer as the fallback) behind a Hands-free chip in the book modes, with the duplicate guard so the timer
+cannot take a page twice; both operations on by default for book pages (`CaptureContext.setRecipeOps`) and two switches in the
+review screen's panel, "Straighten lines" and "Remove fingers", with an undo. Tests: host (schemas, dispatch, the render key,
+the codec; a page of text lines bowed by a known curve found and straightened to under 30% of its waviness, the other way
+round, by hand, a straight page and a blank page left alone; a thumb in the margin gone and the text exactly as it was, a
+picture in the middle kept; the policy; a scripted hundred-page book taken once per page with none missed or doubled) and on
+the emulator the whole thing through the real renderer and codec (a bowed page of the system's font: waviness 3.7 to 1.2 px in
+1.2 s at 1100 x 1500; a thumb painted out of the margin with the text untouched; an operation this build lacks still renders).
+The device test found a real race, now fixed with a test: two renders of one page wrote the same scratch file
+(`FileStore.writeAtomically`). Not done, in DEFERRALS section 8.
 
 ### Phase 1.18: Splitting, joining and stitching (M)
 - [ ] **1.18-01** `DocumentDetector.detectAll(): List<Detection>` (multi-instance model output, plus classic

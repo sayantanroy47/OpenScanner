@@ -2,6 +2,7 @@
 package app.openscanner.capture.book
 
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.FakeCaptureContext
 import app.openscanner.engine.imaging.LumaImage
@@ -75,6 +76,22 @@ class BookCaptureModeTest {
         assertThat(right.topLeft.x).isWithin(0.012f).of(0.42f + BookCaptureMode.GUTTER_FRACTION)
         assertThat(right.topRight.x).isEqualTo(1f)
         assertThat(context.docType).isEqualTo(DocumentType.BOOK)
+    }
+
+    @Test
+    fun both_pages_of_a_spread_get_the_clean_ups_a_book_needs_and_the_book_is_turned_by_hand() = runTest {
+        val context = FakeCaptureContext(mode = SourceMode.BOOK, initialPages = 1)
+        context.luma = spread(0.42f)
+
+        LtrBookCaptureMode().onCaptured(context, 0)
+
+        val (first, second) = context.pageIds()
+        for (page in listOf(first, second)) {
+            assertThat(context.ops.getValue(page).map { it.op })
+                .containsExactly(RecipeOpIds.DEWARP, RecipeOpIds.FINGER_REMOVAL).inOrder()
+        }
+        assertThat(LtrBookCaptureMode().pageTurnCapture).isTrue()
+        assertThat(RtlBookCaptureMode().pageTurnCapture).isTrue()
     }
 
     @Test

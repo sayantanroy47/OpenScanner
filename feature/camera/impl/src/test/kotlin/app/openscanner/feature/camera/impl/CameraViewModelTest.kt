@@ -656,9 +656,26 @@ class CameraViewModelTest {
             val y = index / w
             val onPage = x in 16..144 && y in 12..108
             val block = when (variant) {
-                1 -> x in 20..70 && y in 16..60
-                2 -> x in 90..140 && y in 60..104
-                else -> false
+                0 -> {
+                    false
+                }
+
+                1 -> {
+                    x in 20..70 && y in 16..60
+                }
+
+                2 -> {
+                    x in 90..140 && y in 60..104
+                }
+
+                else -> {
+                    // Any other page: a block in one of nine cells of the page, in an order that never puts two pages
+                    // within five of each other in the same cell, so no page looks like one just taken.
+                    val cell = intArrayOf(0, 4, 8, 2, 6, 1, 5, 3, 7)[variant % 9]
+                    val left = 18 + (cell % 3) * 42 + 2
+                    val top = 14 + (cell / 3) * 32 + 2
+                    x in left..(left + 34) && y in top..(top + 26)
+                }
             }
             when {
                 !onPage -> 70
@@ -846,5 +863,71 @@ class CameraViewModelTest {
         rig.viewModel.onAction(CameraAction.StartDuplexBacks)
         rig.viewModel.onAction(CameraAction.ToggleDuplex)
         assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+    }
+
+    /** A mode that is turned page by page, as the book modes are. */
+    private val bookMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "book",
+            titleKey = "capture_mode_book",
+            defaultFilterId = "auto",
+            defaultDocType = DocumentType.BOOK,
+            sourceMode = SourceMode.BOOK,
+        ),
+        pageTurnCapture = true,
+    ) {}
+
+    @Test
+    fun hands_free_takes_a_book_page_when_the_picture_settles_after_a_turn_and_not_before() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, bookMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("book"))
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+        assertThat(rig.viewModel.uiState.value.promptKey).isEqualTo("handsfree_turn")
+
+        // The first page needs only a steady picture.
+        rig.feed(variant = 0, frames = 10)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // The same page left in front of the camera is not taken again: no page was turned.
+        rig.feed(variant = 0, frames = 30)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // A hand, a turning page, and the next page settling.
+        rig.feed(variant = 1, frames = 1)
+        rig.feed(variant = 2, frames = 1)
+        rig.feed(variant = 1, frames = 1)
+        rig.feed(variant = 2, frames = 1)
+        rig.feed(variant = 1, frames = 10)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+    }
+
+    @Test
+    fun the_hands_free_switch_does_nothing_in_a_mode_that_is_not_turned_by_hand() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+
+        rig.feed(variant = 0, frames = 14)
+
+        // The ordinary window still applies: a second of steady frames is not enough.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    @Test
+    fun a_hundred_page_book_is_taken_page_by_page_with_none_missed_or_doubled() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, bookMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("book"))
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+
+        // Each page: held, then a turn (three unsteady frames), then the next page settling. Every tenth page is held a long
+        // while, as a reader pauses on a plate; nothing is taken twice for it.
+        for (page in 3..102) {
+            val held = if (page % 10 == 0) 40 else 9
+            rig.feed(variant = page, frames = held)
+            rig.feed(variant = 0, frames = 1)
+            rig.feed(variant = page + 1000, frames = 1)
+            rig.feed(variant = 0, frames = 1)
+        }
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(100)
     }
 }

@@ -47,6 +47,10 @@ import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.ops.DewarpOp
+import app.openscanner.core.domain.ops.FingerRemovalOp
+import app.openscanner.core.domain.ops.OpRegistry
+import app.openscanner.core.domain.ops.RecipeOpStep
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -84,6 +88,7 @@ import app.openscanner.engine.imaging.LkQuadTracker
 import app.openscanner.engine.imaging.PageOrientationClassifier
 import app.openscanner.engine.imaging.TrackedDetector
 import app.openscanner.engine.imaging.codec.AndroidImageImporter
+import app.openscanner.engine.imaging.codec.NativePixelCodec
 import app.openscanner.engine.imaging.ml.MlDocumentDetector
 import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
@@ -376,11 +381,16 @@ class AppContainer(
      */
     val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers) }
 
+    /** The operations a recipe may carry that this build knows how to run (M1 1.17). */
+    val recipeOps: OpRegistry by lazy { OpRegistry(listOf(DewarpOp(), FingerRemovalOp())) }
+
     /** The render pipeline's own steps, in the order ARD 8 fixes (ADR-0014). */
     val renderPipeline: RenderPipeline by lazy {
         RenderPipeline(
             listOf(
                 WarpStep(imageOps),
+                // The recipe's operations (M1 1.17-01) run on the flattened page, before it is turned and filtered.
+                RecipeOpStep(recipeOps, NativePixelCodec),
                 RotateStep(imageOps),
                 FilterStep(imageOps),
                 ComposeStep(imageOps),

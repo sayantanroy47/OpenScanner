@@ -11,6 +11,7 @@ import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RotationSource
 
 /**
@@ -25,7 +26,7 @@ class UndoToken(
     val operation: Operation,
     private val restore: suspend () -> Unit,
 ) {
-    enum class Operation { ROTATE, RESET, MOVE, DUPLICATE, CROP, DELETE, FILTER }
+    enum class Operation { ROTATE, RESET, MOVE, DUPLICATE, CROP, DELETE, FILTER, CLEANUP }
 
     suspend fun undo() = restore()
 }
@@ -58,6 +59,16 @@ class PageOperations(
         changeRecipe(pageId, UndoToken.Operation.RESET) { recipe ->
             // Back to as captured includes not letting the model turn the page again behind the back of the person who reset it.
             Recipe(quad = recipe.capturedQuad, capturedQuad = recipe.capturedQuad, orientationChecked = true)
+        }
+
+    /**
+     * Puts the recipe operation [op] on the page, or takes the one with [opId] off when [op] is null (M1 1.17-01). An
+     * operation of the same id is replaced rather than added twice, so switching one on again is a no-op.
+     */
+    suspend fun setOp(pageId: PageId, opId: String, op: RecipeOp?): OsResult<UndoToken> =
+        changeRecipe(pageId, UndoToken.Operation.CLEANUP) { recipe ->
+            val others = recipe.ops.filterNot { it.op == opId }
+            recipe.copy(ops = if (op == null) others else others + op)
         }
 
     /** Replaces the whole recipe, which is what committing a crop or a filter does. */

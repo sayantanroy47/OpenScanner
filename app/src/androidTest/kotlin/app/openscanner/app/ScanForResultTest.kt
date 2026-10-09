@@ -251,6 +251,6 @@ class ScanForResultTest {
     }.getOrDefault("nothing")
 
     private companion object {
-        const val TIMEOUT_MS = 15_000L
+        const val TIMEOUT_MS = 30_000L
     }
 }

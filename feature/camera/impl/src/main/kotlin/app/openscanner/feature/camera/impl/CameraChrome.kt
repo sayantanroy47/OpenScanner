@@ -288,6 +288,13 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
                 onClick = { onAction(CameraAction.ToggleContinuous) },
                 selected = state.continuous,
             )
+            if (state.modes.firstOrNull { it.id == state.activeModeId }?.pageTurnCapture == true) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_camera_impl_hands_free),
+                    onClick = { onAction(CameraAction.ToggleHandsFree) },
+                    selected = state.handsFree,
+                )
+            }
             if (state.duplexPhase != DuplexPhase.BACKS) {
                 OsChip(
                     text = stringResource(R.string.os_feature_camera_impl_two_sides),

@@ -24,6 +24,7 @@ import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.domain.stack.DuplicateGuard
 import app.openscanner.core.domain.stack.LumaCrop
 import app.openscanner.core.domain.stack.PageReading
+import app.openscanner.core.domain.stack.PageTurnPolicy
 import app.openscanner.core.domain.stack.PatchT
 import app.openscanner.core.domain.stack.PerceptualHash
 import app.openscanner.core.domain.stack.SeparatorReader
@@ -38,6 +39,7 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.SheetPlacement
 import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.barcode.BarcodeDecoder
@@ -134,6 +136,8 @@ data class CameraUiState(
     val frontPageIds: List<PageId> = emptyList(),
     /** True while the page under the camera is one already taken, so the prompt can say it was skipped (1.16-01). */
     val duplicateSkipped: Boolean = false,
+    /** Hands-free: the book's pages are taken as they settle after each turn (1.17-02). */
+    val handsFree: Boolean = false,
     /** Whether finishing cuts the session at separator sheets (1.16-04), from Settings. */
     val splitAtSeparators: Boolean = true,
     /** Whether finishing a two-sided stack drops the blank backs (1.16-02), from Settings. */
@@ -145,6 +149,7 @@ data class CameraUiState(
     val promptKey: String?
         get() = when {
             duplicateSkipped -> "duplicate_skipped"
+            handsFree && modes.firstOrNull { it.id == activeModeId }?.pageTurnCapture == true -> "handsfree_turn"
             duplexPhase == DuplexPhase.FRONTS -> "duplex_fronts"
             duplexPhase == DuplexPhase.BACKS -> "duplex_backs"
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
@@ -205,6 +210,9 @@ sealed interface CameraAction {
     data object DismissTextGrab : CameraAction
 
     data object ToggleContinuous : CameraAction
+
+    /** Hands-free page turning in a book mode (1.17-02). */
+    data object ToggleHandsFree : CameraAction
 
     /** Starts or stops taking a stack in two passes. */
     data object ToggleDuplex : CameraAction
@@ -461,7 +469,25 @@ class CameraViewModel(
         var skippedDuplicate = false
         var firedHash: Long? = null
         val shouldFire: Boolean
-        if (autoEnabled && state.value.continuous) {
+        if (autoEnabled && state.value.handsFree && mode.pageTurnCapture) {
+            // Hands-free (M1 1.17-02): a page is taken when the picture settles after a page turn, or when the timer says so.
+            val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
+            var fire = pageTurn.onFrame(guidance.scores.steadiness, good, now) &&
+                !state.value.capturing && !state.value.busy
+            if (fire) {
+                val hash = PerceptualHash.of(frame)
+                if (duplicates.isDuplicate(hash)) {
+                    // The same page again (the timer fired on an unturned page): not taken, and the wait starts over.
+                    fire = false
+                    skippedDuplicate = true
+                    pageTurn.taken(now)
+                    guidanceEngine.noteFired()
+                } else {
+                    firedHash = hash
+                }
+            }
+            shouldFire = fire
+        } else if (autoEnabled && state.value.continuous) {
             // Continuous mode (M1 1.16-01): no dwell. Once the page is steady the policy waits for the sharpest frame, and a
             // page that looks like one already taken is skipped rather than photographed twice.
             val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
@@ -501,6 +527,7 @@ class CameraViewModel(
         firedHash?.let { duplicates.remember(it) }
         if (shouldFire) {
             continuousPolicy.reset()
+            pageTurn.taken(now)
             // The cooldown is the engine's own: once a capture fires it stays quiet until the page is
             // taken away, so a page left under the phone is photographed once.
             guidanceEngine.noteFired()
@@ -513,6 +540,9 @@ class CameraViewModel(
 
     /** Decides which frame continuous mode takes; touched only on the analysis lane. */
     private val continuousPolicy = ContinuousPolicy()
+
+    /** Decides when hands-free takes the next page of a book; touched only on the analysis lane. */
+    private val pageTurn = PageTurnPolicy()
 
     /** The last few pages of the stack, by fingerprint, so a page shown again is not taken again. */
     private val duplicates = DuplicateGuard()
@@ -645,6 +675,11 @@ class CameraViewModel(
 
             CameraAction.Discard -> {
                 viewModelScope.launch { discard() }
+            }
+
+            CameraAction.ToggleHandsFree -> {
+                state.update { it.copy(handsFree = !it.handsFree) }
+                pageTurn.reset()
             }
 
             CameraAction.ToggleContinuous -> {
@@ -976,6 +1011,11 @@ class CameraViewModel(
         override suspend fun setFilter(pageId: PageId, filterId: String) {
             val page = repository.page(pageId) ?: return
             repository.updateRecipe(pageId, page.recipe.copy(filter = page.recipe.filter.copy(id = filterId)))
+        }
+
+        override suspend fun setRecipeOps(pageId: PageId, ops: List<RecipeOp>) {
+            val page = repository.page(pageId) ?: return
+            repository.updateRecipe(pageId, page.recipe.copy(ops = ops))
         }
 
         override suspend fun setDocumentType(docType: DocumentType, confidence: Float?) {

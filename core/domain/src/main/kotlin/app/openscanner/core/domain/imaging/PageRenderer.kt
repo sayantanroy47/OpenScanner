@@ -90,12 +90,14 @@ class PageRenderer(
         // The recipe's own hash plus every running step's engine version: two builds with different
         // engines therefore cannot read each other's renders (ARD 7.4).
         val recipeHash = recipe.contentHash().take(24)
-        return "$recipeHash-${engineTag()}-$FILE_PREFIX"
+        return "$recipeHash-${engineTag(recipe)}-$FILE_PREFIX"
     }
 
     /** Which engines would run, as a short stable tag: a build with a different step list gets different renders. */
-    private fun engineTag(): String =
-        renderingEngines().entries.sortedBy { it.key }.joinToString("|") { "${it.key}=${it.value}" }
+    private fun engineTag(recipe: Recipe): String =
+        (renderingEngines() + pipeline.opVersions(recipe)).entries.sortedBy {
+            it.key
+        }.joinToString("|") { "${it.key}=${it.value}" }
             .let { java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()) }
             .take(ENGINE_TAG_BYTES).joinToString("") { "%02x".format(it) }
 

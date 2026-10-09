@@ -53,6 +53,12 @@ interface CaptureMode {
      */
     val createsDocument: Boolean get() = true
 
+    /**
+     * True for a mode whose subject is turned page by page with the phone left alone (M1 1.17-02): the camera offers a
+     * hands-free switch and, when it is on, takes each page when the picture settles after a page turn.
+     */
+    val pageTurnCapture: Boolean get() = false
+
     /** True when the page is expected to fill the frame edge to edge (whiteboards, slides). */
     val toleratesGlare: Boolean get() = false
 
@@ -153,6 +159,12 @@ interface CaptureContext {
     /** Sets a page's filter, which is how a mode applies its default look. */
     suspend fun setFilter(pageId: PageId, filterId: String)
 
+    /**
+     * Gives a page the recipe operations [ops] (M1 1.17): the clean-up a mode wants on every page it takes, such as
+     * straightening a book's curved lines. The person can switch each off in review.
+     */
+    suspend fun setRecipeOps(pageId: PageId, ops: List<app.openscanner.core.model.RecipeOp>)
+
     /** Records the document type the mode recognised. */
     suspend fun setDocumentType(docType: DocumentType, confidence: Float?)
 
@@ -216,4 +228,5 @@ abstract class ConfigOnlyCaptureMode(
     final override val pagesPerItem: Int = 1,
     final override val readsBarcodes: Boolean = false,
     final override val createsDocument: Boolean = true,
+    final override val pageTurnCapture: Boolean = false,
 ) : CaptureMode

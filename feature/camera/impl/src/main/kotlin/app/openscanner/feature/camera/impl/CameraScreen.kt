@@ -672,6 +672,7 @@ private fun promptText(key: String?): String? = when (key) {
     "receipt_whole" -> stringResource(R.string.os_feature_camera_impl_prompt_receipt)
     "businesscard_fit" -> stringResource(R.string.os_feature_camera_impl_prompt_businesscard)
     "passport_page" -> stringResource(R.string.os_feature_camera_impl_prompt_passport)
+    "handsfree_turn" -> stringResource(R.string.os_feature_camera_impl_prompt_handsfree)
     "duplicate_skipped" -> stringResource(R.string.os_feature_camera_impl_prompt_duplicate)
     "duplex_fronts" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_fronts)
     "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)

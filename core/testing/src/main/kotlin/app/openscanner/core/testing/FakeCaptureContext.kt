@@ -107,6 +107,13 @@ class FakeCaptureContext(
         order.addAll(orderedIds)
     }
 
+    /** The recipe operations a mode gave each page, in order. */
+    val ops = mutableMapOf<PageId, List<app.openscanner.core.model.RecipeOp>>()
+
+    override suspend fun setRecipeOps(pageId: PageId, ops: List<app.openscanner.core.model.RecipeOp>) {
+        this.ops[pageId] = ops
+    }
+
     override suspend fun setFilter(pageId: PageId, filterId: String) {
         filters[pageId] = filterId
     }

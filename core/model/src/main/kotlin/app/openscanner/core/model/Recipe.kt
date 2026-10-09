@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -223,6 +224,18 @@ object FilterIds {
     const val ID_CARD = "id_card"
 }
 
+/**
+ * The ids of the operations a recipe may carry (M1 1.17), so a capture mode and the editor can name one without depending on
+ * the module that runs it. The parameters of each are described by its schema in `core/domain: ops`.
+ */
+object RecipeOpIds {
+    /** Straightens the lines of a curved page. */
+    const val DEWARP = "dewarp"
+
+    /** Paints the fingers that hold a page out of its margins. */
+    const val FINGER_REMOVAL = "finger_removal"
+}
+
 /** Slider adjustments (FR-EDT-005). All are additive in `[-1, 1]` except [detail]. */
 @Serializable
 data class Adjustments(
@@ -267,9 +280,15 @@ object RecipeCodec {
 
     fun decode(text: String?): Recipe {
         if (text.isNullOrBlank()) return Recipe()
-        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        val parsed = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
             ?: return Recipe()
+        // An operation's parameters are text in this build. A newer build, or another tool, may write a number or a flag
+        // (`"strength": 0.5`); read as it is, that one value would make the whole recipe fail to decode and every edit on
+        // the page vanish. So each parameter is read as the text it spells, and a recipe that still will not decode keeps
+        // what does: the page's crop, turn and filter, with the operations set aside as unknown.
+        val root = parsed.withTextParameters()
         val typed = runCatching { json.decodeFromJsonElement(Recipe.serializer(), root) }
+            .recoverCatching { json.decodeFromJsonElement(Recipe.serializer(), JsonObject(root - "ops")) }
             .getOrElse { Recipe() }
         val preserved = (root["ops"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
@@ -281,6 +300,20 @@ object RecipeCodec {
             }
             .orEmpty()
         return typed.copy(unknownOps = preserved)
+    }
+
+    /** This recipe with every operation parameter written as a string, whatever it was. */
+    private fun JsonObject.withTextParameters(): JsonObject {
+        val ops = this["ops"] as? JsonArray ?: return this
+        val fixed = ops.map { element ->
+            val op = element as? JsonObject ?: return@map element
+            val parameters = op["parameters"] as? JsonObject ?: return@map op
+            val text = parameters.mapValues { (_, value) ->
+                if (value is JsonPrimitive && value.isString) value else JsonPrimitive(value.toString().trim('"'))
+            }
+            JsonObject(op + mapOf("parameters" to JsonObject(text)))
+        }
+        return JsonObject(this + mapOf("ops" to JsonArray(fixed)))
     }
 
     fun encode(recipe: Recipe): String {

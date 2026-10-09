@@ -89,7 +89,7 @@ class FileStore(
         withContext(dispatchers.io) {
             runCatching {
                 target.parentFile?.mkdirs()
-                val temp = File(target.parentFile, "${target.name}.tmp")
+                val temp = temporaryFor(target)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileOutputStream(temp).use { stream ->
                     digest.update(bytes)
@@ -115,7 +115,7 @@ class FileStore(
         withContext(dispatchers.io) {
             runCatching {
                 target.parentFile?.mkdirs()
-                val temp = File(target.parentFile, "${target.name}.tmp")
+                val temp = temporaryFor(target)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileOutputStream(temp).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -135,6 +135,17 @@ class FileStore(
                 onFailure = { throwable -> throwable.toOsErrorResult() },
             )
         }
+
+    /**
+     * A scratch file beside [target] that no other write is using.
+     *
+     * Two renders of one page can run at once (the pipeline's worker and a person opening the page), and they write the same
+     * target. With one shared scratch name the second would truncate the first's half-written bytes and both would commit a
+     * damaged file or fail; with a name of its own each writes its own copy and the last rename wins whole. The suffix stays
+     * `.tmp`, which is what the start-up sweep looks for.
+     */
+    private fun temporaryFor(target: File): File =
+        File(target.parentFile, "${target.name}.${java.util.UUID.randomUUID().toString().take(UNIQUE_CHARS)}.tmp")
 
     /** Writes text atomically; used by OCR results, version manifests and recipes. */
     suspend fun writeText(target: File, text: String): OsResult<String> =
@@ -221,6 +232,22 @@ class FileStore(
     }
 
     private fun commit(temp: File, target: File) {
+        // A move that replaces what is there in one step, which is what a rename does on Android and what `renameTo` does
+        // not do everywhere: two writers committing to one target must each leave a whole file, never a gap between a
+        // delete and a rename for the other to fall into.
+        repeat(COMMIT_ATTEMPTS) { attempt ->
+            try {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                return
+            } catch (_: UnsupportedOperationException) {
+                // The filesystem has no atomic move: the plain rename below is all there is.
+                return@repeat
+            } catch (_: IOException) {
+                // Another writer is replacing the same file at this instant (Windows refuses a second replace while the
+                // first is in flight). Android's rename does not, so this is a pause that is almost never taken.
+                Thread.sleep((attempt + 1) * COMMIT_PAUSE_MILLIS)
+            }
+        }
         if (temp.renameTo(target)) return
         // Some filesystems refuse a rename over an existing file; replace explicitly.
         target.delete()
@@ -249,3 +276,9 @@ private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
         OsResult.failure(OsError.Failed("error_unexpected", this))
     }
 }
+
+/** Characters of a random id that make a scratch file's name its own. */
+private const val UNIQUE_CHARS = 8
+
+private const val COMMIT_ATTEMPTS = 12
+private const val COMMIT_PAUSE_MILLIS = 3L
