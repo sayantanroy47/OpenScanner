@@ -44,6 +44,13 @@ data class DocumentEntity(
      * Kept current by `refreshCounters`, which runs whenever a page is added, removed, reordered or given a thumbnail.
      */
     @ColumnInfo(name = "coverThumb", defaultValue = "NULL") val coverThumb: String? = null,
+    /**
+     * The archive serial number read from an `ASN<digits>` label (M1 1.16-03, schema 9): the number the person stuck on the
+     * paper, kept so the document can be found by it. Not unique here; the person owns the numbering.
+     */
+    @ColumnInfo(name = "asn", defaultValue = "NULL") val asn: Long? = null,
+    /** The first other code read on the document's pages, for the `{barcode}` token of a file name (schema 9). */
+    @ColumnInfo(name = "barcode", defaultValue = "NULL") val barcode: String? = null,
 )
 
 /**

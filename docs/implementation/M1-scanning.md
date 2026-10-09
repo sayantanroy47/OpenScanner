@@ -1279,20 +1279,39 @@ All four need the translation engine, which was not built (DEFERRALS section 8);
 document action or the overlay without it would produce screens with nothing behind them, so none was started.
 
 ### Phase 1.16: Stacks and duplex (L)
-- [ ] **1.16-01** Continuous mode: a `ContinuousPolicy` in `GuidanceEngine` (scene change, then stability), best frame
+- [x] **1.16-01** Continuous mode: a `ContinuousPolicy` in `GuidanceEngine` (scene change, then stability), best frame
   by sharpness within the window, and duplicate skip by perceptual hash against the last N pages.
-- [ ] **1.16-02** Duplex helper: fronts pass, a flip prompt, then a backs pass → reverse interleave. Blank backs are
+- [x] **1.16-02** Duplex helper: fronts pass, a flip prompt, then a backs pass → reverse interleave. Blank backs are
   dropped by ink fraction (`AutoEnhance.Stats`), with undo.
-- [ ] **1.16-03** Separator sheets.
+- [x] **1.16-03** Separator sheets.
   - QR separators with an `OS:SEP` payload.
   - A PATCH-T detector written by us (zxing-cpp has no patch codes).
   - ASN QR labels set `DocumentEntity.asn` (migration).
   - A `{barcode}` token in `FilenameTemplate`.
-- [ ] **1.16-04** `CapturePersistence.finishSessionSplit` turns one session into N documents at separators.
+- [x] **1.16-04** `CapturePersistence.finishSessionSplit` turns one session into N documents at separators.
 
 **Tests:**
 - host: interleave and split logic;
 - eval: 10 double-sided sheets → 20 ordered pages; 3 separators → 4 documents; replayed sheet-swap sequences.
+
+**Status, recorded 2026-10-09.** How it works for a person is in [../integrations/separator-sheets.md](../integrations/separator-sheets.md).
+
+Built and tested: `PerceptualHash` and `DuplicateGuard` (a 64-bit difference hash, the last five pages), `ContinuousPolicy`
+(waits for the top of the sharpness climb, with a ceiling); `Duplex` (interleave with the backs reversed or in order, mismatched
+passes, blank-back detection from `AutoEnhance.Stats`, drop and restore); `SeparatorReader` (`OS:SEP`, `ASN<digits>`, any other
+code), `PatchT` (our own three-bar pattern, tolerant of noise and a soft photograph), `SessionSplit` (cuts a run of pages into
+groups, a label on a separator going to the document after it); `QrEncoder` (byte mode, versions 1 to 4, levels M and Q,
+because the vendored zxing-cpp has its writers left out) and `SeparatorSheet` (the picture of the printed page); schema 9
+(`document.asn`, `document.barcode`); `DocumentRepository.movePages` (files, paths, recognised-text record and search row move
+with the page) and `setLabels`; `CapturePersistence.finishSessionSplit`; `{barcode}` and `{asn}` in `FilenameTemplate`; in the
+camera, a Continuous chip and a Two sides chip with Now the backs, the prompts, the split and the merge on Done with an Undo for
+the blank backs, and in Settings > Scanning the three switches and the separator sheet (an A4 PDF through the share sheet); the
+serial number and barcode in a document's details. Tests: host (the interleave, 10 double-sided sheets to 20 ordered pages, 3
+separators to 4 documents, the patch under noise, the encoder against ISO's worked Reed-Solomon example and its format bits,
+the view model end to end with pictures standing for the camera), a cross-check of every symbol the encoder makes with the
+published zxing-cpp wheel (`tools/separators/check_qr.py`), and on the emulator the encoder's symbols read by the app's own
+reader, a heavily compressed separator sheet read as a separator with its number, and a session cut into documents through the
+real Room database with its files and search rows. Not done, in DEFERRALS section 8.
 
 ### Phase 1.17: Book pro (L)
 - [ ] **1.17-01** RecipeOp registry (first real consumer of `RecipeOp`):

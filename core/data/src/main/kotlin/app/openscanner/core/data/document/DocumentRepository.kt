@@ -7,6 +7,7 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
 import app.openscanner.core.database.SearchDao
@@ -54,6 +55,8 @@ class DocumentRepository(
      * a delete takes them out. Null where no index exists, as in a test that is not about search.
      */
     private val search: SearchDao? = null,
+    /** The recognised-text records, so a page that moves to another document takes its record with it (M1 1.16-04). */
+    private val ocrResults: OcrResultDao? = null,
 ) {
     // ---------------------------------------------------------------- reads
 
@@ -178,6 +181,71 @@ class DocumentRepository(
                 current.copy(color = color?.name, updatedAt = now()),
             )
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
+    }
+
+    /** Records the number and the code read off the paper (M1 1.16-03); either may be null. */
+    suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            val current = documents.byId(id.value) ?: return@runCatching
+            documents.update(current.copy(asn = asn, barcode = barcode, updatedAt = now()))
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
+    }
+
+    /**
+     * Moves pages to the end of another document, with their files (M1 1.16-04, and the document screen's page moves).
+     *
+     * A page's files live in a folder named for the page inside its document's folder, so the move is a rename of that
+     * folder and a rewrite of the paths the rows hold. The recognised text goes with the page: its record's path is
+     * rewritten and its search row is given to the new document, so nothing has to be read again. Returns the pages as
+     * they are now, in the order given; a page already in [to] is left where it is.
+     */
+    suspend fun movePages(pageIds: List<PageId>, to: DocumentId): OsResult<List<Page>> = withContext(dispatchers.io) {
+        runCatching {
+            val touched = linkedSetOf<DocumentId>()
+            val moved = ArrayList<Page>()
+            val title = documents.byId(to.value)?.title.orEmpty()
+            for (pageId in pageIds) {
+                val entity = pages.byId(pageId.value) ?: continue
+                val from = DocumentId(entity.documentId)
+                if (from == to) continue
+                val oldDir = fileStore.pageDir(from, pageId)
+                val newDir = fileStore.pageDir(to, pageId)
+                newDir.parentFile?.mkdirs()
+                if (oldDir.exists() && !oldDir.renameTo(newDir)) {
+                    oldDir.copyRecursively(newDir, overwrite = true)
+                    oldDir.deleteRecursively()
+                }
+                val oldRoot = oldDir.absolutePath
+
+                fun rebase(path: String?): String? = path?.let {
+                    if (it.startsWith(oldRoot)) newDir.absolutePath + it.removePrefix(oldRoot) else it
+                }
+                val row = entity.copy(
+                    documentId = to.value,
+                    pageIndex = pages.count(to.value),
+                    originalPath = rebase(entity.originalPath) ?: entity.originalPath,
+                    renderPath = rebase(entity.renderPath),
+                    thumbPath = rebase(entity.thumbPath),
+                )
+                pages.upsert(row)
+                ocrResults?.forPage(pageId.value)?.let { record ->
+                    ocrResults.upsert(record.copy(resultPath = rebase(record.resultPath) ?: record.resultPath))
+                }
+                search?.let { index ->
+                    val text = index.indexedTextOf(pageId.value)
+                    index.unindexPage(pageId.value)
+                    if (text != null) index.addPage(pageId.value, to.value, text, title, now())
+                }
+                touched += from
+                moved += row.toDomain()
+            }
+            touched.forEach { source ->
+                resequence(source)
+                refreshCounters(source)
+            }
+            if (moved.isNotEmpty()) refreshCounters(to)
+            moved.toList()
+        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_move_pages", it)) })
     }
 
     /**
@@ -505,6 +573,8 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
     trashedAt = trashedAt?.let(Instant::fromEpochMilliseconds),
     coverThumbPath = coverThumb,
+    asn = asn,
+    barcode = barcode,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

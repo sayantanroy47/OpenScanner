@@ -159,6 +159,7 @@ class AppContainer(
             fileStore = fileStore,
             dispatchers = dispatchers,
             search = database.searchDao(),
+            ocrResults = database.ocrResultDao(),
         )
     }
 

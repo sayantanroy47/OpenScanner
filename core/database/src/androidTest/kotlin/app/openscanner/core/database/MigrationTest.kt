@@ -108,6 +108,33 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate8To9KeepsEveryRowAndAddsTheNumberAndTheCodeAsNull() = runTest {
+        val before = helper.createDatabase(8)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, coverThumb) " +
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, " +
+                "NULL, 0, NULL)",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(9)
+
+        after.prepare("SELECT title, asn, barcode FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("Letter", row.getText(0))
+            assertEquals(true, row.isNull(1))
+            assertEquals(true, row.isNull(2))
+        }
+        after.execSQL("UPDATE document SET asn = 123, barcode = 'INV-42' WHERE id = 'd1'")
+        after.prepare("SELECT asn, barcode FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(123L, row.getLong(0))
+            assertEquals("INV-42", row.getText(1))
+        }
+    }
+
+    @Test
     fun migrate7To8KeepsEveryRowAndAddsTheFieldsTableThatGoesWithItsDocument() = runTest {
         val before = helper.createDatabase(7)
         before.execSQL(

@@ -83,6 +83,7 @@ import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.extract.DocumentFields
+import app.openscanner.core.domain.stack.SeparatorReader
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -806,6 +807,19 @@ private fun DetailsSheet(
                 label = stringResource(R.string.os_feature_document_impl_details_type),
                 value = document.docType.id.replace('_', ' '),
             )
+            // The number off the paper's ASN label and the code read from it (M1 1.16-03), when there are any.
+            document.asn?.let { asn ->
+                DetailRow(
+                    label = stringResource(R.string.os_feature_document_impl_details_asn),
+                    value = SeparatorReader.asnLabel(asn),
+                )
+            }
+            document.barcode?.let { code ->
+                DetailRow(
+                    label = stringResource(R.string.os_feature_document_impl_details_barcode),
+                    value = code,
+                )
+            }
             DetailRow(
                 label = stringResource(R.string.os_feature_document_impl_details_status),
                 value = document.processingState.processingStateLabel(),

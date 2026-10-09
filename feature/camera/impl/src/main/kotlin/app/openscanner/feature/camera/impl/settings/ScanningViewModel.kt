@@ -30,6 +30,9 @@ sealed interface ScanningAction {
     data class SetContinuationMillis(val millis: Int) : ScanningAction
     data class SetDefaultMode(val modeId: String) : ScanningAction
     data class SetDefaultFilter(val filterId: String) : ScanningAction
+    data class SetContinuousMode(val enabled: Boolean) : ScanningAction
+    data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
+    data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
 }
 
 @ViewModelKey
@@ -66,6 +69,18 @@ class ScanningViewModel(
 
                     is ScanningAction.SetShutterSound -> {
                         current.copy(shutterSound = action.enabled)
+                    }
+
+                    is ScanningAction.SetContinuousMode -> {
+                        current.copy(continuousMode = action.enabled)
+                    }
+
+                    is ScanningAction.SetSplitAtSeparators -> {
+                        current.copy(splitAtSeparators = action.enabled)
+                    }
+
+                    is ScanningAction.SetDropBlankBacks -> {
+                        current.copy(dropBlankBacks = action.enabled)
                     }
 
                     is ScanningAction.SetRememberTorch -> {

@@ -53,6 +53,15 @@ object FilenameTemplate {
                     pageCount.toString()
                 }
 
+                // What was read off the paper (M1 1.16-03): nothing when nothing was, so a name never says "null".
+                body.equals("barcode", true) -> {
+                    document.barcode.orEmpty()
+                }
+
+                body.equals("asn", true) -> {
+                    document.asn?.toString().orEmpty()
+                }
+
                 body.equals("date", true) -> {
                     formatter(DATE_PATTERN).format(now)
                 }

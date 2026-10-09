@@ -121,4 +121,31 @@
     <string name="os_feature_camera_impl_history_row_detail">%1$s - %2$s</string>
     <string name="os_feature_camera_impl_scan_icon_title">Scan icon</string>
     <string name="os_feature_camera_impl_scan_icon_subtitle">A second launcher icon that opens straight onto the camera</string>
+    <!-- Stacks: continuous capture, two sides, separator sheets (1.16). -->
+    <string name="os_feature_camera_impl_continuous">Continuous</string>
+    <string name="os_feature_camera_impl_two_sides">Two sides</string>
+    <string name="os_feature_camera_impl_now_the_backs">Now the backs</string>
+    <string name="os_feature_camera_impl_prompt_duplicate">Same page - skipped. Show the next one.</string>
+    <string name="os_feature_camera_impl_prompt_duplex_fronts">Fronts first, then tap Now the backs</string>
+    <string name="os_feature_camera_impl_prompt_duplex_backs">Turn the stack over and scan the backs</string>
+    <plurals name="os_feature_camera_impl_blank_backs_dropped">
+        <item quantity="one">%1$d blank back removed</item>
+        <item quantity="other">%1$d blank backs removed</item>
+    </plurals>
+    <plurals name="os_feature_camera_impl_split_done">
+        <item quantity="one">%1$d document made</item>
+        <item quantity="other">%1$d documents made at the separator sheets</item>
+    </plurals>
+    <string name="os_feature_camera_impl_split_title">%1$s (%2$d of %3$d)</string>
+    <string name="os_feature_camera_impl_continuous_title">Continuous mode</string>
+    <string name="os_feature_camera_impl_continuous_subtitle">Takes each page at its sharpest and skips a page already taken</string>
+    <string name="os_feature_camera_impl_split_title_setting">Split at separator sheets</string>
+    <string name="os_feature_camera_impl_split_subtitle">A separator sheet in the stack starts a new document</string>
+    <string name="os_feature_camera_impl_drop_blank_title">Drop blank backs</string>
+    <string name="os_feature_camera_impl_drop_blank_subtitle">Takes out the backs with nothing on them when you scan two sides</string>
+    <string name="os_feature_camera_impl_separator_sheet_row">Separator sheet</string>
+    <string name="os_feature_camera_impl_separator_sheet_subtitle">Print a page to put between documents</string>
+    <string name="os_feature_camera_impl_separator_sheet_failed">The sheet could not be made. Try again.</string>
+    <string name="os_feature_camera_impl_separator_sheet_title">Separator sheet</string>
+    <string name="os_feature_camera_impl_separator_sheet_hint">Put this page between two documents.\nThe page after it starts a new document.</string>
 </resources>

@@ -160,6 +160,54 @@ class CapturePersistence(
     suspend fun discardSession(documentId: DocumentId): OsResult<Unit> = repository.purge(documentId)
 
     /**
+     * Finishes a session that held several documents (M1 1.16-04): the separator sheets are thrown away and each run of
+     * pages between them becomes a document of its own.
+     *
+     * A session is one draft document while it is being captured, so the split happens at the end: the separator pages are
+     * deleted, one new document is made per group and the group's pages are moved into it with their files, the number and
+     * code read off the paper are recorded on it, and the draft - now empty, unless it held pages from before the session -
+     * is removed. [titleFor] names the document `index` of `count`, both counted from 1.
+     *
+     * @return the new documents in capture order; empty when every page was a separator.
+     */
+    suspend fun finishSessionSplit(
+        draft: DocumentId,
+        separatorPageIds: List<PageId>,
+        groups: List<SplitGroup>,
+        titleFor: (index: Int, count: Int) -> String,
+    ): OsResult<List<DocumentId>> = withContext(dispatchers.io) {
+        runCatching {
+            val source = repository.document(draft) ?: error("No document ${draft.value}")
+            separatorPageIds.forEach { repository.deletePage(it).getOrThrow() }
+            val made = groups.mapIndexed { index, group ->
+                val document = repository.create(
+                    title = titleFor(index + 1, groups.size),
+                    sourceMode = source.sourceMode,
+                    docType = source.docType,
+                    isDraft = true,
+                )
+                repository.movePages(group.pageIds, document.id).getOrThrow()
+                if (group.asn != null || group.barcode != null) {
+                    repository.setLabels(document.id, group.asn, group.barcode).getOrThrow()
+                }
+                repository.setDraft(document.id, false).getOrThrow()
+                document.id
+            }
+            // Pages that were in the draft before the session began are not the session's to split; the draft keeps them.
+            if (repository.pages(draft).isEmpty()) {
+                repository.purge(draft).getOrThrow()
+                made
+            } else {
+                repository.setDraft(draft, false).getOrThrow()
+                listOf(draft) + made
+            }
+        }.fold(
+            onSuccess = { OsResult.success(it) },
+            onFailure = { OsResult.failure(OsError.Failed("error_split_session", it)) },
+        )
+    }
+
+    /**
      * Cleans up after a previous run: a `*.tmp` left by a kill, and any document folder whose row
      * has vanished. Runs deferred and at low priority at startup (ARD 7.5).
      */
@@ -183,3 +231,6 @@ class CapturePersistence(
 
 /** A reopened camera session and the document it belongs to. */
 data class ResumedSession(val document: Document, val session: CaptureSession)
+
+/** One document cut from a session: its pages in order, and what was read off the paper for it (M1 1.16-04). */
+data class SplitGroup(val pageIds: List<PageId>, val asn: Long?, val barcode: String?)

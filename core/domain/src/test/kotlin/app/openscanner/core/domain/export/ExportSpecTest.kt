@@ -86,6 +86,20 @@ class ExportSpecTest {
     }
 
     @Test
+    fun `the barcode and the serial number of a document are tokens and are empty when nothing was read`() {
+        val read = document().copy(barcode = "INV-2024-0042", asn = 123L)
+        val now = java.time.LocalDateTime.of(2026, 10, 7, 14, 5, 30)
+
+        assertThat(FilenameTemplate.resolve("{barcode}_{title}", read, 3, now = now))
+            .isEqualTo("INV-2024-0042_Electricity bill")
+        assertThat(FilenameTemplate.resolve("ASN{asn}", read, 3, now = now)).isEqualTo("ASN123")
+        // Nothing read: the token is empty, not the word "null", and the name is tidied.
+        assertThat(FilenameTemplate.resolve("{barcode} {title}", document(), 3, now = now))
+            .isEqualTo("Electricity bill")
+        assertThat(FilenameTemplate.resolve("{asn}", document(), 3, now = now)).isEqualTo("Scan")
+    }
+
+    @Test
     fun `filenames are made safe for a filesystem`() {
         // Separators, control characters and a trailing dot all disappear.
         assertThat(FilenameTemplate.sanitise("a/b\\c:d*e?f\"g<h>i|j")).isEqualTo("a b c d e f g h i j")

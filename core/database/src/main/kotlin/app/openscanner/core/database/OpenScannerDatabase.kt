@@ -55,6 +55,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 6, to = 7, spec = Migration6To7::class),
         // 7 -> 8 (M1 1.14-03): the `document_fields` table, new.
         AutoMigration(from = 7, to = 8),
+        // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
+        AutoMigration(from = 8, to = 9),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -94,7 +96,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 8
+        const val VERSION: Int = 9
 
         const val NAME: String = "openscanner.db"
 

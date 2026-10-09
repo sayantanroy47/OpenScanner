@@ -6,6 +6,7 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.StillGeometry
+import app.openscanner.core.domain.stack.SeparatorSheet
 import app.openscanner.core.model.CaptureModeInfo
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -34,6 +35,7 @@ import app.openscanner.feature.camera.impl.facade.LensOption
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -165,6 +167,7 @@ class CameraViewModelTest {
         barcodes: BarcodeDecoder? = null,
         history: BarcodeHistory? = null,
         textGrabber: TextGrabber? = null,
+        loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -176,7 +179,9 @@ class CameraViewModelTest {
             dispatchers = dispatchers,
         )
         val facade = FakeCameraFacade()
+        val noLoader: suspend (String, Int) -> LumaImage? = { _, _ -> null }
         val viewModel = CameraViewModel(
+            loadLuma = loadLuma ?: noLoader,
             persistence = CapturePersistence(repository, temp.store, dispatchers),
             repository = repository,
             actions = DocumentActions(repository, dispatchers),
@@ -188,6 +193,7 @@ class CameraViewModelTest {
             retakePageId = retake,
             sessionTitle = "Test",
             analysisContext = Dispatchers.Unconfined,
+            workContext = Dispatchers.Unconfined,
             nowMillis = { now },
             barcodes = barcodes,
             barcodeHistory = history,
@@ -637,5 +643,208 @@ class CameraViewModelTest {
 
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
         assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+    }
+
+    // ---- stacks (M1 1.16) -------------------------------------------------------------------------------------------
+
+    /** The camera's view of a page: a block of dark in a place that depends on [variant], so fingerprints differ. */
+    private fun variantFrame(viewModel: CameraViewModel, variant: Int): LumaImage {
+        val w = 160
+        val h = 120
+        val plane = ByteArray(w * h) { index ->
+            val x = index % w
+            val y = index / w
+            val onPage = x in 16..144 && y in 12..108
+            val block = when (variant) {
+                1 -> x in 20..70 && y in 16..60
+                2 -> x in 90..140 && y in 60..104
+                else -> false
+            }
+            when {
+                !onPage -> 70
+                block -> 10
+                y % 4 == 0 -> 30
+                else -> 200
+            }.toByte()
+        }
+        return app.openscanner.engine.imaging.LumaFrames.copyUpright(
+            plane = java.nio.ByteBuffer.wrap(plane), width = w, height = h, rowStride = w, pixelStride = 1,
+            crop = app.openscanner.engine.imaging.CropRect(0, 0, w, h), rotationDegrees = 0,
+            out = viewModel.framePool.acquire()!!,
+        )
+    }
+
+    private fun Rig.feed(variant: Int, frames: Int) {
+        repeat(frames) {
+            now += 100
+            viewModel.onAnalysisFrame(variantFrame(viewModel, variant))
+        }
+    }
+
+    private fun Rig.pageAway() {
+        detector.answer = Detection(page, 0f, DetectionSource.ML)
+        repeat(6) {
+            now += 100
+            viewModel.onAnalysisFrame(frame(viewModel))
+        }
+        detector.answer = Detection(page, 0.9f, DetectionSource.ML)
+    }
+
+    @Test
+    fun continuous_mode_takes_a_steady_page_without_the_dwell_and_skips_a_page_it_has_just_taken() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleContinuous)
+        assertThat(rig.viewModel.uiState.value.continuous).isTrue()
+
+        // A second of a steady page is far short of the 3.2 s window, and the page is taken.
+        rig.feed(variant = 0, frames = 14)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // The same page put back is not taken again, and the prompt says why.
+        rig.pageAway()
+        rig.feed(variant = 0, frames = 20)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.promptKey).isEqualTo("duplicate_skipped")
+
+        // A different page is.
+        rig.pageAway()
+        rig.feed(variant = 1, frames = 14)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        assertThat(rig.viewModel.uiState.value.duplicateSkipped).isFalse()
+    }
+
+    @Test
+    fun without_continuous_mode_a_steady_page_still_waits_the_whole_window() = runTest {
+        val rig = rig()
+
+        rig.feed(variant = 0, frames = 14)
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    private val ink: LumaImage = run {
+        val w = 600
+        val h = 840
+        LumaImage(w, h, ByteArray(w * h) { i -> if ((i / w) % 20 < 3 && i % w in 60..540) 20 else -1 })
+    }
+    private val blank = LumaImage(600, 840, ByteArray(600 * 840) { -1 })
+    private val separator = LumaImage(600, 840, SeparatorSheet.render(600, 840))
+
+    /** The pictures a test files under each page's path; the camera is told to decode these instead of files. */
+    private class Pictures(val byPath: MutableMap<String, LumaImage> = mutableMapOf())
+
+    private fun picturesRig(pictures: Pictures, barcodes: BarcodeDecoder? = null): Rig = rig(
+        barcodes = barcodes,
+        loadLuma = { path, _ -> pictures.byPath[path] },
+    )
+
+    private fun Rig.shootPicture(pictures: Pictures, picture: LumaImage): PageId {
+        shoot()
+        val taken = viewModel.uiState.value.session!!.pages.last()
+        pictures.byPath[taken.originalPath] = picture
+        return taken.id
+    }
+
+    @Test
+    fun a_stack_with_separator_sheets_finishes_as_one_document_per_run_of_pages() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        val draft = rig.viewModel.uiState.value.session!!.documentId
+        val a1 = rig.shootPicture(pictures, ink)
+        val a2 = rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        val b1 = rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        val c1 = rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        val first = state.finishedDocumentId!!
+        assertThat(state.finishNotice!!.documents).isEqualTo(3)
+        assertThat(rig.repository.pages(first).map { it.id }).containsExactly(a1, a2).inOrder()
+        val all = rig.repository.observeLive().first().sortedBy { it.createdAt }
+        assertThat(all.map { it.pageCount }).containsExactly(2, 1, 1)
+        val later = all.drop(1).map { doc -> rig.repository.pages(doc.id).single().id }
+        assertThat(later).containsExactly(b1, c1).inOrder()
+        // The draft the session began as is gone, and so are the separator sheets.
+        assertThat(rig.repository.document(draft)).isNull()
+    }
+
+    @Test
+    fun a_separator_sheets_number_goes_to_the_document_after_it() = runTest {
+        val pictures = Pictures()
+        // The reader finds ASN00042 on pictures of one width and nothing on the others.
+        val labelled = LumaImage(601, 840, SeparatorSheet.render(601, 840))
+        val reader = object : BarcodeDecoder {
+            override val isAvailable = true
+
+            override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> =
+                if (width == 601) listOf(code("ASN00042")) else emptyList()
+        }
+        val rig = picturesRig(pictures, reader)
+        rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, labelled)
+        rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val documents = rig.repository.observeLive().first().sortedBy { it.createdAt }
+        assertThat(documents.map { it.asn }).containsExactly(null, 42L).inOrder()
+    }
+
+    @Test
+    fun a_stack_with_no_separator_is_one_document() = runTest {
+        val pictures = Pictures()
+        val plain = picturesRig(pictures)
+        plain.shootPicture(pictures, ink)
+        plain.shootPicture(pictures, ink)
+
+        plain.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(plain.viewModel.uiState.value.finishNotice!!.documents).isEqualTo(1)
+        assertThat(plain.repository.pages(plain.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
+    }
+
+    @Test
+    fun a_two_sided_stack_is_interleaved_and_the_blank_backs_are_taken_out_with_a_way_back() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+        val f1 = rig.shootPicture(pictures, ink)
+        val f2 = rig.shootPicture(pictures, ink)
+        val f3 = rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+        // The stack was turned over, so the backs come last sheet first; the back of sheet 2 is blank.
+        val b3 = rig.shootPicture(pictures, ink)
+        val b2 = rig.shootPicture(pictures, blank)
+        val b1 = rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val documentId = rig.viewModel.uiState.value.finishedDocumentId!!
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, f3, b3).inOrder()
+        val removed = rig.viewModel.uiState.value.finishNotice!!.droppedBlanks
+        assertThat(removed.map { it.id }).containsExactly(b2)
+        // Undo puts it back where it was: after the second front.
+        DocumentActions(rig.repository, TestDispatchers(eager = true)).restorePages(removed)
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+    }
+
+    @Test
+    fun the_backs_pass_cannot_start_before_a_front_is_taken_and_two_sides_cannot_be_dropped_mid_stack() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+
+        rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
     }
 }

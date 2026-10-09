@@ -96,6 +96,10 @@ data class Document(
     val trashedAt: Instant? = null,
     /** The first page's thumbnail file, or null until one has been made; the library card draws it. */
     val coverThumbPath: String? = null,
+    /** The archive serial number from an `ASN` label on the paper, when one was read (M1 1.16-03). */
+    val asn: Long? = null,
+    /** The first other code read on the document's pages, for `{barcode}` in a file name (M1 1.16-03). */
+    val barcode: String? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

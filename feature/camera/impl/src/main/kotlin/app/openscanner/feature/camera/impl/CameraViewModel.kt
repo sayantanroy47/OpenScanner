@@ -7,16 +7,27 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.capture.SplitGroup
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.filter.AutoEnhance
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
 import app.openscanner.core.domain.imaging.GuidanceScores
 import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillGeometry
+import app.openscanner.core.domain.stack.ContinuousPolicy
+import app.openscanner.core.domain.stack.Duplex
+import app.openscanner.core.domain.stack.DuplicateGuard
+import app.openscanner.core.domain.stack.LumaCrop
+import app.openscanner.core.domain.stack.PageReading
+import app.openscanner.core.domain.stack.PatchT
+import app.openscanner.core.domain.stack.PerceptualHash
+import app.openscanner.core.domain.stack.SeparatorReader
+import app.openscanner.core.domain.stack.SessionSplit
 import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.CapturedPage
@@ -115,7 +126,30 @@ data class CameraUiState(
     val barcodeUnavailable: Boolean = false,
     /** What Text grab is showing: nothing, a read in progress, or the lines it found (M1 1.15-01). */
     val textGrab: TextGrabState = TextGrabState.None,
+    /** Continuous mode: the next page is taken at its sharpest, with no dwell, and a page seen again is skipped (1.16-01). */
+    val continuous: Boolean = false,
+    /** Which pass of a two-sided stack this is (1.16-02). */
+    val duplexPhase: DuplexPhase = DuplexPhase.OFF,
+    /** The pages of the fronts pass, set when the person turns to the backs. */
+    val frontPageIds: List<PageId> = emptyList(),
+    /** True while the page under the camera is one already taken, so the prompt can say it was skipped (1.16-01). */
+    val duplicateSkipped: Boolean = false,
+    /** Whether finishing cuts the session at separator sheets (1.16-04), from Settings. */
+    val splitAtSeparators: Boolean = true,
+    /** Whether finishing a two-sided stack drops the blank backs (1.16-02), from Settings. */
+    val dropBlankBacks: Boolean = true,
+    /** What finishing did beyond saving, for the message the screen shows as it leaves. */
+    val finishNotice: FinishNotice? = null,
 ) {
+    /** The one instruction the viewfinder gives next: a skipped duplicate, the pass of a two-sided stack, or the mode's. */
+    val promptKey: String?
+        get() = when {
+            duplicateSkipped -> "duplicate_skipped"
+            duplexPhase == DuplexPhase.FRONTS -> "duplex_fronts"
+            duplexPhase == DuplexPhase.BACKS -> "duplex_backs"
+            else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
+        }
+
     /** True when the active mode reads codes instead of taking photographs (M1 1.7-08). */
     val readsBarcodes: Boolean get() = modes.firstOrNull { it.id == activeModeId }?.readsBarcodes == true
 
@@ -124,6 +158,23 @@ data class CameraUiState(
     val canFinish: Boolean get() = addedCount > 0 && !busy
     val pageCount: Int get() = session?.pages?.size ?: 0
 }
+
+/** The pass of a two-sided stack the camera is on (M1 1.16-02). */
+enum class DuplexPhase {
+    OFF,
+
+    /** The fronts are being taken. */
+    FRONTS,
+
+    /** The stack has been turned over and the backs are being taken. */
+    BACKS,
+}
+
+/**
+ * What finishing a session did besides saving it (M1 1.16): how many documents it made, and the blank backs it took out,
+ * which the screen offers to put back.
+ */
+data class FinishNotice(val documents: Int, val droppedBlanks: List<Page>)
 
 /** The Text grab mode's result, from the shutter to the person closing the sheet. */
 sealed interface TextGrabState {
@@ -152,6 +203,14 @@ sealed interface CameraAction {
 
     /** Closes the Text grab sheet. Nothing was kept, so there is nothing to discard. */
     data object DismissTextGrab : CameraAction
+
+    data object ToggleContinuous : CameraAction
+
+    /** Starts or stops taking a stack in two passes. */
+    data object ToggleDuplex : CameraAction
+
+    /** The fronts are done; the stack has been turned over. */
+    data object StartDuplexBacks : CameraAction
     data class DeletePage(val pageId: PageId) : CameraAction
     data class RetakePage(val pageId: PageId) : CameraAction
     data class DismissQuality(val pageId: PageId) : CameraAction
@@ -182,6 +241,10 @@ class CameraViewModel(
     private val guidanceEngine: GuidanceEngine = GuidanceEngine(),
     /** Where detection runs. One lane, so frames are processed one at a time and in order. */
     analysisContext: CoroutineContext = Dispatchers.Default.limitedParallelism(1),
+    /** Where a page's picture is decoded to be looked at (separators, blank backs); a test runs it inline. */
+    private val workContext: CoroutineContext = Dispatchers.Default,
+    /** Decodes a page's original upright and grey; a test supplies pictures instead of files. */
+    private val loadLuma: suspend (path: String, maxEdgePx: Int) -> LumaImage? = ::decodeLuma,
     /** The user's scanning settings, or null for the defaults (Settings, Scanning). */
     private val scanning: TypedSettingsStore<ScanningSettings>? = null,
     /** A monotonic clock in milliseconds, injected so a test can step through the auto-capture window. */
@@ -201,6 +264,8 @@ class CameraViewModel(
     private val barcodeHistory: BarcodeHistory? = null,
     /** Reads a still for Text grab; null when this build has no recogniser (M1 1.15-01). */
     private val textGrabber: TextGrabber? = null,
+    /** The title of a document cut from a session: the session's title, the number of the part and how many there are. */
+    private val splitTitleTemplate: String = "%1\$s (%2\$d/%3\$d)",
 ) : ViewModel() {
     private val state = MutableStateFlow(
         CameraUiState(
@@ -245,6 +310,9 @@ class CameraViewModel(
                     it.copy(
                         autoCapture = settings.autoCapture,
                         autoCaptureMillis = settings.autoCaptureMillis,
+                        continuous = settings.continuousMode,
+                        splitAtSeparators = settings.splitAtSeparators,
+                        dropBlankBacks = settings.dropBlankBacks,
                         session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
                     )
                 }
@@ -390,17 +458,49 @@ class CameraViewModel(
         // when the page has stayed ready for the whole window, and the countdown ring on screen is driven by
         // the same `readyToCapture`, so what the user watches is what the shutter waits for.
         val now = nowMillis()
-        if (!guidance.readyToCapture) {
-            readySince = 0L
-        } else if (readySince == 0L) {
-            readySince = now
+        var skippedDuplicate = false
+        var firedHash: Long? = null
+        val shouldFire: Boolean
+        if (autoEnabled && state.value.continuous) {
+            // Continuous mode (M1 1.16-01): no dwell. Once the page is steady the policy waits for the sharpest frame, and a
+            // page that looks like one already taken is skipped rather than photographed twice.
+            val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
+            var fire = continuousPolicy.onFrame(good, guidance.scores.sharpness) &&
+                !state.value.capturing && !state.value.busy
+            if (fire) {
+                val hash = PerceptualHash.of(frame)
+                if (duplicates.isDuplicate(hash)) {
+                    fire = false
+                    skippedDuplicate = true
+                    continuousPolicy.reset()
+                    guidanceEngine.noteFired()
+                } else {
+                    firedHash = hash
+                }
+            }
+            shouldFire = fire
+        } else {
+            if (!guidance.readyToCapture) {
+                readySince = 0L
+            } else if (readySince == 0L) {
+                readySince = now
+            }
+            val windowElapsed = readySince != 0L && now - readySince >= state.value.autoCaptureMillis
+            shouldFire = guidance.readyToCapture && windowElapsed && !state.value.capturing && !state.value.busy
         }
-        val windowElapsed = readySince != 0L && now - readySince >= state.value.autoCaptureMillis
-        val shouldFire = guidance.readyToCapture && windowElapsed && !state.value.capturing && !state.value.busy
         state.update {
-            it.copy(guidance = guidance, detectedQuad = quad, autoCaptureJustFired = shouldFire)
+            it.copy(
+                guidance = guidance,
+                detectedQuad = quad,
+                autoCaptureJustFired = shouldFire,
+                // The skipped page is still under the camera until it is taken away; the prompt says so for that long.
+                duplicateSkipped = skippedDuplicate ||
+                    (it.duplicateSkipped && guidance.hint == Guidance.Hint.NEXT_PAGE),
+            )
         }
+        firedHash?.let { duplicates.remember(it) }
         if (shouldFire) {
+            continuousPolicy.reset()
             // The cooldown is the engine's own: once a capture fires it stays quiet until the page is
             // taken away, so a page left under the phone is photographed once.
             guidanceEngine.noteFired()
@@ -410,6 +510,12 @@ class CameraViewModel(
     }
 
     private val barcodeTracker = BarcodeReadTracker(nowMillis)
+
+    /** Decides which frame continuous mode takes; touched only on the analysis lane. */
+    private val continuousPolicy = ContinuousPolicy()
+
+    /** The last few pages of the stack, by fingerprint, so a page shown again is not taken again. */
+    private val duplicates = DuplicateGuard()
 
     /**
      * Reads the codes in one frame (M1 1.7-08): the first is outlined, and a code that has really been read - the same one
@@ -541,6 +647,38 @@ class CameraViewModel(
                 viewModelScope.launch { discard() }
             }
 
+            CameraAction.ToggleContinuous -> {
+                val enabled = !state.value.continuous
+                state.update { it.copy(continuous = enabled) }
+                continuousPolicy.reset()
+                viewModelScope.launch { scanning?.update { it.copy(continuousMode = enabled) } }
+            }
+
+            CameraAction.ToggleDuplex -> {
+                // A stack is two-sided from its first page; changing your mind after the fronts are taken would leave the
+                // pages in two minds about what they are, so the control only turns on and off while the pass is empty.
+                state.update {
+                    when (it.duplexPhase) {
+                        DuplexPhase.OFF -> it.copy(duplexPhase = DuplexPhase.FRONTS, frontPageIds = emptyList())
+                        DuplexPhase.FRONTS -> it.copy(duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList())
+                        DuplexPhase.BACKS -> it
+                    }
+                }
+            }
+
+            CameraAction.StartDuplexBacks -> {
+                state.update { current ->
+                    val fronts = current.session?.pages.orEmpty().filter { it.id !in current.baselinePageIds }
+                    if (current.duplexPhase != DuplexPhase.FRONTS || fronts.isEmpty()) {
+                        current
+                    } else {
+                        // The fingerprints of the fronts are forgotten: a back is never a duplicate of a front.
+                        duplicates.forget()
+                        current.copy(duplexPhase = DuplexPhase.BACKS, frontPageIds = fronts.map { it.id })
+                    }
+                }
+            }
+
             CameraAction.DismissTextGrab -> {
                 state.update { it.copy(textGrab = TextGrabState.None) }
             }
@@ -668,6 +806,8 @@ class CameraViewModel(
 
     private suspend fun deletePage(pageId: PageId) {
         val session = state.value.session ?: return
+        // The page may be scanned again, so it is no longer one already taken.
+        duplicates.forgetLast()
         persistence.discardPage(pageId)
         state.value = state.value.copy(
             session = session.withoutPage(pageId),
@@ -694,9 +834,104 @@ class CameraViewModel(
         state.value = state.value.copy(busy = true)
         val mode = modes.byId(state.value.activeModeId)
         mode.onSessionFinished(contextFor(session, mode))
-        persistence.finishSession(session.documentId)
-        state.value = state.value.copy(busy = false, finishedDocumentId = session.documentId)
+        var current = state.value.session ?: session
+        var blanks: List<Page> = emptyList()
+        if (state.value.duplexPhase == DuplexPhase.BACKS) {
+            val merged = mergeDuplex(current, mode)
+            current = merged.first
+            blanks = merged.second
+        }
+        val split = if (state.value.splitAtSeparators) splitAtSeparators(current, mode) else null
+        val finishedId = if (split != null) {
+            split.first()
+        } else {
+            persistence.finishSession(session.documentId)
+            session.documentId
+        }
+        state.value = state.value.copy(
+            busy = false,
+            finishedDocumentId = finishedId,
+            finishNotice = FinishNotice(documents = split?.size ?: 1, droppedBlanks = blanks),
+        )
     }
+
+    /**
+     * Puts the two passes of a stack in order (M1 1.16-02): a front, then its back, with the backs that are blank taken out.
+     * The stack was turned over, so the backs came last sheet first. Returns the session as it is now and the pages removed,
+     * which are kept so the screen can offer to put them back.
+     */
+    private suspend fun mergeDuplex(session: CaptureSession, mode: CaptureMode): Pair<CaptureSession, List<Page>> {
+        val fronts = state.value.frontPageIds.filter { id -> session.pages.any { it.id == id } }
+        val baseline = state.value.baselinePageIds
+        val backs = session.pages.filter { it.id !in baseline && it.id !in fronts }.map { it.id }
+        if (fronts.isEmpty() || backs.isEmpty()) return session to emptyList()
+        val context = contextFor(session, mode)
+        val blank = if (state.value.dropBlankBacks) backs.filter { isBlank(context, it) }.toSet() else emptySet()
+        val merged = Duplex.interleave(fronts, backs, Duplex.BackOrder.REVERSED)
+        val before = session.pages.filter { it.id in baseline }.map { it.id }
+        persistence.reorder(session.documentId, before + merged)
+        val removed = if (blank.isEmpty()) emptyList() else actions.deletePages(blank.toList()).getOrNull().orEmpty()
+        val byId = session.pages.associateBy { it.id }
+        val pages = (before + merged).filter { it !in blank }.mapNotNull { byId[it] }
+        val next = session.copy(pages = pages)
+        state.value = state.value.copy(session = next, duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList())
+        return next to removed
+    }
+
+    /** True when a back has almost nothing printed on it: ink on under 0.3% of the page, measured on the page and not the desk. */
+    private suspend fun isBlank(context: CaptureContext, pageId: PageId): Boolean = runCatching {
+        // A page that cannot be read is kept: finishing must never be stopped, or a page lost, by a picture that will not decode.
+        val luma = pageLuma(context, pageId, BLANK_CHECK_EDGE) ?: return@runCatching false
+        Duplex.isBlank(AutoEnhance.statsOf(luma.width, luma.height, luma.luminance))
+    }.getOrDefault(false)
+
+    /** A page's picture cut to the page the camera found in it, so a mark at the top of the page is at the top of the picture. */
+    private suspend fun pageLuma(context: CaptureContext, pageId: PageId, edge: Int): LumaImage? {
+        val luma = context.lumaOf(pageId, edge) ?: return null
+        val points = repository.page(pageId)?.recipe?.quad?.points ?: return luma
+        return LumaCrop.toBox(
+            luma,
+            left = points.minOf { it.x },
+            top = points.minOf { it.y },
+            right = points.maxOf { it.x },
+            bottom = points.maxOf { it.y },
+        )
+    }
+
+    /**
+     * Cuts the session into documents at its separator sheets (M1 1.16-03, 1.16-04). Null when no page is a separator, or when
+     * nothing but separators was taken, and the session is then finished whole.
+     */
+    private suspend fun splitAtSeparators(session: CaptureSession, mode: CaptureMode): List<DocumentId>? {
+        val baseline = state.value.baselinePageIds
+        val added = session.pages.filter { it.id !in baseline }
+        if (added.isEmpty()) return null
+        val context = contextFor(session, mode)
+        val readings = added.map { it.id to readPage(context, it.id) }
+        if (!SessionSplit.hasSeparator(readings.map { it.second })) return null
+        val groups = SessionSplit.split(readings)
+        if (groups.isEmpty()) return null
+        val base = repository.document(session.documentId)?.title ?: sessionTitle
+        val made = persistence.finishSessionSplit(
+            draft = session.documentId,
+            separatorPageIds = readings.filter { it.second.separator }.map { it.first },
+            groups = groups.map { SplitGroup(it.pages, it.asn, it.barcode) },
+            titleFor = { index, count ->
+                String.format(java.util.Locale.getDefault(), splitTitleTemplate, base, index, count)
+            },
+        ).getOrNull()
+        return made?.takeIf { it.isNotEmpty() }
+    }
+
+    /** What a page says about the stack: the codes on it, and whether it carries the patch. */
+    private suspend fun readPage(context: CaptureContext, pageId: PageId): PageReading = runCatching {
+        // A page that cannot be read is an ordinary page: finishing must never be stopped by a picture that will not decode.
+        val luma = context.lumaOf(pageId, SEPARATOR_EDGE) ?: return@runCatching PageReading()
+        val reader = barcodes?.takeIf { it.isAvailable }
+        val texts = reader?.decode(luma.luminance, luma.width, luma.height)?.map { it.text }.orEmpty()
+        val page = pageLuma(context, pageId, SEPARATOR_EDGE)
+        SeparatorReader.read(texts, patchT = page != null && PatchT.detect(page))
+    }.getOrDefault(PageReading())
 
     /**
      * Throws away this session's pages. A new scan loses its whole draft; a document the camera was only
@@ -759,14 +994,7 @@ class CameraViewModel(
 
         override suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): LumaImage? {
             val path = originalPathOf(pageId).takeIf { it.isNotEmpty() } ?: return null
-            return withContext(Dispatchers.Default) {
-                val bitmap = UprightBitmap.decodeFile(path, maxEdgePx) ?: return@withContext null
-                try {
-                    Luma.fromBitmap(bitmap)
-                } finally {
-                    bitmap.recycle()
-                }
-            }
+            return withContext(workContext) { loadLuma(path, maxEdgePx) }
         }
 
         override suspend fun composeSheet(paper: PaperPreset, placements: List<SheetPlacement>): PageId? {
@@ -855,4 +1083,16 @@ private fun TextGrabOutcome.toState(): TextGrabState = when (this) {
     is TextGrabOutcome.Lines -> TextGrabState.Lines(lines)
     TextGrabOutcome.Unavailable -> TextGrabState.Unavailable
     is TextGrabOutcome.Failed -> TextGrabState.Failed(reasonKey)
+}
+
+private const val BLANK_CHECK_EDGE = 400
+private const val SEPARATOR_EDGE = 1600
+
+private fun decodeLuma(path: String, maxEdgePx: Int): LumaImage? {
+    val bitmap = UprightBitmap.decodeFile(path, maxEdgePx) ?: return null
+    return try {
+        Luma.fromBitmap(bitmap)
+    } finally {
+        bitmap.recycle()
+    }
 }

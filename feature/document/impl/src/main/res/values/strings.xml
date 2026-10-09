@@ -11,6 +11,8 @@
     <string name="os_feature_document_impl_details_source">Source</string>
     <string name="os_feature_document_impl_details_type">Type</string>
     <string name="os_feature_document_impl_details_status">Processing</string>
+    <string name="os_feature_document_impl_details_asn">Serial number</string>
+    <string name="os_feature_document_impl_details_barcode">Barcode</string>
     <string name="os_feature_document_impl_delete_document">Delete document</string>
     <string name="os_feature_document_impl_duplicate_pages">Duplicate</string>
     <plurals name="os_feature_document_impl_pages_deleted">

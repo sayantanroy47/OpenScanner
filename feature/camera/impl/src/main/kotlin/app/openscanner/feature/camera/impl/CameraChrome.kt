@@ -281,6 +281,27 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
             onClick = { onAction(CameraAction.ToggleLevel) },
             selected = state.session?.levelVisible == true,
         )
+        // Stacks (M1 1.16): continuous capture, and the two passes of a double-sided pile.
+        if (!state.readsBarcodes && state.modes.firstOrNull { it.id == state.activeModeId }?.createsDocument != false) {
+            OsChip(
+                text = stringResource(R.string.os_feature_camera_impl_continuous),
+                onClick = { onAction(CameraAction.ToggleContinuous) },
+                selected = state.continuous,
+            )
+            if (state.duplexPhase != DuplexPhase.BACKS) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_camera_impl_two_sides),
+                    onClick = { onAction(CameraAction.ToggleDuplex) },
+                    selected = state.duplexPhase == DuplexPhase.FRONTS,
+                )
+            }
+            if (state.duplexPhase == DuplexPhase.FRONTS && state.addedCount > 0) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_camera_impl_now_the_backs),
+                    onClick = { onAction(CameraAction.StartDuplexBacks) },
+                )
+            }
+        }
         if (state.canFinish) {
             OsChip(
                 text = stringResource(R.string.os_feature_camera_impl_discard),

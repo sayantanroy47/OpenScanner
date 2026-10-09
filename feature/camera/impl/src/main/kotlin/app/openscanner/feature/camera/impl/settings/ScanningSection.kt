@@ -10,8 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +25,9 @@ import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.feature.camera.impl.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings â†’ Scanning (M1 task 1.2-07, FR-CAP-003, FR-CAP-011).
@@ -98,6 +103,50 @@ class ScanningSection : SettingsSection {
                 OsListRow(
                     title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
                     subtitle = stringResource(R.string.os_feature_camera_impl_continuation_window, continuation),
+                )
+                // Stacks (M1 1.16): continuous capture, cutting at separator sheets, and dropping blank backs.
+                OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_continuous_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_continuous_subtitle),
+                    checked = state.continuousMode,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetContinuousMode(it)) },
+                )
+                OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_split_title_setting),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_split_subtitle),
+                    checked = state.splitAtSeparators,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetSplitAtSeparators(it)) },
+                )
+                OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_drop_blank_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_drop_blank_subtitle),
+                    checked = state.dropBlankBacks,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetDropBlankBacks(it)) },
+                )
+                OsDivider()
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                var sheetFailed by remember { mutableStateOf(false) }
+                OsListRow(
+                    title = stringResource(R.string.os_feature_camera_impl_separator_sheet_row),
+                    subtitle = stringResource(
+                        if (sheetFailed) {
+                            R.string.os_feature_camera_impl_separator_sheet_failed
+                        } else {
+                            R.string.os_feature_camera_impl_separator_sheet_subtitle
+                        },
+                    ),
+                    onClick = {
+                        scope.launch {
+                            val file = withContext(Dispatchers.Default) {
+                                runCatching { SeparatorSheetPdf.write(context) }.getOrNull()
+                            }
+                            sheetFailed = file == null || !SeparatorSheetPdf.share(context, file)
+                        }
+                    },
                 )
                 // The second launcher icon (M1 1.13-01): drawn only inside the shell, which is what can switch it.
                 val icon = app.openscanner.core.ui.LocalScanIconControl.current

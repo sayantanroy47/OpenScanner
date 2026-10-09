@@ -78,6 +78,12 @@ data class ScanningSettings(
      * reason as [defaultModeId].
      */
     val defaultFilterId: String = "auto",
+    /** Continuous mode (M1 1.16-01): the next page is taken at its sharpest, with no dwell, and repeats are skipped. */
+    val continuousMode: Boolean = false,
+    /** Finishing a session cuts it into documents at separator sheets (M1 1.16-04). */
+    val splitAtSeparators: Boolean = true,
+    /** Finishing a two-sided stack takes out the backs with nothing on them (M1 1.16-02). */
+    val dropBlankBacks: Boolean = true,
 ) {
     companion object {
         val Default = ScanningSettings()

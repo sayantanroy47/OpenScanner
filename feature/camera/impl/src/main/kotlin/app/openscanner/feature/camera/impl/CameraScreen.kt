@@ -179,6 +179,7 @@ fun CameraScreen(
         return
     }
 
+    val splitTitleTemplate = stringResource(R.string.os_feature_camera_impl_split_title)
     val facade = remember(facadeFactory, context) { facadeFactory(context) }
     val viewModel = osScreenViewModel(key = "camera") {
         CameraViewModel(
@@ -197,6 +198,7 @@ fun CameraScreen(
             retakePageId = retakePageId,
             scanning = scanning,
             sessionTitle = sessionTitle,
+            splitTitleTemplate = splitTitleTemplate,
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -204,8 +206,27 @@ fun CameraScreen(
     // Finishing is the view model job (the mode post-processing and promoting the draft); the screen only
     // leaves once it says the document is ready.
     val currentOnFinished by androidx.compose.runtime.rememberUpdatedState(onFinished)
+    val undoHost = app.openscanner.core.ui.LocalUndoHost.current
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val resources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(state.finishedDocumentId) {
-        state.finishedDocumentId?.let { currentOnFinished(it.value) }
+        val finished = state.finishedDocumentId ?: return@LaunchedEffect
+        // What finishing took out is said on the way out, with a way back (M1 1.16-02): the message outlives this screen.
+        state.finishNotice?.let { notice ->
+            if (notice.droppedBlanks.isNotEmpty()) {
+                val count = notice.droppedBlanks.size
+                val dropped = R.plurals.os_feature_camera_impl_blank_backs_dropped
+                undoHost?.showUndo(
+                    message = resources.getQuantityString(dropped, count, count),
+                    undoLabel = undoLabel,
+                ) { actions.restorePages(notice.droppedBlanks) }
+            }
+            if (notice.documents > 1) {
+                val made = R.plurals.os_feature_camera_impl_split_done
+                undoHost?.show(resources.getQuantityString(made, notice.documents, notice.documents))
+            }
+        }
+        currentOnFinished(finished.value)
     }
 
     DisposableEffect(facade) {
@@ -266,7 +287,7 @@ fun CameraScreen(
 
             GuidanceChip(
                 hint = state.guidance.hint,
-                promptKey = state.modes.firstOrNull { it.id == state.activeModeId }?.promptKey(state.pageCount),
+                promptKey = state.promptKey,
                 visible = state.camera is CameraState.Previewing,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -651,6 +672,9 @@ private fun promptText(key: String?): String? = when (key) {
     "receipt_whole" -> stringResource(R.string.os_feature_camera_impl_prompt_receipt)
     "businesscard_fit" -> stringResource(R.string.os_feature_camera_impl_prompt_businesscard)
     "passport_page" -> stringResource(R.string.os_feature_camera_impl_prompt_passport)
+    "duplicate_skipped" -> stringResource(R.string.os_feature_camera_impl_prompt_duplicate)
+    "duplex_fronts" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_fronts)
+    "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)
     "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)
     else -> null
