@@ -195,3 +195,10 @@ deletes it says so.
 | 1.12-05 | Sharing from the Files app's own screen, and `VIEW` of a PDF | The share target is exercised by sending its `SEND` intent, not by tapping through the Files app. `VIEW` waits for the viewer |
 | 1.12-06 | An automatic enhance of imported pictures | Imports are cropped to the page the detector finds and then go through the pipeline's render, thumbnail and OCR; the filter stays the document's default |
 | 1.12 | "The library stays interactive" measured as frame time | Measured as the latency of the library's own query on the main thread during a fifty-file import, not as jank |
+| 1.13-01 | Screenshot baselines and an approved artboard for the shortcuts, tile and widgets | They are system surfaces; the widgets follow the home palette (paper, ink, accent) in light and night, and the return screen follows the export sheet. Neither has a baseline. The Scanning card gained a "scan icon" row, which changed the Settings baseline |
+| 1.13-02 | Widgets seen on a real launcher; "widget or tile to preview under 700 ms warm" | Widgets are checked as provider metadata and as rendered Glance trees on the host, and the tile and shortcuts by launching them on the emulator. The latency sign-off needs a device and a person with a stopwatch, and has not been made |
+| 1.13-03 | `startActivityAndCollapse(PendingIntent)` below Android 14 | The old overload is used there (suppressed lint). Not run on an emulator older than API 36 |
+| 1.13-04 | The volume key on a device | The dispatcher is unit-tested and the camera handles the event; a physical or emulated key press on the live camera was not driven |
+| 1.13-05 | Holding a page up from the caller's side | The positive path (camera sees a page, person presses Send) is covered inside the app by a test that stages a scan; the cross-app script proves the request reaches the scan activity and cancels cleanly, not that a page was captured, because the emulator's virtual scene needs a person |
+| 1.13-07 | Chrome `<input type=file>` and ODK Collect | Manual checks, not made. `scan-intent.md` says so |
+| 1.13 | `core:presets` still has no content | Unchanged by this phase |

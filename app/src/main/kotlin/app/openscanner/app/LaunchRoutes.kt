@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.app
+
+import android.content.ComponentName
+import android.content.Intent
+import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.ImportRoute
+
+/**
+ * What an intent from outside the app asks to open (M1 1.12-05, 1.13-01, 1.13-03).
+ *
+ * One place decides it, so a shortcut, the Quick Settings tile, the home-screen icon and the share target all arrive the same
+ * way and a new entry point is a new `action` here and a new row in a manifest, not new code in the activity.
+ */
+object LaunchRoutes {
+    /** Open the camera, optionally in a mode ([EXTRA_MODE]) or on an existing document ([EXTRA_DOCUMENT]). */
+    const val ACTION_SCAN = "app.openscanner.action.SCAN"
+
+    /** Open the progress of an import that is already running ([EXTRA_WORK_ID]). */
+    const val ACTION_IMPORT_PROGRESS = "app.openscanner.action.IMPORT_PROGRESS"
+
+    /** Open a document ([EXTRA_DOCUMENT]); what a tap on the recent-documents widget sends. */
+    const val ACTION_OPEN = "app.openscanner.action.OPEN"
+
+    const val EXTRA_MODE = "app.openscanner.extra.MODE"
+    const val EXTRA_DOCUMENT = "app.openscanner.extra.DOCUMENT"
+    const val EXTRA_WORK_ID = "app.openscanner.extra.WORK_ID"
+
+    /** The class name of the optional launcher icon that goes straight to the camera. */
+    const val SCAN_ALIAS = "app.openscanner.app.ScanLauncherAlias"
+
+    /** The screen [intent] asks for, or null when it only asks for the app. */
+    fun routeFor(intent: Intent?): NavKey? {
+        intent ?: return null
+        return when {
+            intent.component?.className == SCAN_ALIAS -> CameraRoute()
+
+            intent.action == ACTION_SCAN -> CameraRoute(
+                documentId = intent.getStringExtra(EXTRA_DOCUMENT),
+                modeId = intent.getStringExtra(EXTRA_MODE),
+            )
+
+            intent.action == ACTION_OPEN -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { DocumentRoute(it) }
+
+            intent.action == ACTION_IMPORT_PROGRESS -> ImportRoute(workId = intent.getStringExtra(EXTRA_WORK_ID))
+
+            else -> null
+        }
+    }
+
+    /** An intent that opens the document [documentId], for a widget to hold. */
+    fun openIntent(packageName: String, documentId: String): Intent =
+        Intent(ACTION_OPEN)
+            .setComponent(ComponentName(packageName, "app.openscanner.app.MainActivity"))
+            .putExtra(EXTRA_DOCUMENT, documentId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    /** An intent that opens the camera in [modeId], for a shortcut or a widget to hold. */
+    fun scanIntent(packageName: String, modeId: String? = null, documentId: String? = null): Intent =
+        Intent(ACTION_SCAN)
+            .setComponent(ComponentName(packageName, "app.openscanner.app.MainActivity"))
+            .putExtra(EXTRA_MODE, modeId)
+            .putExtra(EXTRA_DOCUMENT, documentId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+}

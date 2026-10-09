@@ -1171,15 +1171,15 @@ imports fifty files while the library's own queries run on the main thread (the 
 shares a picture to the app through its `SEND` intent. Not done, in DEFERRALS section 8.
 
 ### Phase 1.13: Quick entry and scan-for-result (M)
-- [ ] **1.13-01** Static `shortcuts.xml` per mode, plus a dynamic "Continue ‹last document›" shortcut.
+- [x] **1.13-01** Static `shortcuts.xml` per mode, plus a dynamic "Continue ‹last document›" shortcut.
   - The optional launcher alias `ScanLauncherAlias` is toggled through `setComponentEnabledSetting` from Settings.
-- [ ] **1.13-02** Glance widgets (`androidx.glance`, Apache-2.0): quick scan by mode, and recent documents with
+- [x] **1.13-02** Glance widgets (`androidx.glance`, Apache-2.0): quick scan by mode, and recent documents with
   thumbnails.
-- [ ] **1.13-03** `ScanTileService`: Quick Settings tile → camera (`startActivityAndCollapse(PendingIntent)` on API
+- [x] **1.13-03** `ScanTileService`: Quick Settings tile → camera (`startActivityAndCollapse(PendingIntent)` on API
   34+).
-- [ ] **1.13-04** Volume-key shutter: `MainActivity.onKeyDown` forwards to the camera through a `KeyEventDispatcher`
+- [x] **1.13-04** Volume-key shutter: `MainActivity.onKeyDown` forwards to the camera through a `KeyEventDispatcher`
   composition local, only while the camera is shown.
-- [ ] **1.13-05** `ScanForResultActivity`:
+- [x] **1.13-05** `ScanForResultActivity`:
   - Filters:
     - `app.openscanner.action.SCAN`
     - `ACTION_IMAGE_CAPTURE` (honours `EXTRA_OUTPUT`)
@@ -1187,11 +1187,25 @@ shares a picture to the app through its `SEND` intent. Not done, in DEFERRALS se
   - Return sheet with the "Fit under X" preset and predicted size.
   - The result is a FileProvider URI with a read grant, or is written to `EXTRA_OUTPUT`.
   - Optionally keep a copy in the library.
-- [ ] **1.13-06** `docs/integrations/scan-intent.md` (extras, MIME types, size cap, examples), plus `ScanContract`
+- [x] **1.13-06** `docs/integrations/scan-intent.md` (extras, MIME types, size cap, examples), plus `ScanContract`
   (`ActivityResultContract`) in `feature/camera/api`.
-- [ ] **1.13-07** Spike S10.
+- [x] **1.13-07** Spike S10.
   - A test caller app `tools/scan-caller` exercises every intent on the emulator.
   - Manual checks in emulator Chrome (`<input type=file>`) and ODK Collect, written into the PR.
+
+**Status, recorded 2026-10-09.**
+
+Built and tested: static shortcuts per mode (a separate file per build type, because a shortcut cannot name its own package
+through a string resource), a dynamic "Continue" shortcut for the last document, the optional launcher icon (activity alias,
+toggled from the Scanning card in Settings), the Quick Settings tile, the volume-key shutter (only while the camera is
+shown), two Glance widgets (quick scan by mode, recent documents with thumbnails), `ScanForResultActivity` answering
+`app.openscanner.action.SCAN`, `ACTION_IMAGE_CAPTURE` and the two pickers, the return sheet (what is sent, to which app,
+nothing leaves before Send), `EXTRA_OUTPUT`, a size cap through the export fitter, keep-a-copy, `ScanContract`, and
+`docs/integrations/scan-intent.md`. `tools/scan-caller` is a dependency-free caller app; `exercise.py` installs it beside the
+debug app and sends all nine requests - on the emulator every request reached the scan activity, backing out returned
+`RESULT_CANCELED`, and the text-file picker request was not answered. Eighteen instrumented tests in `app` cover the entry
+points and the three ways of answering. A real bug found by them: `FilenameTemplate` used a bare `}` in a regex that
+Android's ICU engine rejects (host JVM accepts it); fixed and covered by a device test. Not done, in DEFERRALS section 8.
 
 **Device sign-off:** widget or tile → preview < 700 ms warm.
 

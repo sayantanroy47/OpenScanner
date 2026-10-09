@@ -8,6 +8,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,6 +99,21 @@ class ScanningSection : SettingsSection {
                     title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
                     subtitle = stringResource(R.string.os_feature_camera_impl_continuation_window, continuation),
                 )
+                // The second launcher icon (M1 1.13-01): drawn only inside the shell, which is what can switch it.
+                val icon = app.openscanner.core.ui.LocalScanIconControl.current
+                if (icon != null) {
+                    OsDivider()
+                    var iconOn by remember { mutableStateOf(icon.isEnabled()) }
+                    OsSwitchRow(
+                        title = stringResource(R.string.os_feature_camera_impl_scan_icon_title),
+                        subtitle = stringResource(R.string.os_feature_camera_impl_scan_icon_subtitle),
+                        checked = iconOn,
+                        onCheckedChange = {
+                            icon.setEnabled(it)
+                            iconOn = it
+                        },
+                    )
+                }
             }
         }
     }

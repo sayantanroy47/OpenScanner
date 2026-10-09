@@ -101,4 +101,6 @@
     <string name="os_feature_camera_impl_history_empty_title">Nothing scanned yet</string>
     <string name="os_feature_camera_impl_history_empty_message">Codes you read in the QR and barcode mode appear here.</string>
     <string name="os_feature_camera_impl_history_row_detail">%1$s - %2$s</string>
+    <string name="os_feature_camera_impl_scan_icon_title">Scan icon</string>
+    <string name="os_feature_camera_impl_scan_icon_subtitle">A second launcher icon that opens straight onto the camera</string>
 </resources>

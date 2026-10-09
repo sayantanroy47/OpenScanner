@@ -25,6 +25,7 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.app.AppContainer
 import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.R
+import app.openscanner.app.ScanShortcuts
 import app.openscanner.core.designsystem.component.OsDockSlot
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.PaperSurface
@@ -39,9 +40,11 @@ import app.openscanner.core.navigation.DockDestination
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.OpenScannerNavHost
 import app.openscanner.core.navigation.activeDockDestination
+import app.openscanner.core.ui.LocalScanIconControl
 import app.openscanner.core.ui.LocalSnackbarHostState
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import app.openscanner.core.ui.ScanIconControl
 
 /**
  * The app shell: the navigation host, the floating dock and the Scan orb.
@@ -59,8 +62,18 @@ fun OpenScannerShell(
     container: AppContainer,
     backStack: NavBackStack<NavKey>,
     modifier: Modifier = Modifier,
+    /** False for a host that is not the library's (the scan-for-result activity has no dock; M1 1.13-05). */
+    showDock: Boolean = true,
 ) {
     val glassState = rememberGlassState()
+    val context = LocalContext.current
+    val scanIcon = remember(context) {
+        object : ScanIconControl {
+            override fun isEnabled() = ScanShortcuts.isScanIconEnabled(context)
+
+            override fun setEnabled(enabled: Boolean) = ScanShortcuts.setScanIconEnabled(context, enabled)
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val undoHost = rememberUndoHost(snackbarHostState)
     val active = backStack.activeDockDestination()
@@ -85,7 +98,7 @@ fun OpenScannerShell(
     }
 
     // The camera is a full-screen destination: no dock, no glass over the viewfinder.
-    val showDock = active != DockDestination.SCAN
+    val dockVisible = showDock && active != DockDestination.SCAN
 
     // **The ViewModel factory, provided once for the whole app (1.1-19 step 5).** A screen cannot reach
     // the graph itself — `core:ui` may not depend on `app`, which owns it — so this is the seam: the
@@ -98,6 +111,7 @@ fun OpenScannerShell(
         CompositionLocalProvider(
             LocalUndoHost provides undoHost,
             LocalSnackbarHostState provides snackbarHostState,
+            LocalScanIconControl provides scanIcon,
         ) {
             Scaffold(
                 modifier = modifier.fillMaxSize(),
@@ -128,7 +142,7 @@ fun OpenScannerShell(
                                 .glassSource(glassState),
                         )
 
-                        if (showDock) {
+                        if (dockVisible) {
                             Dock(
                                 active = active,
                                 onSelect = { destination -> backStack.switchTo(destination) },

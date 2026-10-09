@@ -2,6 +2,8 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.app.result.ScanRequestHolder
+import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTierDetector
@@ -307,6 +309,9 @@ class AppContainer(
     /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
     val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
 
+    /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
+    val scanRequests: ScanRequestHolder = ScanRequestHolder()
+
     /** Copies what the person chose into the app, so an import does not depend on a grant that is about to lapse. */
     val importStager: ImportStager by lazy {
         ImportStager(application.contentResolver, File(application.filesDir, "imports"), dispatchers)
@@ -560,6 +565,16 @@ class AppContainer(
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+        }
+        // "Continue <last document>" on the launcher follows the newest document (M1 1.13-01).
+        applicationScope.launch {
+            runCatching {
+                documentRepository.observeRecent(1).collect { recent ->
+                    val last = recent.firstOrNull()
+                    ScanShortcuts.publishContinue(application, last?.id?.value, last?.title)
+                    WidgetUpdates.libraryChanged(application)
+                }
+            }
         }
         // Pages with text on disk and no row in the index are indexed in the background (M1 1.10-05).
         applicationScope.launch {

@@ -72,6 +72,7 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(PageViewerRoute::class)
         subclass(BarcodeHistoryRoute::class)
         subclass(ImportRoute::class)
+        subclass(ReturnRoute::class)
     }
 }
 

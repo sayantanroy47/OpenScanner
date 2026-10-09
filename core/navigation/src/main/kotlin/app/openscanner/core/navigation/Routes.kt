@@ -78,6 +78,14 @@ data class PageViewerRoute(val documentId: String, val pageId: String, val query
 @Serializable
 data class ImportRoute(val target: String? = null, val workId: String? = null) : NavKey
 
+/**
+ * What is about to go back to the app that asked for a scan, with its size and "Fit under X" (M1 1.13-05).
+ *
+ * Only the scan-for-result activity navigates here, once the review is finished.
+ */
+@Serializable
+data class ReturnRoute(val documentId: String) : NavKey
+
 /** What the barcode mode has read, newest first, with clear (M1 1.7-09). */
 @Serializable
 data object BarcodeHistoryRoute : NavKey

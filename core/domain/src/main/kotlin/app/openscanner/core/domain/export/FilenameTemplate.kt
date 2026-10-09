@@ -127,7 +127,9 @@ object FilenameTemplate {
     private const val MAX_LENGTH = 120
     private const val DATE_PATTERN = "yyyy-MM-dd"
     private const val TIME_PATTERN = "HHmmss"
-    private val TOKEN = Regex("""\{([^{}]+)}""")
+    // The closing brace is escaped: Android's regex engine (ICU) rejects a bare `}`, which the JVM's accepts, and a pattern that
+    // fails to compile here fails the first export on a device (found by `ScanForResultTest`, not by any host test).
+    private val TOKEN = Regex("""\{([^{}]+)\}""")
     private val RESERVED = setOf(
         "CON", "PRN", "AUX", "NUL",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",

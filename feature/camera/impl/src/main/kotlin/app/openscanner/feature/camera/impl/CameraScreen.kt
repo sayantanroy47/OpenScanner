@@ -208,6 +208,15 @@ fun CameraScreen(
         onDispose { /* the ViewModel stops the camera in onCleared */ }
     }
 
+    // The volume keys are a shutter while the camera is shown (M1 1.13-04), as they are in the platform camera; the system
+    // gets them back the moment the camera leaves the screen.
+    app.openscanner.core.ui.OnHardwareKey { keyCode ->
+        val volume =
+            keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+        if (volume) viewModel.onAction(CameraAction.Shutter)
+        volume
+    }
+
     CameraTheme {
         val glass = rememberGlassState()
         Box(

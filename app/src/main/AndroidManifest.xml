@@ -47,6 +47,110 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- One shortcut per capture mode, on a long press of the icon (M1 1.13-01). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!--
+          The optional second launcher icon (M1 1.13-01): off until the person turns it on in Settings, then it opens straight
+          onto the camera. An alias rather than a second activity so there is one task and one back stack; MainActivity sees
+          which name it was launched through.
+        -->
+        <activity-alias
+            android:name=".ScanLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/scan_alias_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          The two home-screen widgets (M1 1.13-02). `updatePeriodMillis` is 0: neither polls. The recent-documents one is
+          redrawn by the app when the library changes.
+        -->
+        <receiver
+            android:name=".widget.QuickScanWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_quick_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_scan_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.RecentDocumentsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_recent_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/recent_widget_info" />
+        </receiver>
+
+        <!-- The Quick Settings tile (M1 1.13-03): one tap from the shade to the camera. -->
+        <service
+            android:name=".ScanTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
+          The scanner as a service for other apps (M1 1.13-05): they ask for a scan and get a file back.
+
+          It answers three intents - the app's own `app.openscanner.action.SCAN`, the platform's `IMAGE_CAPTURE` (a form that
+          wants a photo of a document), and `GET_CONTENT` / `OPEN_DOCUMENT` for pictures and PDFs (a form's "attach a file"
+          list gains "Scan with OpenScanner"). Exported, so any app can ask; what keeps that safe is that nothing is returned
+          until the person has seen where it is going and confirmed, and that the result is one file under a one-off read
+          grant. It is a separate task so the caller's task is not disturbed.
+        -->
+        <activity
+            android:name=".result.ScanForResultActivity"
+            android:exported="true"
+            android:label="@string/scan_for_result_label"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.openscanner.result"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.OpenScanner">
+            <intent-filter>
+                <action android:name="app.openscanner.action.SCAN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.IMAGE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
         </activity>
 
         <!--

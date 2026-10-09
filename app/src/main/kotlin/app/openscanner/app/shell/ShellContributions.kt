@@ -2,6 +2,7 @@
 package app.openscanner.app.shell
 
 import app.openscanner.app.AppContainer
+import app.openscanner.app.result.ReturnEntries
 import app.openscanner.capture.barcode.barcodeCaptureMode
 import app.openscanner.capture.book.bookCaptureMode
 import app.openscanner.capture.book.bookRtlCaptureMode
@@ -50,7 +51,8 @@ fun appContainerEntryInstallers(
     contributedInstallers: List<EntryInstaller>,
 ): List<EntryInstaller> {
     requireContributed(contributedInstallers, "the contributed installers")
-    return contributedInstallers.sortedBy { it.order }
+    // The return screen needs the scan request this activity is serving, which only the container holds (1.13-05).
+    return (contributedInstallers + ReturnEntries(container)).sortedBy { it.order }
 }
 
 /**

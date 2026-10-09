@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,14 +25,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
-import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.rememberAppBackStack
+import app.openscanner.core.ui.KeyEventDispatcher
+import app.openscanner.core.ui.LocalKeyEventDispatcher
 
 /**
  * The single activity (ARD 6).
@@ -41,17 +46,20 @@ import app.openscanner.core.navigation.rememberAppBackStack
  * contributed by their features.
  */
 class MainActivity : ComponentActivity() {
-    /** The import to show progress for, when the app was opened by the share target (M1 1.12-05); consumed once. */
-    private var pendingImport by mutableStateOf<String?>(null)
+    /** Where the app was asked to open, by the share target, a shortcut, the tile or the home-screen icon; consumed once. */
+    private var pendingRoute by mutableStateOf<NavKey?>(null)
+
+    /** The volume keys and the like, offered to the screen that wants them (M1 1.13-04). */
+    private val keys = KeyEventDispatcher()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingImport = importIn(intent)
+        pendingRoute = LaunchRoutes.routeFor(intent)
     }
 
-    private fun importIn(intent: Intent?): String? =
-        if (intent?.action == ACTION_IMPORT_PROGRESS) intent.getStringExtra(EXTRA_WORK_ID) ?: "" else null
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        (event?.repeatCount == 0 && keys.dispatch(keyCode)) || super.onKeyDown(keyCode, event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so the splash covers the first frame.
@@ -60,7 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val container = (application as OpenScannerApplication).container
-        if (savedInstanceState == null) pendingImport = importIn(intent)
+        if (savedInstanceState == null) pendingRoute = LaunchRoutes.routeFor(intent)
         val appearance = container.settingsStoreFactory.create(
             name = "appearance",
             serializer = AppearanceSettings.serializer(),
@@ -78,21 +86,21 @@ class MainActivity : ComponentActivity() {
                 glassTier = glassPolicy.resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
-                OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
-                // The share target hands over an import that is already running; the screen for it opens once, on top.
-                androidx.compose.runtime.LaunchedEffect(pendingImport) {
-                    val work = pendingImport ?: return@LaunchedEffect
-                    pendingImport = null
-                    container.navigator.goTo(ImportRoute(workId = work.ifBlank { null }))
+                androidx.compose.runtime.CompositionLocalProvider(LocalKeyEventDispatcher provides keys) {
+                    OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
+                }
+                // Something outside asked for a screen (the share target, a shortcut, the tile): it opens once, on top.
+                androidx.compose.runtime.LaunchedEffect(pendingRoute) {
+                    val route = pendingRoute ?: return@LaunchedEffect
+                    pendingRoute = null
+                    when (route) {
+                        is CameraRoute -> container.navigator.replaceAll(route)
+                        is DocumentRoute -> container.navigator.replaceAll(LibraryRoute, route)
+                        else -> container.navigator.goTo(route)
+                    }
                 }
             }
         }
-    }
-
-    companion object {
-        /** Set by [ImportActivity] when it has queued an import and wants the app to show it. */
-        const val ACTION_IMPORT_PROGRESS = "app.openscanner.action.IMPORT_PROGRESS"
-        const val EXTRA_WORK_ID = "app.openscanner.extra.WORK_ID"
     }
 }
 
@@ -104,7 +112,7 @@ class MainActivity : ComponentActivity() {
  * never raise it above what the device supports.
  */
 @Composable
-private fun rememberGlassPolicy(preference: String): GlassPolicy {
+internal fun rememberGlassPolicy(preference: String): GlassPolicy {
     val context = LocalContext.current
     val powerManager = remember(context) {
         context.getSystemService(Context.POWER_SERVICE) as PowerManager

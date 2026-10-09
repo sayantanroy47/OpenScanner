@@ -94,6 +94,9 @@ catalogDependencies(
 )
 
 dependencies {
+    // The home-screen widgets (M1 1.13-02): Apache-2.0, and Compose-shaped.
+    implementation(libs.glance.appwidget)
+    testImplementation(libs.glance.appwidget.testing)
     implementation(platform(libs.compose.bom))
     // Compose's test artifacts are versioned by the BOM, not by the catalog, so every configuration
     // that compiles against them has to see the same platform or the artifact resolves with no

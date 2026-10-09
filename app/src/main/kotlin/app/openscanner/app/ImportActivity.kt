@@ -34,8 +34,8 @@ class ImportActivity : ComponentActivity() {
             val workId = if (staged.isEmpty()) null else container.importScheduler.enqueue(ImportRequest(staged))
             startActivity(
                 Intent(this@ImportActivity, MainActivity::class.java)
-                    .setAction(MainActivity.ACTION_IMPORT_PROGRESS)
-                    .putExtra(MainActivity.EXTRA_WORK_ID, workId?.toString())
+                    .setAction(LaunchRoutes.ACTION_IMPORT_PROGRESS)
+                    .putExtra(LaunchRoutes.EXTRA_WORK_ID, workId?.toString())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             )
             finish()

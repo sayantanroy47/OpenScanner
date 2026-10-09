@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The widgets' dark colours: the Quiet glass dark tokens (`QuietGlass`). See values/colors.xml. -->
+    <color name="widget_paper">#161412</color>
+    <color name="widget_ink">#F5F0E8</color>
+    <color name="widget_ink_muted">#CCC8C2</color>
+    <color name="widget_accent">#F2B13A</color>
+    <color name="widget_surface">#1B1917</color>
+</resources>
