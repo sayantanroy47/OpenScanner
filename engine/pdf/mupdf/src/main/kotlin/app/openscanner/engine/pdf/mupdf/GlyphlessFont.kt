@@ -38,6 +38,35 @@ internal object GlyphlessFont {
             "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     ).toByteArray(Charsets.US_ASCII)
 
+    /**
+     * The codes that advance nothing, as `first, last` pairs for the font's `/W` array.
+     *
+     * A combining mark sits on the letter before it, and the second half of a surrogate pair is the same character as the
+     * first, so neither moves the pen. Readers already treat them so (pdf.js measures a word without its marks), and a
+     * font that said otherwise would make the same word wider in one reader than in another.
+     */
+    val zeroWidthRanges: IntArray by lazy {
+        val ranges = ArrayList<Int>()
+        var start = -1
+        for (code in 0..0x10000) {
+            val zero = code < 0x10000 && advancesNothing(code)
+            if (zero && start < 0) start = code
+            if (!zero && start >= 0) {
+                ranges += start
+                ranges += code - 1
+                start = -1
+            }
+        }
+        ranges.toIntArray()
+    }
+
+    /** True for a code that does not advance the pen. */
+    fun advancesNothing(code: Int): Boolean {
+        if (code in 0xDC00..0xDFFF) return true
+        val type = Character.getType(code)
+        return type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt()
+    }
+
     /** A valid TrueType font with two empty glyphs: the missing-glyph one, and the one every code maps to. */
     val program: ByteArray by lazy { buildProgram() }
 

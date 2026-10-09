@@ -263,6 +263,8 @@ object ExportPresets {
         val maxBytes: Long?,
         val spec: ExportSpec,
         val isBuiltIn: Boolean = true,
+        /** The name a person gave their own preset; null for a built-in one, whose name is [nameKey]'s string. */
+        val displayName: String? = null,
     ) {
         /** The spec this preset should actually export with, taking the cap into account. */
         fun specFor(): ExportSpec = if (maxBytes == null) spec else spec.copy(maxBytes = maxBytes)

@@ -121,4 +121,63 @@ class RenderedPageSourceTest {
         java.io.File(repository.page(pageId)!!.originalPath).delete()
         assertThat(source.pages(doc, ExportSpec(format = ExportFormat.PDF), rendered = true)).isEmpty()
     }
+
+    // ---- the spec is applied to the render (M1 1.11-06)
+
+    private val ops = app.openscanner.core.testing.FakeImageOps()
+    private val sized by lazy { RenderedPageSource(renderer, { repository.pages(it.id) }, dispatchers, ops) }
+
+    @Test
+    fun a_render_that_is_small_enough_and_at_full_quality_is_left_alone() = runTest {
+        val (doc, _) = document()
+
+        val pages = sized.pages(doc, ExportSpec(ExportFormat.PDF, maxLongEdgePx = 2480), rendered = true)
+
+        assertThat(ops.reencodes).isEmpty()
+        assertThat(pages.single().jpeg.toList()).isEqualTo(listOf<Byte>(5, 5, 5, 1))
+    }
+
+    @Test
+    fun a_lower_quality_re_encodes_once_at_that_quality() = runTest {
+        val (doc, _) = document()
+
+        val pages = sized.pages(doc, ExportSpec(ExportFormat.PDF, quality = 60, maxLongEdgePx = 2480), rendered = true)
+
+        assertThat(ops.reencodes).containsExactly(2480 to 60)
+        assertThat(pages.single().jpeg.last()).isEqualTo(8.toByte())
+    }
+
+    @Test
+    fun a_smaller_long_edge_re_encodes_and_the_page_keeps_the_sheet_it_was_rendered_for() = runTest {
+        val (doc, _) = document()
+
+        val page = sized.pages(doc, ExportSpec(ExportFormat.PDF, maxLongEdgePx = 15), rendered = true).single()
+
+        assertThat(ops.reencodes).containsExactly(15 to ExportSpec.DEFAULT_QUALITY)
+        // The render was 10 x 20; the fake engine says it produced 8 x 8. The sheet is still the render's.
+        assertThat(page.sheetWidthPx).isEqualTo(10)
+        assertThat(page.sheetHeightPx).isEqualTo(20)
+    }
+
+    @Test
+    fun one_bit_turns_a_pdf_page_into_a_bilevel_bitmap() = runTest {
+        val (doc, _) = document()
+
+        val spec = ExportSpec(ExportFormat.PDF, oneBit = true, maxLongEdgePx = 1240)
+        val page = sized.pages(doc, spec, rendered = true).single()
+
+        assertThat(ops.bilevels).containsExactly(1240)
+        assertThat(page.bilevel).isNotNull()
+        assertThat(page.jpeg).isEmpty()
+    }
+
+    @Test
+    fun one_bit_means_nothing_to_a_format_that_has_no_bilevel_form() = runTest {
+        val (doc, _) = document()
+
+        val page = sized.pages(doc, ExportSpec(ExportFormat.JPG, oneBit = true), rendered = true).single()
+
+        assertThat(ops.bilevels).isEmpty()
+        assertThat(page.bilevel).isNull()
+    }
 }

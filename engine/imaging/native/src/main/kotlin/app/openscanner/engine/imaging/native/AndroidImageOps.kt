@@ -16,6 +16,7 @@ import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import app.openscanner.engine.imaging.BilevelResult
 import app.openscanner.engine.imaging.FilterOp
 import app.openscanner.engine.imaging.FilterPlan
 import app.openscanner.engine.imaging.ImageOps
@@ -346,6 +347,75 @@ class AndroidImageOps(
             }
         }
 
+    override suspend fun reencode(jpeg: ByteArray, maxLongEdgePx: Int, quality: Int): WarpResult =
+        withContext(dispatchers.io) {
+            val source = decode(jpeg, maxEdge = maxLongEdgePx) ?: return@withContext fallback(jpeg)
+            try {
+                val sized = scaledToLongEdge(source, maxLongEdgePx)
+                val encoded = encode(sized, quality.coerceIn(1, 100)) ?: return@withContext fallback(jpeg)
+                val result = WarpResult(encoded, sized.width, sized.height)
+                if (sized !== source) sized.recycle()
+                result
+            } finally {
+                if (!source.isRecycled) source.recycle()
+            }
+        }
+
+    override suspend fun bilevel(jpeg: ByteArray, maxLongEdgePx: Int): BilevelResult =
+        withContext(dispatchers.default) {
+            val decoded = decode(jpeg, maxEdge = maxLongEdgePx)
+                ?: return@withContext BilevelResult(ByteArray(0), 0, 0)
+            val sized = scaledToLongEdge(decoded, maxLongEdgePx)
+            // The native filters work in place on a mutable ARGB bitmap.
+            val page = if (sized.isMutable && sized.config == Bitmap.Config.ARGB_8888) {
+                sized
+            } else {
+                sized.copy(Bitmap.Config.ARGB_8888, true)
+            }
+            if (sized !== decoded && sized !== page) sized.recycle()
+            if (decoded !== page) decoded.recycle()
+            try {
+                NativeFilters.gray(page)
+                NativeFilters.binarize(page, NativeFilters.windowFor(page.width, page.height))
+                packBits(page)
+            } finally {
+                page.recycle()
+            }
+        }
+
+    /** One bit per pixel from a black-and-white bitmap: most significant bit first, white is 1. */
+    private fun packBits(page: Bitmap): BilevelResult {
+        val width = page.width
+        val height = page.height
+        val stride = (width + 7) / 8
+        val bits = ByteArray(stride * height)
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            page.getPixels(row, 0, width, 0, y, width, 1)
+            for (x in 0 until width) {
+                // The picture has been thresholded, so any one channel says which it is.
+                if ((row[x] and 0xFF) > MID_LUMA) {
+                    val at = y * stride + (x shr 3)
+                    bits[at] = (bits[at].toInt() or (0x80 shr (x and 7))).toByte()
+                }
+            }
+        }
+        return BilevelResult(bits, width, height)
+    }
+
+    /** [source] limited to [maxLongEdge] on its long side, the same bitmap when it already fits. */
+    private fun scaledToLongEdge(source: Bitmap, maxLongEdge: Int): Bitmap {
+        val longest = max(source.width, source.height)
+        if (maxLongEdge <= 0 || longest <= maxLongEdge) return source
+        val factor = maxLongEdge.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            source,
+            max(1, (source.width * factor).roundToInt()),
+            max(1, (source.height * factor).roundToInt()),
+            true,
+        )
+    }
+
     /** A bounded thumbnail for the tray and the library (ARD 7.4: a thumbnail is its own cache). */
     override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult =
         withContext(dispatchers.io) {
@@ -477,3 +547,6 @@ private const val NEUTRAL = 128f
 private const val U_SCALE = 0.564f
 private const val V_SCALE = 0.713f
 private const val MID_GREY = 127.5f
+
+/** The line between black and white in a thresholded picture. */
+private const val MID_LUMA = 127

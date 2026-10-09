@@ -6,12 +6,16 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
+import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PaperPreset
@@ -62,7 +66,22 @@ data class ShareUiState(
      * selected, so storing it as null and rendering null as `Original` keeps the schema free of a sentinel.
      */
     val sizeTargetBytes: Long? = null,
+    /** The built-in presets and the person's own (M1 1.11-09). */
+    val presets: List<ExportPresets.Preset> = emptyList(),
+    /** The preset the current settings came from, until one of them is changed by hand. */
+    val selectedPresetId: String? = null,
+    /** The quality, longest edge and bit depth a preset carries; the sheet has no control for them, so only a preset moves them. */
+    val quality: Int = ExportSpec.DEFAULT_QUALITY,
+    val maxLongEdgePx: Int = ExportSpec.DEFAULT_MAX_LONG_EDGE,
+    val oneBit: Boolean = false,
+    /** The folder saves go into (a persisted tree URI), or null until the person has chosen one (M1 1.11-10). */
+    val defaultFolderUri: String? = null,
+    /** The person's own filename template, or null for the default. */
+    val filenameTemplate: String? = null,
 ) {
+    /** The presets that make the format being exported, which is what the preset row offers. */
+    val presetsForFormat: List<ExportPresets.Preset> get() = presets.filter { it.format == format }
+
     /** The pages the current range selects, which the header shows. */
     val selectedCount: Int get() = range.indices(pageCount).size
 
@@ -86,6 +105,20 @@ sealed interface ShareAction {
      * a 1.9 MB file fits in 500 KB.
      */
     data class SetSizeTarget(val bytes: Long?) : ShareAction
+
+    /** Takes everything a preset carries: its format, quality, paper, text layer and size ceiling. */
+    data class ApplyPreset(val id: String) : ShareAction
+
+    /** Keeps the current settings under [name] for next time; the page range and filename are not kept. */
+    data class SavePreset(val name: String) : ShareAction
+
+    data class DeletePreset(val id: String) : ShareAction
+
+    /** The person chose a folder for saves; null forgets it. The grant has already been taken by the screen. */
+    data class SetDefaultFolder(val uri: String?) : ShareAction
+
+    /** [count] files were written to the folder. */
+    data class Saved(val count: Int) : ShareAction
     data object Rebuild : ShareAction
     data class ExportFailed(val reasonKey: String?) : ShareAction
     data object DismissMessage : ShareAction
@@ -107,7 +140,9 @@ class ShareViewModel(
      * a screen parameter, so a test can supply a different template without the screen's signature
      * growing a knob for it.
      */
-    @Named("filenameTemplate") private val filenameTemplate: String,
+    @Named("filenameTemplate") private val defaultTemplate: String,
+    private val presetRepository: PresetRepository,
+    private val sendTo: TypedSettingsStore<SendToSettings>,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ShareViewModel::class)
@@ -136,6 +171,17 @@ class ShareViewModel(
     init {
         viewModelScope.launch { load() }
         viewModelScope.launch {
+            sendTo.flow.collect { stored ->
+                state.value = state.value.copy(
+                    defaultFolderUri = stored.defaultFolderUri,
+                    filenameTemplate = stored.filenameTemplate,
+                )
+            }
+        }
+        viewModelScope.launch {
+            presetRepository.observe().collect { all -> state.value = state.value.copy(presets = all) }
+        }
+        viewModelScope.launch {
             rebuildRequests
                 .debounce(ESTIMATE_DEBOUNCE_MS)
                 .map { it }
@@ -158,7 +204,7 @@ class ShareViewModel(
     fun onAction(action: ShareAction) {
         when (action) {
             is ShareAction.SetFormat -> {
-                state.value = state.value.copy(format = action.format, artifact = null)
+                state.value = state.value.copy(format = action.format, artifact = null, selectedPresetId = null)
                 requestRebuild()
             }
 
@@ -177,18 +223,60 @@ class ShareViewModel(
             }
 
             is ShareAction.SetIncludeTextLayer -> {
-                state.value = state.value.copy(includeTextLayer = action.include, artifact = null)
+                state.value =
+                    state.value.copy(includeTextLayer = action.include, artifact = null, selectedPresetId = null)
                 requestRebuild()
             }
 
             is ShareAction.SetPageSize -> {
-                state.value = state.value.copy(pageSize = action.preset, artifact = null)
+                state.value = state.value.copy(pageSize = action.preset, artifact = null, selectedPresetId = null)
                 requestRebuild()
             }
 
             is ShareAction.SetSizeTarget -> {
-                state.value = state.value.copy(sizeTargetBytes = action.bytes, artifact = null)
+                state.value = state.value.copy(sizeTargetBytes = action.bytes, artifact = null, selectedPresetId = null)
                 requestRebuild()
+            }
+
+            is ShareAction.ApplyPreset -> {
+                val preset = state.value.presets.firstOrNull { it.id == action.id } ?: return
+                val spec = preset.specFor()
+                state.value = state.value.copy(
+                    format = spec.format,
+                    pageSize = spec.pageSize,
+                    includeTextLayer = spec.includeTextLayer,
+                    sizeTargetBytes = spec.maxBytes,
+                    quality = spec.quality,
+                    maxLongEdgePx = spec.maxLongEdgePx,
+                    oneBit = spec.oneBit,
+                    selectedPresetId = preset.id,
+                    artifact = null,
+                )
+                requestRebuild()
+            }
+
+            is ShareAction.SavePreset -> {
+                val current = state.value
+                viewModelScope.launch {
+                    val saved = runCatching { presetRepository.save(action.name, current.toSpec(), current.presets) }
+                        .getOrNull()
+                    state.value = state.value.copy(selectedPresetId = saved?.id ?: state.value.selectedPresetId)
+                }
+            }
+
+            is ShareAction.SetDefaultFolder -> {
+                viewModelScope.launch { sendTo.update { it.copy(defaultFolderUri = action.uri) } }
+            }
+
+            is ShareAction.Saved -> {
+                state.value = state.value.copy(busy = false, messageKey = "saved")
+            }
+
+            is ShareAction.DeletePreset -> {
+                viewModelScope.launch { presetRepository.delete(action.id) }
+                if (state.value.selectedPresetId == action.id) {
+                    state.value = state.value.copy(selectedPresetId = null)
+                }
             }
 
             ShareAction.Rebuild -> {
@@ -248,10 +336,13 @@ class ShareViewModel(
     private fun ShareUiState.toSpec(): ExportSpec = ExportSpec(
         format = format,
         pageRange = range,
-        filename = document?.let { FilenameTemplate.resolve(filenameTemplate, it, pageCount) },
+        filename = document?.let { FilenameTemplate.resolve(this.filenameTemplate ?: defaultTemplate, it, pageCount) },
         pageSize = pageSize,
         includeTextLayer = includeTextLayer,
-        quality = ExportSpec.DEFAULT_QUALITY,
+        quality = quality,
+        maxBytes = sizeTargetBytes,
+        maxLongEdgePx = maxLongEdgePx,
+        oneBit = oneBit,
     )
 }
 

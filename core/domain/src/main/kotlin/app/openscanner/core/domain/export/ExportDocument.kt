@@ -24,16 +24,41 @@ class ExportDocument(
     private val fileStore: FileStore,
     private val pageSource: PageSource,
     private val dispatchers: AppDispatchers,
+    private val optimizer: SizeOptimizer = SizeOptimizer(dispatchers),
 ) {
     /**
      * Builds (or reuses) the artifact for [spec].
      *
-     * @param force bypasses the cache; the size optimizer in Phase 11 uses it while searching.
+     * With [ExportSpec.maxBytes] set this is "Fit under X" (M1 1.11-07): the optimizer builds the export at one setting
+     * after another - quality, then resolution, then one bit per pixel for a PDF - and stops at the first that fits. Each
+     * attempt is cached under its own spec, so the winner is already on disk when the search ends. When nothing fits, the
+     * smallest attempt is returned with [ExportArtifact.missedCap] true, so the caller can say how close it got.
+     *
+     * @param force bypasses the cache.
      */
     suspend fun export(
         document: Document,
         spec: ExportSpec,
         force: Boolean = false,
+    ): OsResult<ExportArtifact> {
+        val cap = spec.maxBytes ?: return build(document, spec, force)
+        val base = spec.copy(maxBytes = null)
+        val outcome = optimizer.fit(base, cap) { attempt ->
+            build(document, attempt, force = false).map { it.sizeBytes }
+        }
+        val chosen = when (outcome) {
+            is SizeOptimizer.FitOutcome.Fits -> outcome.spec
+            is SizeOptimizer.FitOutcome.ClosestAttempt -> outcome.spec
+            is SizeOptimizer.FitOutcome.Failed -> return OsResult.failure(OsError.Failed(outcome.reasonKey))
+        }
+        return build(document, chosen, force = false).map { it.copy(capBytes = cap) }
+    }
+
+    /** One export at exactly [spec]. */
+    private suspend fun build(
+        document: Document,
+        spec: ExportSpec,
+        force: Boolean,
     ): OsResult<ExportArtifact> = withContext(dispatchers.io) {
         runCatching {
             if (!exporters.supports(spec.format)) {
@@ -47,6 +72,9 @@ class ExportDocument(
 
             val pages = pageSource.pages(document, spec, rendered = true)
             if (pages.isEmpty()) return@runCatching OsResult.failure(OsError.Failed("export_no_pages"))
+
+            // Whatever a process killed in the middle of an export left beside the others.
+            fileStore.exportFile("sweep", "tmp").parentFile?.let(AtomicDirectory::sweep)
 
             val exporter = exporters.forFormat(spec.format)
             val destination = destinationFor(document, spec, cacheKey)

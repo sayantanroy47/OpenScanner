@@ -50,6 +50,7 @@ class MuPdfExporter(
             if (textFor != null) {
                 val made = NativePdf.makeTextFont(
                     handle, GlyphlessFont.program, GlyphlessFont.cidToGid, GlyphlessFont.toUnicode,
+                    GlyphlessFont.zeroWidthRanges,
                 )
                 check(made == 0) { NativePdf.lastError(handle) }
             }

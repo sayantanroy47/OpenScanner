@@ -165,6 +165,19 @@ data class ExportPage(
     val heightPx: Int,
     /** The page's recipe, so a PDF can embed the page geometry the user sees. */
     val recipe: Recipe = Recipe(),
+    /**
+     * The page as one bit per pixel (`1` white, rows padded to a byte), when the export asked for [ExportSpec.oneBit].
+     * Then [jpeg] is empty and [widthPx] and [heightPx] are the bitmap's.
+     */
+    val bilevel: ByteArray? = null,
+    /**
+     * The size of the page as rendered, which is what decides how large the page is on paper.
+     *
+     * Not [widthPx]: an export that scales a page down to fit a size cap must not also make it a smaller sheet, so the
+     * page keeps the geometry of the render it came from.
+     */
+    val sheetWidthPx: Int = widthPx,
+    val sheetHeightPx: Int = heightPx,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -173,7 +186,10 @@ data class ExportPage(
             jpeg.contentEquals(other.jpeg) &&
             widthPx == other.widthPx &&
             heightPx == other.heightPx &&
-            recipe == other.recipe
+            recipe == other.recipe &&
+            sheetWidthPx == other.sheetWidthPx &&
+            sheetHeightPx == other.sheetHeightPx &&
+            (bilevel?.contentEquals(other.bilevel ?: return false) ?: (other.bilevel == null))
     }
 
     override fun hashCode(): Int {
@@ -182,6 +198,9 @@ data class ExportPage(
         result = 31 * result + widthPx
         result = 31 * result + heightPx
         result = 31 * result + recipe.hashCode()
+        result = 31 * result + (bilevel?.contentHashCode() ?: 0)
+        result = 31 * result + sheetWidthPx
+        result = 31 * result + sheetHeightPx
         return result
     }
 }
@@ -195,9 +214,17 @@ data class ExportArtifact(
     val sizeBytes: Long,
     /** The name to offer in the share sheet or the file picker, without a directory. */
     val displayName: String,
+    /** The size cap this export was asked to fit under ("Fit under X"), or null when it had none. */
+    val capBytes: Long? = null,
 ) {
     /** The `FileProvider` URI path segment, relative to the export cache root. */
     val fileName: String get() = path.substringAfterLast('/')
+
+    /**
+     * True when a cap was asked for and this is the smallest the search could make, which is still over it. The sheet
+     * says so rather than offering the file as though it fitted (FR-PDF-005).
+     */
+    val missedCap: Boolean get() = capBytes != null && sizeBytes > capBytes
 }
 
 /** A failure an exporter reports instead of throwing. */

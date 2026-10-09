@@ -31,4 +31,20 @@
     <string name="os_feature_sendto_impl_size_under_1mb">Under 1 MB</string>
     <string name="os_feature_sendto_impl_size_under_500kb">Under 500 KB</string>
     <string name="os_feature_sendto_impl_size_under_200kb">Under 200 KB</string>
+    <string name="os_feature_sendto_impl_presets_label">Presets</string>
+    <string name="os_feature_sendto_impl_preset_smallest">Smallest</string>
+    <string name="os_feature_sendto_impl_preset_email_5mb">Email, 5 MB</string>
+    <string name="os_feature_sendto_impl_preset_email_10mb">Email, 10 MB</string>
+    <string name="os_feature_sendto_impl_preset_print_quality">Print</string>
+    <string name="os_feature_sendto_impl_preset_images_zip">Images in a ZIP</string>
+    <string name="os_feature_sendto_impl_preset_searchable_text">Searchable PDF</string>
+    <string name="os_feature_sendto_impl_preset_save">Save these settings</string>
+    <string name="os_feature_sendto_impl_preset_delete">Delete preset</string>
+    <string name="os_feature_sendto_impl_preset_name_hint">Name</string>
+    <string name="os_feature_sendto_impl_preset_save_confirm">Save</string>
+    <string name="os_feature_sendto_impl_saved">Saved to your folder.</string>
+    <string name="os_feature_sendto_impl_change_folder">Change save folder</string>
+    <string name="os_feature_sendto_impl_too_many_pages">A long image holds up to 25 pages. Choose a page range, or another format.</string>
+    <string name="os_feature_sendto_impl_too_large">These pages would make a picture too large to build. Choose fewer pages, or another format.</string>
+    <string name="os_feature_sendto_impl_no_text">None of these pages has recognised text yet.</string>
 </resources>

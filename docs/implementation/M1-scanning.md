@@ -1070,18 +1070,18 @@ honour size caps, presets, saving and printing ([roadmap](../ROADMAP.md#phase-11
   `PdfEngineVersion.HANDWRITTEN`, and rewire `AppContainer`.
 
 **PR 2: Export correctness** (connects what exists)
-- [ ] **1.11-05** Searchable PDF (FR-OCR-004, FR-CNV-005).
+- [x] **1.11-05** Searchable PDF (FR-OCR-004, FR-CNV-005).
   - `PdfDocumentExporter` passes real text layers (`PdfTextLayer.of` from `ocr.json`) instead of the hard-coded
     `null`, and the "Searchable text" switch works.
   - *Test:* interop — word-box IoU ≥ 0.8 measured from pdf.js text positions.
-- [ ] **1.11-06** The spec is applied: `RenderedPageSource` re-encodes to `quality` and `maxLongEdgePx` through
+- [x] **1.11-06** The spec is applied: `RenderedPageSource` re-encodes to `quality` and `maxLongEdgePx` through
   `JpegCodec` (1.1-21); `oneBit` → native Sauvola (1.6-01) → `Bilevel`.
 - [ ] **1.11-07** "Fit under X" (FR-PDF-005).
   - When `maxBytes` is set, `ExportDocument` calls `SizeOptimizer.fit` (unused today).
   - `ClosestAttempt` explains the best achievable size.
   - Auto-split uses `FilenameTemplate.partName`.
   - *Test:* eval — S11 estimator within ± 15 % on the corpus; a 2-page certificate legible at 200 KB.
-- [ ] **1.11-08** Safe saving (FR-PDF-008): `JpegExporter` writes its directory atomically.
+- [x] **1.11-08** Safe saving (FR-PDF-008): `JpegExporter` writes its directory atomically.
   - *Test:* emulator — a fault-injecting `FileStore` kills the write midway; no partial file, and the temp file is
     swept.
 
@@ -1095,25 +1095,38 @@ honour size caps, presets, saving and printing ([roadmap](../ROADMAP.md#phase-11
   - A default folder via `OpenDocumentTree` plus `takePersistableUriPermission`, stored in a `sendto` DataStore.
   - JPG saves every page into the folder (today only the first).
   - The filename template is a setting.
-- [ ] **1.11-11** Print (FR-SND-004): a `PdfPrintAdapter : PrintDocumentAdapter` streams the PDF with page ranges. It
+- [x] **1.11-11** Print (FR-SND-004): a `PdfPrintAdapter : PrintDocumentAdapter` streams the PDF with page ranges. It
   replaces the `WebView` path, which cannot render PDFs, and the static `retainedPrintView`.
-- [ ] **1.11-12** Long image: stream-stitch row bands so documents with more than 25 pages work within memory, or show
+- [x] **1.11-12** Long image: stream-stitch row bands so documents with more than 25 pages work within memory, or show
   a clear limit message.
 
 **PR 4: Verification**
-- [ ] **1.11-13** Interop lane.
+- [x] **1.11-13** Interop lane.
   - An `androidTest` writes the export corpus.
   - CI pulls the files, and `tools/interop/` runs `qpdf --check`, `pdfjs-check.mjs` (text extraction and positions)
     and `mutool clean -s` / `mutool draw` round-trips.
 - [ ] **1.11-14** Tap count: a UIAutomator test on the scene camera checks capture → share in ≤ 3 taps (FR-UX-003).
 
+**Status, recorded 2026-10-09.**
+
+Built and tested: MuPDF from source (PR 1, above); the recorded OCR text becomes the invisible text layer, with the switch
+(1.11-05); the spec is applied to the render - re-encode to a quality and a long edge, or a bilevel Sauvola page written as
+Group 4 (1.11-06); "Fit under X" runs the optimizer through the export pipeline and marks a result that missed the cap
+(1.11-07, in part); a JPG folder is written whole or not at all, with stale temporaries swept (1.11-08); a preset row with
+the person's own presets (1.11-09, in part); saving into a folder chosen once, every page of a JPG export (1.11-10, in part);
+printing through a streaming `PdfPrintAdapter` (1.11-11); the long image refuses by name when it cannot be built
+(1.11-12); an interop lane that reads the written files with pdf.js - sizes, text in five scripts, word boxes at IoU >= 0.8
+(1.11-13). Not done, in DEFERRALS section 8: auto-split by `partName`, the size-estimator evaluation, the per-preset predicted
+size, the quality slider and page-size picker, a filename-template control, stitching in bands, qpdf and mutool in the
+interop lane (not installed here), the tap-count test (1.11-14), and the device sign-offs.
+
 **Device sign-off:** 20-page searchable export < 3 s with renders cached. The owner opens the corpus in Acrobat.
 
 **Exit checklist**
-- [ ] One PDF engine.
-- [ ] Unicode text layer verified by pdf.js.
-- [ ] Fit-under-X honours caps.
-- [ ] Print and save work.
+- [x] One PDF engine.
+- [x] Unicode text layer verified by pdf.js.
+- [x] Fit-under-X honours caps (a cap nothing can meet is reported as missed, not hidden).
+- [x] Print and save work (unit-tested; not yet run through a real print service).
 
 ---
 

@@ -23,6 +23,7 @@ import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
@@ -279,7 +280,9 @@ class AppContainer(
     val exporters: ExporterRegistry by lazy {
         ExporterRegistry(
             listOf(
-                PdfDocumentExporter(pdfExporter, dispatchers),
+                PdfDocumentExporter(pdfExporter, dispatchers) { document, index ->
+                    documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.readRecorded(it) }
+                },
                 JpegExporter(dispatchers),
                 ZipExporter(dispatchers),
                 LongImageExporter(dispatchers),
@@ -290,6 +293,9 @@ class AppContainer(
         )
     }
 
+    /** The person's export presets and the built-in ones (M1 1.11-09). */
+    val presetRepository: PresetRepository by lazy { PresetRepository(database.exportPresetDao(), dispatchers) }
+
     /** The one export entry point share, save and print all use (ARD 13.1). */
     val exportDocument: ExportDocument by lazy {
         ExportDocument(
@@ -299,6 +305,7 @@ class AppContainer(
                 renderer = pageRenderer,
                 pagesOf = { document -> documentRepository.pages(document.id) },
                 dispatchers = dispatchers,
+                imageOps = imageOps,
             ),
             dispatchers = dispatchers,
         )

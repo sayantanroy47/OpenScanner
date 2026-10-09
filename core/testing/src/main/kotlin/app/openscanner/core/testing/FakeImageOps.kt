@@ -5,6 +5,7 @@ import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
+import app.openscanner.engine.imaging.BilevelResult
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
 import app.openscanner.engine.imaging.SheetPiece
@@ -56,6 +57,25 @@ class FakeImageOps : ImageOps {
         sheets += Triple(widthPx, heightPx, pieces)
         calls += "composeSheet"
         return WarpResult(byteArrayOf(7), widthPx, heightPx)
+    }
+
+    /** The re-encodes asked for, as `(maxLongEdgePx, quality)`. */
+    val reencodes = mutableListOf<Pair<Int, Int>>()
+
+    override suspend fun reencode(jpeg: ByteArray, maxLongEdgePx: Int, quality: Int): WarpResult {
+        reencodes += maxLongEdgePx to quality
+        calls += "reencode"
+        // One byte, so it is smaller than any picture it is given, as a lower-quality encode is.
+        return WarpResult(byteArrayOf(8), WIDTH, HEIGHT)
+    }
+
+    /** The bilevel pages asked for, as the longest edge each was limited to. */
+    val bilevels = mutableListOf<Int>()
+
+    override suspend fun bilevel(jpeg: ByteArray, maxLongEdgePx: Int): BilevelResult {
+        bilevels += maxLongEdgePx
+        calls += "bilevel"
+        return BilevelResult(ByteArray(((WIDTH + 7) / 8) * HEIGHT) { 0xFF.toByte() }, WIDTH, HEIGHT)
     }
 
     override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int) = result("thumbnail", jpeg, 6)

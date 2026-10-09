@@ -22,12 +22,16 @@ internal object NativePdf {
 
     @JvmStatic external fun lastError(handle: Long): String
 
-    /** Makes the shared text font from its three parts (see [GlyphlessFont]); call once, before the first text page. */
+    /**
+     * Makes the shared text font from its parts (see [GlyphlessFont]); call once, before the first text page.
+     * [zeroWidth] is pairs of `first, last` codes that advance nothing.
+     */
     @JvmStatic external fun makeTextFont(
         handle: Long,
         program: ByteArray,
         cidToGid: ByteArray,
         toUnicode: ByteArray,
+        zeroWidth: IntArray,
     ): Int
 
     /**

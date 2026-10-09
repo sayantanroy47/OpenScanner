@@ -10,10 +10,12 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
+import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.FilterSwatches
@@ -166,6 +168,16 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun exportDocument(container: AppContainer): ExportDocument = container.exportDocument
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun presetRepository(container: AppContainer): PresetRepository = container.presetRepository
+
+    /** Where saved exports go and what they are called (M1 1.11-10). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun sendToSettings(container: AppContainer): TypedSettingsStore<SendToSettings> =
+        container.settingsStoreFactory.create("sendto", SendToSettings.serializer(), SendToSettings.Default)
 
     @Provides
     @SingleIn(AppScope::class)

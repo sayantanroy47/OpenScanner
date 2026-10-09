@@ -56,12 +56,49 @@ interface ImageOps {
     suspend fun composeSheet(widthPx: Int, heightPx: Int, pieces: List<SheetPiece>): WarpResult
 
     /**
+     * The picture at no more than [maxLongEdgePx] on its long side, encoded again at [quality] (M1 1.11-06).
+     *
+     * What an export does to a page to meet the size the person asked for. The picture is not changed in any other way,
+     * and a picture that is already small enough is still encoded at the new quality: the caller decides whether this is
+     * worth calling.
+     */
+    suspend fun reencode(jpeg: ByteArray, maxLongEdgePx: Int, quality: Int): WarpResult
+
+    /**
+     * The picture as one bit per pixel, at no more than [maxLongEdgePx] on its long side (M1 1.11-06).
+     *
+     * Thresholded locally (Sauvola), so a page lit unevenly still comes out as black text on white paper. The rows are
+     * [BilevelResult.bits] in the PDF `DeviceGray` convention: most significant bit first, 1 white, 0 black.
+     */
+    suspend fun bilevel(jpeg: ByteArray, maxLongEdgePx: Int): BilevelResult
+
+    /**
      * A small thumbnail for the tray and the library.
      *
      * Kept separate from the render because a thumbnail is produced once per page while a render is
      * produced whenever the recipe changes.
      */
     suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult
+}
+
+/** A page as one bit per pixel: rows of `(widthPx + 7) / 8` bytes, 1 = white, 0 = black. */
+class BilevelResult(
+    val bits: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is BilevelResult) return false
+        return bits.contentEquals(other.bits) && widthPx == other.widthPx && heightPx == other.heightPx
+    }
+
+    override fun hashCode(): Int {
+        var result = bits.contentHashCode()
+        result = 31 * result + widthPx
+        result = 31 * result + heightPx
+        return result
+    }
 }
 
 /** One picture and the rectangle of the sheet it fills, in the sheet's pixels. */

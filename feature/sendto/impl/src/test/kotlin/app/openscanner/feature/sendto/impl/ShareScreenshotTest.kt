@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.OriginalPageSource
+import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
@@ -16,6 +21,9 @@ import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -86,7 +94,12 @@ class ShareScreenshotTest(
         // passed explicitly, which is the thing the graph binding replaced.
         val factory = TestViewModelFactory(
             ShareViewModel::class to {
-                ShareViewModel(documentId, repository, exportDocument, DEFAULT_TEMPLATE)
+                val presets = PresetRepository(store.exportPresets, dispatchers)
+                val sendTo = SettingsStoreFactory(
+                    context = ApplicationProvider.getApplicationContext<Application>(),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+                ).create("sendto", SendToSettings.serializer(), SendToSettings.Default)
+                ShareViewModel(documentId, repository, exportDocument, DEFAULT_TEMPLATE, presets, sendTo)
             },
         )
         screenshot.setContent {

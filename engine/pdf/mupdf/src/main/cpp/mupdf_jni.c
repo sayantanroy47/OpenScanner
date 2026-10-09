@@ -97,7 +97,8 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_lastEr
 // The shared text font: a Type 0 font over a glyphless TrueType program, so every code point has a defined (empty)
 // glyph and a defined width, and the ToUnicode map makes the text extract as what it says. Made once per document.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_makeTextFont(
-    JNIEnv *env, jclass clazz, jlong handle, jbyteArray program, jbyteArray cidToGid, jbyteArray toUnicode) {
+    JNIEnv *env, jclass clazz, jlong handle, jbyteArray program, jbyteArray cidToGid, jbyteArray toUnicode,
+    jintArray zeroWidth) {
     (void)clazz;
     PdfWriter *w = (PdfWriter *)(intptr_t)handle;
     fz_context *ctx = w->ctx;
@@ -157,6 +158,19 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_makeTextF
         pdf_dict_put_int(ctx, info, PDF_NAME(Supplement), 0);
         pdf_dict_put(ctx, cid, PDF_NAME(FontDescriptor), descriptor);
         pdf_dict_put_int(ctx, cid, PDF_NAME(DW), 1000);
+        // Codes that advance nothing (combining marks, the second half of a surrogate pair), as /W ranges: first, last, 0.
+        jsize pairs = (*env)->GetArrayLength(env, zeroWidth) / 2;
+        if (pairs > 0) {
+            jint *ranges = (*env)->GetIntArrayElements(env, zeroWidth, NULL);
+            if (ranges == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading the widths");
+            pdf_obj *widths = pdf_dict_put_array(ctx, cid, PDF_NAME(W), (int)pairs * 3);
+            for (jsize i = 0; i < pairs; i++) {
+                pdf_array_push_int(ctx, widths, ranges[2 * i]);
+                pdf_array_push_int(ctx, widths, ranges[2 * i + 1]);
+                pdf_array_push_int(ctx, widths, 0);
+            }
+            (*env)->ReleaseIntArrayElements(env, zeroWidth, ranges, JNI_ABORT);
+        }
         pdf_dict_put(ctx, cid, PDF_NAME(CIDToGIDMap), map);
 
         font = pdf_add_new_dict(ctx, doc, 6);

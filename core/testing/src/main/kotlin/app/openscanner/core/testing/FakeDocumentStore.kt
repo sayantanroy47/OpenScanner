@@ -7,6 +7,8 @@ import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.EgressEntryDao
 import app.openscanner.core.database.EgressEntryEntity
+import app.openscanner.core.database.ExportPresetDao
+import app.openscanner.core.database.ExportPresetEntity
 import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
@@ -77,6 +79,8 @@ class FakeDocumentStore {
     private val searchRows = ArrayList<IndexedRow>()
     private val egressRows = ArrayList<EgressEntryEntity>()
     private val ocrRows = LinkedHashMap<String, OcrResultEntity>()
+    private val presetRows = LinkedHashMap<String, ExportPresetEntity>()
+    private val presetsFlow = MutableStateFlow<List<ExportPresetEntity>>(emptyList())
 
     private companion object {
         const val EXCERPT = 96
@@ -108,6 +112,9 @@ class FakeDocumentStore {
 
     /** The `barcode_scan` table. */
     val barcodeScans: BarcodeScanDao = FakeBarcodeScanDao()
+
+    /** The `export_preset` table. */
+    val exportPresets: ExportPresetDao = FakeExportPresetDao()
 
     /** The `egress_entry` table. */
     val egressEntries: EgressEntryDao = FakeEgressEntryDao()
@@ -382,6 +389,23 @@ class FakeDocumentStore {
 
         override suspend fun delete(id: String) {
             versionEntities.remove(id)
+        }
+    }
+
+    private inner class FakeExportPresetDao : ExportPresetDao {
+        override fun observeAll(): Flow<List<ExportPresetEntity>> = presetsFlow
+
+        override suspend fun upsert(preset: ExportPresetEntity) {
+            // The real table has a unique index on the name; a fake that let a duplicate in would hide the bug it guards.
+            check(presetRows.values.none { it.name == preset.name && it.id != preset.id }) { "duplicate preset name" }
+            presetRows[preset.id] = preset
+            val order = compareByDescending<ExportPresetEntity> { it.isBuiltIn }.thenBy { it.name }
+            presetsFlow.value = presetRows.values.sortedWith(order)
+        }
+
+        override suspend fun deleteUserPreset(id: String) {
+            if (presetRows[id]?.isBuiltIn == false) presetRows.remove(id)
+            presetsFlow.value = presetRows.values.toList()
         }
     }
 

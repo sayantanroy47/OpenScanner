@@ -22,7 +22,9 @@ internal object PageContent {
         out.append("q\n")
         out.append(page.widthPt.fmt()).append(" 0 0 ").append(page.heightPt.fmt()).append(" 0 0 cm\n")
         out.append("/Im0 Do\nQ\n")
-        val runs = words.filter { it.text.isNotBlank() }
+        val runs = words.filter { word ->
+            word.text.any { !it.isWhitespace() && !GlyphlessFont.advancesNothing(it.code) }
+        }
         if (runs.isNotEmpty()) {
             out.append("BT\n3 Tr\n")
             runs.forEach { word ->
@@ -32,7 +34,8 @@ internal object PageContent {
                 // PDF's origin is the bottom-left; the word boxes are measured from the top-left.
                 val y = (1f - word.bottom) * page.heightPt
                 val shown = visualOrder(word.text)
-                val codes = shown.length
+                // Marks and the halves of surrogate pairs advance nothing (GlyphlessFont.zeroWidthRanges).
+                val codes = shown.count { !GlyphlessFont.advancesNothing(it.code) }
                 // Every character advances one em (GlyphlessFont.ADVANCE), so the run is `codes` ems at the font size;
                 // Tz scales that to the box's width.
                 val scale = widthPt / (heightPt * codes) * 100f

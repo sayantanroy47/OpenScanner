@@ -1,0 +1,10 @@
+{
+  "name": "openscanner-interop",
+  "private": true,
+  "type": "module",
+  "description": "Reads the PDF export corpus with readers that are not ours (M1 1.11-13)",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "pdfjs-dist": "6.4.299"
+  }
+}

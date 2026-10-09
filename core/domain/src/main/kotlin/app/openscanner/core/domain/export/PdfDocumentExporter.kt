@@ -4,8 +4,10 @@ package app.openscanner.core.domain.export
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.PaperPreset
+import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
+import app.openscanner.engine.pdf.PdfTextLayer
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.withContext
@@ -18,12 +20,14 @@ import kotlinx.coroutines.withContext
  * paper preset when there is one, and from the page's own pixel aspect ratio otherwise: an A4 preset
  * makes every page A4, an `AUTO` preset keeps each page's own shape.
  *
- * The text layer is passed through when the caller has OCR results (Phase 9). Until then
- * `textLayers` is null, which the writer treats as "no searchable text" rather than as an error.
+ * The text layer is the page's recorded OCR text (M1 1.11-05), drawn invisibly over the picture. With
+ * [ExportSpec.includeTextLayer] off the writer is given no layers at all, which it treats as "no searchable text".
  */
 class PdfDocumentExporter(
     private val pdf: PdfExporter,
     private val dispatchers: AppDispatchers,
+    /** A page's recorded text, or null when it has none; the source of the invisible text layer (FR-OCR-004). */
+    private val textOf: suspend (document: Document, pageIndex: Int) -> OcrPageResult? = { _, _ -> null },
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.PDF
 
@@ -41,7 +45,13 @@ class PdfDocumentExporter(
             pages.size,
         )
 
-        val textLayers: List<List<PdfWord>>? = null
+        // The layer is one list of words per page: empty for a page with no text, so the file's structure does not depend on
+        // whether OCR has run. With the switch off there is no layer and no text font at all.
+        val textLayers: List<List<PdfWord>>? = if (spec.includeTextLayer) {
+            pages.map { page -> textOf(document, page.index)?.let { PdfTextLayer.of(it) }.orEmpty() }
+        } else {
+            null
+        }
 
         when (val result = pdf.write(destination, title, enginePages, textLayers)) {
             is PdfWriteResult.Written -> ExportArtifact(
@@ -61,6 +71,10 @@ class PdfDocumentExporter(
 
     private fun ExportPage.toEnginePage(preset: PaperPreset): PdfPageImage {
         val (widthPt, heightPt) = pageSizeInPoints(this, preset)
+        val bits = bilevel
+        if (bits != null) {
+            return PdfPageImage.Bilevel(bits, widthPx, heightPx, widthPt, heightPt)
+        }
         return PdfPageImage.Jpeg(
             bytes = jpeg,
             widthPx = widthPx,
@@ -95,10 +109,10 @@ internal fun pageSizeInPoints(page: ExportPage, preset: PaperPreset): Pair<Float
     else
         0f
     if (widthMm > 0f && heightMm > 0f) {
-        val portrait = page.heightPx >= page.widthPx
+        val portrait = page.sheetHeightPx >= page.sheetWidthPx
         val width = if (portrait) widthMm else heightMm
         val height = if (portrait) heightMm else widthMm
         return width / 25.4f * 72f to height / 25.4f * 72f
     }
-    return page.widthPx * (72f / 150f) to page.heightPx * (72f / 150f)
+    return page.sheetWidthPx * (72f / 150f) to page.sheetHeightPx * (72f / 150f)
 }

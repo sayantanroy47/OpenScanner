@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import android.content.Intent
+import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,11 +29,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,10 +58,14 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -84,35 +89,29 @@ fun ShareScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // The offscreen WebView a print job renders through, held for exactly as long as this screen is
-    // composed. It lives here rather than in a static field because it is a View: a static one would
-    // hold this Activity for the life of the process (lint's StaticFieldLeak).
-    val printView = remember { mutableStateOf<WebView?>(null) }
-    DisposableEffect(Unit) {
-        onDispose {
-            printView.value?.destroy()
-            printView.value = null
+    val scope = rememberCoroutineScope()
+    // Saving writes into a folder the person chose once: the picker returns a tree, the app keeps a persisted grant on it,
+    // and every later save is one tap with no storage permission (FR-SND-002, M1 1.11-10).
+    fun saveInto(folder: Uri) {
+        val artifact = state.artifact ?: return
+        viewModel.onAction(ShareAction.MarkBusy)
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                FolderSaver.save(artifact, SafFolderSink(context.contentResolver, folder))
+            }
+            viewModel.onAction(if (saved != null) ShareAction.Saved(saved) else ShareAction.ExportFailed("save_failed"))
         }
     }
 
-    // "Save to device" opens the system's create-document picker, so the user chooses the folder and
-    // the app never needs a storage permission (FR-SND-001).
-    val saveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(state.format.mimeType),
-    ) { uri ->
-        val artifact = state.artifact
-        if (uri != null && artifact != null) {
-            viewModel.onAction(ShareAction.MarkBusy)
-            copyToUri(context, File(artifact.path), uri) { ok ->
-                viewModel.onAction(
-                    if (ok) {
-                        ShareAction.DismissMessage
-                    } else {
-                        ShareAction.ExportFailed("save_failed")
-                    },
-                )
-            }
+    var savePending by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(folder, flags) }
+            viewModel.onAction(ShareAction.SetDefaultFolder(folder.toString()))
+            if (savePending) saveInto(folder)
         }
+        savePending = false
     }
 
     OsScreen(
@@ -159,28 +158,37 @@ fun ShareScreen(
                     onSelect = { viewModel.onAction(ShareAction.SetSizeTarget(it)) },
                 )
             }
+            PresetRow(
+                state = state,
+                onApply = { viewModel.onAction(ShareAction.ApplyPreset(it)) },
+                onSave = { viewModel.onAction(ShareAction.SavePreset(it)) },
+                onDelete = { viewModel.onAction(ShareAction.DeletePreset(it)) },
+            )
             SizeEstimateCard(state)
 
             state.messageKey?.let { key ->
                 Text(
                     text = stringResource(
                         when (key) {
-                            "save_failed" -> {
-                                R.string.os_feature_sendto_impl_save_failed
-                            }
+                            "saved" -> R.string.os_feature_sendto_impl_saved
 
-                            // The share button's own precondition. Saying "the export failed" about a
-                            // file that was built correctly would send the user looking for free space.
-                            "no_apps" -> {
-                                R.string.os_feature_sendto_impl_no_apps
-                            }
+                            "save_failed" -> R.string.os_feature_sendto_impl_save_failed
 
-                            else -> {
-                                R.string.os_feature_sendto_impl_export_failed
-                            }
+                            // The share button's own precondition. Saying "the export failed" about a file that was
+                            // built correctly would send the user looking for free space.
+                            "no_apps" -> R.string.os_feature_sendto_impl_no_apps
+
+                            "export_too_many_pages" -> R.string.os_feature_sendto_impl_too_many_pages
+
+                            "export_too_large" -> R.string.os_feature_sendto_impl_too_large
+
+                            "export_no_text" -> R.string.os_feature_sendto_impl_no_text
+
+                            else -> R.string.os_feature_sendto_impl_export_failed
                         },
                     ),
-                    color = OsTheme.colors.error,
+                    // A saved file is good news and is not drawn as an error.
+                    color = if (key == "saved") OsTheme.colors.inkMuted else OsTheme.colors.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -212,9 +220,27 @@ fun ShareScreen(
                     text = stringResource(R.string.os_feature_sendto_impl_save),
                     enabled = state.canExport && state.artifact != null,
                     onClick = {
-                        val artifact = state.artifact ?: return@OsSecondaryButton
-                        saveLauncher.launch(artifact.displayName)
+                        val folder = state.defaultFolderUri?.let(Uri::parse)
+                        val stillGranted = folder != null && context.contentResolver.persistedUriPermissions.any {
+                            it.uri == folder && it.isWritePermission
+                        }
+                        if (folder != null && stillGranted) {
+                            saveInto(folder)
+                        } else {
+                            savePending = true
+                            folderPicker.launch(null)
+                        }
                     },
+                )
+            }
+            if (state.defaultFolderUri != null) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_change_folder),
+                    onClick = {
+                        savePending = false
+                        folderPicker.launch(null)
+                    },
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp),
                 )
             }
 
@@ -227,7 +253,7 @@ fun ShareScreen(
                     enabled = state.canExport && state.artifact != null,
                     onClick = {
                         val artifact = state.artifact ?: return@OsTextButton
-                        printView.value = printPdf(context, artifact.path)
+                        printPdf(context, artifact.path, state.document?.title.orEmpty())
                     },
                     modifier = Modifier.padding(start = 12.dp),
                 )
@@ -385,6 +411,99 @@ private fun SizeTargetRow(selected: Long?, onSelect: (Long?) -> Unit) {
 }
 
 /**
+ * The presets for the format being exported, and a way to keep the current settings as one (M1 1.11-09, FR-PDF-006).
+ *
+ * The same chip style as the Size row above it: a preset is a ceiling and a quality negotiated once, and applying one moves
+ * the format, the paper, the text layer and the Size row together. Saving asks for a name in the sheet itself, not in a
+ * dialog, because the settings being saved are on the screen the person is looking at. A preset of the person's own can be
+ * removed while it is the selected one.
+ */
+@Composable
+private fun PresetRow(
+    state: ShareUiState,
+    onApply: (String) -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var naming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    val selected = state.presets.firstOrNull { it.id == state.selectedPresetId }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_sendto_impl_presets_label),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.presetsForFormat.forEach { preset ->
+                OsChip(
+                    text = presetName(preset),
+                    onClick = { onApply(preset.id) },
+                    selected = preset.id == state.selectedPresetId,
+                    tone = ChipTone.INK,
+                )
+            }
+            OsChip(
+                text = stringResource(R.string.os_feature_sendto_impl_preset_save),
+                onClick = { naming = !naming },
+                selected = naming,
+                tone = ChipTone.INK,
+            )
+            if (selected != null && !selected.isBuiltIn) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_sendto_impl_preset_delete),
+                    onClick = { onDelete(selected.id) },
+                    tone = ChipTone.INK,
+                )
+            }
+        }
+        if (naming) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(MAX_PRESET_NAME) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.os_feature_sendto_impl_preset_name_hint)) },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_preset_save_confirm),
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        onSave(name)
+                        name = ""
+                        naming = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun presetName(preset: ExportPresets.Preset): String = preset.displayName ?: stringResource(
+    when (preset.id) {
+        "smallest" -> R.string.os_feature_sendto_impl_preset_smallest
+        "email_5mb" -> R.string.os_feature_sendto_impl_preset_email_5mb
+        "email_10mb" -> R.string.os_feature_sendto_impl_preset_email_10mb
+        "print_quality" -> R.string.os_feature_sendto_impl_preset_print_quality
+        "images_zip" -> R.string.os_feature_sendto_impl_preset_images_zip
+        else -> R.string.os_feature_sendto_impl_preset_searchable_text
+    },
+)
+
+private const val MAX_PRESET_NAME = 40
+
+/**
  * The estimate card: the size in the board's type scale, and a bar showing how much of the ceiling it uses.
  *
  * The bar is only drawn when there **is** a ceiling, because a bar against no limit has no denominator —
@@ -458,66 +577,15 @@ private fun SizeEstimateCard(state: ShareUiState) {
 /** One mebibyte, and the ceilings the board offers are derived from it. */
 private const val MEGABYTE = 1024L * 1024L
 
-/** Copies an exported artifact into the URI the user picked. */
-internal fun copyToUri(
-    context: android.content.Context,
-    source: File,
-    target: android.net.Uri,
-    onDone: (Boolean) -> Unit,
-) {
-    runCatching {
-        val output = context.contentResolver.openOutputStream(target)
-            ?: error("Could not open $target")
-        output.use { out ->
-            if (source.isDirectory) {
-                // A JPG export is a directory; saving "it" means saving each page as its own file is
-                // not possible through one URI, so the first page stands in and the sheet's ZIP
-                // format is the honest way to save a multi-page image export.
-                val first = source.listFiles()?.sortedBy { it.name }?.firstOrNull()
-                    ?: error("Empty export directory")
-                first.inputStream().use { input -> input.copyTo(out) }
-            } else {
-                source.inputStream().use { input -> input.copyTo(out) }
-            }
-            out.flush()
-        }
-        true
-    }.onSuccess(onDone).onFailure { onDone(false) }
-}
-
 /**
- * Starts a print job for the PDF at [path] and returns the offscreen `WebView` the job renders
- * through.
+ * Starts a print job for the PDF at [path] (M1 1.11-11).
  *
- * `PrintManager` needs a `PrintDocumentAdapter`; `WebView.createPrintDocumentAdapter` is the one the
- * framework provides for a local PDF without writing an adapter by hand, and it gives the user the
- * system's own preview.
- *
- * The caller owns the returned view and must keep it alive for as long as the job runs: it is a
- * `View`, so it holds the Activity's context and may not be parked in a static field, where it would
- * outlive every screen in the app. Task 1.11-11 replaces this whole path with a `PdfPrintAdapter`
- * that streams the file and needs no `WebView` at all.
+ * The framework's own preview and every installed print service do the rest: [PdfPrintAdapter] only streams the file.
  */
-internal fun printPdf(context: android.content.Context, path: String): WebView? {
-    val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? PrintManager
-        ?: return null
-    return WebView(context).apply {
-        // The file is the app's own export, so allowing it is not a trust decision.
-        settings.allowFileAccess = true
-        webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                val adapter = view?.createPrintDocumentAdapter("OpenScanner") ?: return
-                printManager.print(
-                    "OpenScanner",
-                    adapter,
-                    PrintAttributes.Builder()
-                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                        .build(),
-                )
-            }
-        }
-        loadUrl("file://$path")
-    }
+internal fun printPdf(context: android.content.Context, path: String, title: String) {
+    val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? PrintManager ?: return
+    val name = title.ifBlank { "OpenScanner" }
+    printManager.print(name, PdfPrintAdapter(File(path), name), PrintAttributes.Builder().build())
 }
 
 /** The filename template the sheet resolves; kept so the caller can override it later (FR-SND-001). */

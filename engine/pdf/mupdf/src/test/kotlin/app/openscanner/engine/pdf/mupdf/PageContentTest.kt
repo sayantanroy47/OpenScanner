@@ -61,6 +61,35 @@ class PageContentTest {
     }
 
     @Test
+    fun combining_marks_do_not_widen_the_run() {
+        // Four letters and two marks: the run is four ems, so a 0.2 wide box at 0.05 high on a 500 pt page is 100 pt for
+        // four ems of 25 pt (0.05 * 1000 / 2 = 25 pt font size): Tz is 100 / (25 * 4) * 100 = 100.
+        val out = text(listOf(PdfWord("नमस्ते", 0.1f, 0.1f, 0.3f, 0.15f)))
+
+        assertThat(out).contains("/F1 50.000 Tf")
+        // widthPt 100, heightPt 50: 100 / (50 * 4) * 100 = 50.
+        assertThat(out).contains("50.000 Tz")
+    }
+
+    @Test
+    fun a_run_of_only_marks_is_not_drawn() {
+        assertThat(text(listOf(PdfWord("́́", 0.1f, 0.1f, 0.3f, 0.15f)))).doesNotContain("BT")
+    }
+
+    @Test
+    fun the_font_says_which_codes_advance_nothing() {
+        val ranges = GlyphlessFont.zeroWidthRanges
+        fun zero(code: Int) = (0 until ranges.size / 2).any { code in ranges[2 * it]..ranges[2 * it + 1] }
+
+        assertThat(ranges.size % 2).isEqualTo(0)
+        assertThat(zero(0x0301)).isTrue() // combining acute
+        assertThat(zero(0x094D)).isTrue() // virama
+        assertThat(zero(0xDC00)).isTrue() // a low surrogate
+        assertThat(zero('a'.code)).isFalse()
+        assertThat(zero(0x0928)).isFalse() // a Devanagari letter
+    }
+
+    @Test
     fun blank_words_are_not_drawn() {
         assertThat(text(listOf(PdfWord("  ", 0.1f, 0.1f, 0.4f, 0.15f)))).doesNotContain("BT")
     }

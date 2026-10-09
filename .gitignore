@@ -78,3 +78,7 @@ keystore.properties
 # Python training environment (tools/train)
 tools/train/.venv/
 __pycache__/
+
+# The interop lane (tools/interop)
+tools/interop/node_modules/
+tools/interop/corpus/

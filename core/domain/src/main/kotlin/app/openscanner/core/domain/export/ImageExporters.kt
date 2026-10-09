@@ -22,6 +22,14 @@ import java.util.zip.ZipOutputStream
  */
 class JpegExporter(
     private val dispatchers: AppDispatchers,
+    /** Writes one file and flushes it to storage; a parameter so a test can make a write fail part-way. */
+    private val writeFile: (File, ByteArray) -> Unit = { file, bytes ->
+        FileOutputStream(file).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
+    },
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.JPG
 
@@ -33,22 +41,19 @@ class JpegExporter(
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
         val directory = File(destination)
-        directory.mkdirs()
         val stem = FilenameTemplate.withExtension(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
             ExportFormat.JPG,
         ).substringBeforeLast('.')
 
-        var total = 0L
-        pages.forEachIndexed { position, page ->
-            val target = File(directory, "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg")
-            FileOutputStream(target).use { out ->
-                out.write(page.jpeg)
-                out.flush()
-                out.fd.sync()
+        // The folder is written beside its destination and renamed into place, so a write that fails part-way leaves no
+        // folder of some of the pages (M1 1.11-08).
+        AtomicDirectory.write(directory) { staging ->
+            pages.forEachIndexed { position, page ->
+                writeFile(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"), page.jpeg)
             }
-            total += target.length()
         }
+        val total = directory.listFiles().orEmpty().sumOf { it.length() }
         ExportArtifact(
             path = directory.absolutePath,
             format = format,
@@ -132,8 +137,10 @@ class ZipExporter(
  * always a JPEG it can decode, and re-encoding once is the format's own cost, not a quality decision
  * about the pages.
  *
- * A very tall document would need an impractically large bitmap, so the exporter refuses above
- * [MAX_PAGES] and reports why: a silent truncation would be worse than an error.
+ * A very tall document would need an impractically large bitmap, so the exporter refuses above [MAX_PAGES] pages, or
+ * [MAX_PIXELS] pixels, and reports why (the sheet says so in words): a silent truncation would be worse than an error.
+ * Stitching in bands would lift the limit, but Android's JPEG encoder takes a whole bitmap; the limit is the honest answer
+ * until the encoder is the native one.
  */
 class LongImageExporter(
     private val dispatchers: AppDispatchers,
@@ -148,6 +155,12 @@ class LongImageExporter(
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
         if (pages.size > MAX_PAGES) throw ExportException("export_too_many_pages")
+
+        // Measured before anything is decoded: the sizes are the pages' own, and a picture that cannot be allocated is a
+        // refusal with a reason, not an out-of-memory kill (M1 1.11-12).
+        val widest = pages.maxOf { it.widthPx.toLong() }
+        val tallest = pages.sumOf { it.heightPx.toLong() } + GAP_PX.toLong() * (pages.size - 1)
+        if (widest * tallest > MAX_PIXELS) throw ExportException("export_too_large")
 
         val decoded = pages.map { decode(it.jpeg) }
         val gap = GAP_PX
@@ -215,6 +228,9 @@ class LongImageExporter(
          */
         const val MAX_PAGES = 25
         const val GAP_PX = 8
+
+        /** 64 megapixels is a 256 MB bitmap: the most a phone can be asked for with any confidence. */
+        const val MAX_PIXELS = 64_000_000L
     }
 }
 
