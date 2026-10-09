@@ -54,6 +54,9 @@ enum class DocumentType(val id: String) {
 
     /** A photograph or print, scanned for the picture and not for text (FR-CAP-022). */
     PHOTO("photo"),
+
+    /** A table, read into rows and columns that can be corrected and exported as a spreadsheet (FR-OCR-007). */
+    TABLE("table"),
     ;
 
     companion object {

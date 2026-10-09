@@ -15,7 +15,9 @@ import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
+import app.openscanner.core.navigation.TableRoute
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.feature.document.impl.table.TableScreen
 import app.openscanner.feature.document.impl.viewer.PageViewerScreen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -65,6 +67,15 @@ class DocumentEntries
                     onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
                     onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
                     onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
+                    onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
+                )
+            }
+            entry<TableRoute> { route ->
+                TableScreen(
+                    documentId = DocumentId(route.documentId),
+                    pageId = PageId(route.pageId),
+                    onBack = { navigator.goTo(DocumentRoute(route.documentId)) },
+                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
                 )
             }
             entry<PageViewerRoute> { route ->
@@ -88,6 +99,7 @@ private fun DocumentScreenHost(
     onReadText: (String) -> Unit,
     onInsertFile: () -> Unit,
     onMakeIdPhoto: (String) -> Unit,
+    onOpenTable: (String) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -97,6 +109,7 @@ private fun DocumentScreenHost(
         onReadText = onReadText,
         onInsertFile = onInsertFile,
         onMakeIdPhoto = onMakeIdPhoto,
+        onOpenTable = onOpenTable,
         undoHost = LocalUndoHost.current,
     )
 }

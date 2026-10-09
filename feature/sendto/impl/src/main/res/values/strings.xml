@@ -7,6 +7,8 @@
     <string name="os_feature_sendto_impl_format_jpg">Images</string>
     <string name="os_feature_sendto_impl_format_zip">ZIP</string>
     <string name="os_feature_sendto_impl_format_txt">Text</string>
+    <string name="os_feature_sendto_impl_format_xlsx">Spreadsheet</string>
+    <string name="os_feature_sendto_impl_format_csv">CSV</string>
     <string name="os_feature_sendto_impl_format_long_image">Long image</string>
     <string name="os_feature_sendto_impl_pages_title">Pages</string>
     <plurals name="os_feature_sendto_impl_pages_all">

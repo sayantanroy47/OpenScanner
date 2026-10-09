@@ -61,6 +61,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +135,7 @@ fun ShareScreen(
         ) {
             FormatRow(
                 selected = state.format,
+                isTable = state.document?.docType == DocumentType.TABLE,
                 onSelect = { viewModel.onAction(ShareAction.SetFormat(it)) },
             )
 
@@ -266,14 +268,19 @@ fun ShareScreen(
 
 /** The format segmented control; unavailable formats are simply absent (FR-SND-001). */
 @Composable
-private fun FormatRow(selected: ExportFormat, onSelect: (ExportFormat) -> Unit) {
-    val options = listOf(
-        ExportFormat.PDF,
-        ExportFormat.JPG,
-        ExportFormat.ZIP,
-        ExportFormat.LONG_IMAGE,
-        ExportFormat.TXT,
-    )
+private fun FormatRow(selected: ExportFormat, isTable: Boolean, onSelect: (ExportFormat) -> Unit) {
+    val options = if (isTable) {
+        // A table is a spreadsheet, CSV, a PDF of the page or its text; the picture formats are for pages.
+        listOf(ExportFormat.XLSX, ExportFormat.CSV, ExportFormat.PDF, ExportFormat.TXT)
+    } else {
+        listOf(
+            ExportFormat.PDF,
+            ExportFormat.JPG,
+            ExportFormat.ZIP,
+            ExportFormat.LONG_IMAGE,
+            ExportFormat.TXT,
+        )
+    }
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
             text = stringResource(R.string.os_feature_sendto_impl_format_title).uppercase(),
@@ -292,6 +299,8 @@ private fun FormatRow(selected: ExportFormat, onSelect: (ExportFormat) -> Unit) 
                         ExportFormat.ZIP -> R.string.os_feature_sendto_impl_format_zip
                         ExportFormat.LONG_IMAGE -> R.string.os_feature_sendto_impl_format_long_image
                         ExportFormat.TXT -> R.string.os_feature_sendto_impl_format_txt
+                        ExportFormat.XLSX -> R.string.os_feature_sendto_impl_format_xlsx
+                        ExportFormat.CSV -> R.string.os_feature_sendto_impl_format_csv
                     },
                 )
             },

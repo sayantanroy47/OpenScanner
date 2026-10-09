@@ -18,6 +18,7 @@ import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.PaperPreset
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -193,10 +194,13 @@ class ShareViewModel(
     private suspend fun load() {
         val document = repository.document(documentId)
         val pages = repository.pages(documentId)
+        // A table is shared as a spreadsheet unless the person asks for something else (M1 1.22-03).
+        val format = if (document?.docType == DocumentType.TABLE) ExportFormat.XLSX else state.value.format
         state.value = state.value.copy(
             loading = false,
             document = document,
             pageCount = pages.size,
+            format = format,
         )
         requestRebuild()
     }

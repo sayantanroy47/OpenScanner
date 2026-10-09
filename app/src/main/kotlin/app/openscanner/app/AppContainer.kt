@@ -23,12 +23,14 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
+import app.openscanner.core.domain.export.TableExporter
 import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
@@ -76,6 +78,7 @@ import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
 import app.openscanner.core.domain.search.SearchReindexer
+import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.work.WorkerRegistry
@@ -83,6 +86,7 @@ import app.openscanner.core.domain.work.Workers
 import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
+import app.openscanner.core.model.Document
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
@@ -113,6 +117,7 @@ import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
+import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
@@ -301,6 +306,7 @@ class AppContainer(
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
+            tables = documentTablesStage,
         )
     }
 
@@ -354,8 +360,21 @@ class AppContainer(
                 TextExporter(dispatchers) { document, index ->
                     documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.textOf(it) }
                 },
+                // Tables as a workbook and as CSV: the cells as the person last saw them (M1 1.22-03).
+                TableExporter(ExportFormat.XLSX, dispatchers, tablesOf = ::tablesOfPage),
+                TableExporter(ExportFormat.CSV, dispatchers, tablesOf = ::tablesOfPage),
             ),
         )
+    }
+
+    private suspend fun tablesOfPage(document: Document, index: Int): List<Table> =
+        documentRepository.pages(document.id).getOrNull(index)
+            ?.let { documentTablesStage.tablesOf(it)?.tables }
+            .orEmpty()
+
+    /** Finds the rows and columns of a table page and keeps them with it (M1 1.22). */
+    val documentTablesStage: DocumentTablesStage by lazy {
+        DocumentTablesStage(documentRepository, ocrJob, fileStore, NativePixelCodec, dispatchers)
     }
 
     /** Picture files in as upright JPEGs (M1 1.12-03). */

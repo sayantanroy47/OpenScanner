@@ -155,6 +155,21 @@
     <string name="os_feature_document_impl_stitch_no_overlap">These pieces do not overlap enough to join. Each needs to repeat part of the one before it.</string>
     <string name="os_feature_document_impl_stitch_ambiguous">The overlap could be in more than one place, so nothing was joined. Take the pieces again with more of the page repeated.</string>
     <string name="os_feature_document_impl_stitch_failed">The pieces could not be joined.</string>
+    <!-- A page's table (1.22-02). -->
+    <string name="os_feature_document_impl_table_open">View as a table</string>
+    <string name="os_feature_document_impl_table_title">Table</string>
+    <string name="os_feature_document_impl_table_ruled">The cells follow the lines drawn on the page</string>
+    <string name="os_feature_document_impl_table_inferred">The cells follow how the words are laid out: check them</string>
+    <string name="os_feature_document_impl_table_empty">No table could be found on this page.</string>
+    <string name="os_feature_document_impl_table_share">Share as a spreadsheet</string>
+    <string name="os_feature_document_impl_table_edit">Edit cell</string>
+    <string name="os_feature_document_impl_table_edit_title">Edit this cell</string>
+    <string name="os_feature_document_impl_table_add_row">Add row</string>
+    <string name="os_feature_document_impl_table_add_column">Add column</string>
+    <string name="os_feature_document_impl_table_delete_row">Delete row</string>
+    <string name="os_feature_document_impl_table_delete_column">Delete column</string>
+    <string name="os_feature_document_impl_table_read_again">Read again</string>
+    <string name="os_feature_document_impl_table_cell">Row %1$d, column %2$d: %3$s</string>
     <!-- Checking the text of a page, a word at a time (1.21-02). -->
     <string name="os_feature_document_impl_proofread">Check text</string>
     <string name="os_feature_document_impl_proofread_next">Next</string>

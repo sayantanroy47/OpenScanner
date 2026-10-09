@@ -14,6 +14,8 @@ dependencies {
     // `tools/ocr/make_fixtures.py`; the Android artefact carries no library a host JVM can load.
     testImplementation(libs.onnxruntime.desktop)
     testImplementation(libs.kotlinx.serialization.json)
+    // The table eval reads drawn tables with the real models and finds their cells (M1 1.22-01).
+    testImplementation(project(":engine:ocr:table"))
 }
 
 configurations.matching { it.name.contains("UnitTest", ignoreCase = true) }.configureEach {

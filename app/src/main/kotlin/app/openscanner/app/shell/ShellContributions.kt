@@ -12,6 +12,7 @@ import app.openscanner.capture.idcard.idCardCaptureMode
 import app.openscanner.capture.passport.passportCaptureMode
 import app.openscanner.capture.photo.photoCaptureMode
 import app.openscanner.capture.receipt.receiptCaptureMode
+import app.openscanner.capture.table.tableCaptureMode
 import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.EntryInstaller
@@ -93,6 +94,7 @@ fun captureModes(): List<CaptureMode> = listOf(
     barcodeCaptureMode,
     textGrabCaptureMode,
     photoCaptureMode,
+    tableCaptureMode,
 )
 
 /** The registry the camera reads; built once per container. */

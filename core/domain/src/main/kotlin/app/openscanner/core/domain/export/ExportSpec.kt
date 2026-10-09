@@ -80,6 +80,12 @@ enum class ExportFormat(val id: String, val extension: String, val mimeType: Str
     LONG_IMAGE("long_image", "jpg", "image/jpeg"),
     /** Reading-order text, FR-CNV-004; the exporter arrives in Phase 9 with OCR. */
     TXT("txt", "txt", "text/plain"),
+
+    /** A workbook with a sheet for each table (M1 1.22-03). */
+    XLSX("xlsx", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+
+    /** Comma-separated values, RFC 4180 (M1 1.22-03). */
+    CSV("csv", "csv", "text/csv"),
     ;
 
     val isArchive: Boolean get() = this == ZIP

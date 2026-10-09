@@ -142,6 +142,8 @@ fun DocumentScreen(
     onInsertFile: () -> Unit = {},
     /** Opens the passport and ID photo maker on a page (M1 1.20-02, FR-EDT-020). */
     onMakeIdPhoto: (pageId: String) -> Unit = {},
+    /** Opens the table of a page as cells to read and correct (M1 1.22-02). */
+    onOpenTable: (pageId: String) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -195,6 +197,10 @@ fun DocumentScreen(
         },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
+            if (state.document?.docType == DocumentType.TABLE && !state.selectionMode && state.pages.isNotEmpty()) {
+                val current = state.pages.getOrElse(state.currentPageIndex) { state.pages.first() }
+                TableBar(onOpen = { onOpenTable(current.id.value) })
+            }
             SelectionBar(
                 state = state,
                 onAction = viewModel::onAction,
@@ -492,6 +498,14 @@ private fun DocumentActionBar(
                 .fillMaxWidth()
                 .padding(top = 8.dp),
         )
+    }
+}
+
+/** A table document's way into its cells (M1 1.22-02). */
+@Composable
+private fun TableBar(onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        OsChip(text = stringResource(R.string.os_feature_document_impl_table_open), selected = true, onClick = onOpen)
     }
 }
 

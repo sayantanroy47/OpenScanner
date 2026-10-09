@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.document.impl.table
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.table.DocumentTablesStage
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
+import app.openscanner.engine.ocr.table.Table
+import app.openscanner.engine.ocr.table.TableDocument
+import app.openscanner.engine.ocr.table.TableEdit
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** A cell: where it is in the grid. */
+data class CellRef(val row: Int, val column: Int)
+
+/** What the table screen shows (M1 1.22-02). */
+data class TableUiState(
+    val loading: Boolean = true,
+    /** True while the page is being read again for its table. */
+    val reading: Boolean = false,
+    val table: Table? = null,
+    val userEdited: Boolean = false,
+    /** The cell the toolbar acts on, and the cell whose text is being typed. */
+    val selected: CellRef? = null,
+    val editing: CellRef? = null,
+    /** True when the page has no text to build a table from, or none that reads as one. */
+    val empty: Boolean = false,
+)
+
+sealed interface TableAction {
+    data class Select(val cell: CellRef) : TableAction
+
+    /** Opens the selected cell's text for typing. */
+    data object Edit : TableAction
+
+    data object CloseEdit : TableAction
+
+    data class SetText(val text: String) : TableAction
+
+    data object AddRowBelow : TableAction
+
+    data object AddColumnRight : TableAction
+
+    data object DeleteRow : TableAction
+
+    data object DeleteColumn : TableAction
+
+    /** Throws away the cells, edits included, and reads the page's table again. */
+    data object ReadAgain : TableAction
+}
+
+/**
+ * One page's table: its cells to read and correct, and the structure to fix when it was read wrongly (M1 1.22-02).
+ *
+ * Every change is written at once to the page's `table.json` and marks it as a person's own, so reading the page again later
+ * (the pipeline after a re-crop, the background reader) never replaces it; only **Read again** does, and only when asked.
+ */
+@AssistedInject
+class TableViewModel(
+    @Assisted private val documentId: DocumentId,
+    @Assisted private val pageId: PageId,
+    private val repository: DocumentRepository,
+    private val tables: DocumentTablesStage,
+) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(TableViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): TableViewModel = create(
+            extras.get(DOCUMENT_ID) ?: error("TableViewModel needs $DOCUMENT_ID"),
+            extras.get(PAGE_ID) ?: error("TableViewModel needs $PAGE_ID"),
+        )
+
+        fun create(@Assisted documentId: DocumentId, @Assisted pageId: PageId): TableViewModel
+    }
+
+    companion object {
+        val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+        val PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
+    }
+
+    private val state = MutableStateFlow(TableUiState())
+    val uiState: StateFlow<TableUiState> = state
+
+    private var page: Page? = null
+
+    init {
+        viewModelScope.launch {
+            val loaded = repository.page(pageId)
+            page = loaded
+            if (loaded == null) {
+                state.update { it.copy(loading = false, empty = true) }
+                return@launch
+            }
+            val record = tables.tablesOf(loaded) ?: tables.recognize(loaded, force = false)
+            show(record)
+        }
+    }
+
+    private fun show(record: TableDocument?) {
+        val table = record?.tables?.firstOrNull()
+        state.update {
+            it.copy(
+                loading = false,
+                reading = false,
+                table = table,
+                userEdited = record?.userEdited == true,
+                empty = table == null,
+                selected = table?.let { _ -> CellRef(0, 0) },
+                editing = null,
+            )
+        }
+    }
+
+    fun onAction(action: TableAction) {
+        when (action) {
+            is TableAction.Select -> {
+                state.update { it.copy(selected = action.cell) }
+            }
+
+            TableAction.Edit -> {
+                state.update { it.copy(editing = it.selected) }
+            }
+
+            TableAction.CloseEdit -> {
+                state.update { it.copy(editing = null) }
+            }
+
+            is TableAction.SetText -> {
+                change { table, cell -> TableEdit.setText(table, cell.row, cell.column, action.text) }
+                state.update { it.copy(editing = null) }
+            }
+
+            TableAction.AddRowBelow -> {
+                change { table, cell -> TableEdit.insertRow(table, cell.row + 1) }
+            }
+
+            TableAction.AddColumnRight -> {
+                change { table, cell -> TableEdit.insertColumn(table, cell.column + 1) }
+            }
+
+            TableAction.DeleteRow -> {
+                change { table, cell -> TableEdit.deleteRow(table, cell.row) }
+            }
+
+            TableAction.DeleteColumn -> {
+                change { table, cell -> TableEdit.deleteColumn(table, cell.column) }
+            }
+
+            TableAction.ReadAgain -> {
+                val current = page ?: return
+                state.update { it.copy(reading = true) }
+                viewModelScope.launch { show(tables.recognize(current, force = true)) }
+            }
+        }
+    }
+
+    /** Applies [edit] to the table at the selected cell, keeps the selection inside the result, and writes it down. */
+    private fun change(edit: (Table, CellRef) -> Table) {
+        val current = state.value
+        val table = current.table ?: return
+        val cell = current.selected ?: return
+        val changed = edit(table, cell)
+        if (changed == table) return
+        val selected = CellRef(cell.row.coerceAtMost(changed.rows - 1), cell.column.coerceAtMost(changed.columns - 1))
+        state.update { it.copy(table = changed, userEdited = true, selected = selected) }
+        val target = page ?: return
+        viewModelScope.launch {
+            tables.save(target, TableDocument(pageId = target.id.value, tables = listOf(changed), userEdited = true))
+        }
+    }
+}

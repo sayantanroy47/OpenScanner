@@ -1528,10 +1528,10 @@ the grade on photographs (rendered pages only); a grade in the library list; a w
 word sheet (the page's text editor does that).
 
 ### Phase 1.22: Tables (M)
-- [ ] **1.22-01** `engine/ocr/table`: an openly licensed table-structure model on ORT. Its cell grid is filled with
+- [x] **1.22-01** `engine/ocr/table`: an openly licensed table-structure model on ORT. Its cell grid is filled with
   OCR words.
-- [ ] **1.22-02** `capture/table` mode and a table result view with cell edit.
-- [ ] **1.22-03** `engine/office`, pure Kotlin (reused by M5):
+- [x] **1.22-02** `capture/table` mode and a table result view with cell edit.
+- [x] **1.22-03** `engine/office`, pure Kotlin (reused by M5):
   - an XLSX writer (SpreadsheetML in a deterministic ZIP);
   - a CSV writer (RFC 4180, optional BOM);
   - `ExportFormat.XLSX` and `ExportFormat.CSV` with their exporters registered.
@@ -1539,6 +1539,26 @@ word sheet (the page's text editor does that).
 **Tests:**
 - eval: cell F1 ≥ 0.85;
 - interop: LibreOffice headless opens and converts the XLSX in CI.
+
+**Status, recorded 2026-10-09.** All three tasks are built; **1.22-01 is built classically, not with a learned model** (see
+DEFERRALS §8). Built and tested on the host: **the table** (`engine/ocr/table`): a page's OCR words become a grid. When the page has
+drawn rules (`RulingDetector` finds long dark horizontal and vertical lines and where they cross) the cells are the rule
+rectangles and the table is marked *ruled*; otherwise rows come from clustering the words by height and columns from the gaps that
+stay empty down the whole table. `TableEdit` (set text, add and delete rows and columns) and `TableCodec`/`TableDocument`
+(`table.json`, versioned, `userEdited` stops a later read replacing a person's work). **The pipeline**: `DocumentTablesStage`
+reads every page of a *Table* document after its text and writes `table.json`. **The screen** (`TableScreen`): the grid, tap a
+cell, Edit cell, Add row, Add column, Delete, Read again, and Share; opened from the document's *Table* bar. **The mode**
+(`capture/table`): a Table capture mode in the camera. **Export** (`engine/office`, pure Kotlin): `Xlsx` (SpreadsheetML in a
+deterministic ZIP, one sheet per table; plain numbers are numbers, `007` and long digit runs stay text), `Csv` (RFC 4180, optional
+BOM); `ExportFormat.XLSX`/`CSV` with `TableExporter` (a CSV of several tables goes in a folder, one file each); the share sheet
+offers them for a Table document. Eval: **cell F1 0.953** (precision 1.000, recall 0.910) over four rendered tables, two ruled and
+two plain; every miss is a one- or two-character number the recogniser dropped in a ruled cell. Interop: the XLSX was opened and
+converted by **LibreOffice headless on this machine** (`LibreOfficeInteropTest`, skipped where LibreOffice is absent).
+Screenshots: the table screen with a cell selected and with no table, in every variant.
+
+Not done, or not verified - see DEFERRALS §8: a learned table-structure model; merged cells (a spanning cell is not recovered);
+wrapped text in a cell (it becomes rows); more than one table on a page; a CI job running the LibreOffice check (it runs when
+LibreOffice is installed, which no CI image here has); a device test of the table pipeline.
 
 ### Phase 1.23: Evidence mode (M)
 - [ ] **1.23-01** Keys (FR-SEC-005 base).

@@ -66,6 +66,10 @@ class FileStore(
     fun thumbFile(documentId: DocumentId, pageId: PageId): File =
         File(pageDir(documentId, pageId), "thumb.webp")
 
+    /** A page's table, as the cells the person last saw (M1 1.22). */
+    fun tableFile(documentId: DocumentId, pageId: PageId): File =
+        File(pageDir(documentId, pageId), "table.json")
+
     /** A page's OCR result, kept as a file because a page's words can be large (ARD §7.2). */
     fun ocrFile(documentId: DocumentId, pageId: PageId): File =
         File(pageDir(documentId, pageId), "ocr.json")

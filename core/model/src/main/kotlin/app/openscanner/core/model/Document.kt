@@ -37,6 +37,9 @@ enum class SourceMode(val id: String) {
     /** Several shots of one glossy print, combined into one page without glare (M1 1.20-01). */
     PHOTO("photo"),
 
+    /** A table photographed to become a spreadsheet (M1 1.22-02). */
+    TABLE("table"),
+
     /**
      * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan
      * (M1 1.12). Stored as text like the others, so adding it needs no schema change and an older build reads it as

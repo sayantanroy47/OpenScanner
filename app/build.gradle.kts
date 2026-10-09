@@ -47,7 +47,7 @@ dependencies {
         ":engine:imaging:api", ":engine:imaging:codec", ":engine:imaging:native", ":engine:imaging:ml",
         ":engine:ml:onnx",
         ":engine:barcode:api", ":engine:barcode:zxing",
-        ":engine:ocr:api", ":engine:ocr:paddle",
+        ":engine:ocr:api", ":engine:ocr:paddle", ":engine:ocr:table",
         // The camera contract, so the shell can build the mode registry and the launcher.
         ":feature:camera:api",
     ).forEach { implementation(project(it)) }

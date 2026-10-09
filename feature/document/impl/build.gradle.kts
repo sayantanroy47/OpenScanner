@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
     implementation(project(":engine:ocr:api"))
+    implementation(project(":engine:ocr:table"))
     implementation(libs.androidx.activity.compose)
     // `SettingsStoreFactory` and `RecognitionSettings` for the Settings → Text recognition section (1.2-07),
     // and `LanguagePackRegistry`/`Script` for the pack state those rows report. `core:security` owns the pack
@@ -38,6 +39,7 @@ dependencies {
     // `FakeDocumentStore`, the temporary file store and the test dispatchers: FR-LIB-005 is about the
     // rename reaching the screen, which needs a document, not a device (1.1-24).
     testImplementation(project(":core:testing"))
+    testImplementation(project(":engine:imaging:api"))
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

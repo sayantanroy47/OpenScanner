@@ -34,6 +34,7 @@ import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.security.EgressAuditLog
@@ -232,6 +233,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pageQualities(container: AppContainer): PageQualities = container.pageQualities
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentTablesStage(container: AppContainer): DocumentTablesStage = container.documentTablesStage
 
     @Provides
     @SingleIn(AppScope::class)

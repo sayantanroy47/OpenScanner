@@ -682,6 +682,7 @@ private fun promptText(key: String?): String? = when (key) {
     "duplex_fronts" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_fronts)
     "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)
     "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
+    "table_flat" -> stringResource(R.string.os_feature_camera_impl_prompt_table)
     "photo_first" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_first)
     "photo_tilt" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_tilt)
     "photo_done" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_done)

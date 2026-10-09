@@ -97,6 +97,10 @@ data object BarcodeHistoryRoute : NavKey
 @Serializable
 data class IdPhotoRoute(val documentId: String, val pageId: String) : NavKey
 
+/** One page's table as cells to read and correct (M1 1.22-02, FR-OCR-007). */
+@Serializable
+data class TableRoute(val documentId: String, val pageId: String) : NavKey
+
 /** The share and save sheet for one document (FR-SND-001, Phase 4). */
 @Serializable
 data class ShareRoute(val documentId: String) : NavKey

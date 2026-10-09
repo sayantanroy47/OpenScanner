@@ -11,6 +11,8 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:security"))
     implementation(project(":core:presets"))
+    implementation(project(":engine:office"))
+    implementation(project(":engine:ocr:table"))
     implementation(project(":engine:pdf:api"))
     implementation(project(":engine:imaging:api"))
     implementation(project(":engine:ocr:api"))

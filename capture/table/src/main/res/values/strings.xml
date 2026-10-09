@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  Capture-mode titles (1.7-01); see the barcode module's file for why these are kept while `titleKey` is
+  still unresolved.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="os_capture_table_capture_mode_table" tools:ignore="UnusedResources">Table</string>
+</resources>
