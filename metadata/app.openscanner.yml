@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# DRAFT F-Droid recipe (M1 1.26-01, 1.26-11). Not submitted and not tested: the build below would be rejected today because
+# ONNX Runtime is a prebuilt library (see docs/release/reproducible-build.md). Fill in `commit` with the release tag when it is made.
+Categories:
+  - Graphics
+  - Office
+License: AGPL-3.0-or-later
+AuthorName: Sayantan Roy
+SourceCode: https://github.com/sayantanroy47/OpenScanner
+IssueTracker: https://github.com/sayantanroy47/OpenScanner/issues
+AutoName: OpenScanner
+Summary: Document scanner that keeps everything on your phone
+
+Description: |-
+    Scans paper into straight, clean pages, reads the text on the phone itself, and exports PDFs, images, text and spreadsheets.
+    It has no account, no ads and no tracking, and it asks for the camera only while you scan.
+
+RepoType: git
+Repo: https://github.com/sayantanroy47/OpenScanner
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1000002
+    commit: v1.0.0
+    subdir: app
+    submodules: true
+    gradle:
+      - foss
+    prebuild: sdkmanager "ndk;28.2.13676358"
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1000002

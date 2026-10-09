@@ -105,6 +105,9 @@ class MainActivity : ComponentActivity() {
                 firstRunKnown = true
             }
             androidx.compose.runtime.LaunchedEffect(seen) {
+                // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for the
+                // start-up measurement (M1 1.26-04).
+                if (seen != null) reportFullyDrawn()
                 if (FirstRun.shouldShow(seen, askedForARoute, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)
                 } else if (seen == true && !askedForARoute && !restored && crashReportToOffer()) {

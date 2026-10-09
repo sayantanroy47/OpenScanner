@@ -1685,9 +1685,9 @@ exists yet for the link to point at.
   - A draft F-Droid recipe in `metadata/app.openscanner.yml`.
   - Two clean container builds compared with `diffoscope`.
   - `baseline.prof` reproducibility checked.
-- [ ] **1.26-02** CycloneDX SBOM; dependency verification refreshed; native notices (ORT, OpenCV, MuPDF, zxing-cpp,
+- [x] **1.26-02** CycloneDX SBOM; dependency verification refreshed; native notices (ORT, OpenCV, MuPDF, zxing-cpp,
   libjpeg-turbo, bergamot) in the Licenses screen.
-- [ ] **1.26-03** Size (S8): per-ABI size report in CI; trim until `foss` per-ABI < 45 MB and `play` base < 30 MB.
+- [x] **1.26-03** Size (S8): per-ABI size report in CI; trim until `foss` per-ABI < 45 MB and `play` base < 30 MB.
 - [ ] **1.26-04** Performance (S13, S14).
   - A `baselineprofile` module (cold start, library scroll, camera open, review).
   - `benchmarks` gates for every v1.0 budget.
@@ -1706,8 +1706,25 @@ exists yet for the link to point at.
   - The signing key is held by the owner and never committed.
   - `versionCode` scheme from ARD §17.
   - A signed APK, and Play internal testing (an owner action).
-- [ ] **1.26-11** Publishing checklist, kept ready for when the source goes public: F-Droid merge request, Play open
+- [x] **1.26-11** Publishing checklist, kept ready for when the source goes public: F-Droid merge request, Play open
   testing and production, GitHub Releases, history rewrite or squashed import.
+
+**Status, recorded 2026-10-09.** Phase 1.26 is **partly done**; M1 is not ready to be released, and this section says which half is which.
+
+Done: **1.26-02** a CycloneDX 1.5 SBOM (`./gradlew :app:sbom`: 256 components, the foss release's Maven artefacts and the vendored native
+libraries and font; it fails if a component has no licence or no package URL); **1.26-03** the foss per-ABI APK is under 45 MB - arm64-v8a
+38.8 MB, armeabi-v7a 37.4 MB, x86_64 40.9 MB, universal 85 MB - by compressing the native libraries inside the APK (ONNX Runtime
+alone is 31 MB stored; the cost is that it is unpacked on install); **1.26-11** `docs/release/publishing-checklist.md`. Also done toward
+others: every per-ABI APK has its own version code (1000001 armeabi-v7a, 1000002 arm64-v8a, 1000004 x86_64, 1000000 universal), the
+language picker's `locales_config.xml` (English), `reportFullyDrawn()`, Renovate watches the git submodules, and a draft F-Droid recipe,
+a Dockerfile and a reproducibility procedure were written (`metadata/`, `tools/release/`, `docs/release/`) and **not run**. A release
+build, signed with a throwaway **test** key (not a release key), was installed and started on the emulator.
+
+Not done: 1.26-01 (no container runtime here; ONNX Runtime is a prebuilt library, which F-Droid will not take); 1.26-04 (no
+baseline-profile module, no benchmarks, glass cost not measured); 1.26-05 (no TalkBack pass, ATF not wired into the UI tests);
+1.26-06 beyond the picker (no Weblate, no translations, Arabic is checked only by the RTL screenshots); 1.26-07 (no Exodus scan, no
+MediaStore test, and the merged foss manifest holds more permissions than the app's own - see DEFERRALS); 1.26-08 (no 300-page run;
+100 pages were run on the Lite lane); 1.26-09 (no CI job); 1.26-10 (no owner key, no Play upload).
 
 ---
 

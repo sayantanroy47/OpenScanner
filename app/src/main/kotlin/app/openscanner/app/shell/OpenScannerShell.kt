@@ -98,7 +98,9 @@ fun OpenScannerShell(
     }
 
     // The camera is a full-screen destination: no dock, no glass over the viewfinder.
-    val dockVisible = showDock && active != DockDestination.SCAN
+    // The first-run screens are a full-screen flow of their own (M1 1.25-01): the dock would offer a way round them.
+    val dockVisible = showDock && active != DockDestination.SCAN &&
+        backStack.lastOrNull() != app.openscanner.core.navigation.OnboardingRoute
 
     // **The ViewModel factory, provided once for the whole app (1.1-19 step 5).** A screen cannot reach
     // the graph itself — `core:ui` may not depend on `app`, which owns it — so this is the seam: the

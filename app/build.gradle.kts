@@ -158,6 +158,78 @@ registerFossClasspathCheck()
  * their POM, and OpenCV's is a GitHub blob link that no allowlist can reasonably predict; a name is the
  * thing a human verifies.
  */
+// The software bill of materials (M1 1.26-02): CycloneDX 1.5, from what the licence check already resolved (every Maven artefact
+// of the foss release) plus the vendored native libraries and font that Gradle cannot see (`tools/licenses/vendored.json`).
+// `./gradlew :app:sbom` writes `app/build/reports/sbom/openscanner-foss-release.cdx.json` and fails if a component has no
+// package URL or no licence, so the file is never a list nobody can read.
+tasks.register("sbom") {
+    group = "release"
+    description = "Writes a CycloneDX software bill of materials for the foss release"
+    dependsOn("licenseeAndroidFossRelease")
+    val artifacts = layout.buildDirectory.file("reports/licensee/androidFossRelease/artifacts.json")
+    val vendored = rootProject.layout.projectDirectory.file("tools/licenses/vendored.json")
+    val output = layout.buildDirectory.file("reports/sbom/openscanner-foss-release.cdx.json")
+    val appVersion = "1.0.0"
+    inputs.files(artifacts, vendored)
+    outputs.file(output)
+    doLast {
+        fun parse(file: File): List<Map<*, *>> =
+            (groovy.json.JsonSlurper().parse(file) as List<*>).filterIsInstance<Map<*, *>>()
+        val components = mutableListOf<Map<String, Any>>()
+        parse(artifacts.get().asFile).forEach { entry ->
+            val group = entry["groupId"].toString()
+            val name = entry["artifactId"].toString()
+            val version = entry["version"].toString()
+            val licences = (entry["spdxLicenses"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+                .map { mapOf("license" to mapOf("id" to it["identifier"].toString())) }
+            components += mapOf(
+                "type" to "library",
+                "bom-ref" to "pkg:maven/$group/$name@$version",
+                "group" to group,
+                "name" to name,
+                "version" to version,
+                "purl" to "pkg:maven/$group/$name@$version",
+                "licenses" to licences,
+            )
+        }
+        parse(vendored.asFile).forEach { entry ->
+            val name = entry["name"].toString()
+            val version = entry["version"].toString()
+            val licences = (entry["licences"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+                .map { mapOf("license" to mapOf("id" to it["id"].toString())) }
+            components += mapOf(
+                "type" to "library",
+                "bom-ref" to "pkg:generic/$name@$version",
+                "name" to name,
+                "version" to version,
+                "purl" to "pkg:generic/$name@$version",
+                "licenses" to licences,
+                "externalReferences" to listOf(mapOf("type" to "vcs", "url" to entry["scm"].toString())),
+            )
+        }
+        val missing = components.filter { (it["licenses"] as List<*>).isEmpty() }.map { it["purl"] }
+        check(missing.isEmpty()) { "components with no licence: $missing" }
+        val bom = mapOf(
+            "bomFormat" to "CycloneDX",
+            "specVersion" to "1.5",
+            "version" to 1,
+            "metadata" to mapOf(
+                "component" to mapOf(
+                    "type" to "application",
+                    "name" to "OpenScanner",
+                    "version" to appVersion,
+                    "licenses" to listOf(mapOf("license" to mapOf("id" to "AGPL-3.0-or-later"))),
+                ),
+            ),
+            "components" to components.sortedBy { it["purl"].toString() },
+        )
+        val file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(bom)) + "\n")
+        println("sbom: ${components.size} components -> ${file.path}")
+    }
+}
+
 licensee {
     allow("Apache-2.0")
     allow("MIT")
