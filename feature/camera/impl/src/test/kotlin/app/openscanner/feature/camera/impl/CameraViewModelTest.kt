@@ -27,6 +27,8 @@ import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
+import app.openscanner.feature.camera.contract.TextGrabOutcome
+import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.facade.CapturedStill
 import app.openscanner.feature.camera.impl.facade.LensOption
 import com.google.common.truth.Truth.assertThat
@@ -117,6 +119,19 @@ class CameraViewModelTest {
         readsBarcodes = true,
     ) {}
 
+    /** A mode that reads a picture and keeps nothing, as Text grab does. */
+    private val textGrabMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "textgrab",
+            titleKey = "capture_mode_textgrab",
+            defaultFilterId = "original",
+            defaultDocType = DocumentType.UNKNOWN,
+            sourceMode = SourceMode.TEXT_GRAB,
+            supportsAutoCapture = false,
+        ),
+        createsDocument = false,
+    ) {}
+
     /** What the reader finds in every frame; the test changes it to move a code in and out of view. */
     private var inView: List<BarcodeValue> = emptyList()
 
@@ -149,6 +164,7 @@ class CameraViewModelTest {
         registry: CaptureModeRegistry = CaptureModeRegistry(listOf(mode)),
         barcodes: BarcodeDecoder? = null,
         history: BarcodeHistory? = null,
+        textGrabber: TextGrabber? = null,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -175,6 +191,7 @@ class CameraViewModelTest {
             nowMillis = { now },
             barcodes = barcodes,
             barcodeHistory = history,
+            textGrabber = textGrabber,
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
@@ -309,6 +326,15 @@ class CameraViewModelTest {
         rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
 
         assertThat(rig.viewModel.uiState.value.barcodeUnavailable).isTrue()
+    }
+
+    private fun textGrabRig(grabber: TextGrabber?): Rig {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, textGrabMode), defaultId = "document"),
+            textGrabber = grabber,
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("textgrab"))
+        return rig
     }
 
     private fun Rig.shoot() = viewModel.onAction(CameraAction.Shutter)
@@ -550,5 +576,66 @@ class CameraViewModelTest {
         rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
         rig.viewModel.onAction(CameraAction.NextLens)
         assertThat(rig.facade.selectedLens).isNull()
+    }
+
+    @Test
+    fun text_grab_reads_the_still_and_shows_its_lines_without_making_a_page() = runTest {
+        var seen: ByteArray? = null
+        val rig = textGrabRig { jpeg ->
+            seen = jpeg
+            TextGrabOutcome.Lines(listOf("Exit", "Platform 4"))
+        }
+
+        rig.shoot()
+
+        assertThat(seen).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Lines(listOf("Exit", "Platform 4")))
+        // Nothing was kept: no page in the session, none in the store, and the mode never heard of a capture.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+        assertThat(rig.viewModel.uiState.value.capturing).isFalse()
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(rig.repository.pages(documentId)).isEmpty()
+        assertThat(seenByMode).isEmpty()
+    }
+
+    @Test
+    fun text_grab_without_a_recogniser_says_so() = runTest {
+        val rig = textGrabRig(grabber = null)
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Unavailable)
+    }
+
+    @Test
+    fun a_picture_that_could_not_be_read_is_a_failure_not_an_empty_result() = runTest {
+        val rig = textGrabRig { TextGrabOutcome.Failed("textgrab_unreadable") }
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Failed("textgrab_unreadable"))
+    }
+
+    @Test
+    fun closing_the_text_sheet_or_changing_mode_clears_it() = runTest {
+        val rig = textGrabRig { TextGrabOutcome.Lines(listOf("x")) }
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.DismissTextGrab)
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+
+        rig.shoot()
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+    }
+
+    @Test
+    fun a_document_mode_shutter_still_makes_a_page_when_a_grabber_is_present() = runTest {
+        val rig = rig(textGrabber = { TextGrabOutcome.Lines(listOf("never asked")) })
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
     }
 }

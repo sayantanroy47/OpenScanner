@@ -55,12 +55,26 @@
     <string name="os_feature_camera_impl_mode_group">Scan mode</string>
     <string name="os_feature_camera_impl_mode_barcode">QR and barcode</string>
     <string name="os_feature_camera_impl_mode_businesscard">Business card</string>
+    <string name="os_feature_camera_impl_mode_textgrab">Text grab</string>
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_lens">Lens</string>
     <string name="os_feature_camera_impl_prompt_idcard_front">Front side - fit the card in the frame</string>
     <string name="os_feature_camera_impl_prompt_idcard_flip">Now flip the card to its back</string>
     <string name="os_feature_camera_impl_prompt_receipt">Keep the whole receipt in view</string>
     <string name="os_feature_camera_impl_prompt_barcode">Point at a code</string>
+    <string name="os_feature_camera_impl_prompt_textgrab">Point at the text and press the shutter</string>
+    <!-- Text grab (1.15-01). -->
+    <string name="os_feature_camera_impl_textgrab_title">Text found</string>
+    <string name="os_feature_camera_impl_textgrab_reading">Reading the text…</string>
+    <string name="os_feature_camera_impl_textgrab_none">No text was found. Try again closer, in better light.</string>
+    <string name="os_feature_camera_impl_textgrab_unavailable">Text recognition is not available on this device.</string>
+    <string name="os_feature_camera_impl_textgrab_failed">That picture could not be read. Try again.</string>
+    <string name="os_feature_camera_impl_textgrab_select_all">Select all</string>
+    <string name="os_feature_camera_impl_textgrab_copy">Copy</string>
+    <string name="os_feature_camera_impl_textgrab_share">Share</string>
+    <string name="os_feature_camera_impl_textgrab_copied">Copied. Nothing was saved to your library.</string>
+    <string name="os_feature_camera_impl_textgrab_shared">Shared. Nothing was saved to your library.</string>
+    <string name="os_feature_camera_impl_textgrab_no_app">Nothing could take the text.</string>
     <string name="os_feature_camera_impl_prompt_businesscard">Fit the whole card in the frame</string>
     <string name="os_feature_camera_impl_prompt_passport">Open to the photo page - keep the two lines of code at the bottom in view</string>
     <string name="os_feature_camera_impl_page_captured">Captured page %1$d</string>

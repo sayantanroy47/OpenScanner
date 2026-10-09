@@ -14,7 +14,7 @@ class CaptureModesTest {
         assertThat(modes.map { it.id })
             .containsExactly(
                 "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-                "businesscard", "passport", "barcode",
+                "businesscard", "passport", "barcode", "textgrab",
             )
             .inOrder()
     }
@@ -41,7 +41,7 @@ class CaptureModesTest {
         // The camera maps ids to its strings; a mode added without one would show its raw id.
         val known = setOf(
             "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-            "businesscard", "passport", "barcode",
+            "businesscard", "passport", "barcode", "textgrab",
         )
         assertThat(modes.map { it.id }.toSet()).isEqualTo(known)
     }
@@ -49,6 +49,7 @@ class CaptureModesTest {
     @Test
     fun only_the_barcode_mode_reads_codes_and_only_it_skips_the_shutter() {
         assertThat(modes.filter { it.readsBarcodes }.map { it.id }).containsExactly("barcode")
+        assertThat(modes.filterNot { it.createsDocument }.map { it.id }).containsExactly("textgrab")
     }
 
     @Test

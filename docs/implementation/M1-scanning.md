@@ -1252,7 +1252,7 @@ right; the passport's four per-field check digits matched, the recogniser having
 composite digit is flagged. Not done, in DEFERRALS section 8.
 
 ### Phase 1.15: Text grab and live translate (L)
-- [ ] **1.15-01** `CaptureMode.createsDocument` is added to `feature/camera/api`. `capture/textgrab` runs OCR
+- [x] **1.15-01** `CaptureMode.createsDocument` is added to `feature/camera/api`. `capture/textgrab` runs OCR
   detection at low Hz and recognition on stable lines. Tap to select; copy or share in ≤ 2 s. No document is created.
 - [ ] **1.15-02** `engine/translate/api` and `engine/translate/bergamot`: bergamot-translator from source
   (`third_party/bergamot-translator`, MPL-2.0) through JNI. Model licenses go in `docs/models.md`.
@@ -1265,6 +1265,18 @@ composite digit is flagged. Not done, in DEFERRALS section 8.
 **Tests:**
 - emulator: translation with a real model offline; overlay screenshot;
 - device: copy ≤ 2 s; overlay frame rate.
+
+**Status, recorded 2026-10-09. Partly done: 1.15-01 only.**
+
+Built and tested: `CaptureMode.createsDocument`, a `TextGrabber` contract in `feature/camera/api`, the `capture/textgrab` mode
+(no document, no auto-capture), the camera's Text grab path (a still is taken, read by the app's own recogniser after
+being turned upright and cut to 1600 px, and the lines are offered on a sheet to select, copy or share; nothing is written
+to the library), `RecognizerTextGrabber`, and tests (the mode, the view model: no page made, lines shown, unavailable and
+failed states, dismissal, other modes unaffected; and on the emulator a sideways EXIF-turned still read upright through the
+real recogniser with no document created). **Not done: 1.15-02 (bergamot-translator through JNI), 1.15-03 (the `ModelPack`
+generalisation for translation pairs), 1.15-04 (side-by-side translation of a saved document) and 1.15-05 (the AR overlay).**
+All four need the translation engine, which was not built (DEFERRALS section 8); building the pack generalisation, the
+document action or the overlay without it would produce screens with nothing behind them, so none was started.
 
 ### Phase 1.16: Stacks and duplex (L)
 - [ ] **1.16-01** Continuous mode: a `ContinuousPolicy` in `GuidanceEngine` (scene change, then stability), best frame

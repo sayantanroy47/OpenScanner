@@ -100,6 +100,7 @@ import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import kotlinx.coroutines.CoroutineScope
@@ -213,6 +214,11 @@ class AppContainer(
             documents = database.documentDao(),
             dispatchers = dispatchers,
         )
+    }
+
+    /** Text grab's reader: the same recogniser over one still, keeping nothing (M1 1.15-01). */
+    val textGrabber: TextGrabber by lazy {
+        RecognizerTextGrabber(recognizerRegistry, ::recognitionLanguages, dispatchers)
     }
 
     /** Reads a page's text and keeps the result; the pipeline, the page text sheet and TXT export all use it. */

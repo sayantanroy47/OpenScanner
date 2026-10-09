@@ -40,6 +40,8 @@ import app.openscanner.engine.imaging.QuadSmoother
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.TextGrabOutcome
+import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeReadTracker
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
@@ -111,6 +113,8 @@ data class CameraUiState(
     val barcodeResult: BarcodeValue? = null,
     /** True when the active mode reads codes but this device could not start the reader. */
     val barcodeUnavailable: Boolean = false,
+    /** What Text grab is showing: nothing, a read in progress, or the lines it found (M1 1.15-01). */
+    val textGrab: TextGrabState = TextGrabState.None,
 ) {
     /** True when the active mode reads codes instead of taking photographs (M1 1.7-08). */
     val readsBarcodes: Boolean get() = modes.firstOrNull { it.id == activeModeId }?.readsBarcodes == true
@@ -121,6 +125,22 @@ data class CameraUiState(
     val pageCount: Int get() = session?.pages?.size ?: 0
 }
 
+/** The Text grab mode's result, from the shutter to the person closing the sheet. */
+sealed interface TextGrabState {
+    data object None : TextGrabState
+
+    /** A still has been taken and is being read. */
+    data object Reading : TextGrabState
+
+    /** The lines the picture held, in reading order; empty when it held none. */
+    data class Lines(val lines: List<String>) : TextGrabState
+
+    /** This build has no text recogniser. */
+    data object Unavailable : TextGrabState
+
+    data class Failed(val reasonKey: String) : TextGrabState
+}
+
 /** A tap-to-focus point as fractions of the viewfinder; [token] makes two taps in one place two events. */
 data class FocusPoint(val x: Float, val y: Float, val locked: Boolean, val token: Long)
 
@@ -129,6 +149,9 @@ sealed interface CameraAction {
     data object NextLens : CameraAction
     data class SelectMode(val modeId: String) : CameraAction
     data object Shutter : CameraAction
+
+    /** Closes the Text grab sheet. Nothing was kept, so there is nothing to discard. */
+    data object DismissTextGrab : CameraAction
     data class DeletePage(val pageId: PageId) : CameraAction
     data class RetakePage(val pageId: PageId) : CameraAction
     data class DismissQuality(val pageId: PageId) : CameraAction
@@ -176,6 +199,8 @@ class CameraViewModel(
     private val barcodes: BarcodeDecoder? = null,
     /** The log of what the barcode mode read; null when there is none (M1 1.7-09). */
     private val barcodeHistory: BarcodeHistory? = null,
+    /** Reads a still for Text grab; null when this build has no recogniser (M1 1.15-01). */
+    private val textGrabber: TextGrabber? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(
         CameraUiState(
@@ -283,7 +308,12 @@ class CameraViewModel(
     private fun selectMode(modeId: String) {
         val mode = modes.all.firstOrNull { it.id == modeId } ?: return
         if (mode.id == state.value.activeModeId) return
-        state.value = state.value.copy(activeModeId = mode.id, barcodeResult = null, detectedQuad = null)
+        state.value = state.value.copy(
+            activeModeId = mode.id,
+            barcodeResult = null,
+            detectedQuad = null,
+            textGrab = TextGrabState.None,
+        )
         barcodeTracker.reset()
         guidanceResetRequested = true
         val session = state.value.session ?: return
@@ -511,6 +541,10 @@ class CameraViewModel(
                 viewModelScope.launch { discard() }
             }
 
+            CameraAction.DismissTextGrab -> {
+                state.update { it.copy(textGrab = TextGrabState.None) }
+            }
+
             CameraAction.DismissError -> {
                 state.value = state.value.copy(lastErrorKey = null)
             }
@@ -543,6 +577,14 @@ class CameraViewModel(
                 capturing = false,
                 lastErrorKey = (result as? CaptureResult.Failed)?.reasonKey ?: "capture_failed",
             )
+            return
+        }
+
+        // A mode that keeps nothing reads the still and shows what it said; no page is made (M1 1.15-01).
+        if (!mode.createsDocument) {
+            state.value = state.value.copy(capturing = false, textGrab = TextGrabState.Reading)
+            val outcome = textGrabber?.read(still.jpeg) ?: TextGrabOutcome.Unavailable
+            state.update { it.copy(textGrab = outcome.toState()) }
             return
         }
 
@@ -807,4 +849,10 @@ private fun CaptureSession.withPageAt(page: CapturedPage, replaced: PageId, befo
     val index = before.pages.indexOfFirst { it.id == replaced }.coerceAtLeast(0)
     val without = pages.filterNot { it.id == page.id }
     return copy(pages = without.toMutableList().apply { add(index.coerceAtMost(size), page) })
+}
+
+private fun TextGrabOutcome.toState(): TextGrabState = when (this) {
+    is TextGrabOutcome.Lines -> TextGrabState.Lines(lines)
+    TextGrabOutcome.Unavailable -> TextGrabState.Unavailable
+    is TextGrabOutcome.Failed -> TextGrabState.Failed(reasonKey)
 }

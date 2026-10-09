@@ -21,6 +21,7 @@ import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeHistoryScreen
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import dev.zacsweers.metro.AppScope
@@ -47,6 +48,7 @@ class CameraEntries
         private val sheets: SheetComposer,
         private val barcodes: BarcodeDecoder,
         private val barcodeHistory: BarcodeHistory,
+        private val textGrabber: TextGrabber,
         private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
         private val detectors: DetectorRegistry? = null,
@@ -70,6 +72,7 @@ class CameraEntries
                     sheets = sheets,
                     barcodes = barcodes,
                     barcodeHistory = barcodeHistory,
+                    textGrabber = textGrabber,
                     onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
                     facadeFactory = { context -> CameraXFacade(context) },
                     detectors = detectors,

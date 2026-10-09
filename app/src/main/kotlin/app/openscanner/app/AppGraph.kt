@@ -39,6 +39,7 @@ import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.TextGrabber
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -211,6 +212,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentFieldsStage(container: AppContainer): DocumentFieldsStage = container.documentFieldsStage
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun textGrabber(container: AppContainer): TextGrabber = container.textGrabber
 
     @Provides
     @SingleIn(AppScope::class)

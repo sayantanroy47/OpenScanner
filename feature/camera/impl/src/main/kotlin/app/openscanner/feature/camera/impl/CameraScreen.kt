@@ -98,6 +98,7 @@ import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.LensOption
@@ -132,6 +133,8 @@ fun CameraScreen(
     barcodes: BarcodeDecoder? = null,
     /** The log of what the barcode mode read (M1 1.7-09). */
     barcodeHistory: BarcodeHistory? = null,
+    /** Reads a still for Text grab; null when this build has no recogniser (M1 1.15-01). */
+    textGrabber: TextGrabber? = null,
     /** Opens that log. */
     onOpenBarcodeHistory: () -> Unit = {},
     /** The page detector, or null when this build has none (FR-CAP-002). */
@@ -187,6 +190,7 @@ fun CameraScreen(
             sheets = sheets,
             barcodes = barcodes,
             barcodeHistory = barcodeHistory,
+            textGrabber = textGrabber,
             facade = facade,
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
@@ -332,6 +336,17 @@ fun CameraScreen(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(24.dp),
+                )
+            }
+
+            if (state.textGrab != TextGrabState.None) {
+                TextGrabSheet(
+                    state = state.textGrab,
+                    glass = glass,
+                    onDismiss = { viewModel.onAction(CameraAction.DismissTextGrab) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding(),
                 )
             }
 
@@ -636,6 +651,7 @@ private fun promptText(key: String?): String? = when (key) {
     "receipt_whole" -> stringResource(R.string.os_feature_camera_impl_prompt_receipt)
     "businesscard_fit" -> stringResource(R.string.os_feature_camera_impl_prompt_businesscard)
     "passport_page" -> stringResource(R.string.os_feature_camera_impl_prompt_passport)
+    "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)
     else -> null
 }

@@ -47,6 +47,12 @@ interface CaptureMode {
      */
     val readsBarcodes: Boolean get() = false
 
+    /**
+     * False for a mode that reads what the camera sees and keeps nothing (M1 1.15-01): Text grab takes a still, reads it and
+     * offers the lines to copy or share. No page is added to the session, and no document is made from it.
+     */
+    val createsDocument: Boolean get() = true
+
     /** True when the page is expected to fill the frame edge to edge (whiteboards, slides). */
     val toleratesGlare: Boolean get() = false
 
@@ -209,4 +215,5 @@ abstract class ConfigOnlyCaptureMode(
     final override val compositionPaper: PaperPreset? = null,
     final override val pagesPerItem: Int = 1,
     final override val readsBarcodes: Boolean = false,
+    final override val createsDocument: Boolean = true,
 ) : CaptureMode
