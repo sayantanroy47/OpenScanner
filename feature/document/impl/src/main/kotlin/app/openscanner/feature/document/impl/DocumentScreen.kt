@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,8 +82,10 @@ import app.openscanner.core.designsystem.component.StatusBadge
 import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
@@ -154,6 +157,7 @@ fun DocumentScreen(
     val scope = rememberCoroutineScope()
     val noTextMessage = stringResource(R.string.os_feature_document_impl_copy_no_text)
     val copiedMessage = stringResource(R.string.os_feature_document_impl_copy_done)
+    val noContactsMessage = stringResource(R.string.os_feature_document_impl_contact_no_app)
     var pendingUndo by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(pendingUndo) {
@@ -263,6 +267,7 @@ fun DocumentScreen(
             DetailsSheet(
                 document = document,
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
+                onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onDelete = {
                     viewModel.onAction(DocumentAction.TrashDocument)
                     viewModel.onAction(DocumentAction.DismissDetails)
@@ -271,6 +276,17 @@ fun DocumentScreen(
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
             )
         }
+    }
+
+    if (state.fieldsVisible) {
+        FieldsSheets(
+            docType = state.document?.docType,
+            fields = state.fields,
+            reading = state.fieldsReading,
+            onReadAgain = { viewModel.onAction(DocumentAction.ReadFields) },
+            onDismiss = { viewModel.onAction(DocumentAction.DismissFields) },
+            onNoContactsApp = { undoHost?.show(noContactsMessage) },
+        )
     }
 
     if (state.renameVisible) {
@@ -745,6 +761,7 @@ private const val DRAG_ALPHA = 0.85f
 private fun DetailsSheet(
     document: Document,
     onRename: () -> Unit,
+    onFields: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -793,6 +810,19 @@ private fun DetailsSheet(
                 label = stringResource(R.string.os_feature_document_impl_details_status),
                 value = document.processingState.processingStateLabel(),
             )
+            // A card and a passport are read into fields (M1 1.14); the row opens what was read.
+            val fieldsLabel = when (document.docType) {
+                DocumentType.BUSINESS_CARD -> R.string.os_feature_document_impl_contact_details
+                DocumentType.PASSPORT -> R.string.os_feature_document_impl_passport_details
+                else -> null
+            }
+            if (fieldsLabel != null) {
+                OsTextButton(
+                    text = stringResource(fieldsLabel),
+                    onClick = onFields,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_delete_document),
                 onClick = onDelete,
@@ -800,6 +830,44 @@ private fun DetailsSheet(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
+    }
+}
+
+/** The sheet for what was read off a card or a passport, and the hand-off to the Contacts app (M1 1.14). */
+@Composable
+private fun FieldsSheets(
+    docType: DocumentType?,
+    fields: DocumentFields?,
+    reading: Boolean,
+    onReadAgain: () -> Unit,
+    onDismiss: () -> Unit,
+    onNoContactsApp: () -> Unit,
+) {
+    val context = LocalContext.current
+    when (docType) {
+        DocumentType.BUSINESS_CARD -> ContactSheet(
+            draft = (fields as? DocumentFields.Contact)?.draft,
+            reading = reading,
+            onAdd = { draft ->
+                try {
+                    context.startActivity(ContactIntent.insert(draft))
+                    onDismiss()
+                } catch (_: ActivityNotFoundException) {
+                    onNoContactsApp()
+                }
+            },
+            onReadAgain = onReadAgain,
+            onDismiss = onDismiss,
+        )
+
+        DocumentType.PASSPORT -> PassportSheet(
+            mrz = (fields as? DocumentFields.Passport)?.mrz,
+            reading = reading,
+            onReadAgain = onReadAgain,
+            onDismiss = onDismiss,
+        )
+
+        else -> Unit
     }
 }
 

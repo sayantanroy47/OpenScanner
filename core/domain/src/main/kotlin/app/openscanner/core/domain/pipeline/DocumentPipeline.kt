@@ -4,6 +4,7 @@ package app.openscanner.core.domain.pipeline
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.EngineVersions
@@ -31,6 +32,7 @@ class DocumentPipeline(
     private val orientation: OrientationStage? = null,
     /** Reads each page's text once it is rendered; null when this build has no OCR (M1 1.8-05). */
     private val text: PageTextStage? = null,
+    private val fields: DocumentFieldsStage? = null,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
@@ -57,6 +59,8 @@ class DocumentPipeline(
                 }
             }
         }
+        // A card or a passport is read once its pages have been: the fields come from the text just recorded (1.14).
+        fields?.run(documentId)
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
     }

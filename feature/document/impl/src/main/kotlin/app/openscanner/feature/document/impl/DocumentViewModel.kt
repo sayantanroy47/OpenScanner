@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.extract.DocumentFields
+import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -41,6 +43,10 @@ data class DocumentUiState(
     val detailsVisible: Boolean = false,
     val renameVisible: Boolean = false,
     val currentPageIndex: Int = 0,
+    /** What was read off a business card or a passport, when this is one and it has been read (M1 1.14). */
+    val fields: DocumentFields? = null,
+    val fieldsVisible: Boolean = false,
+    val fieldsReading: Boolean = false,
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 }
@@ -62,6 +68,11 @@ sealed interface DocumentAction {
     data class GoToPage(val index: Int) : DocumentAction
     data object UndoDelete : DocumentAction
     data object TrashDocument : DocumentAction
+    data object ShowFields : DocumentAction
+    data object DismissFields : DocumentAction
+
+    /** Reads the card or the passport again from the recognised text. */
+    data object ReadFields : DocumentAction
 }
 
 /**
@@ -94,6 +105,7 @@ class DocumentViewModel(
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
     private val ocr: OcrJob,
+    private val fieldsStage: DocumentFieldsStage,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -134,11 +146,13 @@ class DocumentViewModel(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-    ) { document, pages, local ->
+        fieldsStage.observe(documentId),
+    ) { document, pages, local, fields ->
         local.copy(
             loading = false,
             document = document,
             pages = pages,
+            fields = fields,
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
         )
@@ -241,6 +255,22 @@ class DocumentViewModel(
 
             DocumentAction.TrashDocument -> {
                 viewModelScope.launch { actions.trash(documentId) }
+            }
+
+            DocumentAction.ShowFields -> {
+                screen.update { it.copy(fieldsVisible = true, detailsVisible = false) }
+            }
+
+            DocumentAction.DismissFields -> {
+                screen.update { it.copy(fieldsVisible = false) }
+            }
+
+            DocumentAction.ReadFields -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(fieldsReading = true) }
+                    fieldsStage.run(documentId)
+                    screen.update { it.copy(fieldsReading = false) }
+                }
             }
         }
     }

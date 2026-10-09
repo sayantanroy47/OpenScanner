@@ -22,7 +22,7 @@ Send it with `startActivityForResult` (or `registerForActivityResult`). Address 
 
 | Extra | Type | Meaning |
 |---|---|---|
-| `app.openscanner.extra.MODE` | String | A capture mode: `document` (default), `idcard`, `book`, `whiteboard`, `receipt`, `barcode`. An unknown mode is ignored. |
+| `app.openscanner.extra.MODE` | String | A capture mode: `document` (default), `idcard`, `book`, `whiteboard`, `receipt`, `businesscard`, `passport`, `barcode`. An unknown mode is ignored. |
 | `app.openscanner.extra.FORMAT` | String | `pdf` (default, all pages) or `image` (the first page, as a JPEG). |
 | `app.openscanner.extra.MAX_BYTES` | Long | The result must fit under this many bytes. OpenScanner lowers quality, then resolution, then (for a PDF) goes to one bit per pixel, and stops at the first setting that fits. Below 20,000 it is ignored. If nothing fits, the person is told and sends the smallest it could make. |
 | `app.openscanner.extra.KEEP_COPY` | Boolean | Also keep the scan in the person's library. Default false: the scan is removed once it has been handed over. The person can switch it on in the sheet. |

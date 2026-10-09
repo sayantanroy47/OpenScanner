@@ -54,11 +54,15 @@
     <string name="os_feature_camera_impl_mode_book_rtl">Book (RTL)</string>
     <string name="os_feature_camera_impl_mode_group">Scan mode</string>
     <string name="os_feature_camera_impl_mode_barcode">QR and barcode</string>
+    <string name="os_feature_camera_impl_mode_businesscard">Business card</string>
+    <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_lens">Lens</string>
     <string name="os_feature_camera_impl_prompt_idcard_front">Front side - fit the card in the frame</string>
     <string name="os_feature_camera_impl_prompt_idcard_flip">Now flip the card to its back</string>
     <string name="os_feature_camera_impl_prompt_receipt">Keep the whole receipt in view</string>
     <string name="os_feature_camera_impl_prompt_barcode">Point at a code</string>
+    <string name="os_feature_camera_impl_prompt_businesscard">Fit the whole card in the frame</string>
+    <string name="os_feature_camera_impl_prompt_passport">Open to the photo page - keep the two lines of code at the bottom in view</string>
     <string name="os_feature_camera_impl_page_captured">Captured page %1$d</string>
     <!-- Settings -> Scanning (1.2-07). The board's own wording where it has one. -->
     <string name="os_feature_camera_impl_scanning_title">Scanning</string>

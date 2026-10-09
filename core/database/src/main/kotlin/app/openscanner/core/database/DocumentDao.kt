@@ -269,3 +269,19 @@ interface EgressEntryDao {
     )
     suspend fun trimTo(keep: Int)
 }
+
+/** The fields read off a card or a passport (M1 1.14-03). */
+@Dao
+interface DocumentFieldsDao {
+    @Query("SELECT * FROM document_fields WHERE documentId = :documentId")
+    fun observe(documentId: String): Flow<DocumentFieldsEntity?>
+
+    @Query("SELECT * FROM document_fields WHERE documentId = :documentId")
+    suspend fun get(documentId: String): DocumentFieldsEntity?
+
+    @Upsert
+    suspend fun upsert(row: DocumentFieldsEntity)
+
+    @Query("DELETE FROM document_fields WHERE documentId = :documentId")
+    suspend fun delete(documentId: String)
+}

@@ -28,6 +28,8 @@ enum class SourceMode(val id: String) {
     WHITEBOARD("whiteboard"),
     RECEIPT("receipt"),
     BARCODE("barcode"),
+    BUSINESS_CARD("businesscard"),
+    PASSPORT("passport"),
 
     /**
      * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan

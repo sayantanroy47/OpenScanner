@@ -1217,20 +1217,39 @@ Every new mode is a `capture/<mode>` module created with `newModule` (1.1-20), w
 `FakeCaptureContext` and an eval set. New `DocumentType` and `SourceMode` values ship with their migration.
 
 ### Phase 1.14: Business cards and passports (M)
-- [ ] **1.14-01** `capture/businesscard`: aspect prior 85 × 55 mm; *business card* type.
-- [ ] **1.14-02** `core/domain: extract/ContactExtractor`: phones, emails, URLs and addresses by pattern; name and
+- [x] **1.14-01** `capture/businesscard`: aspect prior 85 × 55 mm; *business card* type.
+- [x] **1.14-02** `core/domain: extract/ContactExtractor`: phones, emails, URLs and addresses by pattern; name and
   title from word-box height and position.
   - A confirmation sheet, then an `ACTION_INSERT` contacts intent (no contacts permission).
   - The phone-number library choice is made against the size budget.
-- [ ] **1.14-03** `capture/passport` (ICAO 9303).
+- [x] **1.14-03** `capture/passport` (ICAO 9303).
   - MRZ band detection: two or three lines with high `<` density.
   - Recognition is constrained to `A–Z0–9<`, with a dedicated OCR-B model if the constrained decode misses.
   - TD1, TD2 and TD3 parsing with check digits.
   - Invalid digits are flagged.
   - Fields are stored as document metadata JSON (moved to custom fields in M6).
-- [ ] **1.14-04** Tests:
+- [x] **1.14-04** Tests:
   - host: ICAO 9303 parser on the specification's examples, plus contact parsing;
   - eval: card and MRZ sets.
+
+**Status, recorded 2026-10-09.**
+
+Built and tested: two capture modules (`capture/businesscard`, 85 x 55 mm prior with a spread that takes the American and
+Japanese cards; `capture/passport`, the 125 x 88 mm data page, glare not tolerated because it falls across the zone), both
+colour-keeping and both on their own page shape. `SourceMode` gains `businesscard` and `passport`, `DocumentType` gains
+`passport` (text columns, no migration of those). `ContactExtractor` finds phones (with the label printed beside them),
+e-mail, web addresses and the street address by pattern, and the name, title and company from word-box height and position.
+`MrzParser` reads TD1, TD2 and TD3 with every check digit; `MrzFinder` finds the zone among OCR lines and reads each
+position as the class of character it can hold. The fields are stored as a JSON row per document (`document_fields`, schema 8,
+deleted with its document) by `DocumentFieldsStage` at the end of the pipeline. The document's Details sheet gains a row that
+opens a contact sheet (editable, then `ACTION_INSERT` to the Contacts app, no permission) or a passport sheet (each field
+flagged when its check digit failed, the value shown as read). Tests: the ICAO 9303 specimens for all three layouts, a wrong
+digit flagged on exactly the fields it guards, OCR-style noise (O/0, B/8, guillemets, a run of K for filler, a lost last
+character), contact patterns including a date that is not a number, the intent's extras, the stage, the view model, the
+migration, and on the emulator a drawn business card and a drawn passport page through the real pipeline and the real
+recogniser (`CardAndPassportEvalTest`): the card's name, title, company, numbers, e-mail, web address and address were all
+right; the passport's four per-field check digits matched, the recogniser having dropped the zone's last character, so the
+composite digit is flagged. Not done, in DEFERRALS section 8.
 
 ### Phase 1.15: Text grab and live translate (L)
 - [ ] **1.15-01** `CaptureMode.createsDocument` is added to `feature/camera/api`. `capture/textgrab` runs OCR

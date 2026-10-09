@@ -29,6 +29,8 @@ import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
+import app.openscanner.core.domain.extract.DocumentFieldsRepository
+import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
@@ -256,7 +258,18 @@ class AppContainer(
             thumbnails = PlatformThumbnailWriter(documentRepository),
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
             text = OcrPageTextStage(ocrJob),
+            fields = documentFieldsStage,
         )
+    }
+
+    /** What was read off a card or a passport, kept with its document (M1 1.14-03). */
+    val documentFieldsRepository: DocumentFieldsRepository by lazy {
+        DocumentFieldsRepository(database.documentFieldsDao(), dispatchers)
+    }
+
+    /** Reads those fields from the recognised text, at the end of the pipeline (M1 1.14). */
+    val documentFieldsStage: DocumentFieldsStage by lazy {
+        DocumentFieldsStage(documentRepository, ocrJob, documentFieldsRepository)
     }
 
     /** Which way up a page is: PaddleOCR's four-class document orientation model (M1 1.6-09). */

@@ -6,8 +6,10 @@ import app.openscanner.app.result.ReturnEntries
 import app.openscanner.capture.barcode.barcodeCaptureMode
 import app.openscanner.capture.book.bookCaptureMode
 import app.openscanner.capture.book.bookRtlCaptureMode
+import app.openscanner.capture.businesscard.businessCardCaptureMode
 import app.openscanner.capture.document.documentCaptureMode
 import app.openscanner.capture.idcard.idCardCaptureMode
+import app.openscanner.capture.passport.passportCaptureMode
 import app.openscanner.capture.receipt.receiptCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.EntryInstaller
@@ -84,6 +86,8 @@ fun captureModes(): List<CaptureMode> = listOf(
     bookRtlCaptureMode,
     whiteboardCaptureMode,
     receiptCaptureMode,
+    businessCardCaptureMode,
+    passportCaptureMode,
     barcodeCaptureMode,
 )
 

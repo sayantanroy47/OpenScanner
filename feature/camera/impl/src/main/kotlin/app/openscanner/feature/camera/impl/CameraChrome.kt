@@ -501,6 +501,8 @@ internal fun modeTitle(modeId: String): String = when (modeId) {
     "whiteboard" -> stringResource(R.string.os_feature_camera_impl_mode_whiteboard)
     "book" -> stringResource(R.string.os_feature_camera_impl_mode_book)
     "book_rtl" -> stringResource(R.string.os_feature_camera_impl_mode_book_rtl)
+    "businesscard" -> stringResource(R.string.os_feature_camera_impl_mode_businesscard)
+    "passport" -> stringResource(R.string.os_feature_camera_impl_mode_passport)
     "barcode" -> stringResource(R.string.os_feature_camera_impl_mode_barcode)
     else -> modeId
 }

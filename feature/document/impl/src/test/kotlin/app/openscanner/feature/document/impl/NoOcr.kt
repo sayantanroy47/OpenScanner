@@ -2,11 +2,25 @@
 package app.openscanner.feature.document.impl
 
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.domain.extract.DocumentFieldsRepository
+import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.ocr.RecognizerRegistry
 import java.io.File
+
+/** The fields stage over an empty store: no card or passport has been read, which is what most screen tests want. */
+internal fun noFields(repository: DocumentRepository): DocumentFieldsStage {
+    val dispatchers = TestDispatchers(eager = true)
+    return DocumentFieldsStage(
+        repository,
+        noOcr(),
+        DocumentFieldsRepository(FakeDocumentStore().documentFields, dispatchers),
+    )
+}
 
 /** An OCR job with no recogniser and nothing recorded: what a document screen test needs when text is not the subject. */
 internal fun noOcr(): OcrJob {

@@ -108,6 +108,38 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate7To8KeepsEveryRowAndAddsTheFieldsTableThatGoesWithItsDocument() = runTest {
+        val before = helper.createDatabase(7)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, coverThumb) " +
+                "VALUES ('d1', 'SCAN', 'Card', 'business_card', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, " +
+                "NULL, 0, NULL)",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(8)
+
+        after.prepare("SELECT title FROM document WHERE id = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("Card", row.getText(0))
+        }
+        after.execSQL("PRAGMA foreign_keys = ON")
+        after.execSQL(
+            "INSERT INTO document_fields (documentId, kind, json, updatedAt) VALUES ('d1', 'contact', '{}', 3)",
+        )
+        after.prepare("SELECT kind FROM document_fields WHERE documentId = 'd1'").use { row ->
+            assertEquals(true, row.step())
+            assertEquals("contact", row.getText(0))
+        }
+        after.execSQL("DELETE FROM document WHERE id = 'd1'")
+        after.prepare("SELECT COUNT(*) FROM document_fields").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(0L, row.getLong(0))
+        }
+    }
+
+    @Test
     fun migrate5To6KeepsEveryRowAndAddsAnEmptyEgressLedger() = runTest {
         val before = helper.createDatabase(5)
         before.execSQL(

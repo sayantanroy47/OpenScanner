@@ -16,6 +16,8 @@ import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
+import app.openscanner.core.domain.extract.DocumentFieldsRepository
+import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.FilterSwatches
@@ -200,6 +202,15 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun ocrJob(container: AppContainer): OcrJob = container.ocrJob
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentFieldsRepository(container: AppContainer): DocumentFieldsRepository =
+        container.documentFieldsRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentFieldsStage(container: AppContainer): DocumentFieldsStage = container.documentFieldsStage
 
     @Provides
     @SingleIn(AppScope::class)

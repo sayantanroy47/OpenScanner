@@ -48,6 +48,9 @@ enum class DocumentType(val id: String) {
     BUSINESS_CARD("business_card"),
     /** A label whose subject is the code on it rather than a page (FR-CAP-019). */
     BARCODE("barcode"),
+
+    /** A passport or travel document, whose machine-readable zone is read into fields (FR-CAP-020). */
+    PASSPORT("passport"),
     ;
 
     companion object {

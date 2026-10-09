@@ -178,6 +178,32 @@ data class BarcodeScanEntity(
 )
 
 /**
+ * What was read off a card or a passport, kept with its document (M1 1.14-03, schema 8).
+ *
+ * One row per document, and [json] is the whole of it: the model writes it and reads it, and this table does not look
+ * inside, so the fields can grow (M6 moves them into custom fields) without a migration of this one. [kind] says what
+ * the JSON is (`contact` or `passport`) so a reader can skip a row it does not want without parsing it. The row goes
+ * with its document: deleting the document deletes what was read from it.
+ */
+@Entity(
+    tableName = "document_fields",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class DocumentFieldsEntity(
+    @PrimaryKey @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "kind") val kind: String,
+    @ColumnInfo(name = "json") val json: String,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
  * One row of the egress ledger (M1 1.9-02): a request the app made, or one it was refused.
  *
  * The destination of a refused request is a digest, never a host (`EgressClient` writes it that way), so this table

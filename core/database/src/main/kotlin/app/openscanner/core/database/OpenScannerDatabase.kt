@@ -35,6 +35,8 @@ import kotlinx.coroutines.Dispatchers
         // The ledger of every request the app made or was refused (M1 1.9-02): kept across restarts, because a ledger
         // that forgets at every launch is not evidence of anything.
         EgressEntryEntity::class,
+        // What was read off a business card or a passport (M1 1.14-03): one JSON row per document.
+        DocumentFieldsEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -51,6 +53,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 5, to = 6),
         // 6 -> 7 (M1 1.10-01): `ocr_fts` (FTS4) goes, `page_text` arrives, and the spec adds the FTS5 indexes.
         AutoMigration(from = 6, to = 7, spec = Migration6To7::class),
+        // 7 -> 8 (M1 1.14-03): the `document_fields` table, new.
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -70,6 +74,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun searchDao(): SearchDao
 
+    abstract fun documentFieldsDao(): DocumentFieldsDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -88,7 +94,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 7
+        const val VERSION: Int = 8
 
         const val NAME: String = "openscanner.db"
 

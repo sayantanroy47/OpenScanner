@@ -634,6 +634,8 @@ private fun promptText(key: String?): String? = when (key) {
     "idcard_front" -> stringResource(R.string.os_feature_camera_impl_prompt_idcard_front)
     "idcard_flip" -> stringResource(R.string.os_feature_camera_impl_prompt_idcard_flip)
     "receipt_whole" -> stringResource(R.string.os_feature_camera_impl_prompt_receipt)
+    "businesscard_fit" -> stringResource(R.string.os_feature_camera_impl_prompt_businesscard)
+    "passport_page" -> stringResource(R.string.os_feature_camera_impl_prompt_passport)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)
     else -> null
 }

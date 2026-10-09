@@ -5,6 +5,8 @@ import app.openscanner.core.database.BarcodeScanDao
 import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.DocumentFieldsDao
+import app.openscanner.core.database.DocumentFieldsEntity
 import app.openscanner.core.database.EgressEntryDao
 import app.openscanner.core.database.EgressEntryEntity
 import app.openscanner.core.database.ExportPresetDao
@@ -115,6 +117,9 @@ class FakeDocumentStore {
 
     /** The `export_preset` table. */
     val exportPresets: ExportPresetDao = FakeExportPresetDao()
+
+    /** The `document_fields` table. */
+    val documentFields: DocumentFieldsDao = FakeDocumentFieldsDao()
 
     /** The `egress_entry` table. */
     val egressEntries: EgressEntryDao = FakeEgressEntryDao()
@@ -406,6 +411,25 @@ class FakeDocumentStore {
         override suspend fun deleteUserPreset(id: String) {
             if (presetRows[id]?.isBuiltIn == false) presetRows.remove(id)
             presetsFlow.value = presetRows.values.toList()
+        }
+    }
+
+    private val fieldRows = mutableMapOf<String, DocumentFieldsEntity>()
+    private val fieldsFlow = MutableStateFlow<Map<String, DocumentFieldsEntity>>(emptyMap())
+
+    private inner class FakeDocumentFieldsDao : DocumentFieldsDao {
+        override fun observe(documentId: String): Flow<DocumentFieldsEntity?> = fieldsFlow.map { it[documentId] }
+
+        override suspend fun get(documentId: String): DocumentFieldsEntity? = fieldRows[documentId]
+
+        override suspend fun upsert(row: DocumentFieldsEntity) {
+            fieldRows[row.documentId] = row
+            fieldsFlow.value = fieldRows.toMap()
+        }
+
+        override suspend fun delete(documentId: String) {
+            fieldRows.remove(documentId)
+            fieldsFlow.value = fieldRows.toMap()
         }
     }
 

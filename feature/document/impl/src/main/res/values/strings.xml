@@ -95,4 +95,37 @@
     <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a pack needs all of its files.</string>
     <string name="os_feature_document_impl_sideload_nothing">None of those files belongs to a language pack.</string>
     <string name="os_feature_document_impl_action_insert_file">Insert from file</string>
+    <!-- Business card and passport fields (1.14). -->
+    <string name="os_feature_document_impl_contact_details">Contact details</string>
+    <string name="os_feature_document_impl_passport_details">Passport details</string>
+    <string name="os_feature_document_impl_contact_title">Add to contacts</string>
+    <string name="os_feature_document_impl_contact_explainer">Check what was read from the card. Your Contacts app will show the contact and save it only when you say so.</string>
+    <string name="os_feature_document_impl_contact_none">No contact details were found on this card yet. They are read from the recognised text, so the card needs to have been read first.</string>
+    <string name="os_feature_document_impl_contact_name">Name</string>
+    <string name="os_feature_document_impl_contact_job_title">Job title</string>
+    <string name="os_feature_document_impl_contact_company">Company</string>
+    <string name="os_feature_document_impl_contact_phone">Phone</string>
+    <string name="os_feature_document_impl_contact_email">Email</string>
+    <string name="os_feature_document_impl_contact_website">Website</string>
+    <string name="os_feature_document_impl_contact_address">Address</string>
+    <string name="os_feature_document_impl_contact_add">Add to contacts</string>
+    <string name="os_feature_document_impl_contact_no_app">No Contacts app was found on this device.</string>
+    <string name="os_feature_document_impl_fields_read_again">Read again</string>
+    <string name="os_feature_document_impl_passport_title">Passport details</string>
+    <string name="os_feature_document_impl_passport_none">No machine-readable zone was found. It is the two or three lines of capital letters, digits and arrows at the bottom of the photo page; retake the page flat, in focus and without glare across them.</string>
+    <string name="os_feature_document_impl_passport_all_valid">Every check digit in the code matches.</string>
+    <plurals name="os_feature_document_impl_passport_some_invalid">
+        <item quantity="one">%1$d check digit in the code does not match. Compare the value with the page.</item>
+        <item quantity="other">%1$d check digits in the code do not match. Compare the values with the page.</item>
+    </plurals>
+    <string name="os_feature_document_impl_passport_check_failed">Check digit does not match</string>
+    <string name="os_feature_document_impl_passport_name">Name</string>
+    <string name="os_feature_document_impl_passport_number">Document number</string>
+    <string name="os_feature_document_impl_passport_nationality">Nationality</string>
+    <string name="os_feature_document_impl_passport_birth">Date of birth</string>
+    <string name="os_feature_document_impl_passport_sex">Sex</string>
+    <string name="os_feature_document_impl_passport_expiry">Date of expiry</string>
+    <string name="os_feature_document_impl_passport_issuer">Issuing state</string>
+    <string name="os_feature_document_impl_passport_code">Document code</string>
+    <string name="os_feature_document_impl_passport_optional">Optional data</string>
 </resources>
