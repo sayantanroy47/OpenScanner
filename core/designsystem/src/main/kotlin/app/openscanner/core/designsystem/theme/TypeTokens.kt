@@ -142,4 +142,7 @@ object AppType {
     val pageCounter = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
     val sectionHeader = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.sp)
     val metadata = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+
+    /** Fixed-width text, for the diagnostics and crash reports: columns of numbers and stack frames line up (M1 1.25). */
+    val mono = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace)
 }

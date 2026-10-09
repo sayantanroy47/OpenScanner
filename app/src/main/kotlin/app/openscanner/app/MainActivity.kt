@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,14 +27,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.common.CrashConsent
+import app.openscanner.core.common.CrashReporter
 import app.openscanner.core.datastore.appearance.AppearanceSettings
+import app.openscanner.core.datastore.onboarding.OnboardingSettings
 import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.CrashReportRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.OnboardingRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.KeyEventDispatcher
 import app.openscanner.core.ui.LocalKeyEventDispatcher
@@ -52,6 +58,16 @@ class MainActivity : ComponentActivity() {
     /** The volume keys and the like, offered to the screen that wants them (M1 1.13-04). */
     private val keys = KeyEventDispatcher()
 
+    /** True when a crash report is waiting that the person has not been shown, and they still allow reports. */
+    private fun crashReportToOffer(): Boolean =
+        CrashConsent.isOn(this) &&
+            CrashReporter(CrashReporter.directoryOf(this), consent = { true }, describe = { emptyList() }).pending() !=
+            null
+
+    /** False until the first-run flag has been read, so the splash covers the wait and the library is not shown and then replaced. */
+    @Volatile
+    private var firstRunKnown = false
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -63,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so the splash covers the first frame.
-        installSplashScreen()
+        installSplashScreen().setKeepOnScreenCondition { !firstRunKnown }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -75,7 +91,28 @@ class MainActivity : ComponentActivity() {
             default = AppearanceSettings.Default,
         )
 
+        val onboarding = container.settingsStoreFactory.create(
+            name = OnboardingSettings.STORE,
+            serializer = OnboardingSettings.serializer(),
+            default = OnboardingSettings.Default,
+        )
+        val restored = savedInstanceState != null
+        val askedForARoute = pendingRoute != null
+
         setContent {
+            val seen by produceState<Boolean?>(initialValue = null) {
+                value = onboarding.get().done
+                firstRunKnown = true
+            }
+            androidx.compose.runtime.LaunchedEffect(seen) {
+                if (FirstRun.shouldShow(seen, askedForARoute, restored)) {
+                    container.navigator.replaceAll(OnboardingRoute)
+                } else if (seen == true && !askedForARoute && !restored && crashReportToOffer()) {
+                    // The app closed unexpectedly last time and the person had allowed a report: put it in front of them once,
+                    // to read, and to share or delete (M1 1.25-03).
+                    container.navigator.goTo(CrashReportRoute)
+                }
+            }
             val settings by appearance.flow
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
             val glassPolicy = rememberGlassPolicy(

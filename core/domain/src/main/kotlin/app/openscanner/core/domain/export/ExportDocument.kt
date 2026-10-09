@@ -3,6 +3,7 @@ package app.openscanner.core.domain.export
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Document
@@ -79,13 +80,22 @@ class ExportDocument(
             val exporter = exporters.forFormat(spec.format)
             val destination = destinationFor(document, spec, cacheKey)
             val artifact = exporter.export(document, pages, spec, destination)
+            // The format and the sizes, for the diagnostics log; the document's name is not part of it (M1 1.25-02).
+            OsLog.i("Export", "${spec.format.id}: ${pages.size} pages, ${artifact.sizeBytes} bytes")
             OsResult.success(artifact)
         }.fold(
             onSuccess = { it },
             onFailure = { throwable ->
                 when (throwable) {
-                    is ExportException -> OsResult.failure(OsError.Engine("export", throwable.reasonKey))
-                    else -> OsResult.failure(OsError.Failed("export_failed", throwable))
+                    is ExportException -> {
+                        OsLog.w("Export", "${spec.format.id} refused: ${throwable.reasonKey}")
+                        OsResult.failure(OsError.Engine("export", throwable.reasonKey))
+                    }
+
+                    else -> {
+                        OsLog.e("Export", "${spec.format.id} failed", throwable)
+                        OsResult.failure(OsError.Failed("export_failed", throwable))
+                    }
                 }
             },
         )

@@ -19,8 +19,18 @@ data class SendToSettings(
      * language belongs to `core:domain`, which this module does not depend on.
      */
     val filenameTemplate: String? = null,
+    /** How many files the person has handed to the share sheet, the print dialog or a folder (M1 1.25-04). */
+    val handedOff: Int = 0,
+    /** True once the review card has been put in front of the person and answered, either way; it is shown once. */
+    val reviewAsked: Boolean = false,
 ) {
+    /** True when the review card is due: enough files have gone out, and it has not been asked before. */
+    val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER
+
     companion object {
         val Default = SendToSettings()
+
+        /** A person who has sent five files out of the app has used it for what it is for. */
+        const val ASK_FOR_A_REVIEW_AFTER = 5
     }
 }

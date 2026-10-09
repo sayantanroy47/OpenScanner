@@ -21,6 +21,8 @@ android {
     }
 
     defaultConfig {
+        // The version of the model runtime in this build, for the diagnostics screen (M1 1.25-02).
+        buildConfigField("String", "ONNX_RUNTIME_VERSION", "\"${libs.versions.onnxruntime.get()}\"")
         // The Scan orb is the v1.0 entry point; the launcher shortcut (FR-CAP-001) is v1.1.
         manifestPlaceholders["appName"] = "OpenScanner"
     }

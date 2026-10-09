@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="os_feature_onboarding_impl_privacy_title">Your scans stay on your phone</string>
+    <string name="os_feature_onboarding_impl_privacy_body">OpenScanner needs no account and does not track what you do. Nothing leaves your phone unless you share it yourself.</string>
+    <string name="os_feature_onboarding_impl_camera_title">Let the camera in</string>
+    <string name="os_feature_onboarding_impl_camera_body">The camera is used only while you are scanning. Nothing is recorded in the background, and you can change this later in your phone\'s settings.</string>
+    <string name="os_feature_onboarding_impl_camera_on">The camera is on</string>
+    <string name="os_feature_onboarding_impl_scan_title">Scan your first page</string>
+    <string name="os_feature_onboarding_impl_scan_body">Hold your phone over a page. OpenScanner finds its edges, straightens it and keeps it ready to save or share.</string>
+    <string name="os_feature_onboarding_impl_skip">Skip</string>
+    <string name="os_feature_onboarding_impl_next">Next</string>
+    <string name="os_feature_onboarding_impl_allow_camera">Allow the camera</string>
+    <string name="os_feature_onboarding_impl_not_now">Not now</string>
+    <string name="os_feature_onboarding_impl_scan_now">Scan my first page</string>
+    <string name="os_feature_onboarding_impl_look_around">Look around first</string>
+    <string name="os_feature_onboarding_impl_step">Step %1$d of %2$d</string>
+</resources>

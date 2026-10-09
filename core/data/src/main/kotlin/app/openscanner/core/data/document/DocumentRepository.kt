@@ -91,6 +91,17 @@ class DocumentRepository(
         documents.byId(id.value)?.toDomain()
     }
 
+    /** How much the library holds, for the diagnostics screen (M1 1.25-02). */
+    suspend fun libraryCounts(): LibraryCounts = withContext(dispatchers.io) {
+        LibraryCounts(
+            documents = documents.countLive(),
+            drafts = documents.countDrafts(),
+            trashed = documents.countTrashed(),
+            pages = pages.countAll(),
+            pagesIndexed = search?.indexedPageCount() ?: 0,
+        )
+    }
+
     /** True while [id] is a draft: a scan still being taken, which is not a finished document yet (M1 1.23). */
     suspend fun isDraft(id: DocumentId): Boolean = withContext(dispatchers.io) {
         documents.byId(id.value)?.isDraft == true

@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
@@ -70,15 +77,24 @@ class LibraryEntries
 
         override fun EntryProviderScope<NavKey>.install() {
             entry<LibraryRoute> {
-                LibraryScreen(
-                    onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
-                    onOpenTrash = { navigator.goTo(TrashRoute) },
-                    onScan = { navigator.goTo(CameraRoute()) },
-                    onResumeDraft = { documentId -> navigator.goTo(CameraRoute(documentId = documentId.value)) },
-                    onSearch = { navigator.goTo(SearchRoute) },
-                    onImport = { navigator.goTo(ImportRoute()) },
-                    undoHost = LocalUndoHost.current,
-                )
+                Box(Modifier.fillMaxSize()) {
+                    LibraryScreen(
+                        onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
+                        onOpenTrash = { navigator.goTo(TrashRoute) },
+                        onScan = { navigator.goTo(CameraRoute()) },
+                        onResumeDraft = { documentId -> navigator.goTo(CameraRoute(documentId = documentId.value)) },
+                        onSearch = { navigator.goTo(SearchRoute) },
+                        onImport = { navigator.goTo(ImportRoute()) },
+                        undoHost = LocalUndoHost.current,
+                    )
+                    // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
+                    ReviewPromptHost(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = REVIEW_ABOVE_DOCK),
+                    )
+                }
             }
             entry<ImportRoute> { route ->
                 ImportScreen(
@@ -98,3 +114,6 @@ class LibraryEntries
             }
         }
     }
+
+/** The library's dock stands over the bottom of the screen; the card sits above it. */
+private val REVIEW_ABOVE_DOCK = 96.dp

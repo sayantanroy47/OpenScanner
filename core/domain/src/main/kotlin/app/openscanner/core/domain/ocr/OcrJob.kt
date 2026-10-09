@@ -3,6 +3,7 @@ package app.openscanner.core.domain.ocr
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Page
@@ -85,18 +86,25 @@ class OcrJob(
             )
 
             val result = when (outcome) {
-                is OcrOutcome.Recognised -> outcome.result
+                is OcrOutcome.Recognised -> {
+                    outcome.result
+                }
 
-                OcrOutcome.NoText -> OcrPageResult.empty(
-                    pageId = page.id.value,
-                    languageTag = languages.firstOrNull().orEmpty(),
-                    engine = recognizer.engine,
-                    engineVersion = recognizer.engineVersion,
-                )
+                OcrOutcome.NoText -> {
+                    OcrPageResult.empty(
+                        pageId = page.id.value,
+                        languageTag = languages.firstOrNull().orEmpty(),
+                        engine = recognizer.engine,
+                        engineVersion = recognizer.engineVersion,
+                    )
+                }
 
-                is OcrOutcome.Failed -> return@withContext OsResult.failure(
-                    OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
-                )
+                is OcrOutcome.Failed -> {
+                    OsLog.w("Ocr", "page not read: ${outcome.reasonKey}")
+                    return@withContext OsResult.failure(
+                        OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
+                    )
+                }
             }
 
             persist(page, result)

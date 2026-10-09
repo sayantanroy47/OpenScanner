@@ -1626,20 +1626,58 @@ camera screen on a device.
 ## 8. Stage D: Ship
 
 ### Phase 1.25: First run and support (M)
-- [ ] **1.25-01** `feature/onboarding/impl` (empty today): at most 3 skippable screens covering the privacy promise,
+- [x] **1.25-01** `feature/onboarding/impl` (empty today): at most 3 skippable screens covering the privacy promise,
   the camera permission and a first scan. It ends in the camera and is shown once.
   - *Test:* UI test from first launch to first saved scan.
-- [ ] **1.25-02** Diagnostics screen (replaces the route removed in 1.1-16). It shows:
+- [x] **1.25-02** Diagnostics screen (replaces the route removed in 1.1-16). It shows:
   - engine and model versions, and the pack inventory;
   - the WorkManager queue;
   - index counts and `PdfTextLayer.unusableWords`;
   - a ring-buffer log (`core/common: RingLog`), exported through the share sheet.
-- [ ] **1.25-03** Opt-in crash reports.
+- [x] **1.25-03** Opt-in crash reports.
   - The uncaught-exception handler writes a scrubbed report (paths, titles and text removed) only with consent.
   - On the next launch, a preview offers to share it through the user's own share sheet.
   - There is no endpoint (D10).
-- [ ] **1.25-04** A single review card after N successful exports, shown once, linking to the store page. No
+- [x] **1.25-04** A single review card after N successful exports, shown once, linking to the store page. No
   proprietary review API is used.
+
+**Status, recorded 2026-10-09.** All four tasks are built; the gaps are listed below and in DEFERRALS §8.
+
+**1.25-01, first run** (`feature/onboarding/impl`): three screens - your scans stay on your phone, let the camera in, scan your first
+page - each leaves at once with Skip (a bug a device test found: the first version drew the Skip button under the screen-filling
+column, so it could not be tapped). The second asks for the camera with the reason beside the request and goes on whichever way the
+person answers; the third ends in the camera, or in the library for "Look around first". A flag in the settings store is written when they
+finish or skip, the splash covers the one small read of it, and a launch that comes with something to do (a share, a shortcut, the tile)
+or a screen the system brought back never starts them. Tests: the screens' own rules and baselines in every variant; the decision
+(`FirstRun.shouldShow`); and a device test that walks a fresh launch through all three screens to the open camera and checks the next
+launch goes to the library, and one that skips.
+
+**1.25-02, diagnostics** (`RingLog`, `DiagnosticsScreen`, About → Diagnostics): the device and tier (in use, automatic, chosen), the
+engines and model hashes, the language packs, the background queue by worker (running, waiting, done, failed, cancelled), the library's
+counts (documents, unfinished, trashed, pages, pages in the search index, pages waiting to be read), the words that could not go in a
+PDF's text layer (`PdfTextLayer.unusableWords`, over the pages read most lately) and the last 400 events of the ring log - all lines of
+text, shared through the system's share sheet as a small file. The log records starts, worker runs, exports (format and sizes), the
+pipeline's results and OCR failures; every message is scrubbed of paths and addresses, and none carries a title or a word from a page.
+A device test makes a document with a distinctive title and a log line with a path and an address and checks that none of them is in the
+report.
+
+**1.25-03, crash reports**: off until the person turns on "Keep crash reports on this phone" in Privacy. With it on, an uncaught
+exception writes a text file to the app's own storage - the exception classes and stack frames **without their messages** (a message
+is where a title or a path would be), the versions, the time and the tail of the ring log - and then the platform's own handler runs as
+before; at most three are kept. On the next plain launch the report is put in front of the person once, in full, with Share (the
+system's share sheet) and Delete; there is no endpoint and nothing in the app opens a connection for it. Tests: consent off keeps
+nothing (host and device), the report has no message text, path or address, the newest unseen report is offered once, a failure while
+writing does not hide the crash.
+
+**1.25-04, one review card**: after five files have gone out of the app (the share sheet opened, the print dialog opened, or a folder
+saved), a card on the library asks once whether it is working and links to the page of the store the app was installed from (found from
+the installer the system reports: Play, F-Droid, or the source page when there is none). No store's review API is used. Whatever the
+person answers, it is not shown again.
+
+Not done, or not verified - see DEFERRALS §8: the walk from first launch to a **saved scan** (the camera is not driven past opening);
+crashes that are not Java exceptions (a fault inside ONNX Runtime or MuPDF is a native signal and is not seen); readable stack traces
+from a release build (the R8 mapping is not published with a build); a screenshot of the review card over the library; no store listing
+exists yet for the link to point at.
 
 ### Phase 1.26: Release v1.0 (L)
 - [ ] **1.26-01** Reproducibility (S16).

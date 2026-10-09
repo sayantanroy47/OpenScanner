@@ -3,6 +3,7 @@ package app.openscanner.app
 
 import android.app.Application
 import android.os.Build
+import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
@@ -23,6 +24,7 @@ import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
+import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -329,6 +331,9 @@ class AppContainer(
             evidence = evidenceService,
         )
     }
+
+    /** What the diagnostics screen reports (M1 1.25-02). */
+    val diagnostics: DiagnosticsProvider by lazy { AppDiagnostics(this, application) }
 
     /** The key that signs evidence, kept in the phone's Keystore and unable to leave it (M1 1.23-01). */
     val evidenceSigner: AndroidEvidenceSigner by lazy { AndroidEvidenceSigner() }

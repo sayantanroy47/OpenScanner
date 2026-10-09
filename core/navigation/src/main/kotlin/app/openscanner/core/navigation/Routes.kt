@@ -40,6 +40,18 @@ data class CameraRoute(
 @Serializable
 data object SettingsRoute : NavKey
 
+/** What the app knows about itself, as lines a person can read and share (M1 1.25-02, FR-SEC-012). */
+@Serializable
+data object DiagnosticsRoute : NavKey
+
+/** The saved crash report, to read and then share or delete (M1 1.25-03, FR-SEC-012). */
+@Serializable
+data object CrashReportRoute : NavKey
+
+/** The first-run screens: the privacy promise, the camera permission, a first scan (M1 1.25-01, FR-UX-012). Shown once. */
+@Serializable
+data object OnboardingRoute : NavKey
+
 /** The debug drawer's screens, present only in debug builds. */
 @Serializable
 data object DesignGalleryRoute : NavKey

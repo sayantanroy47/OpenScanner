@@ -49,6 +49,16 @@ interface DocumentDao {
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
     fun observeLiveCount(): Flow<Int>
 
+    /** How many documents there are in each state, for the diagnostics screen (M1 1.25-02). */
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
+    suspend fun countLive(): Int
+
+    @Query("SELECT COUNT(*) FROM document WHERE isDraft = 1")
+    suspend fun countDrafts(): Int
+
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NOT NULL")
+    suspend fun countTrashed(): Int
+
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM document")
     fun observeTotalBytes(): Flow<Long>
 
@@ -171,6 +181,10 @@ interface PageDao {
 
     @Query("SELECT COUNT(*) FROM page WHERE documentId = :documentId")
     suspend fun count(documentId: String): Int
+
+    /** Every page in the library, trashed and draft ones too (M1 1.25-02). */
+    @Query("SELECT COUNT(*) FROM page")
+    suspend fun countAll(): Int
 
     @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC LIMIT 1")
     suspend fun firstPage(documentId: String): PageEntity?

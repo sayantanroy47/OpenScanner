@@ -215,6 +215,7 @@ fun ShareScreen(
                             viewModel.onAction(ShareAction.ExportFailed("no_apps"))
                         } else {
                             context.startActivity(ShareIntents.chooser(context, artifact, files))
+                            viewModel.onAction(ShareAction.HandedOff)
                         }
                     },
                 )
@@ -257,6 +258,7 @@ fun ShareScreen(
                     onClick = {
                         val artifact = state.artifact ?: return@OsTextButton
                         printPdf(context, artifact.path, state.document?.title.orEmpty())
+                        viewModel.onAction(ShareAction.HandedOff)
                     },
                     modifier = Modifier.padding(start = 12.dp),
                 )

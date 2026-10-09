@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
+    <string name="os_feature_library_impl_review_title">Is OpenScanner working for you?</string>
+    <string name="os_feature_library_impl_review_message">A rating helps other people find it. This is the only time you will be asked.</string>
+    <string name="os_feature_library_impl_review_rate">Rate it</string>
+    <string name="os_feature_library_impl_review_later">No thanks</string>
     <string name="os_feature_library_impl_library_title">Library</string>
     <string name="os_feature_library_impl_search_hint">Search titles and page text</string>
     <string name="os_feature_library_impl_empty_title">No documents yet</string>

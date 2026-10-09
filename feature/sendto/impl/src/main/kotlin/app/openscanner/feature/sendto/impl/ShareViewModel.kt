@@ -120,6 +120,9 @@ sealed interface ShareAction {
 
     /** [count] files were written to the folder. */
     data class Saved(val count: Int) : ShareAction
+
+    /** The file was handed to the share sheet or the print dialog. Counted, for the one review card (M1 1.25-04). */
+    data object HandedOff : ShareAction
     data object Rebuild : ShareAction
     data class ExportFailed(val reasonKey: String?) : ShareAction
     data object DismissMessage : ShareAction
@@ -279,7 +282,12 @@ class ShareViewModel(
                 viewModelScope.launch { sendTo.update { it.copy(defaultFolderUri = action.uri) } }
             }
 
+            ShareAction.HandedOff -> {
+                viewModelScope.launch { sendTo.update { it.copy(handedOff = it.handedOff + 1) } }
+            }
+
             is ShareAction.Saved -> {
+                viewModelScope.launch { sendTo.update { it.copy(handedOff = it.handedOff + 1) } }
                 state.value = state.value.copy(busy = false, messageKey = "saved")
             }
 

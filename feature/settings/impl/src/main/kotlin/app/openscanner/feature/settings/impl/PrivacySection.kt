@@ -275,6 +275,9 @@ private fun PrivacyContent(
             },
         )
 
+        OsDivider()
+        CrashReportsSwitch()
+
         Spacer(Modifier.height(8.dp))
 
         Text(
@@ -297,6 +300,24 @@ private fun PrivacyContent(
             }
         }
     }
+}
+
+/** Whether a crash leaves a scrubbed report on this phone (M1 1.25-03). Off until turned on; there is no sending anywhere. */
+@Composable
+private fun CrashReportsSwitch() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var on by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(app.openscanner.core.common.CrashConsent.isOn(context))
+    }
+    OsSwitchRow(
+        title = stringResource(R.string.os_feature_settings_impl_crash_allow_title),
+        subtitle = stringResource(R.string.os_feature_settings_impl_crash_allow_subtitle),
+        checked = on,
+        onCheckedChange = {
+            on = it
+            app.openscanner.core.common.CrashConsent.set(context, it)
+        },
+    )
 }
 
 /** One ledger row: what was attempted, where, and what happened. */
@@ -323,7 +344,7 @@ private fun LedgerRow(entry: EgressEntry) {
     OsListRow(
         title = entry.purpose.name.replace('_', ' ').lowercase()
             .replaceFirstChar { it.uppercase() },
-        subtitle = "${entry.destination} Â· $label",
+        subtitle = "${entry.destination} · $label",
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -73,6 +73,9 @@ class OpenScannerApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         app.openscanner.core.flags.BuildFlags.init(this)
+        app.openscanner.core.common.OsLog.i("App", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        // A crash leaves a scrubbed report on the phone only if the person turned that on (M1 1.25-03); nothing is ever sent.
+        installCrashReporter()
         // The platform's own answer about the network, rather than an assumption: the `foss` flavour
         // declares no INTERNET permission, so a request in it fails in the platform and the privacy
         // screen can say which situation the user is in.
@@ -87,6 +90,21 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         container
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
         container.prime()
+    }
+
+    private fun installCrashReporter() {
+        app.openscanner.core.common.CrashReporter(
+            directory = app.openscanner.core.common.CrashReporter.directoryOf(this),
+            consent = { app.openscanner.core.common.CrashConsent.isOn(this) },
+            describe = {
+                listOf(
+                    "App: OpenScanner ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), ${BuildConfig.BUILD_TYPE}",
+                    "Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                    "Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                    "Tier: ${app.openscanner.core.common.DeviceTierDetector.detect(this)}",
+                )
+            },
+        ).install()
     }
 
     /**

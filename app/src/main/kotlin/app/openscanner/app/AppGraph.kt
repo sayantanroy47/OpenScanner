@@ -12,6 +12,7 @@ import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -244,6 +245,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun tierPolicy(container: AppContainer): TierPolicy = container.tierPolicy
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun diagnostics(container: AppContainer): DiagnosticsProvider = container.diagnostics
 
     @Provides
     @SingleIn(AppScope::class)

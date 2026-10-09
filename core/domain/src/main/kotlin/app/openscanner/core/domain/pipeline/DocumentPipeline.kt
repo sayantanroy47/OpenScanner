@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.pipeline
 
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -71,6 +72,8 @@ class DocumentPipeline(
         tables?.run(documentId)
         evidence?.sealIfNeeded(documentId)
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)
+        val outcome = if (failure == null) "done" else "failed"
+        OsLog.i("Pipeline", "processed ${pages.size} pages, $worked needed work, $outcome")
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
     }
 

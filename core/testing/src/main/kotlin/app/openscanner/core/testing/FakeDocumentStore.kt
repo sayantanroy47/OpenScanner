@@ -204,6 +204,12 @@ class FakeDocumentStore {
 
         override fun observeLiveCount(): Flow<Int> = observeLive().map { it.size }
 
+        override suspend fun countLive(): Int = documentsFlow.value.count { it.trashedAt == null && !it.isDraft }
+
+        override suspend fun countDrafts(): Int = documentsFlow.value.count { it.isDraft }
+
+        override suspend fun countTrashed(): Int = documentsFlow.value.count { it.trashedAt != null }
+
         override fun observeTotalBytes(): Flow<Long> = documentsFlow.map { all -> all.sumOf { it.sizeBytes } }
 
         override suspend fun byId(id: String): DocumentEntity? = documentRows[id]
@@ -326,6 +332,8 @@ class FakeDocumentStore {
 
         override fun observeById(id: String): Flow<PageEntity?> =
             pagesFlow.map { all -> all.firstOrNull { it.id == id } }
+
+        override suspend fun countAll(): Int = pagesFlow.value.size
 
         override suspend fun count(documentId: String): Int =
             pageRows.values.count { it.documentId == documentId }

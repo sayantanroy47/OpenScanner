@@ -4,6 +4,8 @@ package app.openscanner.feature.settings.impl
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.CrashReportRoute
+import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.SettingsRoute
@@ -37,6 +39,15 @@ class SettingsEntries
             }
             entry<LicensesRoute> {
                 LicensesEntryScreen(onBack = { navigator.back() })
+            }
+            entry<DiagnosticsRoute> {
+                DiagnosticsScreen(
+                    onBack = { navigator.back() },
+                    onOpenCrashReport = { navigator.goTo(CrashReportRoute) },
+                )
+            }
+            entry<CrashReportRoute> {
+                CrashReportScreen(onBack = { navigator.back() })
             }
         }
     }

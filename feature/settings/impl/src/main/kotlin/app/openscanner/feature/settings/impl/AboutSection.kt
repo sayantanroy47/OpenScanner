@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -32,6 +33,7 @@ import app.openscanner.core.ui.SettingsSection
  */
 class AboutSection(
     private val onOpenLicenses: () -> Unit = {},
+    private val onOpenDiagnostics: () -> Unit = {},
 ) : SettingsSection {
     override val id: String = "about"
     override val order: Int = 900
@@ -65,6 +67,13 @@ class AboutSection(
                 subtitle = stringResource(R.string.os_feature_settings_impl_licenses_subtitle),
                 leading = Icons.Filled.Lock,
                 onClick = onOpenLicenses,
+            )
+            OsDivider()
+            OsListRow(
+                title = stringResource(R.string.os_feature_settings_impl_diagnostics_title),
+                subtitle = stringResource(R.string.os_feature_settings_impl_diagnostics_row),
+                leading = Icons.Filled.Build,
+                onClick = onOpenDiagnostics,
             )
             OsDivider()
         }

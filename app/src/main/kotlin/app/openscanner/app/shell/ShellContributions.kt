@@ -16,6 +16,7 @@ import app.openscanner.capture.receipt.receiptCaptureMode
 import app.openscanner.capture.table.tableCaptureMode
 import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
+import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
@@ -119,5 +120,8 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     RecognitionSection(),
     PrivacySection(),
     PerformanceSection(),
-    AboutSection(onOpenLicenses = { container.navigator.goTo(LicensesRoute) }),
+    AboutSection(
+        onOpenLicenses = { container.navigator.goTo(LicensesRoute) },
+        onOpenDiagnostics = { container.navigator.goTo(DiagnosticsRoute) },
+    ),
 )
