@@ -31,6 +31,9 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class StitchDeviceTest {
+    @get:org.junit.Rule
+    val clean = CleanLibraryRule()
+
     private val application: OpenScannerApplication
         get() = ApplicationProvider.getApplicationContext<android.app.Application>() as OpenScannerApplication
 
