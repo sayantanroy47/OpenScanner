@@ -538,5 +538,6 @@ internal fun modeTitle(modeId: String): String = when (modeId) {
     "passport" -> stringResource(R.string.os_feature_camera_impl_mode_passport)
     "barcode" -> stringResource(R.string.os_feature_camera_impl_mode_barcode)
     "textgrab" -> stringResource(R.string.os_feature_camera_impl_mode_textgrab)
+    "photo" -> stringResource(R.string.os_feature_camera_impl_mode_photo)
     else -> modeId
 }

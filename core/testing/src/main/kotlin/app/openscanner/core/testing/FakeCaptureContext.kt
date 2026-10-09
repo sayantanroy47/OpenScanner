@@ -89,6 +89,22 @@ class FakeCaptureContext(
         return Ids.page().also { order += it }
     }
 
+    /** Every combination the mode asked for, as the shots it named. */
+    val fusions = mutableListOf<List<PageId>>()
+
+    /** Set false to make the host fail to combine the shots, which a mode must survive. */
+    var canFuse: Boolean = true
+
+    override suspend fun fuseGlare(pageIds: List<PageId>): PageId? {
+        fusions += pageIds
+        if (!canFuse) return null
+        val made = Ids.page()
+        val at = order.indexOf(pageIds.first()).coerceAtLeast(0)
+        order.removeAll(pageIds.toSet())
+        order.add(at.coerceAtMost(order.size), made)
+        return made
+    }
+
     override suspend fun setPageSize(pageSize: PageSize) {
         this.pageSize = pageSize
     }

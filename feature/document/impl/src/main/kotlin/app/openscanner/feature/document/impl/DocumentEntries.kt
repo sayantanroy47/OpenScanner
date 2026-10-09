@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.IdPhotoRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PageViewerRoute
@@ -63,6 +64,7 @@ class DocumentEntries
                     onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
                     onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
                     onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
+                    onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
                 )
             }
             entry<PageViewerRoute> { route ->
@@ -85,6 +87,7 @@ private fun DocumentScreenHost(
     onEdit: (String) -> Unit,
     onReadText: (String) -> Unit,
     onInsertFile: () -> Unit,
+    onMakeIdPhoto: (String) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -93,6 +96,7 @@ private fun DocumentScreenHost(
         onEdit = onEdit,
         onReadText = onReadText,
         onInsertFile = onInsertFile,
+        onMakeIdPhoto = onMakeIdPhoto,
         undoHost = LocalUndoHost.current,
     )
 }

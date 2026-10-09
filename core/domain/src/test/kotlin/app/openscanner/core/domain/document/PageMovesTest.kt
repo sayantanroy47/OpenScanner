@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.document
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.photo.GlareFusion
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
@@ -243,5 +244,93 @@ class PageMovesTest {
 
         assertThat(moves.stitch(listOf(one[0])).isSuccess).isFalse()
         assertThat(moves.stitch(listOf(one[0], two[0])).isSuccess).isFalse()
+    }
+
+    // ---- glare fusion ------------------------------------------------------------------------------------------------
+
+    private fun scene(): PixelImage {
+        val image = PixelImage.filled(280, 220, 0, 0, 0)
+        val random = kotlin.random.Random(5)
+        for (y in 0 until 220) {
+            for (x in 0 until 280) {
+                val band = ((x / 35) + (y / 28)) % 3
+                val wave =
+                    (kotlin.math.sin(x / 6.0) * 16 + kotlin.math.sin(y / 5.0) * 12).toInt() + random.nextInt(-6, 7)
+                val rgb = when (band) {
+                    0 -> intArrayOf(150, 70, 60)
+                    1 -> intArrayOf(60, 120, 90)
+                    else -> intArrayOf(70, 80, 160)
+                }
+                val c = IntArray(3) { (rgb[it] + wave).coerceIn(0, 210) }
+                image.set(x, y, c[0], c[1], c[2])
+            }
+        }
+        return image
+    }
+
+    /** The scene from (ox, oy), with a white hotspot at [spot]. */
+    private fun shotOf(scene: PixelImage, ox: Int, oy: Int, spot: Pair<Int, Int>): ByteArray {
+        val out = PixelImage.filled(240, 180, 0, 0, 0)
+        for (y in 0 until 180) {
+            for (x in 0 until 240) {
+                val glare = kotlin.math.hypot((x - spot.first).toDouble(), (y - spot.second).toDouble()) < 32
+                if (glare)
+                    out.set(x, y, 252, 252, 250)
+                else
+                    out.set(
+                        x, y, scene.red(x + ox, y + oy),
+                        scene.green(
+                            x + ox,
+                            y + oy,
+                        ),
+                        scene.blue(x + ox, y + oy),
+                    )
+            }
+        }
+        return RawCodec.encode(out, 90)
+    }
+
+    @Test
+    fun shots_with_hotspots_in_different_places_become_one_page_without_them_and_undo_gives_the_shots_back() = runTest {
+        val s = scene()
+        val spots = listOf(60 to 60, 180 to 120, 120 to 90)
+        val offsets = listOf(20 to 20, 24 to 18, 17 to 23)
+        val (doc, pages) = documentWith("Print", 3) { shotOf(s, offsets[it].first, offsets[it].second, spots[it]) }
+
+        val attempt = moves.fuseGlare(pages)
+        assertThat(attempt.errorOrNull()).isNull()
+        val result = attempt.getOrNull()!!
+
+        val after = repository.pages(doc)
+        assertThat(after).hasSize(1)
+        val fused = RawCodec.decode(File(after.single().originalPath).readBytes())!!
+        assertThat(GlareFusion.glareShare(fused)).isLessThan(0.005f)
+        assertThat(result.glareReduction!!).isAtLeast(0.8f)
+
+        result.undo()
+
+        assertThat(repository.pages(doc).map { it.id }).containsExactlyElementsIn(pages).inOrder()
+    }
+
+    @Test
+    fun shots_of_different_pictures_are_not_combined_and_the_document_is_left_alone() = runTest {
+        val s = scene()
+        val noise = kotlin.random.Random(9)
+        val unrelated = PixelImage.filled(240, 180, 0, 0, 0).also {
+            for (y in 0 until 180) {
+                for (x in 0 until 240) {
+                    val v = noise.nextInt(0, 200)
+                    it.set(x, y, v, 200 - v, (v * 3) % 200)
+                }
+            }
+        }
+        val (doc, pages) = documentWith("Mixed", 2) {
+            if (it == 0) shotOf(s, 20, 20, 60 to 60) else RawCodec.encode(unrelated, 90)
+        }
+
+        val result = moves.fuseGlare(pages)
+
+        assertThat(result.isSuccess).isFalse()
+        assertThat(repository.pages(doc).map { it.id }).containsExactly(pages[0], pages[1]).inOrder()
     }
 }

@@ -51,6 +51,9 @@ enum class DocumentType(val id: String) {
 
     /** A passport or travel document, whose machine-readable zone is read into fields (FR-CAP-020). */
     PASSPORT("passport"),
+
+    /** A photograph or print, scanned for the picture and not for text (FR-CAP-022). */
+    PHOTO("photo"),
     ;
 
     companion object {

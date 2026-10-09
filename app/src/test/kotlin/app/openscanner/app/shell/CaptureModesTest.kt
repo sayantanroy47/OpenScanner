@@ -14,7 +14,7 @@ class CaptureModesTest {
         assertThat(modes.map { it.id })
             .containsExactly(
                 "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-                "businesscard", "passport", "barcode", "textgrab",
+                "businesscard", "passport", "barcode", "textgrab", "photo",
             )
             .inOrder()
     }
@@ -41,7 +41,7 @@ class CaptureModesTest {
         // The camera maps ids to its strings; a mode added without one would show its raw id.
         val known = setOf(
             "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-            "businesscard", "passport", "barcode", "textgrab",
+            "businesscard", "passport", "barcode", "textgrab", "photo",
         )
         assertThat(modes.map { it.id }.toSet()).isEqualTo(known)
     }
@@ -58,6 +58,9 @@ class CaptureModesTest {
         assertThat(byId.getValue("idcard").pagesPerItem).isEqualTo(2)
         assertThat(byId.getValue("receipt").preferredAspectRatio).isNotNull()
         assertThat(byId.getValue("whiteboard").toleratesGlare).isTrue()
-        assertThat(modes.filter { it.id !in setOf("idcard") }.map { it.pagesPerItem }.toSet()).containsExactly(1)
+        // A photograph of a print is several shots of one picture (M1 1.20-01).
+        assertThat(byId.getValue("photo").pagesPerItem).isEqualTo(3)
+        assertThat(modes.filter { it.id !in setOf("idcard", "photo") }.map { it.pagesPerItem }.toSet())
+            .containsExactly(1)
     }
 }

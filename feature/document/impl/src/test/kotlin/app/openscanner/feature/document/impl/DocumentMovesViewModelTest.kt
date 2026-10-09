@@ -144,6 +144,21 @@ class DocumentMovesViewModelTest {
     }
 
     @Test
+    fun removing_glare_that_cannot_be_done_says_so_and_keeps_the_selection() = runTest {
+        // No codec is wired in this test, so the shots cannot be read: the screen reports it and leaves everything alone.
+        val (a, pa) = documentWith("Print", 3)
+        val viewModel = viewModelFor(a)
+        pa.forEach { viewModel.onAction(DocumentAction.ToggleSelection(it)) }
+
+        viewModel.onAction(DocumentAction.RemoveGlareSelected)
+
+        assertEquals(MoveNotice.Kind.GLARE_FAILED, viewModel.state.value.notice!!.kind)
+        assertEquals(3, viewModel.state.value.selected.size)
+        assertTrue(!viewModel.state.value.fusing)
+        assertEquals(pa, repository.pages(a).map { it.id })
+    }
+
+    @Test
     fun the_notice_is_said_once() = runTest {
         val (a, pa) = documentWith("A", 2)
         val viewModel = viewModelFor(a)

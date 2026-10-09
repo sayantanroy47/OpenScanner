@@ -86,6 +86,7 @@ import app.openscanner.core.designsystem.theme.OpenScannerThemeForced
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.model.CameraState
@@ -135,6 +136,8 @@ fun CameraScreen(
     barcodeHistory: BarcodeHistory? = null,
     /** Reads a still for Text grab; null when this build has no recogniser (M1 1.15-01). */
     textGrabber: TextGrabber? = null,
+    /** Combines shots of a print into one page without glare (M1 1.20-01). */
+    pageMoves: PageMoves? = null,
     /** Opens that log. */
     onOpenBarcodeHistory: () -> Unit = {},
     /** The page detector, or null when this build has none (FR-CAP-002). */
@@ -192,6 +195,7 @@ fun CameraScreen(
             barcodes = barcodes,
             barcodeHistory = barcodeHistory,
             textGrabber = textGrabber,
+            pageMoves = pageMoves,
             facade = facade,
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
@@ -678,6 +682,9 @@ private fun promptText(key: String?): String? = when (key) {
     "duplex_fronts" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_fronts)
     "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)
     "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
+    "photo_first" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_first)
+    "photo_tilt" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_tilt)
+    "photo_done" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_done)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)
     else -> null
 }

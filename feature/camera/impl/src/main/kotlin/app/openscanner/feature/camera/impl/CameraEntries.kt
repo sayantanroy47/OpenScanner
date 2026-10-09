@@ -9,6 +9,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
@@ -49,6 +50,7 @@ class CameraEntries
         private val barcodes: BarcodeDecoder,
         private val barcodeHistory: BarcodeHistory,
         private val textGrabber: TextGrabber,
+        private val pageMoves: PageMoves,
         private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
         private val detectors: DetectorRegistry? = null,
@@ -73,6 +75,7 @@ class CameraEntries
                     barcodes = barcodes,
                     barcodeHistory = barcodeHistory,
                     textGrabber = textGrabber,
+                    pageMoves = pageMoves,
                     onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
                     facadeFactory = { context -> CameraXFacade(context) },
                     detectors = detectors,

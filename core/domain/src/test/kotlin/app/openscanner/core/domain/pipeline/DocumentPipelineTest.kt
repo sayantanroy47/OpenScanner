@@ -9,6 +9,7 @@ import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.StepInput
 import app.openscanner.core.domain.imaging.StepOutput
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.ProcessingState
@@ -271,6 +272,21 @@ class DocumentPipelineTest {
         val recipe = repository.page(pages[0])!!.recipe
         assertThat(recipe.rotation).isEqualTo(0)
         assertThat(recipe.orientationChecked).isTrue()
+    }
+
+    @Test
+    fun a_photograph_is_never_turned_or_levelled() = runTest {
+        val (id, pages) = documentWithPages(1)
+        repository.setDocumentType(id, DocumentType.PHOTO, confidence = null)
+        val classifier = FakeClassifier(PageOrientation(turnedClockwise = 90, confidence = 0.99f))
+
+        orientedPipeline(classifier).process(id)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.rotation).isEqualTo(0)
+        assertThat(recipe.straighten).isEqualTo(0f)
+        assertThat(recipe.orientationChecked).isTrue()
+        assertThat(classifier.asked).isEqualTo(0)
     }
 
     @Test

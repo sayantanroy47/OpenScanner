@@ -33,6 +33,8 @@ import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.idphoto.IdPhotoExporter
+import app.openscanner.core.domain.idphoto.IdPhotoMaker
 import app.openscanner.core.domain.imaging.ComposeStep
 import app.openscanner.core.domain.imaging.FilterStep
 import app.openscanner.core.domain.imaging.FilterSwatches
@@ -258,6 +260,19 @@ class AppContainer(
 
     /** Moves pages between documents, merges documents and stitches pieces of a long page, each with an undo (M1 1.18). */
     val pageMoves: PageMoves by lazy { PageMoves(documentRepository, pipelineScheduler, NativePixelCodec) }
+
+    /** The passport and ID photo maker: a page to a file a portal accepts, a print sheet and a library document (M1 1.20). */
+    val idPhotoMaker: IdPhotoMaker by lazy {
+        IdPhotoMaker(
+            repository = documentRepository,
+            renderer = pageRenderer,
+            codec = NativePixelCodec,
+            exporter = IdPhotoExporter(NativePixelCodec, dispatchers),
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+            processing = pipelineScheduler,
+        )
+    }
 
     val documentActions: DocumentActions by lazy {
         DocumentActions(documentRepository, dispatchers, pipelineScheduler)

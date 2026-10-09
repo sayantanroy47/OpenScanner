@@ -140,6 +140,8 @@ fun DocumentScreen(
     onReadText: (pageId: String) -> Unit = {},
     /** Brings pictures or files in as more pages of this document (M1 1.12-01, FR-EDT-008). */
     onInsertFile: () -> Unit = {},
+    /** Opens the passport and ID photo maker on a page (M1 1.20-02, FR-EDT-020). */
+    onMakeIdPhoto: (pageId: String) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -193,7 +195,11 @@ fun DocumentScreen(
         },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
-            SelectionBar(state = state, onAction = viewModel::onAction) { count ->
+            SelectionBar(
+                state = state,
+                onAction = viewModel::onAction,
+                onMakeIdPhoto = onMakeIdPhoto,
+            ) { count ->
                 pendingUndo = resources.getQuantityString(
                     R.plurals.os_feature_document_impl_pages_deleted,
                     count,
@@ -494,6 +500,7 @@ private fun DocumentActionBar(
 private fun SelectionBar(
     state: DocumentUiState,
     onAction: (DocumentAction) -> Unit,
+    onMakeIdPhoto: (String) -> Unit,
     onDeleted: (Int) -> Unit,
 ) {
     if (!state.selectionMode) return
@@ -531,6 +538,27 @@ private fun SelectionBar(
                 ),
                 onClick = { onAction(DocumentAction.StitchSelected) },
                 enabled = !state.stitching,
+            )
+        }
+        if (selectedIds.size == 1) {
+            Spacer(Modifier.width(8.dp))
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_id_photo),
+                onClick = { onMakeIdPhoto(selectedIds.single().value) },
+            )
+        }
+        if (selectedIds.size in GLARE_SHOTS) {
+            Spacer(Modifier.width(8.dp))
+            OsChip(
+                text = stringResource(
+                    if (state.fusing) {
+                        R.string.os_feature_document_impl_removing_glare
+                    } else {
+                        R.string.os_feature_document_impl_remove_glare
+                    },
+                ),
+                onClick = { onAction(DocumentAction.RemoveGlareSelected) },
+                enabled = !state.fusing,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -968,14 +996,49 @@ private fun plural(resources: android.content.res.Resources, id: Int, count: Int
 
 /** What a move, merge or stitch did, in words (M1 1.18-03). */
 private fun moveNoticeText(resources: android.content.res.Resources, notice: MoveNotice): String = when (notice.kind) {
-    MoveNotice.Kind.MOVED -> plural(resources, R.plurals.os_feature_document_impl_notice_moved, notice.pages)
-    MoveNotice.Kind.SPLIT -> plural(resources, R.plurals.os_feature_document_impl_notice_split, notice.pages)
-    MoveNotice.Kind.MERGED -> plural(resources, R.plurals.os_feature_document_impl_notice_merged, notice.pages)
-    MoveNotice.Kind.STITCHED -> resources.getString(R.string.os_feature_document_impl_notice_stitched_one)
-    MoveNotice.Kind.STITCH_NO_OVERLAP -> resources.getString(R.string.os_feature_document_impl_stitch_no_overlap)
-    MoveNotice.Kind.STITCH_AMBIGUOUS -> resources.getString(R.string.os_feature_document_impl_stitch_ambiguous)
-    MoveNotice.Kind.STITCH_FAILED -> resources.getString(R.string.os_feature_document_impl_stitch_failed)
+    MoveNotice.Kind.MOVED -> {
+        plural(resources, R.plurals.os_feature_document_impl_notice_moved, notice.pages)
+    }
+
+    MoveNotice.Kind.SPLIT -> {
+        plural(resources, R.plurals.os_feature_document_impl_notice_split, notice.pages)
+    }
+
+    MoveNotice.Kind.MERGED -> {
+        plural(resources, R.plurals.os_feature_document_impl_notice_merged, notice.pages)
+    }
+
+    MoveNotice.Kind.STITCHED -> {
+        resources.getString(R.string.os_feature_document_impl_notice_stitched_one)
+    }
+
+    MoveNotice.Kind.STITCH_NO_OVERLAP -> {
+        resources.getString(R.string.os_feature_document_impl_stitch_no_overlap)
+    }
+
+    MoveNotice.Kind.STITCH_AMBIGUOUS -> {
+        resources.getString(R.string.os_feature_document_impl_stitch_ambiguous)
+    }
+
+    MoveNotice.Kind.STITCH_FAILED -> {
+        resources.getString(R.string.os_feature_document_impl_stitch_failed)
+    }
+
+    MoveNotice.Kind.GLARE_FUSED -> {
+        resources.getString(R.string.os_feature_document_impl_notice_glare_fused, notice.pages)
+    }
+
+    MoveNotice.Kind.GLARE_NO_MATCH -> {
+        resources.getString(R.string.os_feature_document_impl_glare_no_match)
+    }
+
+    MoveNotice.Kind.GLARE_FAILED -> {
+        resources.getString(R.string.os_feature_document_impl_glare_failed)
+    }
 }
+
+/** How many shots of one print can be combined: two to four (M1 1.20-01). */
+private val GLARE_SHOTS = 2..4
 
 /** The sheet for what was read off a card or a passport, and the hand-off to the Contacts app (M1 1.14). */
 @Composable

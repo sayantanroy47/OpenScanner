@@ -39,7 +39,20 @@ enum class MoveSheet { PAGES, MERGE }
  * and the way back (M1 1.18-03).
  */
 class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?) {
-    enum class Kind { MOVED, SPLIT, MERGED, STITCHED, STITCH_NO_OVERLAP, STITCH_AMBIGUOUS, STITCH_FAILED }
+    enum class Kind {
+        MOVED,
+        SPLIT,
+        MERGED,
+        STITCHED,
+        STITCH_NO_OVERLAP,
+        STITCH_AMBIGUOUS,
+        STITCH_FAILED,
+
+        /** Shots of a print were combined; [pages] is the share of the glare that is gone, in percent (M1 1.20-01). */
+        GLARE_FUSED,
+        GLARE_NO_MATCH,
+        GLARE_FAILED,
+    }
 }
 
 /**
@@ -69,6 +82,8 @@ data class DocumentUiState(
     val notice: MoveNotice? = null,
     /** True while a stitch is working: it decodes every piece, which takes a moment. */
     val stitching: Boolean = false,
+    /** True while shots are being combined to remove glare (M1 1.20-01). */
+    val fusing: Boolean = false,
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 }
@@ -109,6 +124,9 @@ sealed interface DocumentAction {
 
     /** Joins the selected pieces of a long page into one tall page. */
     data object StitchSelected : DocumentAction
+
+    /** Combines the selected shots of one print into a page without glare (M1 1.20-01). */
+    data object RemoveGlareSelected : DocumentAction
 
     data object NoticeShown : DocumentAction
 }
@@ -167,6 +185,8 @@ class DocumentViewModel(
          * which is invisible at the call site.
          */
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        private const val PERCENT = 100
     }
 
     private val screen = MutableStateFlow(DocumentUiState())
@@ -378,6 +398,31 @@ class DocumentViewModel(
                                 MoveNotice(MoveNotice.Kind.STITCHED, done.pageCount, done.undo)
                             else
                                 MoveNotice(kind, 0, null),
+                        )
+                    }
+                }
+            }
+
+            DocumentAction.RemoveGlareSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(fusing = true) }
+                    val result = moves.fuseGlare(ids)
+                    val done = result.getOrNull()
+                    val kind = when ((result.errorOrNull() as? OsError.Failed)?.messageKey) {
+                        "glare_no_match", "glare_shapes" -> MoveNotice.Kind.GLARE_NO_MATCH
+                        else -> MoveNotice.Kind.GLARE_FAILED
+                    }
+                    screen.update {
+                        it.copy(
+                            fusing = false,
+                            selected = if (done != null) emptySet() else it.selected,
+                            notice = if (done != null) {
+                                val percent = ((done.glareReduction ?: 0f) * PERCENT).toInt()
+                                MoveNotice(MoveNotice.Kind.GLARE_FUSED, percent, done.undo)
+                            } else {
+                                MoveNotice(kind, 0, null)
+                            },
                         )
                     }
                 }

@@ -12,6 +12,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.filter.AutoEnhance
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
@@ -282,6 +283,8 @@ class CameraViewModel(
     private val barcodeHistory: BarcodeHistory? = null,
     /** Reads a still for Text grab; null when this build has no recogniser (M1 1.15-01). */
     private val textGrabber: TextGrabber? = null,
+    /** Combines shots of a print into one page without glare; null when this build cannot (M1 1.20-01). */
+    private val pageMoves: PageMoves? = null,
     /** The title of a document cut from a session: the session's title, the number of the part and how many there are. */
     private val splitTitleTemplate: String = "%1\$s (%2\$d/%3\$d)",
 ) : ViewModel() {
@@ -1091,6 +1094,21 @@ class CameraViewModel(
 
         override fun capturedThisSession(): List<PageId> =
             pageIds().filterNot { it in state.value.baselinePageIds }
+
+        override suspend fun fuseGlare(pageIds: List<PageId>): PageId? {
+            val moves = pageMoves ?: return null
+            val made = moves.fuseGlare(pageIds).getOrNull()?.madePage ?: return null
+            val page = repository.page(made) ?: return null
+            state.value = state.value.copy(
+                session = state.value.session?.let { existing ->
+                    val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
+                    val kept = existing.pages.filterNot { it.id in pageIds }
+                    val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
+                    existing.copy(pages = pages)
+                },
+            )
+            return made
+        }
 
         override suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): LumaImage? {
             val path = originalPathOf(pageId).takeIf { it.isNotEmpty() } ?: return null

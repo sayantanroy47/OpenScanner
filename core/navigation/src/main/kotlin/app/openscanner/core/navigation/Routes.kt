@@ -90,6 +90,13 @@ data class ReturnRoute(val documentId: String) : NavKey
 @Serializable
 data object BarcodeHistoryRoute : NavKey
 
+/**
+ * The passport and ID photo maker for one page of the library (M1 1.20-02, FR-EDT-020): frame the head to a country's rule,
+ * choose the background and the print sheet, and save or share the result.
+ */
+@Serializable
+data class IdPhotoRoute(val documentId: String, val pageId: String) : NavKey
+
 /** The share and save sheet for one document (FR-SND-001, Phase 4). */
 @Serializable
 data class ShareRoute(val documentId: String) : NavKey

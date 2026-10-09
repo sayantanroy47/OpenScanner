@@ -155,4 +155,11 @@
     <string name="os_feature_document_impl_stitch_no_overlap">These pieces do not overlap enough to join. Each needs to repeat part of the one before it.</string>
     <string name="os_feature_document_impl_stitch_ambiguous">The overlap could be in more than one place, so nothing was joined. Take the pieces again with more of the page repeated.</string>
     <string name="os_feature_document_impl_stitch_failed">The pieces could not be joined.</string>
+    <!-- Removing glare from a print by combining shots, and the ID photo maker (1.20). -->
+    <string name="os_feature_document_impl_id_photo">ID photo</string>
+    <string name="os_feature_document_impl_remove_glare">Remove glare</string>
+    <string name="os_feature_document_impl_removing_glare">Combining…</string>
+    <string name="os_feature_document_impl_notice_glare_fused">Shots combined: %1$d%% of the glare is gone</string>
+    <string name="os_feature_document_impl_glare_no_match">These shots do not look like one picture, so nothing was combined. Take each from the same spot, tilting the print a little between shots.</string>
+    <string name="os_feature_document_impl_glare_failed">The shots could not be combined.</string>
 </resources>

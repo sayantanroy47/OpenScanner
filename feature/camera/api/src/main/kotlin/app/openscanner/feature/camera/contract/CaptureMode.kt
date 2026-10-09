@@ -156,6 +156,14 @@ interface CaptureContext {
     /** Rewrites the page order; a right-to-left book reverses it here. */
     suspend fun reorderPages(orderedIds: List<PageId>)
 
+    /**
+     * Combines the shots [pageIds] (two to four of one picture) into one page without the glare any one of them has, which
+     * takes the place of the first; returns the new page, or null when they could not be combined (they do not look like
+     * one picture, or this build cannot). A mode treats null as "keep the shots": three imperfect pages are better than
+     * none (M1 1.20-01).
+     */
+    suspend fun fuseGlare(pageIds: List<PageId>): PageId?
+
     /** Sets a page's filter, which is how a mode applies its default look. */
     suspend fun setFilter(pageId: PageId, filterId: String)
 

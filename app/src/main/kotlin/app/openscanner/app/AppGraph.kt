@@ -21,6 +21,7 @@ import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
+import app.openscanner.core.domain.idphoto.IdPhotoMaker
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.SheetComposer
@@ -217,6 +218,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pageMoves(container: AppContainer): PageMoves = container.pageMoves
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun idPhotoMaker(container: AppContainer): IdPhotoMaker = container.idPhotoMaker
 
     @Provides
     @SingleIn(AppScope::class)

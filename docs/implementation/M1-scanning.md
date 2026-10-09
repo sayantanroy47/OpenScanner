@@ -1442,9 +1442,9 @@ started and **are not exposed**, which is what the plan says to do for an op wit
 faded-receipt CER improvement on real receipts (measured only on drawn pages); the eraser's touch feel on a phone.
 
 ### Phase 1.20: Photos and ID photos (M)
-- [ ] **1.20-01** `capture/photo`: guided 3–4 shot capture, registration, a glare mask (high luminance, low
+- [x] **1.20-01** `capture/photo`: guided 3–4 shot capture, registration, a glare mask (high luminance, low
   saturation) and per-pixel fusion.
-- [ ] **1.20-02** `feature/idphoto/{api,impl}`.
+- [x] **1.20-02** `feature/idphoto/{api,impl}`.
   - Country presets as JSON in `core/presets` (pixels, millimetres, head ratio, background).
   - An openly licensed face detector for the guide and auto-crop.
   - A segmentation model for background replacement.
@@ -1454,6 +1454,34 @@ faded-receipt CER improvement on real receipts (measured only on drawn pages); t
 **Tests:**
 - host: every preset's output conforms;
 - eval: glare area reduced ≥ 80 %.
+
+**Status, recorded 2026-10-09.** Both tasks are built and tested, but 1.20-02 is **without the learned face detector and the
+segmentation model** the plan names, and nothing is measured on real photographs.
+
+Built and tested: **Photo mode** (`capture/photo`, a new source mode and document type): the camera walks the person through
+three or four shots ("tilt the print a little so the glare is somewhere else") with the filter off and glare tolerated in
+detection, and on Done the shots are combined. `GlareFusion` finds the glare in each shot (very bright and nearly colourless,
+grown and feathered), slides each shot to meet the first (a coarse-to-fine search that ignores glare in either, with a "sharp
+valley" check that refuses pictures with nothing in common), brings each to the first one's exposure, and keeps the first shot
+wherever it is clean; where it is glare or brighter than the others show the place to be (the halo of a reflection), the pixel
+comes from the others, weighted by how clean each is. The same is offered from the document screen as **Remove glare** with two
+to four pages selected (`PageMoves.fuseGlare`, with an undo that gives the shots back). Photographs are no longer turned or
+levelled by the pipeline's orientation stage. **ID photo** (`feature/idphoto`, `core/presets`): ten presets as a data pack
+(`idphoto-v1.json`: size in millimetres and pixels, the head's share of the height, the background, the kilobytes), a guide
+that puts the head's crown, eye line and chin where the preset asks, a framing window with drag, pinch and button controls,
+background replacement for a plain wall (`BackgroundReplacer`, classical), a 4 x 6 inch or A4 print sheet with as many copies as
+fit (borderless when that fits more, turned a quarter turn when that fits more), the file fitted under the preset's kilobytes by
+`SizeOptimizer` with the pixel size locked, and **Save to library** (the photograph and the sheet as two pages that keep their
+pixels) and Share. It opens from the document screen with one page selected. Host tests: glare reduction 100% on drawn shots
+(the plan's >= 80%), registration offsets found, exposure matched, unrelated shots refused, every preset's pixel size matches its
+millimetres, every guide conforms, every preset renders at its exact size with its own background, the wall is replaced to
+within 1% of the face and refused when busy, sheet counts, the kilobyte search; the view model; baselines for both steps in the
+36 theme variants. Emulator: three drawn shots with the reflection in different places combined through the real pipeline and JPEG
+codec (glare 3.7% to 0.0003%), and a drawn portrait cut, given a white wall, fitted under 240 KB with a 4 x 6 sheet and filed.
+
+Not done, or not verified - see DEFERRALS §8: the learned face detector (there is no auto-crop and no measurement of the head
+in the picture: the guide is what makes the head the right size); the learned segmentation model (the wall is replaced only
+where it is plain); glare removal on real glossy prints; the preset data against each office's current published rules.
 
 ### Phase 1.21: Quality and proofreading (M)
 - [ ] **1.21-01** A per-page grade (A–D) from OCR confidence and text-region sharpness. Review flags "Retake

@@ -34,6 +34,9 @@ enum class SourceMode(val id: String) {
     /** Text grab reads a picture and keeps nothing, so no stored document has this mode; the camera still needs an id. */
     TEXT_GRAB("textgrab"),
 
+    /** Several shots of one glossy print, combined into one page without glare (M1 1.20-01). */
+    PHOTO("photo"),
+
     /**
      * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan
      * (M1 1.12). Stored as text like the others, so adding it needs no schema change and an older build reads it as

@@ -7,6 +7,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.ProcessingState
@@ -91,6 +92,12 @@ class DocumentPipeline(
         val recipe = page.recipe
         val mine = recipe.rotationSource == RotationSource.AUTO && !recipe.orientationChecked
         if (stage == null || !stage.isAvailable || !mine) return page
+        // A photograph has no lines of text to level and no "upright" a page model can judge: it is left as it was taken.
+        if (repository.document(page.documentId)?.docType == DocumentType.PHOTO) {
+            val settled = recipe.copy(orientationChecked = true)
+            repository.updateRecipe(page.id, settled)
+            return page.copy(recipe = settled)
+        }
         val flat = renderer.render(page.copy(recipe = recipe.copy(rotation = 0))).getOrNull() ?: return page
         val bytes = runCatching { java.io.File(flat.path).readBytes() }.getOrNull() ?: return page
         val decision = stage.decide(bytes)

@@ -57,6 +57,10 @@
     <string name="os_feature_camera_impl_mode_businesscard">Business card</string>
     <string name="os_feature_camera_impl_mode_textgrab">Text grab</string>
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
+    <string name="os_feature_camera_impl_mode_photo">Photo</string>
+    <string name="os_feature_camera_impl_prompt_photo_first">Take the print as it is. Next, tilt it a little for each shot so the glare moves.</string>
+    <string name="os_feature_camera_impl_prompt_photo_tilt">Tilt the print a little so the glare is somewhere else, then take another</string>
+    <string name="os_feature_camera_impl_prompt_photo_done">Good. Take one more or tap Done to combine the shots</string>
     <string name="os_feature_camera_impl_lens">Lens</string>
     <string name="os_feature_camera_impl_prompt_idcard_front">Front side - fit the card in the frame</string>
     <string name="os_feature_camera_impl_prompt_idcard_flip">Now flip the card to its back</string>

@@ -4,6 +4,7 @@ package app.openscanner.core.domain.document
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.photo.GlareFusion
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.domain.stitch.LongStitcher
 import app.openscanner.core.model.Document
@@ -11,6 +12,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.engine.imaging.PixelCodec
+import app.openscanner.engine.imaging.PixelImage
 import java.io.File
 
 /**
@@ -23,6 +25,10 @@ import java.io.File
 class PageMoveResult(
     val document: DocumentId,
     val pageCount: Int,
+    /** For a glare fusion: how much of the glare the result lost, 0 to 1 (M1 1.20-01). Null for everything else. */
+    val glareReduction: Float? = null,
+    /** The page the operation made, when it made one (a stitch, a fusion). */
+    val madePage: PageId? = null,
     val undo: suspend () -> Unit,
 )
 
@@ -135,24 +141,89 @@ class PageMoves(
                 return OsResult.failure(OsError.Failed(if (ambiguous) "stitch_ambiguous" else "stitch_no_overlap"))
             }
         }
-        val jpeg = pixelCodec.encode(image, STITCH_QUALITY)
-            ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
+        return replaceWithOne(pages, image, pixelCodec, "stitch_unreadable", glareReduction = null)
+    }
+
+    /**
+     * Combines [pageIds] (two to four shots of one picture, in the order the document has them) into one page without the
+     * glare any one of them has (M1 1.20-01, FR-CAP-022). The result takes the place of the first shot, which is the one kept
+     * where it is clean; the shots go. Undo puts the shots back and removes the combined page.
+     */
+    suspend fun fuseGlare(pageIds: List<PageId>): OsResult<PageMoveResult> {
+        val pixelCodec = codec ?: return OsResult.failure(OsError.Failed("glare_unavailable"))
+        val pages = pageIds.mapNotNull { repository.page(it) }.sortedBy { it.index }
+        if (pages.size < 2) return OsResult.failure(OsError.Failed("glare_needs_two"))
+        val documentId = pages.first().documentId
+        if (pages.any { it.documentId != documentId }) return OsResult.failure(OsError.Failed("glare_one_document"))
+
+        val shots = pages.map { page ->
+            val file = File(page.renderPath?.takeIf { File(it).isFile } ?: page.originalPath)
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return OsResult.failure(OsError.NotFound)
+            pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("glare_unreadable"))
+        }
+        val fused = try {
+            GlareFusion.fuse(shots)
+        } catch (_: OutOfMemoryError) {
+            return OsResult.failure(OsError.Failed("glare_too_big"))
+        }
+        return when (fused) {
+            is GlareFusion.Result.Fused -> {
+                replaceWithOne(
+                    pages,
+                    fused.image,
+                    pixelCodec,
+                    "glare_unreadable",
+                    fused.report.reduction,
+                    keepFilter = true,
+                )
+            }
+
+            is GlareFusion.Result.Refused -> {
+                val key = if (fused.reason == GlareFusion.Failure.DO_NOT_MATCH) "glare_no_match" else "glare_shapes"
+                OsResult.failure(OsError.Failed(key))
+            }
+        }
+    }
+
+    /** Files [image] as a page that takes the place of the first of [pages], and removes them all, with an undo. */
+    private suspend fun replaceWithOne(
+        pages: List<Page>,
+        image: PixelImage,
+        pixelCodec: PixelCodec,
+        failure: String,
+        glareReduction: Float?,
+        keepFilter: Boolean = false,
+    ): OsResult<PageMoveResult> {
+        val documentId = pages.first().documentId
+        val jpeg = pixelCodec.encode(image, STITCH_QUALITY) ?: return OsResult.failure(OsError.Failed(failure))
         val order = repository.pages(documentId).map { it.id }
         val made = repository.addPageFromBytes(documentId, jpeg, image.width, image.height).getOrNull()
-            ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
+            ?: return OsResult.failure(OsError.Failed(failure))
+        if (keepFilter) {
+            // The pieces were looked at with their filter; the combined picture is looked at the same way (a photograph
+            // fused from shots with no filter must not be given the document filter now).
+            repository.updateRecipe(made.id, made.recipe.copy(filter = pages.first().recipe.filter))
+        }
         // The pieces go the way a deleted page goes (the rows leave, the files stay), so undo is putting rows back; then
-        // the tall page, which was added at the end, is moved to where the first piece was.
-        val removed = repository.deletePages(pages.map { it.id }).getOrNull().orEmpty()
-        val without = order.filter { it !in pageIds }
+        // the new page, which was added at the end, is moved to where the first piece was.
+        val ids = pages.map { it.id }
+        val removed = repository.deletePages(ids).getOrNull().orEmpty()
+        val without = order.filter { it !in ids }
         val at = order.indexOf(pages.first().id).coerceAtMost(without.size)
         repository.reorderPages(documentId, without.toMutableList().apply { add(at, made.id) })
         processing.request(documentId)
         return OsResult.success(
-            PageMoveResult(documentId, 1) {
-                repository.deletePage(made.id)
-                removed.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
-                processing.request(documentId)
-            },
+            PageMoveResult(
+                document = documentId,
+                pageCount = 1,
+                glareReduction = glareReduction,
+                madePage = made.id,
+                undo = {
+                    repository.deletePage(made.id)
+                    removed.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
+                    processing.request(documentId)
+                },
+            ),
         )
     }
 
