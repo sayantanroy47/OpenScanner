@@ -282,6 +282,7 @@ fun CameraScreen(
 
             QuadOverlay(
                 quad = state.detectedQuad,
+                others = state.detectedQuads.drop(1),
                 searching = state.camera is CameraState.Previewing && state.session != null,
             )
 

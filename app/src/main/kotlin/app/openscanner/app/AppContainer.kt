@@ -19,6 +19,7 @@ import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
@@ -248,6 +249,9 @@ class AppContainer(
             languageTags = ::recognitionLanguages,
         )
     }
+
+    /** Moves pages between documents, merges documents and stitches pieces of a long page, each with an undo (M1 1.18). */
+    val pageMoves: PageMoves by lazy { PageMoves(documentRepository, pipelineScheduler, NativePixelCodec) }
 
     val documentActions: DocumentActions by lazy {
         DocumentActions(documentRepository, dispatchers, pipelineScheduler)

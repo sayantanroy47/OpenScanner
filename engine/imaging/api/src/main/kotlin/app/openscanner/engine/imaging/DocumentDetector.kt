@@ -99,6 +99,13 @@ interface DocumentDetector {
      */
     suspend fun detect(frame: LumaImage): Detection
 
+    /**
+     * Every page in the frame, best first (M1 1.18-01): several receipts on a table, a pile of cards. The default is the
+     * one page [detect] finds, when it is usable; a detector that can tell pages apart overrides it.
+     */
+    suspend fun detectAll(frame: LumaImage): List<Detection> =
+        detect(frame).takeIf { it.isUsable }?.let(::listOf).orEmpty()
+
     /** Forgets whatever the detector remembers between frames; called when the viewfinder restarts. */
     fun reset() = Unit
 }
@@ -197,6 +204,18 @@ class DetectorRegistry(
             if (result.isUsable) return result
         }
         return Detection.fullFrame(source = preferredSource())
+    }
+
+    /**
+     * Every page in [frame], from whichever detector finds the most (M1 1.18-01). The learned detector finds one page; the classic
+     * one can find several, so the camera's several-documents mode gets its answer from there when it finds more.
+     */
+    suspend fun detectAll(frame: LumaImage, hints: DetectionHints = DetectionHints.NONE): List<Detection> {
+        val ordered = detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
+        val found = ordered.map { detector ->
+            detector.detectAll(frame).map { hints.rescore(it, frame.width, frame.height) }.filter { it.isUsable }
+        }
+        return found.maxByOrNull { it.size }.orEmpty()
     }
 
     /** Forgets every detector's frame-to-frame memory; the camera calls this whenever the viewfinder restarts. */

@@ -30,6 +30,8 @@ import app.openscanner.core.model.Quad
 fun QuadOverlay(
     quad: Quad?,
     modifier: Modifier = Modifier,
+    /** The other pages in the picture, outlined beside [quad] when the camera is taking several documents at once. */
+    others: List<Quad> = emptyList(),
     /** False while the viewfinder is not running, when there is nothing to search for. */
     searching: Boolean = true,
 ) {
@@ -57,14 +59,16 @@ fun QuadOverlay(
     ) {
         if (quad != null) {
             Canvas(Modifier.fillMaxSize()) {
-                val corners = quad.toPixels(this.size.width, this.size.height)
-                val path = Path().apply {
-                    moveTo(corners[0].x, corners[0].y)
-                    for (i in 1..3) lineTo(corners[i].x, corners[i].y)
-                    close()
+                for (page in listOf(quad) + others) {
+                    val corners = page.toPixels(this.size.width, this.size.height)
+                    val path = Path().apply {
+                        moveTo(corners[0].x, corners[0].y)
+                        for (i in 1..3) lineTo(corners[i].x, corners[i].y)
+                        close()
+                    }
+                    drawPath(path, fill)
+                    corners.forEach { drawCircle(handle, radius = HANDLE_PX, center = it) }
                 }
-                drawPath(path, fill)
-                corners.forEach { drawCircle(handle, radius = HANDLE_PX, center = it) }
             }
         }
     }

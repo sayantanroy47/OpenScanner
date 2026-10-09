@@ -12,6 +12,7 @@ import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
@@ -212,6 +213,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentFieldsStage(container: AppContainer): DocumentFieldsStage = container.documentFieldsStage
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pageMoves(container: AppContainer): PageMoves = container.pageMoves
 
     @Provides
     @SingleIn(AppScope::class)

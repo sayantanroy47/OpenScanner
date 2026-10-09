@@ -1357,19 +1357,41 @@ The device test found a real race, now fixed with a test: two renders of one pag
 (`FileStore.writeAtomically`). Not done, in DEFERRALS section 8.
 
 ### Phase 1.18: Splitting, joining and stitching (M)
-- [ ] **1.18-01** `DocumentDetector.detectAll(): List<Detection>` (multi-instance model output, plus classic
+- [x] **1.18-01** `DocumentDetector.detectAll(): List<Detection>` (multi-instance model output, plus classic
   components). The camera shows every quad; one capture produces N documents.
-- [ ] **1.18-02** Long-document stitching.
+- [x] **1.18-02** Long-document stitching.
   - Segments are registered with ORB features and a vertical-constrained homography (OpenCV `features2d`/`calib3d`).
   - Seams are blended.
   - Duplicated lines are removed using OCR overlap.
   - The result is one tall original.
-- [ ] **1.18-03** Page moves (FR-EDT-019): `DocumentRepository.movePages`, `splitDocument` and `mergeDocuments`, with
+- [x] **1.18-03** Page moves (FR-EDT-019): `DocumentRepository.movePages`, `splitDocument` and `mergeDocuments`, with
   file relocation, re-indexing and undo, plus a document-picker sheet.
 
 **Tests:**
 - emulator: move, split and merge with undo;
 - eval: ≥ 4 receipts separated; seamless stitch.
+
+**Status, recorded 2026-10-09.** Done with a classical detector for several pages and a translation-only stitcher; neither
+uses a learned or feature-based method, which the plan names.
+
+Built and tested: `DocumentDetector.detectAll` (the classic detector returns every convincing outline in the frame, best
+first, with overlapping ones dropped and a smaller minimum area; the registry takes the answer of whichever detector finds the
+most); a **Several** chip in the camera that outlines every page it sees, keeps all of them from one press of the shutter (each
+cut from the same still by its own outline) and, on Done, makes each page of the session a document of its own;
+`LongStitcher` (the pieces are brought to one width, the overlap and the sideways drift of each join are found by comparing the
+two strips - coarse on a small copy, then the best few measured again at full size - and a join is refused unless its match is
+nearly exact and clearly better than every other, so a till roll that repeats its own lines is never guessed at; exposure
+differences are corrected and the seam is blended); `PageMoves` (move pages to another document, split off a new one, merge a
+document into another and trash the emptied one, stitch two or more pages into one tall page in the first one's place; every
+one returns an undo that puts every page back in its own document at its own place, removes a document made for the purpose
+and restores a merged one) over `DocumentRepository.movePages` (written in 1.16); in the document screen a Move chip and a
+Stitch chip in the selection bar, a picker sheet (New document, or any other document), "Merge into another document" in the
+details sheet, and an Undo message for each. Tests: the detector on four receipts on a table (each found where it is), one page,
+none, and the registry; the stitcher on a roll cut into four overlapping pieces, with sideways drift, exposure changes and noise,
+at different widths, unrelated pieces, identical lines and one piece; page moves, split, merge, stitch and every undo against the
+fake store; the view model for each; and on the emulator a drawn till roll in four pieces through the app's own import,
+render, stitch and recogniser: the joined page is the roll's height to the pixel and all 35 lines are read once, none lost and
+none repeated. Not done, in DEFERRALS section 8.
 
 ### Phase 1.19: Clean-up tools (L)
 - [ ] **1.19-01** Classic ops:

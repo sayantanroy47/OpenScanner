@@ -288,6 +288,11 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
                 onClick = { onAction(CameraAction.ToggleContinuous) },
                 selected = state.continuous,
             )
+            OsChip(
+                text = stringResource(R.string.os_feature_camera_impl_several),
+                onClick = { onAction(CameraAction.ToggleMultiDocument) },
+                selected = state.multiDocument,
+            )
             if (state.modes.firstOrNull { it.id == state.activeModeId }?.pageTurnCapture == true) {
                 OsChip(
                     text = stringResource(R.string.os_feature_camera_impl_hands_free),

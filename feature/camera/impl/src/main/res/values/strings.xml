@@ -125,6 +125,7 @@
     <string name="os_feature_camera_impl_continuous">Continuous</string>
     <string name="os_feature_camera_impl_two_sides">Two sides</string>
     <string name="os_feature_camera_impl_hands_free">Hands-free</string>
+    <string name="os_feature_camera_impl_several">Several</string>
     <string name="os_feature_camera_impl_prompt_handsfree">Turn the page - it is taken when the picture settles</string>
     <string name="os_feature_camera_impl_now_the_backs">Now the backs</string>
     <string name="os_feature_camera_impl_prompt_duplicate">Same page - skipped. Show the next one.</string>

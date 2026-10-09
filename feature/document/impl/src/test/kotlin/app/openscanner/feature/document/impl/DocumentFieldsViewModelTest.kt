@@ -3,6 +3,7 @@ package app.openscanner.feature.document.impl
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.ContactDraft
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
@@ -54,7 +55,7 @@ class DocumentFieldsViewModelTest {
 
     private suspend fun kotlinx.coroutines.test.TestScope.viewModelFor(type: DocumentType): DocumentViewModel {
         val document = repository.create(title = "Card", docType = type)
-        val viewModel = DocumentViewModel(document.id, repository, actions, noOcr(), stage)
+        val viewModel = DocumentViewModel(document.id, repository, actions, noOcr(), stage, PageMoves(repository))
         backgroundScope.launch { viewModel.state.collect { } }
         yield()
         return viewModel

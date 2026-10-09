@@ -18,6 +18,7 @@ import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
@@ -351,6 +352,20 @@ class DocumentRepository(
         refreshCounters(documentId)
         entity.toDomain()
     }
+
+    /** Writes [jpeg] as a new page's original and adds the page at the end of [documentId] (M1 1.18-02: a stitched page). */
+    suspend fun addPageFromBytes(documentId: DocumentId, jpeg: ByteArray, width: Int, height: Int): OsResult<Page> =
+        withContext(dispatchers.io) {
+            runCatching {
+                val pageId = Ids.page()
+                val target = fileStore.originalFile(documentId, pageId)
+                val hash = fileStore.writeAtomically(target, jpeg).getOrThrow()
+                addPage(
+                    documentId, target.absolutePath, hash, EngineVersions.CAPTURE_ONLY,
+                    width = width, height = height, pageId = pageId,
+                )
+            }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_add_page", it)) })
+        }
 
     suspend fun deletePage(pageId: PageId): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {

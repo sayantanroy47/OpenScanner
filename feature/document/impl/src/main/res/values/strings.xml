@@ -130,4 +130,29 @@
     <string name="os_feature_document_impl_passport_issuer">Issuing state</string>
     <string name="os_feature_document_impl_passport_code">Document code</string>
     <string name="os_feature_document_impl_passport_optional">Optional data</string>
+    <!-- Moving, splitting, merging and stitching pages (1.18). -->
+    <string name="os_feature_document_impl_move_pages">Move</string>
+    <string name="os_feature_document_impl_stitch_pages">Stitch</string>
+    <string name="os_feature_document_impl_stitching">Stitching…</string>
+    <string name="os_feature_document_impl_merge_into">Merge into another document</string>
+    <string name="os_feature_document_impl_move_title">Move to</string>
+    <string name="os_feature_document_impl_merge_title">Merge into</string>
+    <string name="os_feature_document_impl_move_new_document">New document</string>
+    <string name="os_feature_document_impl_move_no_other">There is no other document to merge into.</string>
+    <plurals name="os_feature_document_impl_notice_moved">
+        <item quantity="one">%1$d page moved</item>
+        <item quantity="other">%1$d pages moved</item>
+    </plurals>
+    <plurals name="os_feature_document_impl_notice_split">
+        <item quantity="one">%1$d page made into a new document</item>
+        <item quantity="other">%1$d pages made into a new document</item>
+    </plurals>
+    <plurals name="os_feature_document_impl_notice_merged">
+        <item quantity="one">Merged: %1$d page moved</item>
+        <item quantity="other">Merged: %1$d pages moved</item>
+    </plurals>
+    <string name="os_feature_document_impl_notice_stitched_one">Pieces joined into one page</string>
+    <string name="os_feature_document_impl_stitch_no_overlap">These pieces do not overlap enough to join. Each needs to repeat part of the one before it.</string>
+    <string name="os_feature_document_impl_stitch_ambiguous">The overlap could be in more than one place, so nothing was joined. Take the pieces again with more of the page repeated.</string>
+    <string name="os_feature_document_impl_stitch_failed">The pieces could not be joined.</string>
 </resources>

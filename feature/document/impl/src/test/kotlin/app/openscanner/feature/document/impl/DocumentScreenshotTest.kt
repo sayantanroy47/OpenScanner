@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
@@ -85,8 +86,11 @@ class DocumentScreenshotTest(
             // factory through the same seam the shell uses. The ViewModel is the real one; only its
             // dependencies come from the fake store.
             val factory = TestViewModelFactory(
-                DocumentViewModel::class to
-                    { DocumentViewModel(documentId, repository, actions, noOcr(), noFields(repository)) },
+                DocumentViewModel::class to {
+                    DocumentViewModel(
+                        documentId, repository, actions, noOcr(), noFields(repository), PageMoves(repository),
+                    )
+                },
             )
             LocalViewModelFactoryProvider(factory) {
                 DocumentScreen(

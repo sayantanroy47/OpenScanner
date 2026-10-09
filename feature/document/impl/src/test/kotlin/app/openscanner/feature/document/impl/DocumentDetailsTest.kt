@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
@@ -282,7 +283,8 @@ private suspend fun TestScope.viewModelFor(
     repository: DocumentRepository,
     actions: DocumentActions,
 ): DocumentViewModel {
-    val viewModel = DocumentViewModel(documentId, repository, actions, noOcr(), noFields(repository))
+    val viewModel =
+        DocumentViewModel(documentId, repository, actions, noOcr(), noFields(repository), PageMoves(repository))
     backgroundScope.launch { viewModel.state.collect { } }
     // `UnconfinedTestDispatcher` runs the collector to its first suspension eagerly, but the combine
     // that feeds `state` is built from two flows and completes a step later — so one yield is what

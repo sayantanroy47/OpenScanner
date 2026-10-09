@@ -4,8 +4,10 @@ package app.openscanner.feature.document.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.ocr.OcrJob
@@ -25,8 +27,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** What the page-move sheet is choosing a destination for. */
+enum class MoveSheet { PAGES, MERGE }
+
+/**
+ * What a move did, for the message that offers to take it back: a [kind] the screen has words for, how many pages it touched,
+ * and the way back (M1 1.18-03).
+ */
+class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?) {
+    enum class Kind { MOVED, SPLIT, MERGED, STITCHED, STITCH_NO_OVERLAP, STITCH_AMBIGUOUS, STITCH_FAILED }
+}
 
 /**
  * The document screen's state (FR-EDT-008, FR-LIB-005).
@@ -47,6 +61,14 @@ data class DocumentUiState(
     val fields: DocumentFields? = null,
     val fieldsVisible: Boolean = false,
     val fieldsReading: Boolean = false,
+    /** What the page-move sheet is for, or null while it is closed (M1 1.18-03). */
+    val moveSheet: MoveSheet? = null,
+    /** The documents the pages can go to: every live document but this one. */
+    val moveTargets: List<Document> = emptyList(),
+    /** What the last move, merge or stitch did, to be said once with its undo and then cleared. */
+    val notice: MoveNotice? = null,
+    /** True while a stitch is working: it decodes every piece, which takes a moment. */
+    val stitching: Boolean = false,
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 }
@@ -73,6 +95,22 @@ sealed interface DocumentAction {
 
     /** Reads the card or the passport again from the recognised text. */
     data object ReadFields : DocumentAction
+
+    /** Opens the sheet that picks where the selected pages go (or, with [merge], where this whole document goes). */
+    data class ShowMove(val merge: Boolean = false) : DocumentAction
+
+    data object DismissMove : DocumentAction
+
+    /** Moves the selected pages to [target], or into a new document when it is null. */
+    data class MoveSelected(val target: DocumentId?) : DocumentAction
+
+    /** Merges this whole document into [target]. */
+    data class MergeInto(val target: DocumentId) : DocumentAction
+
+    /** Joins the selected pieces of a long page into one tall page. */
+    data object StitchSelected : DocumentAction
+
+    data object NoticeShown : DocumentAction
 }
 
 /**
@@ -106,6 +144,7 @@ class DocumentViewModel(
     private val actions: DocumentActions,
     private val ocr: OcrJob,
     private val fieldsStage: DocumentFieldsStage,
+    private val moves: PageMoves,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -263,6 +302,89 @@ class DocumentViewModel(
 
             DocumentAction.DismissFields -> {
                 screen.update { it.copy(fieldsVisible = false) }
+            }
+
+            is DocumentAction.ShowMove -> {
+                viewModelScope.launch {
+                    val targets = repository.observeLive().first().filter { it.id != documentId }
+                    screen.update {
+                        it.copy(
+                            moveSheet = if (action.merge) MoveSheet.MERGE else MoveSheet.PAGES,
+                            moveTargets = targets,
+                            detailsVisible = false,
+                        )
+                    }
+                }
+            }
+
+            DocumentAction.DismissMove -> {
+                screen.update { it.copy(moveSheet = null) }
+            }
+
+            is DocumentAction.MoveSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(moveSheet = null, selected = emptySet()) }
+                    val target = action.target
+                    val result = if (target == null) {
+                        moves.splitOff(ids, repository.document(documentId)?.title.orEmpty() + " (2)")
+                    } else {
+                        moves.move(ids, target)
+                    }
+                    val moved = result.getOrNull()
+                    screen.update {
+                        it.copy(
+                            notice = moved?.let { done ->
+                                MoveNotice(
+                                    if (target == null) MoveNotice.Kind.SPLIT else MoveNotice.Kind.MOVED,
+                                    done.pageCount,
+                                    done.undo,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            is DocumentAction.MergeInto -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(moveSheet = null) }
+                    val moved = moves.merge(documentId, action.target).getOrNull()
+                    screen.update {
+                        val merged = moved?.let { MoveNotice(MoveNotice.Kind.MERGED, it.pageCount, it.undo) }
+                        it.copy(notice = merged)
+                    }
+                }
+            }
+
+            DocumentAction.StitchSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(stitching = true) }
+                    val result = moves.stitch(ids)
+                    val done = result.getOrNull()
+                    val kind = when ((result.errorOrNull() as? OsError.Failed)?.messageKey) {
+                        "stitch_no_overlap" -> MoveNotice.Kind.STITCH_NO_OVERLAP
+                        "stitch_ambiguous" -> MoveNotice.Kind.STITCH_AMBIGUOUS
+                        else -> MoveNotice.Kind.STITCH_FAILED
+                    }
+                    screen.update {
+                        it.copy(
+                            stitching = false,
+                            selected = if (done != null) emptySet() else it.selected,
+                            notice = if (done !=
+                                null
+                            )
+                                MoveNotice(MoveNotice.Kind.STITCHED, done.pageCount, done.undo)
+                            else
+                                MoveNotice(kind, 0, null),
+                        )
+                    }
+                }
+            }
+
+            DocumentAction.NoticeShown -> {
+                screen.update { it.copy(notice = null) }
             }
 
             DocumentAction.ReadFields -> {

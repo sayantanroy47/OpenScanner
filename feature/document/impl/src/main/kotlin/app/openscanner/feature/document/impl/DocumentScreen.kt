@@ -269,6 +269,7 @@ fun DocumentScreen(
                 document = document,
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
+                onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
                 onDelete = {
                     viewModel.onAction(DocumentAction.TrashDocument)
                     viewModel.onAction(DocumentAction.DismissDetails)
@@ -277,6 +278,36 @@ fun DocumentScreen(
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
             )
         }
+    }
+
+    val notice = state.notice
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        val message = moveNoticeText(resources, notice)
+        if (notice.undo != null) {
+            undoHost?.showUndo(message, undoLabel) { notice.undo.invoke() }
+        } else {
+            undoHost?.show(message)
+        }
+        viewModel.onAction(DocumentAction.NoticeShown)
+    }
+
+    state.moveSheet?.let { sheet ->
+        MoveSheetContent(
+            merge = sheet == MoveSheet.MERGE,
+            targets = state.moveTargets,
+            onPick = { target ->
+                viewModel.onAction(
+                    if (sheet ==
+                        MoveSheet.MERGE
+                    )
+                        DocumentAction.MergeInto(target!!)
+                    else
+                        DocumentAction.MoveSelected(target),
+                )
+            },
+            onDismiss = { viewModel.onAction(DocumentAction.DismissMove) },
+        )
     }
 
     if (state.fieldsVisible) {
@@ -483,6 +514,25 @@ private fun SelectionBar(
             text = stringResource(R.string.os_feature_document_impl_duplicate_pages),
             onClick = { onAction(DocumentAction.DuplicateSelected(selectedIds)) },
         )
+        Spacer(Modifier.width(8.dp))
+        OsChip(
+            text = stringResource(R.string.os_feature_document_impl_move_pages),
+            onClick = { onAction(DocumentAction.ShowMove()) },
+        )
+        if (selectedIds.size >= 2) {
+            Spacer(Modifier.width(8.dp))
+            OsChip(
+                text = stringResource(
+                    if (state.stitching) {
+                        R.string.os_feature_document_impl_stitching
+                    } else {
+                        R.string.os_feature_document_impl_stitch_pages
+                    },
+                ),
+                onClick = { onAction(DocumentAction.StitchSelected) },
+                enabled = !state.stitching,
+            )
+        }
         Spacer(Modifier.width(8.dp))
         OsIconButton(
             icon = Icons.Filled.Delete,
@@ -763,6 +813,7 @@ private fun DetailsSheet(
     document: Document,
     onRename: () -> Unit,
     onFields: () -> Unit,
+    onMerge: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -837,6 +888,13 @@ private fun DetailsSheet(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            if (document.pageCount > 0) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_document_impl_merge_into),
+                    onClick = onMerge,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_delete_document),
                 onClick = onDelete,
@@ -845,6 +903,78 @@ private fun DetailsSheet(
             )
         }
     }
+}
+
+/** Where to put the pages (or this document's pages): a new document, or one of the others (M1 1.18-03). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveSheetContent(
+    merge: Boolean,
+    targets: List<Document>,
+    onPick: (DocumentId?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = OsTheme.colors.surfaceRaised,
+        contentColor = OsTheme.colors.ink,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Text(
+                text = stringResource(
+                    if (merge) {
+                        R.string.os_feature_document_impl_merge_title
+                    } else {
+                        R.string.os_feature_document_impl_move_title
+                    },
+                ),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            if (!merge) {
+                OsListRow(
+                    title = stringResource(R.string.os_feature_document_impl_move_new_document),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onPick(null) },
+                )
+            }
+            if (targets.isEmpty() && merge) {
+                Text(
+                    text = stringResource(R.string.os_feature_document_impl_move_no_other),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            targets.forEach { target ->
+                OsListRow(
+                    title = target.title,
+                    subtitle = pluralStringResource(
+                        R.plurals.os_feature_document_impl_meta_pages,
+                        target.pageCount,
+                        target.pageCount,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onPick(target.id) },
+                )
+            }
+        }
+    }
+}
+
+private fun plural(resources: android.content.res.Resources, id: Int, count: Int): String =
+    resources.getQuantityString(id, count, count)
+
+/** What a move, merge or stitch did, in words (M1 1.18-03). */
+private fun moveNoticeText(resources: android.content.res.Resources, notice: MoveNotice): String = when (notice.kind) {
+    MoveNotice.Kind.MOVED -> plural(resources, R.plurals.os_feature_document_impl_notice_moved, notice.pages)
+    MoveNotice.Kind.SPLIT -> plural(resources, R.plurals.os_feature_document_impl_notice_split, notice.pages)
+    MoveNotice.Kind.MERGED -> plural(resources, R.plurals.os_feature_document_impl_notice_merged, notice.pages)
+    MoveNotice.Kind.STITCHED -> resources.getString(R.string.os_feature_document_impl_notice_stitched_one)
+    MoveNotice.Kind.STITCH_NO_OVERLAP -> resources.getString(R.string.os_feature_document_impl_stitch_no_overlap)
+    MoveNotice.Kind.STITCH_AMBIGUOUS -> resources.getString(R.string.os_feature_document_impl_stitch_ambiguous)
+    MoveNotice.Kind.STITCH_FAILED -> resources.getString(R.string.os_feature_document_impl_stitch_failed)
 }
 
 /** The sheet for what was read off a card or a passport, and the hand-off to the Contacts app (M1 1.14). */

@@ -81,6 +81,11 @@ class CameraViewModelTest {
         override val source = DetectionSource.ML
         var answer: Detection = Detection(page, 0.9f, DetectionSource.ML)
         override suspend fun detect(frame: LumaImage): Detection = answer
+
+        /** When set, every page in the picture, for several-documents mode. */
+        var all: List<Detection>? = null
+
+        override suspend fun detectAll(frame: LumaImage): List<Detection> = all ?: super.detectAll(frame)
     }
 
     @Before
@@ -929,5 +934,44 @@ class CameraViewModelTest {
         }
 
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(100)
+    }
+
+    @Test
+    fun several_documents_mode_keeps_every_page_in_the_picture_and_makes_a_document_of_each() = runTest {
+        val left = Quad(Point(0.05f, 0.1f), Point(0.45f, 0.1f), Point(0.45f, 0.9f), Point(0.05f, 0.9f))
+        val right = Quad(Point(0.55f, 0.1f), Point(0.95f, 0.1f), Point(0.95f, 0.9f), Point(0.55f, 0.9f))
+        detector.all = listOf(Detection(left, 0.9f, DetectionSource.ML), Detection(right, 0.8f, DetectionSource.ML))
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
+
+        rig.feed(variant = 0, frames = 2)
+        assertThat(rig.viewModel.uiState.value.detectedQuads).hasSize(2)
+        rig.shoot()
+
+        // One press, two pages, each with its own outline.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        val session = rig.viewModel.uiState.value.session!!
+        val quads = rig.repository.pages(session.documentId).map { it.recipe.quad!!.topLeft.x }
+        assertThat(quads[0]).isNotEqualTo(quads[1])
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val made = rig.repository.observeLive().first()
+        assertThat(made).hasSize(2)
+        assertThat(made.map { it.pageCount }).containsExactly(1, 1)
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.documents).isEqualTo(2)
+    }
+
+    @Test
+    fun without_the_switch_one_press_is_one_page_however_many_pages_are_in_the_picture() = runTest {
+        val left = Quad(Point(0.05f, 0.1f), Point(0.45f, 0.1f), Point(0.45f, 0.9f), Point(0.05f, 0.9f))
+        detector.all = listOf(Detection(left, 0.9f, DetectionSource.ML), Detection(left, 0.8f, DetectionSource.ML))
+        val rig = rig()
+
+        rig.feed(variant = 0, frames = 2)
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
     }
 }

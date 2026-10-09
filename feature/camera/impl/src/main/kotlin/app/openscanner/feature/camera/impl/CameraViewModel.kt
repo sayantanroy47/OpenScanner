@@ -136,6 +136,13 @@ data class CameraUiState(
     val frontPageIds: List<PageId> = emptyList(),
     /** True while the page under the camera is one already taken, so the prompt can say it was skipped (1.16-01). */
     val duplicateSkipped: Boolean = false,
+    /**
+     * Several documents: every page the camera sees in the picture is kept, and each page of the session becomes a document of
+     * its own when it is finished (M1 1.18-01) - four receipts on a table, one picture.
+     */
+    val multiDocument: Boolean = false,
+    /** Every page the detector sees in the current frame, for the outlines the viewfinder draws in several-documents mode. */
+    val detectedQuads: List<Quad> = emptyList(),
     /** Hands-free: the book's pages are taken as they settle after each turn (1.17-02). */
     val handsFree: Boolean = false,
     /** Whether finishing cuts the session at separator sheets (1.16-04), from Settings. */
@@ -210,6 +217,9 @@ sealed interface CameraAction {
     data object DismissTextGrab : CameraAction
 
     data object ToggleContinuous : CameraAction
+
+    /** One picture, several documents (1.18-01). */
+    data object ToggleMultiDocument : CameraAction
 
     /** Hands-free page turning in a book mode (1.17-02). */
     data object ToggleHandsFree : CameraAction
@@ -304,6 +314,10 @@ class CameraViewModel(
     /** The smoothed page outline of the latest frame, in viewfinder fractions; read at the shutter. */
     @Volatile
     private var latestQuad: Quad? = null
+
+    /** Every page the detector saw in the latest frame, best first; only filled in several-documents mode (1.18-01). */
+    @Volatile
+    private var latestQuads: List<Quad> = emptyList()
 
     @Volatile
     private var guidanceResetRequested = false
@@ -459,6 +473,11 @@ class CameraViewModel(
         val detection = detectors?.detect(frame, hints) ?: Detection.fullFrame()
         val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
         latestQuad = quad
+        if (state.value.multiDocument && mode.createsDocument) {
+            val all = detectors?.detectAll(frame, hints).orEmpty().map { it.quad }
+            latestQuads = all
+            state.update { it.copy(detectedQuads = all) }
+        }
         val autoEnabled = state.value.autoCapture && mode.info.supportsAutoCapture
         val guidance = guidanceEngine.evaluate(frame, detection, autoEnabled)
 
@@ -677,6 +696,11 @@ class CameraViewModel(
                 viewModelScope.launch { discard() }
             }
 
+            CameraAction.ToggleMultiDocument -> {
+                state.update { it.copy(multiDocument = !it.multiDocument, detectedQuads = emptyList()) }
+                latestQuads = emptyList()
+            }
+
             CameraAction.ToggleHandsFree -> {
                 state.update { it.copy(handsFree = !it.handsFree) }
                 pageTurn.reset()
@@ -739,6 +763,7 @@ class CameraViewModel(
 
         // The outline the user was looking at when they pressed, taken before the shutter's own latency.
         val quadAtShutter = latestQuad
+        val quadsAtShutter = if (current.multiDocument) latestQuads else emptyList()
         var captured: CapturedStill? = null
         val result = facade.takePicture { still ->
             captured = still
@@ -814,6 +839,19 @@ class CameraViewModel(
                     if (retakePageId != null) finish()
                 }
                 checkQuality(page.id)
+                // Several documents: the other pages in the picture are kept too, each cut by its own outline from the
+                // same still, so one press of the shutter makes as many pages as there are pages on the table (1.18-01).
+                quadsAtShutter.drop(1).forEach { other ->
+                    val extra = persistence.persistPage(
+                        documentId = session.documentId,
+                        openStream = { still.jpeg.inputStream() },
+                        width = if (quarterTurned) still.height else still.width,
+                        height = if (quarterTurned) still.width else still.height,
+                        quad = StillGeometry.toStill(other, viewport),
+                    ).getOrNull() ?: return@forEach
+                    state.update { it.copy(session = it.session?.withPage(extra)) }
+                    checkQuality(extra.id)
+                }
             },
             onFailure = { error ->
                 state.value = state.value.copy(capturing = false, lastErrorKey = error.messageKey)
@@ -876,7 +914,13 @@ class CameraViewModel(
             current = merged.first
             blanks = merged.second
         }
-        val split = if (state.value.splitAtSeparators) splitAtSeparators(current, mode) else null
+        val split = if (state.value.multiDocument) {
+            splitEachPage(current)
+        } else if (state.value.splitAtSeparators) {
+            splitAtSeparators(current, mode)
+        } else {
+            null
+        }
         val finishedId = if (split != null) {
             split.first()
         } else {
@@ -951,6 +995,22 @@ class CameraViewModel(
             draft = session.documentId,
             separatorPageIds = readings.filter { it.second.separator }.map { it.first },
             groups = groups.map { SplitGroup(it.pages, it.asn, it.barcode) },
+            titleFor = { index, count ->
+                String.format(java.util.Locale.getDefault(), splitTitleTemplate, base, index, count)
+            },
+        ).getOrNull()
+        return made?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Makes each page the session took into a document of its own (M1 1.18-01); null when it took fewer than two. */
+    private suspend fun splitEachPage(session: CaptureSession): List<DocumentId>? {
+        val added = session.pages.filter { it.id !in state.value.baselinePageIds }
+        if (added.size < 2) return null
+        val base = repository.document(session.documentId)?.title ?: sessionTitle
+        val made = persistence.finishSessionSplit(
+            draft = session.documentId,
+            separatorPageIds = emptyList(),
+            groups = added.map { SplitGroup(listOf(it.id), asn = null, barcode = null) },
             titleFor = { index, count ->
                 String.format(java.util.Locale.getDefault(), splitTitleTemplate, base, index, count)
             },
