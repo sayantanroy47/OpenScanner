@@ -302,6 +302,28 @@ class FakeDocumentStore {
 
         override suspend fun byId(id: String): PageEntity? = pageRows[id]
 
+        private fun needing(engineVersion: String, checkLanguage: Boolean, languages: List<String>): List<String> =
+            pageRows.values.filter { page ->
+                val document = documentRows[page.documentId]
+                if (document == null || document.trashedAt != null || document.isDraft) return@filter false
+                val row = ocrRows[page.id] ?: return@filter true
+                !row.userEdited && (row.engineVersion != engineVersion || (checkLanguage && row.lang !in languages))
+            }.map { it.id }.sorted()
+
+        override suspend fun needingText(
+            after: String,
+            engineVersion: String,
+            checkLanguage: Boolean,
+            languages: List<String>,
+            limit: Int,
+        ): List<String> = needing(engineVersion, checkLanguage, languages).filter { it > after }.take(limit)
+
+        override suspend fun countNeedingText(
+            engineVersion: String,
+            checkLanguage: Boolean,
+            languages: List<String>,
+        ): Int = needing(engineVersion, checkLanguage, languages).size
+
         override fun observeById(id: String): Flow<PageEntity?> =
             pagesFlow.map { all -> all.firstOrNull { it.id == id } }
 

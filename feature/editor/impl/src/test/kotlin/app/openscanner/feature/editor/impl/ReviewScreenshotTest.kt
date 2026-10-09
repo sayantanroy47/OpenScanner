@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.PageOperations
@@ -8,6 +9,8 @@ import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
@@ -18,6 +21,7 @@ import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import app.openscanner.engine.ocr.RecognizerRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +103,9 @@ class ReviewScreenshotTest(
                 ReviewViewModel(
                     documentId, page.id, repository, renderer, PageOperations(repository), { _, _ -> null },
                     FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers), FilterRegistry.defaults().all,
+                    PageQualities(
+                        OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),
+                    ),
                 )
                     .also { created = it }
             },

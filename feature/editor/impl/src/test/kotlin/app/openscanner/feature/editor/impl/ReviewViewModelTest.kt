@@ -11,9 +11,11 @@ import app.openscanner.core.domain.imaging.PipelineStep
 import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.StepInput
 import app.openscanner.core.domain.imaging.StepOutput
+import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.ops.BrushPaths
 import app.openscanner.core.domain.ops.BrushStroke
 import app.openscanner.core.domain.ops.InpaintOp
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
@@ -27,6 +29,12 @@ import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectionSource
+import app.openscanner.engine.ocr.OcrDocumentCodec
+import app.openscanner.engine.ocr.OcrLine
+import app.openscanner.engine.ocr.OcrPageResult
+import app.openscanner.engine.ocr.OcrWord
+import app.openscanner.engine.ocr.QualityGrade
+import app.openscanner.engine.ocr.RecognizerRegistry
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,6 +115,9 @@ class ReviewViewModelTest {
         stillDetector = { _, _ -> detection },
         swatchMaker = FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers),
         filterSpecs = FilterRegistry.defaults().all,
+        qualities = PageQualities(
+            OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),
+        ),
     )
 
     @Test
@@ -308,5 +319,51 @@ class ReviewViewModelTest {
 
         vm.onAction(ReviewAction.SetOpParameters(RecipeOpIds.COLOR_DROPOUT, null))
         assertThat(vm.uiState.value.ops).doesNotContainKey(RecipeOpIds.COLOR_DROPOUT)
+    }
+
+    // ---- the grade of the text (M1 1.21-01)
+
+    private fun writeText(pageId: PageId, documentId: DocumentId, confidence: Float, sharpness: Float?) {
+        val word = OcrWord(
+            "invoice",
+            listOf(Point(0.1f, 0.1f), Point(0.2f, 0.1f), Point(0.2f, 0.12f), Point(0.1f, 0.12f)),
+            confidence,
+        )
+        val result = OcrPageResult(
+            pageId.value, listOf(OcrLine(listOf(word))), "en", "test", "1", sharpness = sharpness,
+        )
+        val file = temp.store.ocrFile(documentId, pageId)
+        file.parentFile?.mkdirs()
+        file.writeText(OcrDocumentCodec.encode(result))
+    }
+
+    @Test
+    fun a_badly_read_page_suggests_a_retake_until_the_person_dismisses_it_for_that_page() = runTest {
+        val (id, pages) = document(1)
+        writeText(pages[0], id, confidence = 0.5f, sharpness = 0.3f)
+
+        val vm = viewModel(id, pages[0])
+
+        assertThat(vm.uiState.value.quality!!.grade).isIn(listOf(QualityGrade.C, QualityGrade.D))
+        assertThat(vm.uiState.value.retakeSuggested).isTrue()
+
+        vm.onAction(ReviewAction.DismissRetake)
+
+        assertThat(vm.uiState.value.retakeSuggested).isFalse()
+        assertThat(repository.page(pages[0])!!.qualityDismissed).isTrue()
+    }
+
+    @Test
+    fun a_well_read_page_and_a_page_not_yet_read_suggest_nothing() = runTest {
+        val (id, pages) = document(2)
+        writeText(pages[0], id, confidence = 0.995f, sharpness = 0.95f)
+
+        val read = viewModel(id, pages[0])
+        val unread = viewModel(id, pages[1])
+
+        assertThat(read.uiState.value.quality!!.grade).isEqualTo(QualityGrade.A)
+        assertThat(read.uiState.value.retakeSuggested).isFalse()
+        assertThat(unread.uiState.value.quality).isNull()
+        assertThat(unread.uiState.value.retakeSuggested).isFalse()
     }
 }

@@ -22,6 +22,7 @@ import app.openscanner.core.domain.ops.GridRemovalOp
 import app.openscanner.core.domain.ops.InpaintOp
 import app.openscanner.core.domain.ops.NormalizePageOp
 import app.openscanner.core.domain.ops.OpSchema
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FilterRef
@@ -31,6 +32,7 @@ import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
+import app.openscanner.engine.ocr.PageQualityReport
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -39,6 +41,8 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +98,8 @@ data class ReviewUiState(
     val paperSheetOpen: Boolean = false,
     /** Each filter's swatch for the current page - the page itself with that filter - as a file, by filter id (1.6-06). */
     val swatches: Map<String, String> = emptyMap(),
+    /** The grade of the current page's text, when it has been read (M1 1.21-01); null until then. */
+    val quality: PageQualityReport? = null,
     /** The strokes rubbed so far in the eraser, not yet applied (M1 1.19-02). */
     val eraserStrokes: List<BrushStroke> = emptyList(),
     /** The brush's radius in thousandths of the picture's width. */
@@ -110,6 +116,12 @@ data class ReviewUiState(
         get() = currentPage?.recipe?.ops?.associate { it.op to it.parameters }.orEmpty()
 
     val isErasing: Boolean get() = mode == ReviewMode.ERASE
+
+    /**
+     * True when the text on this page was read badly enough to suggest taking it again (M1 1.21-01): its grade is C or D and
+     * the person has not dismissed the suggestion for it. A suggestion only - saving is never blocked.
+     */
+    val retakeSuggested: Boolean get() = quality?.retakeSuggested == true && currentPage?.qualityDismissed == false
 
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
@@ -137,6 +149,9 @@ sealed interface ReviewAction {
     data class SetOpParameters(val opId: String, val parameters: Map<String, String>?) : ReviewAction
 
     data object EnterErase : ReviewAction
+
+    /** The person does not want the "retake suggested" notice for this page again (M1 1.21-01). */
+    data object DismissRetake : ReviewAction
 
     data class AddStroke(val stroke: BrushStroke) : ReviewAction
 
@@ -202,6 +217,7 @@ class ReviewViewModel(
     private val stillDetector: StillPageDetector,
     private val swatchMaker: FilterSwatches,
     private val filterSpecs: List<FilterSpec>,
+    private val qualities: PageQualities,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ReviewViewModel::class)
@@ -226,6 +242,10 @@ class ReviewViewModel(
 
         /** Each tap of "include more" grows the crop by this fraction of the page. */
         const val EXPAND_STEP = 0.02f
+
+        /** How many times, and how far apart, a page's grade is looked for while the pipeline is still reading it. */
+        private const val QUALITY_LOOKS = 15
+        private const val QUALITY_LOOK_MS = 2000L
     }
 
     private val state = MutableStateFlow(ReviewUiState())
@@ -321,6 +341,14 @@ class ReviewViewModel(
                     refreshPage(page.id)
                     state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
+                }
+            }
+
+            ReviewAction.DismissRetake -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    repository.dismissQuality(page.id)
+                    refreshPage(page.id)
                 }
             }
 
@@ -533,9 +561,33 @@ class ReviewViewModel(
                 it.copy(rendering = false, messageKey = "error_render_failed")
             }
         }
+        watchQuality(page)
         // After the page is on screen: the strip fills in behind it rather than holding the picture back.
         val swatches = swatchMaker.make(page, filterSpecs)
         state.update { if (it.currentPage?.id == page.id) it.copy(swatches = swatches) else it }
+    }
+
+    private var qualityJob: Job? = null
+
+    /**
+     * Looks for the grade of [page]'s text. The pipeline reads a page after it renders, so the first look may find nothing: it
+     * looks again every couple of seconds for half a minute and then leaves the page without a grade (no notice is better than a
+     * wrong one).
+     */
+    private fun watchQuality(page: Page) {
+        qualityJob?.cancel()
+        state.update { it.copy(quality = null) }
+        qualityJob = viewModelScope.launch {
+            repeat(QUALITY_LOOKS) {
+                val fresh = repository.page(page.id) ?: return@launch
+                val report = qualities.of(fresh)
+                if (report != null) {
+                    state.update { if (it.currentPage?.id == page.id) it.copy(quality = report) else it }
+                    return@launch
+                }
+                delay(QUALITY_LOOK_MS)
+            }
+        }
     }
 
     private suspend fun deleteCurrent() {

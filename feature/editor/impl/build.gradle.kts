@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:navigation"))
     implementation(project(":engine:imaging:api"))
+    implementation(project(":engine:ocr:api"))
     implementation(project(":feature:camera:api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

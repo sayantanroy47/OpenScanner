@@ -9,6 +9,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.engine.ocr.OcrDocumentCodec
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
+import app.openscanner.engine.ocr.OcrRegion
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrText
 import app.openscanner.engine.ocr.RecognizerRegistry
@@ -109,6 +110,43 @@ class OcrJob(
         val text = runCatching { file.readText() }.getOrNull() ?: return@withContext null
         OcrDocumentCodec.decode(text)
     }
+
+    /**
+     * Reads one part of a page again (M1 1.21-02), for the proofreading screen's "read this again": the recogniser is asked for
+     * [region] only, and what it finds is returned **without being recorded**. The words come back placed on the whole page.
+     */
+    suspend fun readRegion(page: Page, region: OcrRegion): OsResult<OcrPageResult> = withContext(dispatchers.io) {
+        val recognizer = recognizers.active()
+            ?: return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
+        val render = File(page.renderPath ?: page.originalPath)
+        val bytes = runCatching { render.readBytes() }.getOrNull()
+            ?: return@withContext OsResult.failure(OsError.NotFound)
+        val outcome = recognizer.recognize(
+            OcrRequest(jpeg = bytes, pageId = page.id.value, languageTags = languageTags(), region = region),
+        )
+        when (outcome) {
+            is OcrOutcome.Recognised -> OsResult.success(outcome.result)
+
+            OcrOutcome.NoText -> OsResult.success(
+                OcrPageResult.empty(
+                    pageId = page.id.value,
+                    languageTag = languageTags().firstOrNull().orEmpty(),
+                    engine = recognizer.engine,
+                    engineVersion = recognizer.engineVersion,
+                ),
+            )
+
+            is OcrOutcome.Failed -> OsResult.failure(
+                OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
+            )
+        }
+    }
+
+    /** The version of the engine that would read a page now, or null when this build has none. Backfill compares against it. */
+    val engineVersion: String? get() = recognizers.active()?.engineVersion
+
+    /** The languages a page is read in: the ones the person chose, or empty for the engine's default. */
+    fun languages(): List<String> = languageTags()
 
     /** A page's text, in reading order, or an empty string when it has none. */
     suspend fun textOf(page: Page): String = readRecorded(page)?.let { OcrText.of(it) }.orEmpty()

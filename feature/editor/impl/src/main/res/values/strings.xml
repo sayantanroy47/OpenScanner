@@ -49,6 +49,8 @@
     <string name="os_feature_editor_impl_undo_cleanup">Clean-up changed</string>
     <string name="os_feature_editor_impl_straighten_lines">Straighten lines</string>
     <string name="os_feature_editor_impl_remove_fingers">Remove fingers</string>
+    <string name="os_feature_editor_impl_retake_suggested">Retake suggested · grade %1$s</string>
+    <string name="os_feature_editor_impl_retake_dismiss">Do not suggest a retake for this page</string>
     <string name="os_feature_editor_impl_restore_faded">Restore faded</string>
     <string name="os_feature_editor_impl_drop_colour">Drop colour</string>
     <string name="os_feature_editor_impl_drop_colour_named">Drop colour: %1$s</string>

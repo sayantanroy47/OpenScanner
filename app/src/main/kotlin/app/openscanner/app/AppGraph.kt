@@ -28,9 +28,11 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
@@ -222,6 +224,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun idPhotoMaker(container: AppContainer): IdPhotoMaker = container.idPhotoMaker
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ocrBackfillScheduler(container: AppContainer): OcrBackfillScheduler = container.ocrBackfillScheduler
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pageQualities(container: AppContainer): PageQualities = container.pageQualities
 
     @Provides
     @SingleIn(AppScope::class)

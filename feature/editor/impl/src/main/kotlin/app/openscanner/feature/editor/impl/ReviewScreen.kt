@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -187,6 +188,14 @@ fun ReviewScreen(
                 if (state.rendering) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center), color = OsTheme.colors.accent)
                 }
+                if (state.retakeSuggested && !state.isCropping && !state.isErasing) {
+                    RetakeNotice(
+                        grade = state.quality?.grade?.name.orEmpty(),
+                        onRetake = { state.currentPage?.let { onRetake(it.id) } },
+                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                }
             }
 
             if (state.isCropping) {
@@ -231,6 +240,27 @@ fun ReviewScreen(
                 )
             }
         }
+    }
+}
+
+/**
+ * "Retake suggested" (M1 1.21-01): a chip over the top of the picture when the page's text was read badly, with the grade, a tap
+ * to retake the page, and a small close that stops it being shown again for this page (FR-CAP-008). It never blocks saving.
+ */
+@Composable
+private fun RetakeNotice(grade: String, onRetake: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_retake_suggested, grade),
+            selected = true,
+            onClick = onRetake,
+        )
+        OsIconButton(
+            icon = Icons.Filled.Close,
+            contentDescription = stringResource(R.string.os_feature_editor_impl_retake_dismiss),
+            onClick = onDismiss,
+            size = 40.dp,
+        )
     }
 }
 

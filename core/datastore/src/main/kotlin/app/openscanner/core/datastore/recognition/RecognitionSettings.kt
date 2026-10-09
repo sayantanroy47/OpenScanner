@@ -38,6 +38,12 @@ data class RecognitionSettings(
      * second copy of the same weights.
      */
     val reuseRelatedScripts: Boolean = true,
+    /**
+     * Whether pages whose text is missing, from an older engine, or in a language that is no longer wanted are read in the
+     * background (M1 1.21-03). On by default: it is what makes an old scan searchable after an update or a new language pack,
+     * and it only runs when the battery is not low. Turning it off stops the work at once; nothing is lost.
+     */
+    val backfill: Boolean = true,
 ) {
     companion object {
         val Default = RecognitionSettings()

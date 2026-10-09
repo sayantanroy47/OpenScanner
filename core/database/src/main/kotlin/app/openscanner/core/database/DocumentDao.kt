@@ -123,6 +123,49 @@ interface PageDao {
     @Query("SELECT * FROM page WHERE id = :id")
     suspend fun byId(id: String): PageEntity?
 
+    /**
+     * The pages whose text should be read, or read again (M1 1.21-03), in id order after [after]: pages of a live document
+     * (not in the trash, not a draft) that have **no** recognised text, or whose text came from an engine other than
+     * [engineVersion], or from a language that is not one of [languages] when [checkLanguage] is true. A text a person corrected
+     * is never in the list: reading it again would throw their work away.
+     */
+    @Query(
+        """
+        SELECT p.id FROM page p
+        JOIN document d ON d.id = p.documentId
+        LEFT JOIN ocr_result r ON r.pageId = p.id
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND p.id > :after
+          AND (r.pageId IS NULL
+               OR (r.userEdited = 0
+                   AND (r.engineVersion != :engineVersion
+                        OR (:checkLanguage = 1 AND r.lang NOT IN (:languages)))))
+        ORDER BY p.id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun needingText(
+        after: String,
+        engineVersion: String,
+        checkLanguage: Boolean,
+        languages: List<String>,
+        limit: Int,
+    ): List<String>
+
+    /** How many pages [needingText] would list from the start. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM page p
+        JOIN document d ON d.id = p.documentId
+        LEFT JOIN ocr_result r ON r.pageId = p.id
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0
+          AND (r.pageId IS NULL
+               OR (r.userEdited = 0
+                   AND (r.engineVersion != :engineVersion
+                        OR (:checkLanguage = 1 AND r.lang NOT IN (:languages)))))
+        """,
+    )
+    suspend fun countNeedingText(engineVersion: String, checkLanguage: Boolean, languages: List<String>): Int
+
     @Query("SELECT * FROM page WHERE id = :id")
     fun observeById(id: String): Flow<PageEntity?>
 

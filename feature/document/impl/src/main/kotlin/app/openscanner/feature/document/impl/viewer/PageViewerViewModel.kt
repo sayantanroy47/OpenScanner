@@ -13,8 +13,11 @@ import app.openscanner.core.model.PageId
 import app.openscanner.engine.ocr.OcrEdit
 import app.openscanner.engine.ocr.OcrHighlights
 import app.openscanner.engine.ocr.OcrPageResult
+import app.openscanner.engine.ocr.OcrRegion
 import app.openscanner.engine.ocr.OcrSelection
 import app.openscanner.engine.ocr.OcrText
+import app.openscanner.engine.ocr.OcrWord
+import app.openscanner.engine.ocr.PageGrading
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** What the page viewer shows (FR-OCR-005, FR-OCR-006, M1 1.8-09..11). */
 data class PageViewerState(
@@ -43,7 +47,38 @@ data class PageViewerState(
     val editing: String? = null,
     /** True while a page's text is being read for the first time on this screen. */
     val reading: Boolean = false,
+    /** True while the screen is checking the text: the doubtful words are outlined and a tap on a word opens it (M1 1.21-02). */
+    val proofreading: Boolean = false,
+    /** The word being checked, or null while no word is open. */
+    val checking: OcrSelection.WordRef? = null,
+    /** Other readings of the word being checked: the recogniser's alternatives, then what reading it again found. */
+    val candidates: List<String> = emptyList(),
+    /** True while the word being checked is being read again from the page. */
+    val rereading: Boolean = false,
 ) {
+    /** The words of the page on screen that the recogniser was unsure of, in reading order. */
+    val doubtful: List<OcrSelection.WordRef>
+        get() = result?.let { r ->
+            if (r.userEdited) {
+                emptyList()
+            } else {
+                r.lines.flatMapIndexed { l, line ->
+                    line.words.mapIndexedNotNull { w, word ->
+                        if (word.hasUsableBox &&
+                            word.confidence < PageGrading.UNSURE
+                        )
+                            OcrSelection.WordRef(l, w)
+                        else
+                            null
+                    }
+                }
+            }
+        }.orEmpty()
+
+    /** The word being checked, as the recogniser read it. */
+    val checkingWord: OcrWord?
+        get() = checking?.let { ref -> result?.lines?.getOrNull(ref.line)?.words?.getOrNull(ref.word) }
+
     val page: Page? get() = pages.getOrNull(index)
     val result: OcrPageResult? get() = page?.let { results[it.id] }
     val highlighted: List<OcrSelection.WordRef> get() = page?.let { highlights[it.id] }.orEmpty()
@@ -64,6 +99,23 @@ sealed interface PageViewerAction {
 
     /** Keeps the person's corrected text, re-indexes it, and closes the editor. */
     data class SaveText(val text: String) : PageViewerAction
+
+    /** Switches checking the text on or off (M1 1.21-02). */
+    data object ToggleProofreading : PageViewerAction
+
+    /** A tap at a point, in fractions of the page: while checking, it opens the word under it. */
+    data class Tap(val x: Float, val y: Float) : PageViewerAction
+
+    /** Opens the next doubtful word after the one open (or the first). */
+    data object NextDoubtful : PageViewerAction
+
+    data object CloseWord : PageViewerAction
+
+    /** Reads the open word again from the page, and offers what it finds. */
+    data object ReReadWord : PageViewerAction
+
+    /** Replaces the open word with [text], re-indexes the page, and closes the word. */
+    data class ApplyWord(val text: String) : PageViewerAction
 }
 
 /**
@@ -102,6 +154,10 @@ class PageViewerViewModel(
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
         val START_PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
         val QUERY: CreationExtras.Key<String> = object : CreationExtras.Key<String> {}
+
+        /** How much of the page, around a doubted word, is read again: a little more than the word, as a share of the page. */
+        private const val REGION_PAD = 0.006f
+        private const val MAX_CANDIDATES = 5
     }
 
     private val terms = FtsQuery.termsOf(query)
@@ -157,6 +213,107 @@ class PageViewerViewModel(
             is PageViewerAction.SaveText -> {
                 viewModelScope.launch { save(action.text) }
             }
+
+            PageViewerAction.ToggleProofreading -> {
+                mutable.update { it.copy(proofreading = !it.proofreading, checking = null, candidates = emptyList()) }
+            }
+
+            is PageViewerAction.Tap -> {
+                val current = mutable.value
+                val result = current.result ?: return
+                if (!current.proofreading) return
+                val hit = OcrSelection.wordAt(result, action.x, action.y) ?: return
+                open(hit)
+            }
+
+            PageViewerAction.NextDoubtful -> {
+                val current = mutable.value
+                val list = current.doubtful
+                if (list.isEmpty()) return
+                val at = current.checking?.let { list.indexOf(it) } ?: -1
+                open(list[(at + 1) % list.size])
+            }
+
+            PageViewerAction.CloseWord -> {
+                mutable.update { it.copy(checking = null, candidates = emptyList(), rereading = false) }
+            }
+
+            PageViewerAction.ReReadWord -> {
+                viewModelScope.launch { reRead() }
+            }
+
+            is PageViewerAction.ApplyWord -> {
+                viewModelScope.launch { applyWord(action.text) }
+            }
+        }
+    }
+
+    private fun open(ref: OcrSelection.WordRef) {
+        mutable.update { current ->
+            val word = current.result?.lines?.getOrNull(ref.line)?.words?.getOrNull(ref.word)
+            current.copy(
+                checking = ref,
+                candidates = word?.alternatives?.filter { it != word.text }.orEmpty(),
+                rereading = false,
+            )
+        }
+    }
+
+    /** Asks the recogniser for the part of the page the word sits on, and adds what it reads to the candidates. */
+    private suspend fun reRead() {
+        val current = mutable.value
+        val page = current.page ?: return
+        val word = current.checkingWord ?: return
+        val box = word.bounds
+        val pad = REGION_PAD
+        val region = OcrRegion(
+            (box[0] - pad).coerceAtLeast(0f),
+            (box[1] - pad).coerceAtLeast(0f),
+            (box[2] + pad).coerceAtMost(1f),
+            (box[3] + pad).coerceAtMost(1f),
+        )
+        mutable.update { it.copy(rereading = true) }
+        val read = ocr.readRegion(page, region).getOrNull()
+        // The word of the new read nearest the old one's middle: a region can catch a letter of the neighbour.
+        val centre = floatArrayOf((box[0] + box[2]) / 2f, (box[1] + box[3]) / 2f)
+        val found = read?.words
+            ?.filter { it.hasUsableBox }
+            ?.minByOrNull { w ->
+                val b = w.bounds
+                abs((b[0] + b[2]) / 2f - centre[0]) + abs((b[1] + b[3]) / 2f - centre[1])
+            }
+        mutable.update { now ->
+            if (now.checking == null || now.checkingWord?.text != word.text) {
+                now.copy(rereading = false)
+            } else {
+                val more = listOfNotNull(found?.text) + found?.alternatives.orEmpty()
+                now.copy(
+                    rereading = false,
+                    candidates = (more + now.candidates).filter { it != word.text }.distinct().take(MAX_CANDIDATES),
+                )
+            }
+        }
+    }
+
+    private suspend fun applyWord(text: String) {
+        val current = mutable.value
+        val page = current.page ?: return
+        val result = current.result ?: return
+        val ref = current.checking ?: return
+        val edited = OcrEdit.replaceWord(result, ref, text)
+        if (edited == result) {
+            mutable.update { it.copy(checking = null, candidates = emptyList()) }
+            return
+        }
+        ocr.markEdited(page, edited)
+        mutable.update {
+            it.copy(
+                results = it.results + (page.id to edited),
+                highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
+                checking = null,
+                candidates = emptyList(),
+                selection = null,
+            )
         }
     }
 

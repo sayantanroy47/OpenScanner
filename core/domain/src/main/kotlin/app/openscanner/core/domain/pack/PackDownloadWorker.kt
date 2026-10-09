@@ -38,6 +38,8 @@ class PackDownloadWorker(
         }
         return when (result) {
             is PackDownloadResult.Installed -> {
+                // A new language can read pages that were read as something else: let the backfill look (M1 1.21-03).
+                runCatching { app.openscanner.core.domain.ocr.OcrBackfillScheduler(applicationContext).enqueue() }
                 Result.success()
             }
 

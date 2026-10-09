@@ -1484,20 +1484,48 @@ in the picture: the guide is what makes the head the right size); the learned se
 where it is plain); glare removal on real glossy prints; the preset data against each office's current published rules.
 
 ### Phase 1.21: Quality and proofreading (M)
-- [ ] **1.21-01** A per-page grade (A–D) from OCR confidence and text-region sharpness. Review flags "Retake
+- [x] **1.21-01** A per-page grade (A–D) from OCR confidence and text-region sharpness. Review flags "Retake
   suggested". *Eval:* the grade correlates with CER.
-- [ ] **1.21-02** Proofreading in `PageViewerScreen`.
+- [x] **1.21-02** Proofreading in `PageViewerScreen`.
   - Low-confidence words are highlighted.
   - Tapping one edits it with suggestions: `ocr.json` v2 adds top-k alternatives from the CTC beam, with a codec
     migration.
   - Re-OCR of a word or region adds `OcrRequest.region`.
-- [ ] **1.21-03** `OcrBackfillWorker` finds pages whose OCR is missing, from an older engine, or in the wrong language.
+- [x] **1.21-03** `OcrBackfillWorker` finds pages whose OCR is missing, from an older engine, or in the wrong language.
   It is resumable, battery-aware and shows progress. A Settings toggle controls it, and it starts on pack install or
   engine upgrade.
 
 **Tests:**
 - emulator: backfill resumes after a kill;
 - host: alternatives codec.
+
+**Status, recorded 2026-10-09.** All three tasks are built and tested; the grade's evidence is on rendered pages with synthetic
+damage, and the alternatives are one-character swaps, not a beam search's strings.
+
+Built and tested: **the grade** (`PageGrading`, A to D): a score from the recogniser's confidence over the page's characters, the
+share of characters in words it was unsure of, and the **sharpness the recogniser now measures** on the 48-pixel strips it reads
+(the steepest edges as a share of the strip's contrast, so it does not depend on type size or photograph size); it is stored in
+`ocr.json`. The review screen shows **Retake suggested - grade C or D** over the picture, taps to retake and can be dismissed for
+the page (the page's existing "retake dismissed" flag). **`ocr.json` is version 2**: words carry `alternatives` (written only when
+there are some) and the page a `sharpness`; a version 1 file reads as before with neither (the migration is the defaults, tested), and
+the engine's version moved to `pp-ocrv5-mobile-3` so older pages are reread by the backfill. **Proofreading** in the page viewer:
+a **Check text** switch outlines the words the recogniser was under 80% sure of, a tap opens one with its alternatives to tap, a
+field to type the right one and **Read again**, which asks the recogniser for just that part of the page (`OcrRequest.region`,
+read as a page of its own and put back where it was); **Next** walks the doubtful words; using a reading replaces that word where it
+stands, marks the page as a person's own so nothing overwrites it, and re-indexes it. **Backfill** (`OcrBackfill`, its worker and
+scheduler): the pages to read are a query - no text, text from another engine version, or from a language that is not one of those
+wanted, never a corrected one, never a draft or a page in the trash - so a run stopped anywhere is continued by the next from the
+database alone; it runs when the battery is not low, shows "Reading older pages: 12 of 80" in Settings, has a switch there, and is
+asked for at app start, when a pack is installed and when the languages change. Eval: **Spearman -0.90** between the grade's score and
+the character error rate over 39 reads (three fixture pages under 13 kinds of damage: blur of 1 to 7 pixels, noise, faint ink, and
+combinations), every clean page graded A, every read with an error above 25% graded C or D. Emulator: four pages with their text
+removed, a run stopped after 3 reads 3 and a fresh object reads the remaining 1 (none twice), and the real worker reads two pages
+in 2.5 s.
+
+Not done, or not verified - see DEFERRALS §8: alternatives from a CTC **beam search** (they come from the model's second choice at
+the least certain character of the greedy reading, one swap at a time, so a word with two wrong letters is fixed in two steps);
+the grade on photographs (rendered pages only); a grade in the library list; a word that is really two cannot be split from the
+word sheet (the page's text editor does that).
 
 ### Phase 1.22: Tables (M)
 - [ ] **1.22-01** `engine/ocr/table`: an openly licensed table-structure model on ORT. Its cell grid is filled with

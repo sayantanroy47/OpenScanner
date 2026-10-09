@@ -16,6 +16,11 @@ internal class RecognisedChar(
     val firstStep: Int,
     val lastStep: Int,
     val probability: Float,
+    /**
+     * The characters the model liked next best at the step it was surest of this one, likeliest first, with their
+     * probabilities (M1 1.21-02): the raw material for a word's alternatives. Never the blank or the space.
+     */
+    val alternatives: List<Pair<String, Float>> = emptyList(),
 )
 
 /** A line of text as read: its characters, how many time steps the model's output had, and its content width. */
@@ -23,9 +28,13 @@ internal class RecognisedLine(
     val chars: List<RecognisedChar>,
     /** The number of output time steps that cover the line's own pixels (the rest is padding). */
     val contentSteps: Int,
+    /** How sharp the strip the line was read from was, 0 to 1, or null when it had too little contrast to say (M1 1.21-01). */
+    val sharpness: Float? = null,
 ) {
     val text: String get() = chars.joinToString("") { it.text }
     val confidence: Float get() = if (chars.isEmpty()) 0f else chars.map { it.probability }.average().toFloat()
+
+    fun withSharpness(value: Float?): RecognisedLine = RecognisedLine(chars, contentSteps, value)
 }
 
 /**
@@ -63,7 +72,7 @@ internal class CtcRecogniser(
         return results.map { it ?: RecognisedLine(emptyList(), 0) }
     }
 
-    private class Strip(val width: Int, val planes: FloatArray)
+    private class Strip(val width: Int, val planes: FloatArray, val sharpness: Float?)
 
     private fun strip(image: PixelImage, rect: OrientedRect): Strip {
         val width = ceil(HEIGHT * rect.length / max(rect.height, 1f)).toInt().coerceIn(MIN_WIDTH, MAX_WIDTH)
@@ -93,7 +102,7 @@ internal class CtcRecogniser(
                 planes[2 * plane + index] = (sum[0] / n / 255f - 0.5f) / 0.5f
             }
         }
-        return Strip(width, planes)
+        return Strip(width, planes, StripSharpness.measure(planes, width, HEIGHT))
     }
 
     private fun run(batch: List<Strip>, width: Int): List<RecognisedLine> {
@@ -123,7 +132,7 @@ internal class CtcRecogniser(
                     // Steps past the strip's own pixels are padding; the model answers blank there, but not reading
                     // them at all also saves a wrong guess from being decoded.
                     val content = min(steps, ceil(steps.toFloat() * strip.width / width).toInt())
-                    decode(flat, n * steps * classes, content, classes)
+                    decode(flat, n * steps * classes, content, classes).withSharpness(strip.sharpness)
                 }
             }
         }
@@ -135,11 +144,17 @@ internal class CtcRecogniser(
         var previous = BLANK
         var start = 0
         var best = 0f
+        var bestStep = 0
         var current: Int
         fun flush(endStep: Int) {
             if (previous == BLANK) return
             val text = textOf(previous) ?: return
-            chars.add(RecognisedChar(text, start, endStep, best))
+            chars.add(
+                RecognisedChar(
+                    text, start, endStep, best,
+                    alternativesAt(flat, offset + bestStep * classes, classes, previous),
+                ),
+            )
         }
         for (t in 0 until steps) {
             var argmax = 0
@@ -158,12 +173,28 @@ internal class CtcRecogniser(
                 previous = current
                 start = t
                 best = top
+                bestStep = t
             } else if (top > best) {
                 best = top
+                bestStep = t
             }
         }
         flush(steps - 1)
         return RecognisedLine(chars, steps)
+    }
+
+    /** The next best characters in the row of probabilities at [row], other than [chosen], the blank and the space. */
+    private fun alternativesAt(flat: FloatArray, row: Int, classes: Int, chosen: Int): List<Pair<String, Float>> {
+        val found = ArrayList<Pair<String, Float>>(ALTERNATIVES)
+        for (c in 1 until classes) {
+            if (c == chosen) continue
+            val p = flat[row + c]
+            if (p < MIN_ALTERNATIVE) continue
+            val text = textOf(c) ?: continue
+            if (text == " ") continue
+            found.add(text to p)
+        }
+        return found.sortedByDescending { it.second }.take(ALTERNATIVES)
     }
 
     /** The character for model class [index], or null for the blank and for anything past the dictionary. */
@@ -180,6 +211,8 @@ internal class CtcRecogniser(
         const val MAX_WIDTH = 3200
         const val DEFAULT_BATCH = 8
         private const val BLANK = 0
+        private const val ALTERNATIVES = 3
+        private const val MIN_ALTERNATIVE = 0.02f
         private const val SUPERSAMPLE_ABOVE = 1.5f
     }
 }

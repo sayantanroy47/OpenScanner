@@ -2,6 +2,8 @@
 package app.openscanner.engine.ocr
 
 import app.openscanner.core.model.Point
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -25,9 +27,15 @@ data class OcrDocument(
     val engineVersion: String,
     val userEdited: Boolean = false,
     val lines: List<OcrDocumentLine> = emptyList(),
+    /** Version 2: how sharp the text was (M1 1.21-01). Absent in a version 1 file, and for a page too faint to measure. */
+    val sharpness: Float? = null,
 ) {
     companion object {
-        const val CURRENT_VERSION = 1
+        /**
+         * 2 since M1 1.21: words may carry [OcrDocumentWord.alternatives] and the page a [sharpness]. A version 1 file has
+         * neither and decodes the same way, with no alternatives and no sharpness (the migration is the defaults).
+         */
+        const val CURRENT_VERSION = 2
     }
 }
 
@@ -39,6 +47,7 @@ data class OcrDocumentLine(
 )
 
 /** One word in `ocr.json`. Corners are flat `[x0, y0, x1, y1, ...]` to keep the file small. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class OcrDocumentWord(
     val text: String,
@@ -46,6 +55,9 @@ data class OcrDocumentWord(
     val confidence: Float,
     val lineIndex: Int = 0,
     val blockIndex: Int = 0,
+    /** Version 2: other readings of the word, likeliest first. Not written when there are none, which is most words. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val alternatives: List<String> = emptyList(),
 )
 
 /**
@@ -73,6 +85,7 @@ object OcrDocumentCodec {
             engine = result.engine,
             engineVersion = result.engineVersion,
             userEdited = result.userEdited,
+            sharpness = result.sharpness,
             lines = result.lines.mapIndexed { index, line ->
                 OcrDocumentLine(
                     blockIndex = line.blockIndex,
@@ -83,6 +96,7 @@ object OcrDocumentCodec {
                             confidence = word.confidence,
                             lineIndex = word.lineIndex,
                             blockIndex = word.blockIndex,
+                            alternatives = word.alternatives,
                         )
                     },
                 )
@@ -114,6 +128,7 @@ object OcrDocumentCodec {
             engine = document.engine,
             engineVersion = document.engineVersion,
             userEdited = document.userEdited,
+            sharpness = document.sharpness,
             lines = document.lines.map { line ->
                 OcrLine(
                     blockIndex = line.blockIndex,
@@ -126,6 +141,7 @@ object OcrDocumentCodec {
                             confidence = word.confidence,
                             lineIndex = word.lineIndex,
                             blockIndex = word.blockIndex,
+                            alternatives = word.alternatives,
                         )
                     },
                 )

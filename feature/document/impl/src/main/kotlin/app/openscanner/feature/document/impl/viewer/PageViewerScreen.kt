@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.common.UprightBitmap
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -64,6 +68,7 @@ import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrSelection
+import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.feature.document.impl.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -134,7 +139,10 @@ fun PageViewerScreen(
                             result = state.results[page.id].takeIf { index == state.index },
                             selection = state.selection.takeIf { index == state.index },
                             highlights = state.highlights[page.id].orEmpty(),
+                            doubtful = state.doubtful.takeIf { index == state.index && state.proofreading }.orEmpty(),
+                            checking = state.checking.takeIf { index == state.index },
                             onPress = { x, y -> viewModel.onAction(PageViewerAction.Press(x, y)) },
+                            onTap = { x, y -> viewModel.onAction(PageViewerAction.Tap(x, y)) },
                             onZoomed = { zoomed = it },
                         )
                     }
@@ -148,6 +156,21 @@ fun PageViewerScreen(
                     onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
                     onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
                     onEdit = { viewModel.onAction(PageViewerAction.OpenEditor) },
+                    proofreading = state.proofreading,
+                    doubtfulCount = state.doubtful.size,
+                    onToggleProofreading = { viewModel.onAction(PageViewerAction.ToggleProofreading) },
+                    onNextDoubtful = { viewModel.onAction(PageViewerAction.NextDoubtful) },
+                )
+            }
+            state.checkingWord?.let { word ->
+                WordSheet(
+                    word = word,
+                    candidates = state.candidates,
+                    rereading = state.rereading,
+                    onApply = { viewModel.onAction(PageViewerAction.ApplyWord(it)) },
+                    onReRead = { viewModel.onAction(PageViewerAction.ReReadWord) },
+                    onClose = { viewModel.onAction(PageViewerAction.CloseWord) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
             state.editing?.let { text ->
@@ -168,7 +191,10 @@ private fun ViewerPage(
     result: OcrPageResult?,
     selection: OcrSelection.Selection?,
     highlights: List<OcrSelection.WordRef>,
+    doubtful: List<OcrSelection.WordRef>,
+    checking: OcrSelection.WordRef?,
     onPress: (Float, Float) -> Unit,
+    onTap: (Float, Float) -> Unit,
     onZoomed: (Boolean) -> Unit,
 ) {
     val path = page.renderPath ?: page.originalPath
@@ -235,6 +261,7 @@ private fun ViewerPage(
                             onZoomed(scale > 1f)
                         },
                         onLongPress = { at -> onPress(at.x / size.width, at.y / size.height) },
+                        onTap = { at -> onTap(at.x / size.width, at.y / size.height) },
                     )
                 },
         ) {
@@ -244,6 +271,26 @@ private fun ViewerPage(
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (result != null && (doubtful.isNotEmpty() || checking != null)) {
+                val warn = OsTheme.colors.warning
+                Canvas(Modifier.fillMaxSize()) {
+                    // The words the recogniser was unsure of get a dashed outline; the one being checked a solid, filled one.
+                    val dashed = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 2.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            floatArrayOf(DASH_ON.dp.toPx(), DASH_OFF.dp.toPx()),
+                        ),
+                    )
+                    doubtful.forEach { ref -> wordPath(result, ref)?.let { drawPath(it, warn, style = dashed) } }
+                    checking?.let { ref ->
+                        wordPath(result, ref)?.let {
+                            drawPath(it, warn.copy(alpha = FOUND_ALPHA))
+                            val solid = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                            drawPath(it, warn, style = solid)
+                        }
+                    }
+                }
+            }
             if (result != null && (selection != null || highlights.isNotEmpty())) {
                 val fill = OsTheme.colors.accent.copy(alpha = SELECTION_ALPHA)
                 val found = OsTheme.colors.accent
@@ -290,6 +337,10 @@ private fun ViewerBar(
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
     onEdit: () -> Unit,
+    proofreading: Boolean,
+    doubtfulCount: Int,
+    onToggleProofreading: () -> Unit,
+    onNextDoubtful: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
         when {
@@ -339,6 +390,111 @@ private fun ViewerBar(
                 OsTextButton(text = stringResource(R.string.os_feature_document_impl_viewer_edit), onClick = onEdit)
             }
         }
+        if (hasText && !reading) {
+            Row(
+                Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_document_impl_proofread),
+                    selected = proofreading,
+                    onClick = onToggleProofreading,
+                )
+                if (proofreading) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.os_feature_document_impl_proofread_count,
+                            doubtfulCount,
+                            doubtfulCount,
+                        ),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (doubtfulCount > 0) {
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_document_impl_proofread_next),
+                            onClick = onNextDoubtful,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One word being checked (M1 1.21-02): what the recogniser read, its other readings to tap, a field to type the right one, and
+ * a button to read the word again from the page. Using a reading replaces that word where it stands, and the page's text is
+ * kept and searched as the person left it.
+ */
+@Composable
+private fun WordSheet(
+    word: OcrWord,
+    candidates: List<String>,
+    rereading: Boolean,
+    onApply: (String) -> Unit,
+    onReRead: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val field = rememberTextFieldState(word.text)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(OsTheme.colors.surface, androidx.compose.foundation.shape.RoundedCornerShape(SHEET_RADIUS))
+            .navigationBarsPadding()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_word_title),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(
+                R.string.os_feature_document_impl_word_read_as,
+                word.text,
+                (word.confidence * PERCENT).toInt(),
+            ),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedTextField(state = field, modifier = Modifier.fillMaxWidth())
+        if (candidates.isNotEmpty()) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (candidate in candidates) {
+                    OsChip(text = candidate, onClick = { onApply(candidate) })
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OsTextButton(
+                text = stringResource(
+                    if (rereading) {
+                        R.string.os_feature_document_impl_word_reading
+                    } else {
+                        R.string.os_feature_document_impl_word_reread
+                    },
+                ),
+                onClick = onReRead,
+                enabled = !rereading,
+            )
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_word_use),
+                onClick = { onApply(field.text.toString()) },
+            )
+            OsTextButton(
+                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_cancel),
+                onClick = onClose,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
     }
 }
 
@@ -387,6 +543,10 @@ private fun extrasOf(
         set(PageViewerViewModel.QUERY, query)
     }
 
+private const val DASH_ON = 4
+private const val DASH_OFF = 3
+private const val PERCENT = 100
+private val SHEET_RADIUS = 24.dp
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f

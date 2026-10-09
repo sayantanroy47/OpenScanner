@@ -29,6 +29,36 @@ object OcrEdit {
         return original.copy(lines = lines, userEdited = true)
     }
 
+    /**
+     * [original] with one word's text replaced (M1 1.21-02): the word keeps its place and its box and becomes one a person is
+     * sure of (confidence 1, no alternatives), and the page is marked as a person's own so a later pass does not undo it.
+     * A reference to no word, or an empty replacement, changes nothing.
+     */
+    fun replaceWord(original: OcrPageResult, ref: OcrSelection.WordRef, text: String): OcrPageResult {
+        val replacement = text.trim()
+        if (replacement.isEmpty() || replacement.any { it.isWhitespace() }) return original
+        val line = original.lines.getOrNull(ref.line) ?: return original
+        val word = line.words.getOrNull(ref.word) ?: return original
+        val fixed = word.copy(text = replacement, confidence = 1f, alternatives = emptyList())
+        val lines = original.lines.mapIndexed { l, current ->
+            if (l != ref.line) {
+                current
+            } else {
+                current.copy(
+                    words = current.words.mapIndexed { w, candidate ->
+                        if (w ==
+                            ref.word
+                        )
+                            fixed
+                        else
+                            candidate
+                    },
+                )
+            }
+        }
+        return original.copy(lines = lines, userEdited = true)
+    }
+
     /** Lays [words] along [box] (left, top, right, bottom) in proportion to their lengths; no box, no usable corners. */
     private fun layOut(words: List<String>, box: FloatArray?, line: Int, block: Int, like: OcrWord?): List<OcrWord> {
         // The line's width is the words and the spaces between them, so the last word ends where the line ends.

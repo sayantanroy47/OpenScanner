@@ -99,6 +99,24 @@ class DocumentRepository(
         pages.byId(pageId.value)?.toDomain()
     }
 
+    /**
+     * The ids of pages whose text should be read or read again (M1 1.21-03), after [after] in id order: no text yet, text from
+     * another engine version, or from a language that is not one of [languages] (when [languages] is not empty). Pages of a
+     * trashed document or a draft are left out, and so is any page a person corrected.
+     */
+    suspend fun pagesNeedingText(
+        after: String,
+        engineVersion: String,
+        languages: List<String>,
+        limit: Int,
+    ): List<PageId> = withContext(dispatchers.io) {
+        pages.needingText(after, engineVersion, languages.isNotEmpty(), languages, limit).map(::PageId)
+    }
+
+    /** How many pages [pagesNeedingText] would list in all. */
+    suspend fun countPagesNeedingText(engineVersion: String, languages: List<String>): Int =
+        withContext(dispatchers.io) { pages.countNeedingText(engineVersion, languages.isNotEmpty(), languages) }
+
     suspend fun latestDraft(): Document? = withContext(dispatchers.io) {
         documents.latestDraft()?.toDomain()
     }

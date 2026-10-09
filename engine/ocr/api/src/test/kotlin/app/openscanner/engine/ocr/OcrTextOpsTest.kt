@@ -131,4 +131,28 @@ class OcrTextOpsTest {
         assertThat(edited.isEmpty).isTrue()
         assertThat(edited.userEdited).isTrue()
     }
+
+    // ---- one word
+
+    @Test
+    fun a_word_can_be_replaced_where_it_stands_and_becomes_a_persons_own() {
+        val fixed = OcrEdit.replaceWord(page, OcrSelection.WordRef(1, 0), "SECOND")
+
+        assertThat(fixed.lines[1].words[0].text).isEqualTo("SECOND")
+        assertThat(fixed.lines[1].words[0].confidence).isEqualTo(1f)
+        assertThat(fixed.lines[1].words[0].corners).isEqualTo(page.lines[1].words[0].corners)
+        assertThat(fixed.userEdited).isTrue()
+        // Nothing else moved.
+        assertThat(fixed.lines[0]).isEqualTo(page.lines[0])
+        assertThat(fixed.lines[2]).isEqualTo(page.lines[2])
+        assertThat(fixed.lines[1].words[1]).isEqualTo(page.lines[1].words[1])
+    }
+
+    @Test
+    fun an_empty_or_spaced_replacement_or_a_word_that_is_not_there_changes_nothing() {
+        assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 0), "  ")).isEqualTo(page)
+        assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 0), "two words")).isEqualTo(page)
+        assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(9, 0), "x")).isEqualTo(page)
+        assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 9), "x")).isEqualTo(page)
+    }
 }

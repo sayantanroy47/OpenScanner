@@ -94,6 +94,13 @@ internal class PixelImage(val width: Int, val height: Int, val argb: IntArray) {
         }
     }
 
+    /** A copy of the [width] x [height] part of this picture whose top-left corner is ([left], [top]). */
+    fun crop(left: Int, top: Int, width: Int, height: Int): PixelImage {
+        val out = IntArray(width * height)
+        for (y in 0 until height) System.arraycopy(argb, (top + y) * this.width + left, out, y * width, width)
+        return PixelImage(width, height, out)
+    }
+
     companion object {
         const val CHANNELS = 3
         private const val RED_SHIFT = 16

@@ -96,7 +96,13 @@ class PaddleRecognizer(
                 val image = PixelImage(bitmap.width, bitmap.height, pixels)
                 bitmap.recycle()
 
-                val result = pipelineFor(model).recognise(image, request.pageId, tag, engine, engineVersion)
+                val pipeline = pipelineFor(model)
+                val region = request.region?.takeIf { it.isValid }
+                val result = if (region != null) {
+                    pipeline.recogniseRegion(image, region, request.pageId, tag, engine, engineVersion)
+                } else {
+                    pipeline.recognise(image, request.pageId, tag, engine, engineVersion)
+                }
                 if (result.isEmpty) OcrOutcome.NoText else OcrOutcome.Recognised(result)
             } catch (t: Throwable) {
                 // A model that does not match its hash, a native failure, an out-of-memory: none of them is a page with
@@ -124,7 +130,8 @@ class PaddleRecognizer(
 
     companion object {
         const val ENGINE = "paddleocr"
-        const val ENGINE_VERSION = "pp-ocrv5-mobile-2"
+        // 3: words carry alternatives and the page a sharpness (M1 1.21); a page read by 2 is read again by the backfill.
+        const val ENGINE_VERSION = "pp-ocrv5-mobile-3"
         const val DEFAULT_TAG = "en"
         const val LATIN_ID = "latin"
 

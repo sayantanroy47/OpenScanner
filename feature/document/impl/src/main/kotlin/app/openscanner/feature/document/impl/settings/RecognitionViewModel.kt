@@ -7,6 +7,8 @@ import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
+import app.openscanner.core.domain.ocr.BackfillStatus
+import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.LanguagePack
@@ -52,6 +54,9 @@ sealed interface RecognitionAction {
     data class RemoveLanguage(val tag: String) : RecognitionAction
     data class SetReuseRelatedScripts(val reuse: Boolean) : RecognitionAction
 
+    /** Switches reading older pages in the background on or off (M1 1.21-03). */
+    data class SetBackfill(val enabled: Boolean) : RecognitionAction
+
     /** Asks to install a pack; shows the confirmation when one is due, otherwise starts the download. */
     data class InstallPack(val packId: String) : RecognitionAction
 
@@ -77,6 +82,8 @@ data class RecognitionUiState(
     /** The pack whose download is waiting for the person's yes. */
     val confirming: LanguagePack? = null,
     val sideload: SideloadReport? = null,
+    /** The background reading of older pages: running, and how far it has got (M1 1.21-03). */
+    val backfill: BackfillStatus = BackfillStatus.Idle,
 ) {
     /** The packs that are on the device and usable. */
     val installed: List<LanguagePackStatus> get() = packs.filter { it.state == PackState.INSTALLED }
@@ -95,6 +102,7 @@ class RecognitionViewModel(
     private val factory: SettingsStoreFactory,
     private val languagePacks: LanguagePackManager,
     private val downloads: PackDownloadScheduler,
+    private val backfill: OcrBackfillScheduler,
     private val privacy: TypedSettingsStore<PrivacySettings>,
     @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
 ) : ViewModel() {
@@ -110,12 +118,19 @@ class RecognitionViewModel(
 
     init {
         viewModelScope.launch {
-            combine(store.flow, languagePacks.registry, privacy.flow, local) { settings, registry, stored, extra ->
+            combine(
+                store.flow,
+                languagePacks.registry,
+                privacy.flow,
+                local,
+                backfill.status(),
+            ) { settings, registry, stored, extra, reading ->
                 extra.copy(
                     settings = settings,
                     packs = registry.statuses(),
                     consent = EgressConsent.entries.firstOrNull { it.name == stored.consent } ?: EgressConsent.None,
                     mobileData = stored.downloadOnMobileData,
+                    backfill = reading,
                 )
             }.collect { _state.value = it }
         }
@@ -209,6 +224,10 @@ class RecognitionViewModel(
                     current.copy(languageTags = current.languageTags - action.tag)
                 }
 
+                is RecognitionAction.SetBackfill -> {
+                    current.copy(backfill = action.enabled)
+                }
+
                 is RecognitionAction.SetReuseRelatedScripts -> {
                     current.copy(reuseRelatedScripts = action.reuse)
                 }
@@ -217,6 +236,12 @@ class RecognitionViewModel(
                     current
                 }
             }
+        }
+        // The languages or the switch changed what there is to read: ask the backfill to look, or to stop (M1 1.21-03).
+        when (action) {
+            is RecognitionAction.SetBackfill -> if (action.enabled) backfill.enqueue() else backfill.cancel()
+            is RecognitionAction.AddLanguage, is RecognitionAction.RemoveLanguage -> backfill.enqueue()
+            else -> Unit
         }
     }
 }

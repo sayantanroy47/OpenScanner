@@ -155,6 +155,22 @@
     <string name="os_feature_document_impl_stitch_no_overlap">These pieces do not overlap enough to join. Each needs to repeat part of the one before it.</string>
     <string name="os_feature_document_impl_stitch_ambiguous">The overlap could be in more than one place, so nothing was joined. Take the pieces again with more of the page repeated.</string>
     <string name="os_feature_document_impl_stitch_failed">The pieces could not be joined.</string>
+    <!-- Checking the text of a page, a word at a time (1.21-02). -->
+    <string name="os_feature_document_impl_proofread">Check text</string>
+    <string name="os_feature_document_impl_proofread_next">Next</string>
+    <plurals name="os_feature_document_impl_proofread_count">
+        <item quantity="one">%1$d word to check</item>
+        <item quantity="other">%1$d words to check</item>
+    </plurals>
+    <string name="os_feature_document_impl_word_title">Check this word</string>
+    <string name="os_feature_document_impl_word_read_as">Read as “%1$s”, %2$d%% sure</string>
+    <string name="os_feature_document_impl_word_reread">Read again</string>
+    <string name="os_feature_document_impl_word_reading">Reading…</string>
+    <string name="os_feature_document_impl_word_use">Use</string>
+    <!-- Reading older pages in the background (1.21-03). -->
+    <string name="os_feature_document_impl_backfill_title">Read older pages in the background</string>
+    <string name="os_feature_document_impl_backfill_subtitle">Pages scanned before an update or a new language are read again, a few at a time, when the battery is not low</string>
+    <string name="os_feature_document_impl_backfill_progress">Reading older pages: %1$d of %2$d</string>
     <!-- Removing glare from a print by combining shots, and the ID photo maker (1.20). -->
     <string name="os_feature_document_impl_id_photo">ID photo</string>
     <string name="os_feature_document_impl_remove_glare">Remove glare</string>

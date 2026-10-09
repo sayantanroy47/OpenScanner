@@ -18,6 +18,7 @@ import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
+import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -49,6 +50,9 @@ import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.ocr.OcrBackfill
+import app.openscanner.core.domain.ocr.OcrBackfillScheduler
+import app.openscanner.core.domain.ocr.OcrBackfillWorker
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.ops.ColorDropoutOp
 import app.openscanner.core.domain.ops.DewarpOp
@@ -67,6 +71,7 @@ import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
@@ -601,11 +606,30 @@ class AppContainer(
             SearchReindexWorker.resolver { app?.container?.searchReindexer },
         )
         Workers.register(
+            OcrBackfillWorker::class.java,
+            OcrBackfillWorker.resolver(
+                backfill = { app?.container?.ocrBackfill },
+                enabled = {
+                    app?.container?.settingsStoreFactory
+                        ?.create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+                        ?.get()?.backfill ?: true
+                },
+            ),
+        )
+        Workers.register(
             PackDownloadWorker::class.java,
             PackDownloadWorker.resolver { app?.graphOrNull()?.languagePacksAccessor },
         )
         Workers.drain()
     }
+
+    /** Reads the pages whose text is missing, old or in the wrong language, in the background (M1 1.21-03). */
+    val ocrBackfill: OcrBackfill by lazy { OcrBackfill(documentRepository, ocrJob, dispatchers) }
+
+    val ocrBackfillScheduler: OcrBackfillScheduler by lazy { OcrBackfillScheduler(application) }
+
+    /** A page's grade from its recorded text (M1 1.21-01). */
+    val pageQualities: PageQualities by lazy { PageQualities(ocrJob) }
 
     val trashScheduler: TrashScheduler by lazy {
         TrashScheduler(application)
@@ -648,6 +672,17 @@ class AppContainer(
         // Pages with text on disk and no row in the index are indexed in the background (M1 1.10-05).
         applicationScope.launch {
             runCatching { if (searchReindexer.hasWork()) searchReindexScheduler.enqueue() }
+        }
+        // Pages with no text, text from an older engine, or text in a language no longer wanted are read in the background
+        // (M1 1.21-03). Asked at every start: the question is one query, and it is what makes an update's better engine
+        // reach the scans that were made before it.
+        applicationScope.launch {
+            runCatching {
+                val wanted = settingsStoreFactory
+                    .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+                    .get().backfill
+                if (wanted && ocrBackfill.pending() > 0) ocrBackfillScheduler.enqueue()
+            }
         }
         // The camera provider is warmed in the background so the first tap on Scan finds it ready (spike S12).
         applicationScope.launch(kotlinx.coroutines.Dispatchers.Default) {
