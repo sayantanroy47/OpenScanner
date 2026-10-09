@@ -3,6 +3,7 @@ package app.openscanner.feature.editor.impl
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -66,9 +68,10 @@ fun EnhancePanel(
     onFilterSelected: (String) -> Unit,
     onAdjustmentsChange: (Adjustments) -> Unit,
     modifier: Modifier = Modifier,
-    /** The clean-up operations the page has on, by id (M1 1.17). */
-    activeOps: Set<String> = emptySet(),
-    onOpToggled: (opId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    /** The clean-up operations the page has on, by id, with the parameters each carries (M1 1.17, 1.19). */
+    ops: Map<String, Map<String, String>> = emptyMap(),
+    onOpChange: (opId: String, parameters: Map<String, String>?) -> Unit = { _, _ -> },
+    onErase: () -> Unit = {},
 ) {
     var showAdjustments by remember { mutableStateOf(false) }
 
@@ -133,24 +136,7 @@ fun EnhancePanel(
             }
         }
 
-        // Clean-up (M1 1.17): the two operations a book page most often needs, as switches, with the page's own state.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OsChip(
-                text = stringResource(R.string.os_feature_editor_impl_straighten_lines),
-                selected = RecipeOpIds.DEWARP in activeOps,
-                onClick = { onOpToggled(RecipeOpIds.DEWARP, RecipeOpIds.DEWARP !in activeOps) },
-            )
-            OsChip(
-                text = stringResource(R.string.os_feature_editor_impl_remove_fingers),
-                selected = RecipeOpIds.FINGER_REMOVAL in activeOps,
-                onClick = { onOpToggled(RecipeOpIds.FINGER_REMOVAL, RecipeOpIds.FINGER_REMOVAL !in activeOps) },
-            )
-        }
+        CleanUpChips(ops = ops, onOpChange = onOpChange, onErase = onErase)
 
         if (showAdjustments) {
             AdjustmentsSliders(adjustments, onAdjustmentsChange)
@@ -292,3 +278,102 @@ private fun filterTitle(id: String): Int = when (id) {
     FilterIds.ID_CARD -> R.string.os_feature_editor_impl_filter_id_card
     else -> R.string.os_feature_editor_impl_filter_other
 }
+
+/**
+ * The clean-up tools (M1 1.17, 1.19-02), one chip each, lit while the page has the operation.
+ *
+ * A chip that is a plain switch toggles its operation. The two that have a choice - which colour to drop, and how to fit the
+ * page - step through their choices on each tap and then off, and say which they are on. The eraser opens its own screen.
+ */
+@Composable
+private fun CleanUpChips(
+    ops: Map<String, Map<String, String>>,
+    onOpChange: (String, Map<String, String>?) -> Unit,
+    onErase: () -> Unit,
+) {
+    fun toggle(id: String, on: Map<String, String> = emptyMap()) = onOpChange(id, if (id in ops) null else on)
+
+    val colour = ops[RecipeOpIds.COLOR_DROPOUT]?.get("color")
+    val fit = ops[RecipeOpIds.NORMALIZE_PAGE]
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_straighten_lines),
+            selected = RecipeOpIds.DEWARP in ops,
+            onClick = { toggle(RecipeOpIds.DEWARP, mapOf("mode" to "auto")) },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_remove_fingers),
+            selected = RecipeOpIds.FINGER_REMOVAL in ops,
+            onClick = { toggle(RecipeOpIds.FINGER_REMOVAL) },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_restore_faded),
+            selected = RecipeOpIds.FADED_RESTORE in ops,
+            onClick = { toggle(RecipeOpIds.FADED_RESTORE) },
+        )
+        OsChip(
+            text = when (colour) {
+                null -> stringResource(R.string.os_feature_editor_impl_drop_colour)
+                else -> stringResource(R.string.os_feature_editor_impl_drop_colour_named, colourName(colour))
+            },
+            selected = colour != null,
+            onClick = {
+                // off -> auto -> red -> green -> blue -> off
+                val next = COLOUR_CYCLE.getOrNull(COLOUR_CYCLE.indexOf(colour) + 1)
+                onOpChange(RecipeOpIds.COLOR_DROPOUT, next?.let { mapOf("color" to it) })
+            },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_remove_grid),
+            selected = RecipeOpIds.GRID_REMOVAL in ops,
+            onClick = { toggle(RecipeOpIds.GRID_REMOVAL) },
+        )
+        OsChip(
+            text = stringResource(
+                when {
+                    fit == null -> R.string.os_feature_editor_impl_fit_page
+                    fit["aspect"] == "a4" -> R.string.os_feature_editor_impl_fit_page_a4
+                    else -> R.string.os_feature_editor_impl_fit_page_crop
+                },
+            ),
+            selected = fit != null,
+            onClick = {
+                // off -> crop to content -> crop and fit an A4 sheet -> off
+                when {
+                    fit == null -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, mapOf("aspect" to "keep"))
+                    fit["aspect"] != "a4" -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, mapOf("aspect" to "a4"))
+                    else -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, null)
+                }
+            },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_erase),
+            selected = RecipeOpIds.INPAINT in ops,
+            onClick = onErase,
+        )
+        if (RecipeOpIds.INPAINT in ops) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_undo_all),
+                onClick = { onOpChange(RecipeOpIds.INPAINT, null) },
+            )
+        }
+    }
+}
+
+private val COLOUR_CYCLE = listOf("auto", "red", "green", "blue")
+
+@Composable
+private fun colourName(colour: String): String = stringResource(
+    when (colour) {
+        "red" -> R.string.os_feature_editor_impl_colour_red
+        "green" -> R.string.os_feature_editor_impl_colour_green
+        "blue" -> R.string.os_feature_editor_impl_colour_blue
+        else -> R.string.os_feature_editor_impl_colour_auto
+    },
+)

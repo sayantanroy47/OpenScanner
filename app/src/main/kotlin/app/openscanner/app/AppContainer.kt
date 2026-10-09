@@ -48,9 +48,15 @@ import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.ops.ColorDropoutOp
 import app.openscanner.core.domain.ops.DewarpOp
+import app.openscanner.core.domain.ops.FadedRestoreOp
 import app.openscanner.core.domain.ops.FingerRemovalOp
+import app.openscanner.core.domain.ops.GridRemovalOp
+import app.openscanner.core.domain.ops.InpaintOp
+import app.openscanner.core.domain.ops.NormalizePageOp
 import app.openscanner.core.domain.ops.OpRegistry
+import app.openscanner.core.domain.ops.OpStage
 import app.openscanner.core.domain.ops.RecipeOpStep
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
@@ -386,7 +392,19 @@ class AppContainer(
     val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers) }
 
     /** The operations a recipe may carry that this build knows how to run (M1 1.17). */
-    val recipeOps: OpRegistry by lazy { OpRegistry(listOf(DewarpOp(), FingerRemovalOp())) }
+    val recipeOps: OpRegistry by lazy {
+        OpRegistry(
+            listOf(
+                DewarpOp(),
+                FingerRemovalOp(),
+                FadedRestoreOp(),
+                ColorDropoutOp(),
+                GridRemovalOp(),
+                NormalizePageOp(),
+                InpaintOp(),
+            ),
+        )
+    }
 
     /** The render pipeline's own steps, in the order ARD 8 fixes (ADR-0014). */
     val renderPipeline: RenderPipeline by lazy {
@@ -398,6 +416,8 @@ class AppContainer(
                 RotateStep(imageOps),
                 FilterStep(imageOps),
                 ComposeStep(imageOps),
+                // What was erased by hand is painted last, on the finished picture (M1 1.19).
+                RecipeOpStep(recipeOps, NativePixelCodec, stage = OpStage.LATE),
             ),
         )
     }

@@ -1394,13 +1394,13 @@ render, stitch and recogniser: the joined page is the roll's height to the pixel
 none repeated. Not done, in DEFERRALS section 8.
 
 ### Phase 1.19: Clean-up tools (L)
-- [ ] **1.19-01** Classic ops:
+- [x] **1.19-01** Classic ops:
   - `FadedRestoreOp`
   - `ColorDropoutOp`
   - `GridRemovalOp` (morphological line removal that keeps strokes)
   - `NormalizePageOp` (page size and margins)
   - `InpaintOp` (mask strokes stored as vector paths)
-- [ ] **1.19-02** "Clean up" tool panel in review, with a brush and mask editor.
+- [x] **1.19-02** "Clean up" tool panel in review, with a brush and mask editor.
 - [ ] **1.19-03** Learned ops on ORT, each after its own spike and license check:
   - `CreaseRemovalOp`
   - `HandwritingRemovalOp`
@@ -1414,6 +1414,32 @@ none repeated. Not done, in DEFERRALS section 8.
 **Tests:**
 - eval: faded-receipt CER improves; crease MOS ≥ 4; handwriting removed with print intact;
 - host: op codecs.
+
+**Status, recorded 2026-10-09.** The five classic operations and the clean-up panel with the eraser are built; the learned
+operations (1.19-03) and learned enhancement (1.19-04) are **not**, and the eval criteria that need photographs are not
+measured.
+
+Built and tested: five `RecipeOpHandler`s registered in the app - `FadedRestoreOp` (a flat-field correction: the paper is
+estimated block by block from the bright percentile, divided out, and the ink stretched; it lifts a faded or shadowed receipt to
+white paper and dark ink), `ColorDropoutOp` (an HSV band for red, green, blue or the strongest hue found on the page, with the
+dropped pixels filled from the paper around them; black and grey ink are never in a band), `GridRemovalOp` (run-length ink
+detection along rows and columns, a run counts as a rule only if it is long one way and thin the other, so strokes that cross a
+rule and heavy bars stay; where two rules cross, the crossing goes too), `NormalizePageOp` (finds the content box, trims to it
+with a margin and can fit an A4 sheet) and `InpaintOp` (strokes stored as vector paths in thousandths of the picture, filled
+with a push-pull fill from the pixels around them). The eraser runs in a new **LATE** render stage (`OpStage`, a second
+`RecipeOpStep` after the sheet is composed) so a stroke means the pixels it was drawn on; the other four run early with the
+other operations. In the review screen the Enhance panel has a scrolling row of clean-up chips (Straighten, Remove fingers,
+Restore faded, Drop colour - cycling auto/red/green/blue/off, Remove grid, Fit page - cycling crop/A4/off, Erase), and the
+Erase chip opens the eraser: the page with a finger brush in three sizes, undo stroke, clear, cancel and Done; what is kept
+joins the page's earlier strokes and goes through `PageOperations.setOp`, so it has the usual undo. Host tests cover each
+operation on drawn pages (including crossings, strokes kept, blank pages returned unchanged), the view model's eraser and
+operation actions and the codec leniency; emulator tests (`CleanUpDeviceTest`) run all four user-visible effects through the
+real pipeline and JPEG codec: faded paper to white with darker ink, a blue form dropped with the black writing kept, a ruled
+grid removed with the lettering kept, a stamp rubbed out with the text elsewhere untouched.
+
+Not done, or not verified - see DEFERRALS §8: the learned operations (crease, handwriting, super-resolution, moire) were not
+started and **are not exposed**, which is what the plan says to do for an op without an eval; the learned enhancement; the
+faded-receipt CER improvement on real receipts (measured only on drawn pages); the eraser's touch feel on a phone.
 
 ### Phase 1.20: Photos and ID photos (M)
 - [ ] **1.20-01** `capture/photo`: guided 3–4 shot capture, registration, a glare mask (high luminance, low

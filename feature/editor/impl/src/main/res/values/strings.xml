@@ -49,6 +49,26 @@
     <string name="os_feature_editor_impl_undo_cleanup">Clean-up changed</string>
     <string name="os_feature_editor_impl_straighten_lines">Straighten lines</string>
     <string name="os_feature_editor_impl_remove_fingers">Remove fingers</string>
+    <string name="os_feature_editor_impl_restore_faded">Restore faded</string>
+    <string name="os_feature_editor_impl_drop_colour">Drop colour</string>
+    <string name="os_feature_editor_impl_drop_colour_named">Drop colour: %1$s</string>
+    <string name="os_feature_editor_impl_colour_auto">auto</string>
+    <string name="os_feature_editor_impl_colour_red">red</string>
+    <string name="os_feature_editor_impl_colour_green">green</string>
+    <string name="os_feature_editor_impl_colour_blue">blue</string>
+    <string name="os_feature_editor_impl_remove_grid">Remove grid</string>
+    <string name="os_feature_editor_impl_fit_page">Fit page</string>
+    <string name="os_feature_editor_impl_fit_page_crop">Fit: crop</string>
+    <string name="os_feature_editor_impl_fit_page_a4">Fit: A4</string>
+    <string name="os_feature_editor_impl_erase">Erase</string>
+    <string name="os_feature_editor_impl_erase_undo_all">Undo erasing</string>
+    <string name="os_feature_editor_impl_erase_title">Erase</string>
+    <string name="os_feature_editor_impl_erase_hint">Rub over what should not be on the page. It is painted over with the paper around it.</string>
+    <string name="os_feature_editor_impl_brush_small">Small</string>
+    <string name="os_feature_editor_impl_brush_medium">Medium</string>
+    <string name="os_feature_editor_impl_brush_large">Large</string>
+    <string name="os_feature_editor_impl_erase_undo_stroke">Undo stroke</string>
+    <string name="os_feature_editor_impl_erase_clear">Clear</string>
 
     <!-- The filter strip and the adjustment sliders (FR-EDT-004, FR-EDT-005). -->
     <string name="os_feature_editor_impl_adjust">Adjust</string>

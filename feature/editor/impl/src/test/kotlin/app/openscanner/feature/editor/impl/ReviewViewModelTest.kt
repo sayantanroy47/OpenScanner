@@ -11,12 +11,16 @@ import app.openscanner.core.domain.imaging.PipelineStep
 import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.StepInput
 import app.openscanner.core.domain.imaging.StepOutput
+import app.openscanner.core.domain.ops.BrushPaths
+import app.openscanner.core.domain.ops.BrushStroke
+import app.openscanner.core.domain.ops.InpaintOp
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeImageOps
 import app.openscanner.core.testing.TemporaryFileStoreRule
@@ -254,5 +258,55 @@ class ReviewViewModelTest {
         val vm = viewModel(document.id, null)
         assertThat(vm.uiState.value.hasPages).isFalse()
         assertThat(vm.uiState.value.loading).isFalse()
+    }
+
+    @Test
+    fun strokes_are_collected_in_the_eraser_and_join_the_pages_operation_when_kept() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.EnterErase)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.ERASE)
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(25, listOf(100 to 100, 200 to 200))))
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(25, listOf(300 to 300))))
+        vm.onAction(ReviewAction.UndoStroke)
+        assertThat(vm.uiState.value.eraserStrokes).hasSize(1)
+
+        vm.onAction(ReviewAction.ApplyErase)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(vm.uiState.value.eraserStrokes).isEmpty()
+        val kept = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.INPAINT }
+        assertThat(BrushPaths.decode(kept.parameters.getValue(InpaintOp.PATHS))).hasSize(1)
+
+        // A second visit adds to what was rubbed out before; it does not replace it.
+        vm.onAction(ReviewAction.EnterErase)
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(10, listOf(500 to 500))))
+        vm.onAction(ReviewAction.ApplyErase)
+        val joined = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.INPAINT }
+        assertThat(BrushPaths.decode(joined.parameters.getValue(InpaintOp.PATHS))).hasSize(2)
+    }
+
+    @Test
+    fun cancelling_the_eraser_keeps_nothing() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterErase)
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.CancelErase)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+    }
+
+    @Test
+    fun a_clean_up_operation_is_put_on_with_its_parameters_and_taken_off_again() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetOpParameters(RecipeOpIds.COLOR_DROPOUT, mapOf("color" to "red")))
+        assertThat(vm.uiState.value.ops[RecipeOpIds.COLOR_DROPOUT]).containsEntry("color", "red")
+
+        vm.onAction(ReviewAction.SetOpParameters(RecipeOpIds.COLOR_DROPOUT, null))
+        assertThat(vm.uiState.value.ops).doesNotContainKey(RecipeOpIds.COLOR_DROPOUT)
     }
 }

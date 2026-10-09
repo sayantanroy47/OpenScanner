@@ -111,6 +111,8 @@ fun ReviewScreen(
         title = stringResource(
             if (state.isCropping) {
                 R.string.os_feature_editor_impl_crop_title
+            } else if (state.isErasing) {
+                R.string.os_feature_editor_impl_erase_title
             } else {
                 R.string.os_feature_editor_impl_review_title
             },
@@ -126,6 +128,12 @@ fun ReviewScreen(
                 OsPrimaryButton(
                     text = stringResource(R.string.os_feature_editor_impl_done),
                     onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
+                )
+            } else if (state.isErasing) {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_editor_impl_done),
+                    enabled = state.eraserStrokes.isNotEmpty(),
+                    onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
                 )
             } else {
                 OsPrimaryButton(
@@ -160,6 +168,18 @@ fun ReviewScreen(
                         )
                     }
 
+                    state.isErasing -> {
+                        EraserSurface(
+                            imagePath = state.resultPath ?: state.originalPath,
+                            imageWidth = state.resultWidth,
+                            imageHeight = state.resultHeight,
+                            strokes = state.eraserStrokes,
+                            brushRadius = state.brushRadius,
+                            onStroke = { viewModel.onAction(ReviewAction.AddStroke(it)) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
                     else -> {
                         ResultImage(path = state.resultPath ?: state.originalPath, modifier = Modifier.fillMaxSize())
                     }
@@ -171,6 +191,8 @@ fun ReviewScreen(
 
             if (state.isCropping) {
                 CropToolbar(state = state, onAction = viewModel::onAction)
+            } else if (state.isErasing) {
+                EraserToolbar(state = state, onAction = viewModel::onAction)
             } else if (state.hasPages) {
                 if (state.pageCount > 1) {
                     PageStrip(state = state, onAction = viewModel::onAction)
@@ -182,8 +204,9 @@ fun ReviewScreen(
                     swatches = state.swatches,
                     onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
                     onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
-                    activeOps = state.opIds,
-                    onOpToggled = { id, on -> viewModel.onAction(ReviewAction.SetOp(id, on)) },
+                    ops = state.ops,
+                    onOpChange = { id, parameters -> viewModel.onAction(ReviewAction.SetOpParameters(id, parameters)) },
+                    onErase = { viewModel.onAction(ReviewAction.EnterErase) },
                 )
                 if (state.pageCount > 1) {
                     OsTextButton(
@@ -207,6 +230,54 @@ fun ReviewScreen(
                     onAddPages = onAddPages,
                 )
             }
+        }
+    }
+}
+
+/** The eraser's controls: how big the brush is, take back the last stroke, clear them all, or leave (M1 1.19-02). */
+@Composable
+private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_editor_impl_erase_hint),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_small),
+                selected = state.brushRadius == BRUSH_SMALL,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_SMALL)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_medium),
+                selected = state.brushRadius == BRUSH_MEDIUM,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_MEDIUM)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_large),
+                selected = state.brushRadius == BRUSH_LARGE,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_LARGE)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_undo_stroke),
+                enabled = state.eraserStrokes.isNotEmpty(),
+                onClick = { onAction(ReviewAction.UndoStroke) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_clear),
+                enabled = state.eraserStrokes.isNotEmpty(),
+                onClick = { onAction(ReviewAction.ClearStrokes) },
+            )
+            OsChip(
+                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_cancel),
+                onClick = { onAction(ReviewAction.CancelErase) },
+            )
         }
     }
 }

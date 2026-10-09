@@ -46,6 +46,15 @@ sealed interface OpParam {
         }
     }
 
+    /**
+     * Text of a fixed alphabet and a bounded length, such as the eraser's paths. Text that is too long, or has a character
+     * outside [pattern], is not repaired: it becomes empty, which every operation reads as "nothing to do".
+     */
+    class TextParam(override val key: String, val maxLength: Int, val pattern: Regex) : OpParam {
+        override fun normalise(raw: String?): String =
+            raw?.takeIf { it.length <= maxLength && pattern.matches(it) }.orEmpty()
+    }
+
     class ChoiceParam(override val key: String, val choices: List<String>, val default: String) : OpParam {
         init {
             require(default in choices) { "$default is not one of $choices" }
@@ -78,6 +87,8 @@ class OpParameters(private val values: Map<String, String>) {
     fun bool(key: String): Boolean = values.getValue(key).toBoolean()
 
     fun choice(key: String): String = values.getValue(key)
+
+    fun text(key: String): String = values.getValue(key)
 }
 
 /** What an operation may know about the render it is part of. */
@@ -86,9 +97,21 @@ class OpContext(
     val preview: Boolean,
 )
 
+/**
+ * Where in the render an operation runs (M1 1.19).
+ *
+ * Most operations work on the flattened page before it is turned, filtered and put on a sheet. The eraser works on what the
+ * person was looking at when they drew, which is the render's last picture, so it runs [LATE]: the strokes mean the same pixels
+ * they were drawn on.
+ */
+enum class OpStage { EARLY, LATE }
+
 /** One kind of operation in a recipe: a schema, a version, and the arithmetic. */
 interface RecipeOpHandler {
     val schema: OpSchema
+
+    /** Before the page is turned and filtered ([OpStage.EARLY], the usual), or after it is finished ([OpStage.LATE]). */
+    val stage: OpStage get() = OpStage.EARLY
 
     /** Changes whenever the arithmetic does, so a render made by the old arithmetic is not shown for the new. */
     val engineVersion: String
@@ -131,13 +154,14 @@ class RecipeOpStep(
     private val registry: OpRegistry,
     private val codec: PixelCodec,
     private val quality: Int = DEFAULT_QUALITY,
+    private val stage: OpStage = OpStage.EARLY,
 ) : PipelineStep {
-    override val id: String = ID
+    override val id: String = if (stage == OpStage.EARLY) ID else LATE_ID
 
     /** The operations of [recipe] this build will run, with their handlers, in order. */
     private fun runnable(recipe: Recipe): List<Pair<RecipeOp, RecipeOpHandler>> = recipe.ops.mapNotNull { op ->
         val handler = registry[op.op] ?: return@mapNotNull null
-        if (op.version > handler.schema.version) null else op to handler
+        if (handler.stage != stage || op.version > handler.schema.version) null else op to handler
     }
 
     /** `op:<id>` to its engine version, for each operation of [recipe] that will run, for the render key. */
@@ -163,6 +187,7 @@ class RecipeOpStep(
 
     companion object {
         const val ID = "ops"
+        const val LATE_ID = "ops_late"
         const val KEY_PREFIX = "op:"
         const val DEFAULT_QUALITY = 92
     }

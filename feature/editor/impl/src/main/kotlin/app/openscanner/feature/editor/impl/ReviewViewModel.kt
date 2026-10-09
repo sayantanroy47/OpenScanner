@@ -12,6 +12,16 @@ import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.imaging.detect
+import app.openscanner.core.domain.ops.BrushPaths
+import app.openscanner.core.domain.ops.BrushStroke
+import app.openscanner.core.domain.ops.ColorDropoutOp
+import app.openscanner.core.domain.ops.DewarpOp
+import app.openscanner.core.domain.ops.FadedRestoreOp
+import app.openscanner.core.domain.ops.FingerRemovalOp
+import app.openscanner.core.domain.ops.GridRemovalOp
+import app.openscanner.core.domain.ops.InpaintOp
+import app.openscanner.core.domain.ops.NormalizePageOp
+import app.openscanner.core.domain.ops.OpSchema
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FilterRef
@@ -42,6 +52,9 @@ enum class ReviewMode {
 
     /** The original, with the quad and its handles (FR-EDT-001, FR-EDT-002). */
     CROP,
+
+    /** The render, with a brush to rub out what should not be on the page (M1 1.19-02). */
+    ERASE,
 }
 
 /**
@@ -81,9 +94,22 @@ data class ReviewUiState(
     val paperSheetOpen: Boolean = false,
     /** Each filter's swatch for the current page - the page itself with that filter - as a file, by filter id (1.6-06). */
     val swatches: Map<String, String> = emptyMap(),
+    /** The strokes rubbed so far in the eraser, not yet applied (M1 1.19-02). */
+    val eraserStrokes: List<BrushStroke> = emptyList(),
+    /** The brush's radius in thousandths of the picture's width. */
+    val brushRadius: Int = BRUSH_MEDIUM,
+    /** The size of the picture the eraser draws on, which is what its strokes are measured against. */
+    val resultWidth: Int = 0,
+    val resultHeight: Int = 0,
 ) {
     /** The ids of the clean-up operations the current page has on. */
     val opIds: Set<String> get() = currentPage?.recipe?.ops?.map { it.op }?.toSet().orEmpty()
+
+    /** The current page's operations with the parameters they carry, by id. */
+    val ops: Map<String, Map<String, String>>
+        get() = currentPage?.recipe?.ops?.associate { it.op to it.parameters }.orEmpty()
+
+    val isErasing: Boolean get() = mode == ReviewMode.ERASE
 
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
@@ -106,6 +132,24 @@ sealed interface ReviewAction {
 
     /** Switches a clean-up operation (straighten the lines, remove fingers) on or off for the current page (M1 1.17). */
     data class SetOp(val opId: String, val enabled: Boolean) : ReviewAction
+
+    /** Puts the operation [opId] on the page with [parameters], or takes it off when they are null (M1 1.19). */
+    data class SetOpParameters(val opId: String, val parameters: Map<String, String>?) : ReviewAction
+
+    data object EnterErase : ReviewAction
+
+    data class AddStroke(val stroke: BrushStroke) : ReviewAction
+
+    data object UndoStroke : ReviewAction
+
+    data object ClearStrokes : ReviewAction
+
+    data class SetBrushRadius(val radius: Int) : ReviewAction
+
+    /** Keeps what was rubbed out: the strokes join the page's eraser operation and the page is rendered again. */
+    data object ApplyErase : ReviewAction
+
+    data object CancelErase : ReviewAction
 
     /** Opens the crop editor on the original. */
     data object EnterCrop : ReviewAction
@@ -269,6 +313,59 @@ class ReviewViewModel(
                 }
             }
 
+            is ReviewAction.SetOpParameters -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    val op = action.parameters?.let { cleanUpSchema(action.opId)?.op(it) }
+                    val token = operations.setOp(page.id, action.opId, op).getOrNull() ?: return@launch
+                    refreshPage(page.id)
+                    state.update { it.copy(undo = token) }
+                    applyPage(state.value.currentPage, render = true)
+                }
+            }
+
+            ReviewAction.EnterErase -> {
+                state.update { it.copy(mode = ReviewMode.ERASE, eraserStrokes = emptyList()) }
+            }
+
+            is ReviewAction.AddStroke -> {
+                state.update { it.copy(eraserStrokes = it.eraserStrokes + action.stroke) }
+            }
+
+            ReviewAction.UndoStroke -> {
+                state.update { it.copy(eraserStrokes = it.eraserStrokes.dropLast(1)) }
+            }
+
+            ReviewAction.ClearStrokes -> {
+                state.update { it.copy(eraserStrokes = emptyList()) }
+            }
+
+            is ReviewAction.SetBrushRadius -> {
+                state.update { it.copy(brushRadius = action.radius) }
+            }
+
+            ReviewAction.CancelErase -> {
+                state.update { it.copy(mode = ReviewMode.RESULT, eraserStrokes = emptyList()) }
+            }
+
+            ReviewAction.ApplyErase -> {
+                viewModelScope.launch {
+                    val page = state.value.currentPage ?: return@launch
+                    val strokes = state.value.eraserStrokes
+                    state.update { it.copy(mode = ReviewMode.RESULT, eraserStrokes = emptyList()) }
+                    if (strokes.isEmpty()) return@launch
+                    // What was rubbed out before stays rubbed out: the new strokes join the old.
+                    val earlier = page.recipe.ops.firstOrNull { it.op == RecipeOpIds.INPAINT }
+                    val before = earlier?.parameters?.get(InpaintOp.PATHS)
+                    val joined = BrushPaths.decode(before.orEmpty()) + strokes
+                    val op = InpaintOp.SCHEMA.op(mapOf(InpaintOp.PATHS to BrushPaths.encode(joined)))
+                    val token = operations.setOp(page.id, RecipeOpIds.INPAINT, op).getOrNull() ?: return@launch
+                    refreshPage(page.id)
+                    state.update { it.copy(undo = token) }
+                    applyPage(state.value.currentPage, render = true)
+                }
+            }
+
             ReviewAction.Render -> {
                 viewModelScope.launch {
                     commitAppearance()
@@ -426,7 +523,12 @@ class ReviewViewModel(
         val rendered = renderer.render(page)
         state.update {
             if (rendered.isSuccess) {
-                it.copy(rendering = false, resultPath = rendered.getOrNull()?.path ?: page.originalPath)
+                it.copy(
+                    rendering = false,
+                    resultPath = rendered.getOrNull()?.path ?: page.originalPath,
+                    resultWidth = rendered.getOrNull()?.widthPx ?: page.width,
+                    resultHeight = rendered.getOrNull()?.heightPx ?: page.height,
+                )
             } else {
                 it.copy(rendering = false, messageKey = "error_render_failed")
             }
@@ -473,3 +575,20 @@ private fun cleanUpOp(opId: String): RecipeOp = when (opId) {
     RecipeOpIds.DEWARP -> RecipeOp(opId, version = 1, parameters = mapOf("mode" to "auto"))
     else -> RecipeOp(opId, version = 1)
 }
+
+/** The schema of a clean-up operation the editor can put on a page, by id. */
+private fun cleanUpSchema(opId: String): OpSchema? = when (opId) {
+    RecipeOpIds.DEWARP -> DewarpOp.SCHEMA
+    RecipeOpIds.FINGER_REMOVAL -> FingerRemovalOp.SCHEMA
+    RecipeOpIds.FADED_RESTORE -> FadedRestoreOp.SCHEMA
+    RecipeOpIds.COLOR_DROPOUT -> ColorDropoutOp.SCHEMA
+    RecipeOpIds.GRID_REMOVAL -> GridRemovalOp.SCHEMA
+    RecipeOpIds.NORMALIZE_PAGE -> NormalizePageOp.SCHEMA
+    RecipeOpIds.INPAINT -> InpaintOp.SCHEMA
+    else -> null
+}
+
+/** The brush sizes the eraser offers, as thousandths of the picture's width. */
+const val BRUSH_SMALL = 10
+const val BRUSH_MEDIUM = 25
+const val BRUSH_LARGE = 50

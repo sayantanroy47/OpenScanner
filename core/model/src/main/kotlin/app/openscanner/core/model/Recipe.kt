@@ -234,6 +234,21 @@ object RecipeOpIds {
 
     /** Paints the fingers that hold a page out of its margins. */
     const val FINGER_REMOVAL = "finger_removal"
+
+    /** Brings back the ink of a faded page and flattens its paper. */
+    const val FADED_RESTORE = "faded_restore"
+
+    /** Removes one printing colour (a form's red boxes, a ruled blue line) and keeps the black. */
+    const val COLOR_DROPOUT = "color_dropout"
+
+    /** Removes ruled lines and graph-paper grids and keeps the writing. */
+    const val GRID_REMOVAL = "grid_removal"
+
+    /** Crops to the content, evens the margin and optionally fits a sheet's proportions. */
+    const val NORMALIZE_PAGE = "normalize_page"
+
+    /** Paints out what the eraser brush rubbed over, from the paper around it. */
+    const val INPAINT = "inpaint"
 }
 
 /** Slider adjustments (FR-EDT-005). All are additive in `[-1, 1]` except [detail]. */
