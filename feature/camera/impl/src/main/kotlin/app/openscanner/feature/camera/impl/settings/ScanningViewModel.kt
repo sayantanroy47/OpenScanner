@@ -33,6 +33,7 @@ sealed interface ScanningAction {
     data class SetContinuousMode(val enabled: Boolean) : ScanningAction
     data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
     data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
+    data class SetEvidenceStamp(val enabled: Boolean) : ScanningAction
 }
 
 @ViewModelKey
@@ -81,6 +82,10 @@ class ScanningViewModel(
 
                     is ScanningAction.SetDropBlankBacks -> {
                         current.copy(dropBlankBacks = action.enabled)
+                    }
+
+                    is ScanningAction.SetEvidenceStamp -> {
+                        current.copy(evidenceStamp = action.enabled)
                     }
 
                     is ScanningAction.SetRememberTorch -> {

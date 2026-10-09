@@ -91,6 +91,11 @@ class DocumentRepository(
         documents.byId(id.value)?.toDomain()
     }
 
+    /** True while [id] is a draft: a scan still being taken, which is not a finished document yet (M1 1.23). */
+    suspend fun isDraft(id: DocumentId): Boolean = withContext(dispatchers.io) {
+        documents.byId(id.value)?.isDraft == true
+    }
+
     suspend fun pages(id: DocumentId): List<Page> = withContext(dispatchers.io) {
         pages.forDocument(id.value).map(PageEntity::toDomain)
     }

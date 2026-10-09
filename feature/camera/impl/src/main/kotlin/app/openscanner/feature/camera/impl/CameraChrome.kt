@@ -540,5 +540,6 @@ internal fun modeTitle(modeId: String): String = when (modeId) {
     "textgrab" -> stringResource(R.string.os_feature_camera_impl_mode_textgrab)
     "photo" -> stringResource(R.string.os_feature_camera_impl_mode_photo)
     "table" -> stringResource(R.string.os_feature_camera_impl_mode_table)
+    "evidence" -> stringResource(R.string.os_feature_camera_impl_mode_evidence)
     else -> modeId
 }

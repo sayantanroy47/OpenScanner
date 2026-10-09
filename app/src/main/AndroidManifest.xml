@@ -17,6 +17,14 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+      Location, for Evidence mode alone (M1 1.23-02). It is requested the first time that mode is on the screen, with the reason
+      beside the request, and read once per document, while the mode is open: never in the background and never in another mode.
+      The place is kept only in the document's signed record, and a person who declines can still scan.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />

@@ -1561,22 +1561,51 @@ wrapped text in a cell (it becomes rows); more than one table on a page; a CI jo
 LibreOffice is installed, which no CI image here has); a device test of the table pipeline.
 
 ### Phase 1.23: Evidence mode (M)
-- [ ] **1.23-01** Keys (FR-SEC-005 base).
+- [x] **1.23-01** Keys (FR-SEC-005 base).
   - Add Tink to the catalog; it is used for AEAD secrets.
   - `core/security: EvidenceKeys`: an AndroidKeyStore ECDSA P-256 key (StrongBox when available), non-exportable, with
     its attestation chain kept.
-- [ ] **1.23-02** `capture/evidence`.
+- [x] **1.23-02** `capture/evidence`.
   - Location only while this mode is used, with its own rationale.
   - Capture time, plus an optional visible stamp (a render op).
   - A manifest JSON: per-page original SHA-256, recipe hash, time, location, device and app version. It is signed and
     stored beside the document.
-- [ ] **1.23-03** Export: the manifest goes inside the ZIP, or as an embedded file in the PDF (MuPDF).
+- [x] **1.23-03** Export: the manifest goes inside the ZIP, or as an embedded file in the PDF (MuPDF).
   `docs/evidence-format.md` specifies the format for third-party verification.
-- [ ] **1.23-04** Verify screen. An optional counter-signature uses a second, user-authenticated key.
+- [x] **1.23-04** Verify screen. An optional counter-signature uses a second, user-authenticated key.
 
 **Tests:**
 - host: tampering with any page or the manifest fails verification;
 - emulator: the key is non-exportable.
+
+**Status, recorded 2026-10-09.** All four tasks are built, with the gaps listed below. Built and tested: **the key**
+(`AndroidEvidenceSigner`): an ECDSA P-256 key in the Android Keystore, StrongBox when the phone has it and the trusted
+environment otherwise, made with an attestation challenge so its certificate chain is kept; it signs without asking, and the private
+half cannot be read out. **The mode** (`capture/evidence`): pages are kept as taken (no filter), typed as evidence, and the host is
+asked once per document where the phone is - location is read only there (`AndroidEvidenceCapture`), only after the person allows
+it from a rationale card shown the first time the mode is on the screen, only while that mode is open, from the system's fresh fix
+or one waited for up to four seconds; a test (`ZeroEgressTest`) holds the manifest to exactly the camera, the internet and the two
+location permissions and holds the code that reads the location to that one file. The optional **stamp** (a Settings switch,
+off by default) is a `stamp` render operation that writes the time in UTC and the place into a corner of the render in a built-in
+5 x 7 font; the original has no stamp. **The seal**: when a finished evidence document is processed, `EvidenceService` hashes every
+original, writes the manifest (SHA-256 and recipe hash of each page, time, location, phone, app, whether stamped) as deterministic
+JSON, signs those exact bytes and keeps manifest, signature, key and attestation chain in the document's `evidence/` folder. It is done
+once; pages added afterwards show as added when the record is checked. **Export** (`ExportFormat.EVIDENCE`, offered first for an
+evidence document): a ZIP of the original pages under the names the manifest gives and the four record files, specified in
+`docs/evidence-format.md` so that `openssl` and `sha256sum` check it. **Verify** (`VerifyScreen`, from "Check evidence" on the
+document): re-hashes the originals as they are now and checks the signature, or does the same for an evidence ZIP the person picks
+(streamed, so a ZIP of fifty photographs is not held in memory); says "holds" or "does not hold" with the plain reasons - manifest
+unreadable, version unknown, signature wrong, a page changed, missing or added - and whether the key is this phone's. Tests: host -
+tampering with any page, the manifest, the signature or the key fails (`EvidenceTest`, `EvidenceServiceTest`, `VerifyViewModelTest`);
+the stamp and its text (`StampTest`); emulator - the key cannot be read out, signs, verifies, comes with an attestation chain
+(`EvidenceKeyDeviceTest`), and a document runs through the real pipeline, is sealed with the Keystore key, stamped in its render and
+not its original, exported, checked as a file and found broken when a byte of a page changes (`EvidenceDeviceTest`).
+
+Not done, or not verified - see DEFERRALS §8: Tink (nothing needs an AEAD secret yet); the counter-signature with a second,
+user-authenticated key; the manifest as an embedded file in a PDF (the ZIP is the export); checking the attestation chain against
+Google's roots (it is kept and exported, not validated); a key in secure hardware on a real phone (the emulator's key is software and
+says so); location on a device (nothing here moved a phone or set a mock location); a person taking evidence pages through the
+camera screen on a device.
 
 ### Phase 1.24: Lite tier (M)
 - [ ] **1.24-01** `DeviceTier` drives everything that has a tier:

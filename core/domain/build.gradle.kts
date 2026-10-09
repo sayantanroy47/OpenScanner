@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:database"))
     implementation(project(":core:security"))
+    api(project(":core:evidence"))
     implementation(project(":core:presets"))
     implementation(project(":engine:office"))
     implementation(project(":engine:ocr:table"))

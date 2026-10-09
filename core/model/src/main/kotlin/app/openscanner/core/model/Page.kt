@@ -57,6 +57,9 @@ enum class DocumentType(val id: String) {
 
     /** A table, read into rows and columns that can be corrected and exported as a spreadsheet (FR-OCR-007). */
     TABLE("table"),
+
+    /** Pages kept as evidence: the originals are signed when the scan is finished (FR-SEC-005). */
+    EVIDENCE("evidence"),
     ;
 
     companion object {

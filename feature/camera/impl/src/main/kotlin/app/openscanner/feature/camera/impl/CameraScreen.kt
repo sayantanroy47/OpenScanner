@@ -99,6 +99,7 @@ import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
@@ -138,6 +139,8 @@ fun CameraScreen(
     textGrabber: TextGrabber? = null,
     /** Combines shots of a print into one page without glare (M1 1.20-01). */
     pageMoves: PageMoves? = null,
+    /** What Evidence mode asks of the app: where the phone is, and the stamp (M1 1.23-02). */
+    evidence: EvidenceCapture? = null,
     /** Opens that log. */
     onOpenBarcodeHistory: () -> Unit = {},
     /** The page detector, or null when this build has none (FR-CAP-002). */
@@ -196,6 +199,7 @@ fun CameraScreen(
             barcodeHistory = barcodeHistory,
             textGrabber = textGrabber,
             pageMoves = pageMoves,
+            evidence = evidence,
             facade = facade,
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
@@ -206,6 +210,17 @@ fun CameraScreen(
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Evidence mode records where the phone is, so it asks - once, with the reason - the first time the mode is on the screen
+    // (M1 1.23-02, FR-SEC-007). Declining is fine: the record then says that no location was available.
+    var located by remember { mutableStateOf(evidence?.canLocate() == true) }
+    var askedLocation by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        located = result.values.any { it }
+        askedLocation = true
+    }
 
     // Finishing is the view model job (the mode post-processing and promoting the draft); the screen only
     // leaves once it says the document is ready.
@@ -338,6 +353,23 @@ fun CameraScreen(
                         },
                     ),
                     onDismiss = { viewModel.onAction(CameraAction.DismissError) },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                )
+            }
+
+            if (evidence != null && state.activeModeId == EVIDENCE_MODE && !located && !askedLocation) {
+                EvidenceLocationCard(
+                    onAllow = {
+                        locationLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    },
+                    onSkip = { askedLocation = true },
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(24.dp),
@@ -683,6 +715,7 @@ private fun promptText(key: String?): String? = when (key) {
     "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)
     "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
     "table_flat" -> stringResource(R.string.os_feature_camera_impl_prompt_table)
+    "evidence_hold" -> stringResource(R.string.os_feature_camera_impl_prompt_evidence)
     "photo_first" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_first)
     "photo_tilt" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_tilt)
     "photo_done" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_done)

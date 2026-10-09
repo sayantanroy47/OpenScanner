@@ -8,6 +8,7 @@ import app.openscanner.capture.book.bookCaptureMode
 import app.openscanner.capture.book.bookRtlCaptureMode
 import app.openscanner.capture.businesscard.businessCardCaptureMode
 import app.openscanner.capture.document.documentCaptureMode
+import app.openscanner.capture.evidence.evidenceCaptureMode
 import app.openscanner.capture.idcard.idCardCaptureMode
 import app.openscanner.capture.passport.passportCaptureMode
 import app.openscanner.capture.photo.photoCaptureMode
@@ -95,6 +96,7 @@ fun captureModes(): List<CaptureMode> = listOf(
     textGrabCaptureMode,
     photoCaptureMode,
     tableCaptureMode,
+    evidenceCaptureMode,
 )
 
 /** The registry the camera reads; built once per container. */

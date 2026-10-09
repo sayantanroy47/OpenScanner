@@ -101,6 +101,10 @@ data class IdPhotoRoute(val documentId: String, val pageId: String) : NavKey
 @Serializable
 data class TableRoute(val documentId: String, val pageId: String) : NavKey
 
+/** Checking a document's evidence record, or an evidence export, against its pages (M1 1.23-04, FR-SEC-005). */
+@Serializable
+data class VerifyRoute(val documentId: String) : NavKey
+
 /** The share and save sheet for one document (FR-SND-001, Phase 4). */
 @Serializable
 data class ShareRoute(val documentId: String) : NavKey

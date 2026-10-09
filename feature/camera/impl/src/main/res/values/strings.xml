@@ -59,6 +59,14 @@
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_mode_photo">Photo</string>
     <string name="os_feature_camera_impl_mode_table">Table</string>
+    <string name="os_feature_camera_impl_mode_evidence">Evidence</string>
+    <string name="os_feature_camera_impl_prompt_evidence">Hold still and keep the whole page in view. The pages are signed when you finish.</string>
+    <string name="os_feature_camera_impl_evidence_location_title">Note where this was taken?</string>
+    <string name="os_feature_camera_impl_evidence_location_message">Evidence pages can record where the phone was. The location is read once, only while this mode is open, and is kept only in the signed record. You can scan without it.</string>
+    <string name="os_feature_camera_impl_evidence_location_allow">Allow location</string>
+    <string name="os_feature_camera_impl_evidence_location_skip">Not now</string>
+    <string name="os_feature_camera_impl_evidence_stamp_title">Stamp evidence pages</string>
+    <string name="os_feature_camera_impl_evidence_stamp_subtitle">Writes the time and place on the pages you share. The original stays as taken.</string>
     <string name="os_feature_camera_impl_prompt_table">Keep the whole table in view, flat and square to the camera</string>
     <string name="os_feature_camera_impl_prompt_photo_first">Take the print as it is. Next, tilt it a little for each shot so the glare moves.</string>
     <string name="os_feature_camera_impl_prompt_photo_tilt">Tilt the print a little so the glare is somewhere else, then take another</string>

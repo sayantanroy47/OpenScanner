@@ -164,6 +164,13 @@ interface CaptureContext {
      */
     suspend fun fuseGlare(pageIds: List<PageId>): PageId?
 
+    /**
+     * Evidence mode's note for this session (M1 1.23-02): asks the host to record where the phone is, once, and whether the
+     * pages are stamped. Returns the text of the stamp to draw on each page, or null when none is wanted - and always null in a
+     * build or a session that has no evidence support.
+     */
+    suspend fun noteEvidence(): String?
+
     /** Sets a page's filter, which is how a mode applies its default look. */
     suspend fun setFilter(pageId: PageId, filterId: String)
 

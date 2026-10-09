@@ -14,6 +14,7 @@ import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
+import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
@@ -44,6 +45,7 @@ import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
@@ -237,6 +239,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentTablesStage(container: AppContainer): DocumentTablesStage = container.documentTablesStage
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun evidenceService(container: AppContainer): EvidenceService = container.evidenceService
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun evidenceCapture(container: AppContainer): EvidenceCapture = container.evidenceCapture
 
     @Provides
     @SingleIn(AppScope::class)

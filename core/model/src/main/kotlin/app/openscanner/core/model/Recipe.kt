@@ -249,6 +249,9 @@ object RecipeOpIds {
 
     /** Paints out what the eraser brush rubbed over, from the paper around it. */
     const val INPAINT = "inpaint"
+
+    /** Writes the time (and place) an evidence page was taken into its corner. */
+    const val STAMP = "stamp"
 }
 
 /** Slider adjustments (FR-EDT-005). All are additive in `[-1, 1]` except [detail]. */

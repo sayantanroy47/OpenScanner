@@ -136,6 +136,7 @@ fun ShareScreen(
             FormatRow(
                 selected = state.format,
                 isTable = state.document?.docType == DocumentType.TABLE,
+                isEvidence = state.document?.docType == DocumentType.EVIDENCE,
                 onSelect = { viewModel.onAction(ShareAction.SetFormat(it)) },
             )
 
@@ -268,8 +269,16 @@ fun ShareScreen(
 
 /** The format segmented control; unavailable formats are simply absent (FR-SND-001). */
 @Composable
-private fun FormatRow(selected: ExportFormat, isTable: Boolean, onSelect: (ExportFormat) -> Unit) {
-    val options = if (isTable) {
+private fun FormatRow(
+    selected: ExportFormat,
+    isTable: Boolean,
+    isEvidence: Boolean,
+    onSelect: (ExportFormat) -> Unit,
+) {
+    val options = if (isEvidence) {
+        // Evidence is shared as the signed originals with their record; the other formats are for the pictures (M1 1.23-03).
+        listOf(ExportFormat.EVIDENCE, ExportFormat.PDF, ExportFormat.JPG, ExportFormat.ZIP)
+    } else if (isTable) {
         // A table is a spreadsheet, CSV, a PDF of the page or its text; the picture formats are for pages.
         listOf(ExportFormat.XLSX, ExportFormat.CSV, ExportFormat.PDF, ExportFormat.TXT)
     } else {
@@ -301,6 +310,7 @@ private fun FormatRow(selected: ExportFormat, isTable: Boolean, onSelect: (Expor
                         ExportFormat.TXT -> R.string.os_feature_sendto_impl_format_txt
                         ExportFormat.XLSX -> R.string.os_feature_sendto_impl_format_xlsx
                         ExportFormat.CSV -> R.string.os_feature_sendto_impl_format_csv
+                        ExportFormat.EVIDENCE -> R.string.os_feature_sendto_impl_format_evidence
                     },
                 )
             },

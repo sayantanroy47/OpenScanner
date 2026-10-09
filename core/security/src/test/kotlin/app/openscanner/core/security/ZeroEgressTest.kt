@@ -77,7 +77,7 @@ class ZeroEgressTest {
     }
 
     @Test
-    fun `the app manifest asks only for the camera and the internet`() {
+    fun `the app manifest asks only for the camera, the internet and Evidence mode's location`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
         val permissions = Regex("""<uses-permission android:name="([^"]+)"""")
@@ -85,9 +85,30 @@ class ZeroEgressTest {
             .map { it.groupValues[1] }
             .toList()
 
-        // Two permissions, for the two things the app is: a camera, and a way to fetch a model when asked. Every other
-        // capability is reached through a system picker, which needs no permission at all.
-        assertThat(permissions).containsExactly("android.permission.CAMERA", "android.permission.INTERNET")
+        // A camera, a way to fetch a model when asked, and - for Evidence mode alone (M1 1.23-02) - where the phone is,
+        // asked for when that mode is first on the screen. Every other capability is reached through a system picker, which
+        // needs no permission at all.
+        assertThat(permissions).containsExactly(
+            "android.permission.CAMERA",
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_COARSE_LOCATION",
+        )
+    }
+
+    @Test
+    fun `the phone's location is read in one place, and that place is Evidence mode's`() {
+        val root = repositoryRoot()
+        val readers = listOf("core", "engine", "feature", "capture", "app").flatMap { top ->
+            File(root, top).walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && "/src/main/" in it.invariantSeparatorsPath }
+                .filter { file -> file.readText().let { "import android.location" in it || "LocationManager" in it } }
+                .map { it.relativeTo(root).invariantSeparatorsPath }
+                .toList()
+        }
+
+        assertThat(readers)
+            .containsExactly("app/src/main/kotlin/app/openscanner/app/evidence/AndroidEvidenceCapture.kt")
     }
 
     @Test

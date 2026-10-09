@@ -14,7 +14,7 @@ class CaptureModesTest {
         assertThat(modes.map { it.id })
             .containsExactly(
                 "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-                "businesscard", "passport", "barcode", "textgrab", "photo", "table",
+                "businesscard", "passport", "barcode", "textgrab", "photo", "table", "evidence",
             )
             .inOrder()
     }
@@ -41,7 +41,7 @@ class CaptureModesTest {
         // The camera maps ids to its strings; a mode added without one would show its raw id.
         val known = setOf(
             "idcard", "document", "book", "book_rtl", "whiteboard", "receipt",
-            "businesscard", "passport", "barcode", "textgrab", "photo", "table",
+            "businesscard", "passport", "barcode", "textgrab", "photo", "table", "evidence",
         )
         assertThat(modes.map { it.id }.toSet()).isEqualTo(known)
     }

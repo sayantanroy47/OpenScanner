@@ -195,7 +195,14 @@ class ShareViewModel(
         val document = repository.document(documentId)
         val pages = repository.pages(documentId)
         // A table is shared as a spreadsheet unless the person asks for something else (M1 1.22-03).
-        val format = if (document?.docType == DocumentType.TABLE) ExportFormat.XLSX else state.value.format
+        val format = when (document?.docType) {
+            DocumentType.TABLE -> ExportFormat.XLSX
+
+            // Evidence is shared with its record, which is the point of it (M1 1.23-03).
+            DocumentType.EVIDENCE -> ExportFormat.EVIDENCE
+
+            else -> state.value.format
+        }
         state.value = state.value.copy(
             loading = false,
             document = document,

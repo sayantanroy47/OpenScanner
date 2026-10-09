@@ -86,6 +86,9 @@ enum class ExportFormat(val id: String, val extension: String, val mimeType: Str
 
     /** Comma-separated values, RFC 4180 (M1 1.22-03). */
     CSV("csv", "csv", "text/csv"),
+
+    /** The original pages and their signed record, for anyone to check (M1 1.23-03). */
+    EVIDENCE("evidence", "zip", "application/zip"),
     ;
 
     val isArchive: Boolean get() = this == ZIP

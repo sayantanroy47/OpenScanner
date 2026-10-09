@@ -127,6 +127,13 @@ class ScanningSection : SettingsSection {
                     onCheckedChange = { viewModel.onAction(ScanningAction.SetDropBlankBacks(it)) },
                 )
                 OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_evidence_stamp_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_evidence_stamp_subtitle),
+                    checked = state.evidenceStamp,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetEvidenceStamp(it)) },
+                )
+                OsDivider()
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 var sheetFailed by remember { mutableStateOf(false) }

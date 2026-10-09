@@ -144,6 +144,8 @@ fun DocumentScreen(
     onMakeIdPhoto: (pageId: String) -> Unit = {},
     /** Opens the table of a page as cells to read and correct (M1 1.22-02). */
     onOpenTable: (pageId: String) -> Unit = {},
+    /** Opens the check of an evidence document's record (M1 1.23-04). */
+    onVerify: () -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -197,6 +199,9 @@ fun DocumentScreen(
         },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
+            if (state.document?.docType == DocumentType.EVIDENCE && !state.selectionMode) {
+                EvidenceBar(onVerify = onVerify)
+            }
             if (state.document?.docType == DocumentType.TABLE && !state.selectionMode && state.pages.isNotEmpty()) {
                 val current = state.pages.getOrElse(state.currentPageIndex) { state.pages.first() }
                 TableBar(onOpen = { onOpenTable(current.id.value) })
@@ -497,6 +502,18 @@ private fun DocumentActionBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
+        )
+    }
+}
+
+/** An evidence document's way into the check of its record (M1 1.23-04). */
+@Composable
+private fun EvidenceBar(onVerify: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        OsChip(
+            text = stringResource(R.string.os_feature_document_impl_verify_open),
+            selected = true,
+            onClick = onVerify,
         )
     }
 }

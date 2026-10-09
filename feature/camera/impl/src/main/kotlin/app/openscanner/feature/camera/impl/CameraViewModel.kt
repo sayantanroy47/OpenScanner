@@ -54,6 +54,7 @@ import app.openscanner.engine.imaging.QuadSmoother
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabOutcome
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeReadTracker
@@ -285,6 +286,8 @@ class CameraViewModel(
     private val textGrabber: TextGrabber? = null,
     /** Combines shots of a print into one page without glare; null when this build cannot (M1 1.20-01). */
     private val pageMoves: PageMoves? = null,
+    /** What Evidence mode asks of the app: where the phone is, and the stamp; null when this build has none (M1 1.23-02). */
+    private val evidence: EvidenceCapture? = null,
     /** The title of a document cut from a session: the session's title, the number of the part and how many there are. */
     private val splitTitleTemplate: String = "%1\$s (%2\$d/%3\$d)",
 ) : ViewModel() {
@@ -1108,6 +1111,12 @@ class CameraViewModel(
                 },
             )
             return made
+        }
+
+        override suspend fun noteEvidence(): String? {
+            val host = evidence ?: return null
+            val stamp = scanning?.get()?.evidenceStamp ?: false
+            return host.begin(documentId, stamp)
         }
 
         override suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): LumaImage? {

@@ -139,6 +139,27 @@ class CameraViewModelTest {
         createsDocument = false,
     ) {}
 
+    /** A mode that asks for the evidence note on every page, as Evidence mode does; it keeps what it was told. */
+    private val evidenceMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "evidence",
+            titleKey = "capture_mode_evidence",
+            defaultFilterId = "original",
+            defaultDocType = DocumentType.EVIDENCE,
+            sourceMode = SourceMode.EVIDENCE,
+        ),
+    ) {
+        val stamps = mutableListOf<String?>()
+
+        override suspend fun onCaptured(
+            context: app.openscanner.feature.camera.contract.CaptureContext,
+            pageIndex: Int,
+        ): Boolean {
+            stamps += context.noteEvidence()
+            return true
+        }
+    }
+
     /** What the reader finds in every frame; the test changes it to move a code in and out of view. */
     private var inView: List<BarcodeValue> = emptyList()
 
@@ -172,6 +193,7 @@ class CameraViewModelTest {
         barcodes: BarcodeDecoder? = null,
         history: BarcodeHistory? = null,
         textGrabber: TextGrabber? = null,
+        evidence: app.openscanner.feature.camera.contract.EvidenceCapture? = null,
         loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
     ): Rig {
         val store = sharedStore
@@ -203,6 +225,7 @@ class CameraViewModelTest {
             barcodes = barcodes,
             barcodeHistory = history,
             textGrabber = textGrabber,
+            evidence = evidence,
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
@@ -587,6 +610,39 @@ class CameraViewModelTest {
         rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
         rig.viewModel.onAction(CameraAction.NextLens)
         assertThat(rig.facade.selectedLens).isNull()
+    }
+
+    @Test
+    fun evidence_mode_asks_the_host_to_note_the_document_and_gets_the_stamp_text_back() = runTest {
+        val asked = mutableListOf<Pair<DocumentId, Boolean>>()
+        val host = object : app.openscanner.feature.camera.contract.EvidenceCapture {
+            override fun canLocate() = false
+
+            override suspend fun begin(documentId: DocumentId, stamp: Boolean): String? {
+                asked += documentId to stamp
+                return "2026-10-09 09:41:07 UTC"
+            }
+        }
+        val rig =
+            rig(registry = CaptureModeRegistry(listOf(mode, evidenceMode), defaultId = "document"), evidence = host)
+        rig.viewModel.onAction(CameraAction.SelectMode("evidence"))
+
+        rig.shoot()
+
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(asked).containsExactly(documentId to false)
+        assertThat(evidenceMode.stamps).containsExactly("2026-10-09 09:41:07 UTC")
+    }
+
+    @Test
+    fun a_build_with_no_evidence_support_gets_no_stamp_and_still_takes_the_page() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, evidenceMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("evidence"))
+
+        rig.shoot()
+
+        assertThat(evidenceMode.stamps).containsExactly(null)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
     }
 
     @Test

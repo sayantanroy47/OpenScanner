@@ -155,6 +155,35 @@
     <string name="os_feature_document_impl_stitch_no_overlap">These pieces do not overlap enough to join. Each needs to repeat part of the one before it.</string>
     <string name="os_feature_document_impl_stitch_ambiguous">The overlap could be in more than one place, so nothing was joined. Take the pieces again with more of the page repeated.</string>
     <string name="os_feature_document_impl_stitch_failed">The pieces could not be joined.</string>
+    <!-- Checking evidence (1.23-04). -->
+    <string name="os_feature_document_impl_verify_open">Check evidence</string>
+    <string name="os_feature_document_impl_verify_title">Check evidence</string>
+    <string name="os_feature_document_impl_verify_of_document">This document\'s record, against its pages as they are now</string>
+    <string name="os_feature_document_impl_verify_of_export">A file you chose, against the hashes inside it</string>
+    <string name="os_feature_document_impl_verify_holds">The record holds</string>
+    <string name="os_feature_document_impl_verify_holds_detail">Every page is exactly as it was when it was signed, and the signature matches.</string>
+    <string name="os_feature_document_impl_verify_fails">The record does not hold</string>
+    <string name="os_feature_document_impl_verify_no_record">There is no evidence record to check here</string>
+    <string name="os_feature_document_impl_verify_problem_manifest">The record cannot be read: it is damaged, or it is not an evidence record.</string>
+    <string name="os_feature_document_impl_verify_problem_version">The record is version %1$d, which this app does not know.</string>
+    <string name="os_feature_document_impl_verify_problem_signature">The signature does not match the record: it was changed, or it was signed by another key.</string>
+    <string name="os_feature_document_impl_verify_problem_key">The record was signed by a different key than this phone\'s.</string>
+    <string name="os_feature_document_impl_verify_problem_missing">A page is missing: %1$s</string>
+    <string name="os_feature_document_impl_verify_problem_changed">A page was changed after it was signed: %1$s</string>
+    <string name="os_feature_document_impl_verify_problem_extra">A page was added after it was signed: %1$s</string>
+    <string name="os_feature_document_impl_verify_signed_at">Signed</string>
+    <string name="os_feature_document_impl_verify_pages">Pages</string>
+    <string name="os_feature_document_impl_verify_device">Phone</string>
+    <string name="os_feature_document_impl_verify_app">App</string>
+    <string name="os_feature_document_impl_verify_place">Place</string>
+    <string name="os_feature_document_impl_verify_place_none">Not recorded</string>
+    <string name="os_feature_document_impl_verify_key">Signing key</string>
+    <string name="os_feature_document_impl_verify_key_this">This phone\'s</string>
+    <string name="os_feature_document_impl_verify_key_other">Another phone\'s, or not known</string>
+    <string name="os_feature_document_impl_verify_share">Share evidence</string>
+    <string name="os_feature_document_impl_verify_check_export">Check an evidence file</string>
+    <string name="os_feature_document_impl_verify_check_document">Check this document again</string>
+
     <!-- A page's table (1.22-02). -->
     <string name="os_feature_document_impl_table_open">View as a table</string>
     <string name="os_feature_document_impl_table_title">Table</string>

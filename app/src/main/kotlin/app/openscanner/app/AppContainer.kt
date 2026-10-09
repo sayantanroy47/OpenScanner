@@ -2,6 +2,8 @@
 package app.openscanner.app
 
 import android.app.Application
+import android.os.Build
+import app.openscanner.app.evidence.AndroidEvidenceCapture
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
@@ -22,6 +24,8 @@ import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
+import app.openscanner.core.domain.evidence.EvidenceService
+import app.openscanner.core.domain.export.EvidenceZipExporter
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExporterRegistry
@@ -66,6 +70,7 @@ import app.openscanner.core.domain.ops.NormalizePageOp
 import app.openscanner.core.domain.ops.OpRegistry
 import app.openscanner.core.domain.ops.OpStage
 import app.openscanner.core.domain.ops.RecipeOpStep
+import app.openscanner.core.domain.ops.StampOp
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -83,6 +88,8 @@ import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.domain.work.Workers
+import app.openscanner.core.evidence.AndroidEvidenceSigner
+import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
@@ -124,6 +131,7 @@ import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
@@ -307,8 +315,29 @@ class AppContainer(
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
             tables = documentTablesStage,
+            evidence = evidenceService,
         )
     }
+
+    /** The key that signs evidence, kept in the phone's Keystore and unable to leave it (M1 1.23-01). */
+    val evidenceSigner: AndroidEvidenceSigner by lazy { AndroidEvidenceSigner() }
+
+    /** Seals, keeps and checks the evidence records of documents made in Evidence mode (M1 1.23). */
+    val evidenceService: EvidenceService by lazy {
+        EvidenceService(
+            documents = documentRepository,
+            fileStore = fileStore,
+            signer = evidenceSigner,
+            app = {
+                EvidenceManifest.AppInfo("OpenScanner", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
+            },
+            device = { EvidenceManifest.DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT) },
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** Where the phone is, for Evidence mode only (M1 1.23-02). */
+    val evidenceCapture: EvidenceCapture by lazy { AndroidEvidenceCapture(application, evidenceService, dispatchers) }
 
     /** What was read off a card or a passport, kept with its document (M1 1.14-03). */
     val documentFieldsRepository: DocumentFieldsRepository by lazy {
@@ -363,6 +392,8 @@ class AppContainer(
                 // Tables as a workbook and as CSV: the cells as the person last saw them (M1 1.22-03).
                 TableExporter(ExportFormat.XLSX, dispatchers, tablesOf = ::tablesOfPage),
                 TableExporter(ExportFormat.CSV, dispatchers, tablesOf = ::tablesOfPage),
+                // The originals and their signed record, for anyone to check (M1 1.23-03).
+                EvidenceZipExporter(evidenceService, dispatchers),
             ),
         )
     }
@@ -441,6 +472,7 @@ class AppContainer(
                 GridRemovalOp(),
                 NormalizePageOp(),
                 InpaintOp(),
+                StampOp(),
             ),
         )
     }

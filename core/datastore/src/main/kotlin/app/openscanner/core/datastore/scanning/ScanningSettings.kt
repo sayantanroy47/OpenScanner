@@ -84,6 +84,8 @@ data class ScanningSettings(
     val splitAtSeparators: Boolean = true,
     /** Finishing a two-sided stack takes out the backs with nothing on them (M1 1.16-02). */
     val dropBlankBacks: Boolean = true,
+    /** Evidence mode writes the time and place on the pages it shares; the originals stay as taken (M1 1.23-02). */
+    val evidenceStamp: Boolean = false,
 ) {
     companion object {
         val Default = ScanningSettings()

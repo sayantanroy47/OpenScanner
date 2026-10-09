@@ -41,6 +41,17 @@ class FakeCaptureContext(
     var pageSize: PageSize? = null
         private set
 
+    /** How many times the mode asked for the evidence note, and the stamp text the "host" answers with. */
+    var evidenceNotes: Int = 0
+        private set
+
+    var evidenceStamp: String? = null
+
+    override suspend fun noteEvidence(): String? {
+        evidenceNotes++
+        return evidenceStamp
+    }
+
     val crops = mutableMapOf<PageId, Quad>()
     val filters = mutableMapOf<PageId, String>()
 
