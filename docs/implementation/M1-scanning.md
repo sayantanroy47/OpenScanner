@@ -1051,21 +1051,21 @@ page-jump UI test, zooming to the first match, and the real-phone sign-off.
 honour size caps, presets, saving and printing ([roadmap](../ROADMAP.md#phase-111-pdf-engine-and-export-complete-xl)).
 
 **PR 1: MuPDF from source** (spike S1)
-- [ ] **1.11-01** `third_party/mupdf` at 1.28.5 with its third-party submodules.
+- [x] **1.11-01** `third_party/mupdf` at 1.28.5 with its third-party submodules.
   - CMake in `engine/pdf/mupdf/src/main/cpp`: the fitz core, the PDF writer, the image loaders (JPEG, PNG, TIFF), the
     CCITT fax encoder, zlib; `TOFU` and `TOFU_CJK`; no JavaScript.
   - The parser and renderer are included too, because 1.12 needs them.
   - S1 decision: our own JNI over the C API vs the `fitz` bindings (expected: our own, a small surface).
-- [ ] **1.11-02** `engine/pdf/api` changes.
+- [x] **1.11-02** `engine/pdf/api` changes.
   - `PdfPageImage` becomes sealed: `Jpeg(bytes, components)` or `Bilevel(bits, w, h)`.
   - A streaming `PdfExporter.write(destination, title, pages: Sequence<…>, textLayers)`.
-- [ ] **1.11-03** `MuPdfExporter`:
+- [x] **1.11-03** `MuPdfExporter`:
   - JPEG passthrough with `DeviceGray` or `DeviceRGB` from the JPEG's SOF component count;
   - CCITT G4 for `Bilevel` pages;
   - text layer in render mode 3 with an embedded glyphless font (Type0, Identity-H, full-Unicode ToUnicode);
   - deterministic output: no dates, `/ID` derived from the content hash;
   - page-by-page streaming to a temp file, fsync, rename.
-- [ ] **1.11-04** Port the 8 tests in `HandwrittenPdfExporterTest.kt` to `MuPdfExporterTest` (emulator), and add
+- [x] **1.11-04** Port the 8 tests in `HandwrittenPdfExporterTest.kt` to `MuPdfExporterTest` (emulator), and add
   Unicode text, grayscale and G4 cases. Then delete `HandwrittenPdfExporter.kt` and
   `PdfEngineVersion.HANDWRITTEN`, and rewire `AppContainer`.
 

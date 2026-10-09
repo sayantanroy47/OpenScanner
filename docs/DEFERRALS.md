@@ -33,20 +33,13 @@ fetch or validate.
 fallback. A build with no weights is a working scanner with a weaker detector, no OCR text and no barcode
 decoding — not a broken one.
 
-## 2. The PDF writer is hand-written, not MuPDF
+## 2. The PDF writer - resolved in M1 1.11
 
-ADR-0002 picks MuPDF, and `engine:pdf:api`'s `PdfExporter` is the seam. `HandwrittenPdfExporter` writes
-the container directly: JPEG passthrough as `DCTDecode`, the page tree, an xref table, a trailer, and an
-invisible text layer in render mode 3 with a `ToUnicode` map. It is deterministic — no timestamps
-anywhere — so identical input gives byte-identical output, and eight tests verify the bytes themselves.
-
-**The gap is specific and named:** there is no CCITT G4 fax encoder for black-and-white pages. That is
-exactly what "Fit under X" wants for a bilevel document and exactly why Phase 13's in-tree MuPDF build
-exists. Phase 11's `SizeOptimizer` already has the `oneBit` axis wired; the encoder behind it is what is
-missing.
-
-The prebuilt `fitz` AAR is ~40 MB of native code for one feature, and this machine cannot verify it
-against the eval corpus.
+MuPDF 1.28.5 is vendored under `third_party/mupdf` and built from source (`engine/pdf/mupdf`); the hand-written writer is
+deleted. CCITT Group 4 for bilevel pages, a Unicode text layer, and deterministic bytes are tested on the device against
+MuPDF's own reader and the platform's `PdfRenderer`. What the build leaves out is in `third_party/mupdf/VENDORED.txt`; the
+consequence worth knowing is that a PDF using a font it does not embed, other than the Base 14, may show boxes for those
+glyphs when rendered (the Noto, CJK and SIL sets are not built).
 
 ## 3. FTS5 and the trigram tokenizer - resolved in M1 1.10
 

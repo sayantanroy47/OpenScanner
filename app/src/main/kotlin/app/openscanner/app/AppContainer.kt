@@ -84,7 +84,7 @@ import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.pdf.PdfExporter
-import app.openscanner.engine.pdf.mupdf.HandwrittenPdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
@@ -273,7 +273,7 @@ class AppContainer(
      * The PDF engine. Phase 4 wires the in-tree writer; Phase 13 swaps in the MuPDF-backed one
      * (ADR-0002), and this is the single line that changes.
      */
-    val pdfExporter: PdfExporter by lazy { HandwrittenPdfExporter(dispatchers) }
+    val pdfExporter: PdfExporter by lazy { MuPdfExporter(dispatchers) }
 
     /** Every export format this build can produce (ADR-0014). */
     val exporters: ExporterRegistry by lazy {

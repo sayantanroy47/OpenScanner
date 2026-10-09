@@ -61,8 +61,8 @@ class PdfDocumentExporter(
 
     private fun ExportPage.toEnginePage(preset: PaperPreset): PdfPageImage {
         val (widthPt, heightPt) = pageSizeInPoints(this, preset)
-        return PdfPageImage(
-            jpeg = jpeg,
+        return PdfPageImage.Jpeg(
+            bytes = jpeg,
             widthPx = widthPx,
             heightPx = heightPx,
             widthPt = widthPt,
