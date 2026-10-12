@@ -16,7 +16,6 @@
     <string name="os_feature_editor_impl_empty">No pages yet</string>
     <string name="os_feature_editor_impl_crop_hint">Drag a corner or an edge to fit the page</string>
     <string name="os_feature_editor_impl_review_title">Review</string>
-    <string name="os_feature_editor_impl_save">Save</string>
     <string name="os_feature_editor_impl_cancel">Cancel</string>
     <string name="os_feature_editor_impl_crop">Crop</string>
     <string name="os_feature_editor_impl_auto">Auto</string>

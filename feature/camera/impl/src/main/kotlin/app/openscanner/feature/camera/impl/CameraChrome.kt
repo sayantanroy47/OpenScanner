@@ -49,11 +49,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.CameraChrome
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.PaperStack
+import app.openscanner.core.designsystem.component.cameraChrome
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -96,7 +97,7 @@ internal fun CameraTopBar(
             Row(
                 Modifier
                     .height(44.dp)
-                    .camChrome(RoundedCornerShape(percent = 50))
+                    .cameraChrome(RoundedCornerShape(percent = 50))
                     .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -116,7 +117,7 @@ internal fun CameraTopBar(
                             R.string.os_feature_camera_impl_auto_off
                         },
                     ),
-                    color = CamInk,
+                    color = CameraChrome.ink,
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -140,19 +141,6 @@ internal fun CameraTopBar(
     }
 }
 
-/**
- * The camera's chrome material (`.cam` on the board): a dark, mostly opaque fill with a faint rim and a soft shadow.
- * Over a live picture a blur costs the most and reads the worst, so the camera never uses the glass blur.
- */
-internal fun Modifier.camChrome(shape: Shape): Modifier = this
-    .shadow(elevation = 12.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
-    .clip(shape)
-    .background(Color(0xBD1C1916))
-    .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
-
-/** The camera's ink: the board's warm white. */
-internal val CamInk = Color(0xFFF5F0E8)
-
 @Composable
 private fun CamCircleButton(
     icon: ImageVector,
@@ -163,8 +151,8 @@ private fun CamCircleButton(
     Box(
         Modifier
             .size(44.dp)
-            .camChrome(CircleShape)
-            .then(if (selected) Modifier.background(CamInk) else Modifier)
+            .cameraChrome(CircleShape)
+            .then(if (selected) Modifier.background(CameraChrome.ink) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -172,7 +160,7 @@ private fun CamCircleButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) Color(0xFF1A1714) else CamInk,
+            tint = if (selected) CameraChrome.onInk else CameraChrome.ink,
             modifier = Modifier.size(21.dp),
         )
     }
@@ -302,7 +290,7 @@ internal fun ModeRow(
             ) {
                 Text(
                     text = modeTitle(mode.id),
-                    color = CamInk.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
+                    color = CameraChrome.ink.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                 )
@@ -407,10 +395,10 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
         Box(
             Modifier
                 .size(SHUTTER_OUTER)
-                .border(BorderStroke(3.dp, CamInk), CircleShape)
+                .border(BorderStroke(3.dp, CameraChrome.ink), CircleShape)
                 .padding(5.dp)
                 .clip(CircleShape)
-                .background(CamInk.copy(alpha = if (state.capturing) BUSY_ALPHA else 1f))
+                .background(CameraChrome.ink.copy(alpha = if (state.capturing) BUSY_ALPHA else 1f))
                 .clickable(role = Role.Button, onClickLabel = label) { onClick() }
                 .semantics { contentDescription = label },
         )
@@ -423,7 +411,7 @@ private fun DoneButton(onClick: () -> Unit) {
     Row(
         Modifier
             .height(46.dp)
-            .camChrome(RoundedCornerShape(percent = 50))
+            .cameraChrome(RoundedCornerShape(percent = 50))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 20.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -431,10 +419,10 @@ private fun DoneButton(onClick: () -> Unit) {
     ) {
         Text(
             text = stringResource(R.string.os_feature_camera_impl_finish),
-            color = CamInk,
+            color = CameraChrome.ink,
             style = MaterialTheme.typography.labelLarge,
         )
-        Icon(OsIcons.ChevronRight, contentDescription = null, tint = CamInk, modifier = Modifier.size(18.dp))
+        Icon(OsIcons.ChevronRight, contentDescription = null, tint = CameraChrome.ink, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -463,14 +451,14 @@ private fun PageStack(pages: List<CapturedPage>, thumbnail: String?, onClick: ()
         }
         Text(
             text = pages.size.toString(),
-            color = Color(0xFF1A1714),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = CameraChrome.onInk,
+            style = MaterialTheme.typography.labelMedium,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset(x = 10.dp, y = (-10).dp)
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFF5F0E8))
+                .background(CameraChrome.ink)
                 .wrapContentSize(Alignment.Center),
         )
     }
@@ -521,7 +509,7 @@ private fun TrayThumbnail(
                 .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) CamInk else OsTheme.colors.rim,
+                    color = if (focused) CameraChrome.ink else OsTheme.colors.rim,
                     shape = RoundedCornerShape(OsTheme.shape.thumbnail),
                 )
                 .clickable(role = Role.Button) {

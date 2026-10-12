@@ -99,10 +99,10 @@ class SettingsSectionsTest {
                 "change when a module is added. Orders: ${all.map { "${it.id}=${it.order}" }}",
         )
         assertEquals(
-            listOf(10, 100, 150, 210, 250, 900),
+            listOf(100, 150, 200, 210, 250, 900),
             orders.sorted(),
-            "The board's own order is Appearance, Scanning, Text recognition, Privacy, About. The shell " +
-                "reserves 0-99 for itself, which is why Appearance is 10 and not 0.",
+            "The board's own order (SettingsLight, `gen.js`) is Scanning, Text recognition, Appearance, Privacy, " +
+                "This phone, About. The shell reserves 0-99 for itself.",
         )
     }
 

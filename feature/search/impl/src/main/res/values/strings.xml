@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <string name="os_feature_search_impl_title">Search</string>
     <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>
     <string name="os_feature_search_impl_cd_clear">Clear</string>
     <string name="os_feature_search_impl_cd_delete">Delete document</string>
@@ -15,9 +14,6 @@
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
     </plurals>
-    <string name="os_feature_search_impl_badge_title">Title</string>
-    <string name="os_feature_search_impl_badge_text">Text</string>
-    <string name="os_feature_search_impl_badge_contains">Contains</string>
     <string name="os_feature_search_impl_filter_all">All</string>
     <string name="os_feature_search_impl_filter_titles">Titles</string>
     <string name="os_feature_search_impl_filter_text">Text</string>

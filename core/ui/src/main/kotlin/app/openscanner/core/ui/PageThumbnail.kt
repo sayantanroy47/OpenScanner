@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import app.openscanner.core.designsystem.component.LocalOnWhitePaper
 import app.openscanner.core.designsystem.theme.OsTheme
 import coil3.compose.AsyncImage
 import java.io.File
@@ -33,7 +34,7 @@ fun PageThumbnail(
     /** Where a crop keeps the picture; the library keeps a page's top, where its heading is. */
     alignment: Alignment = Alignment.Center,
     /** What shows until the picture loads, and round a fitted picture; transparent where the page sits on the desk. */
-    background: Color = OsTheme.colors.paper,
+    background: Color = if (LocalOnWhitePaper.current) Color.Transparent else OsTheme.colors.paper,
 ) {
     Box(modifier.background(background)) {
         if (path != null) {

@@ -71,6 +71,7 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
+import app.openscanner.core.designsystem.component.CameraChrome
 import app.openscanner.core.designsystem.component.CountdownRing
 import app.openscanner.core.designsystem.component.LevelNeedle
 import app.openscanner.core.designsystem.component.OsChip
@@ -78,6 +79,7 @@ import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.ScanOrb
+import app.openscanner.core.designsystem.component.cameraChrome
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -185,6 +187,20 @@ fun CameraScreen(
         onPauseOrDispose { }
     }
 
+    // The camera is always dark, so its bar icons are light whatever the app's theme; the app's own choice comes back
+    // when the camera closes.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val appDark = OsTheme.spec.dark
+    androidx.compose.runtime.DisposableEffect(view, appDark) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars?.isAppearanceLightStatusBars = !appDark
+            bars?.isAppearanceLightNavigationBars = !appDark
+        }
+    }
     if (!hasPermission) {
         CameraTheme {
             CameraPermissionExplainer(
@@ -274,20 +290,6 @@ fun CameraScreen(
         volume
     }
 
-    // The camera is always dark, so its bar icons are light whatever the app's theme; the app's own choice comes back
-    // when the camera closes.
-    val view = androidx.compose.ui.platform.LocalView.current
-    val appDark = OsTheme.spec.dark
-    androidx.compose.runtime.DisposableEffect(view, appDark) {
-        val window = (view.context as? android.app.Activity)?.window
-        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-        bars?.isAppearanceLightStatusBars = false
-        bars?.isAppearanceLightNavigationBars = false
-        onDispose {
-            bars?.isAppearanceLightStatusBars = !appDark
-            bars?.isAppearanceLightNavigationBars = !appDark
-        }
-    }
     var moreOpen by remember { mutableStateOf(false) }
 
     CameraTheme {
@@ -721,10 +723,10 @@ private fun GuidanceChip(
     if (!visible || text == null) return
     Text(
         text = text,
-        color = CamInk,
+        color = CameraChrome.ink,
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
         modifier = modifier
-            .camChrome(RoundedCornerShape(percent = 50))
+            .cameraChrome(RoundedCornerShape(percent = 50))
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
@@ -848,7 +850,7 @@ private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(44.dp)
-            .camChrome(androidx.compose.foundation.shape.CircleShape)
+            .cameraChrome(androidx.compose.foundation.shape.CircleShape)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

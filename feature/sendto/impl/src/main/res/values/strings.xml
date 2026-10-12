@@ -20,7 +20,6 @@
     <string name="os_feature_sendto_impl_pages_range_hint">e.g. 2&#8211;5</string>
     <string name="os_feature_sendto_impl_size_title">Size</string>
     <string name="os_feature_sendto_impl_size_estimating">Measuring</string>
-    <string name="os_feature_sendto_impl_share">Share</string>
     <string name="os_feature_sendto_impl_save">Save to device</string>
     <string name="os_feature_sendto_impl_print">Print</string>
     <string name="os_feature_sendto_impl_save_failed">The file could not be saved.</string>

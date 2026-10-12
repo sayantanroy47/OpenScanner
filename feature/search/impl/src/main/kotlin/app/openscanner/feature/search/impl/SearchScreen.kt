@@ -403,6 +403,8 @@ private fun highlighted(text: String, mark: Color): AnnotatedString = buildAnnot
 /** "today", a weekday this week, or "28 Sep" before that, as the board's result rows date a page. */
 @Composable
 private fun relativeDay(epochMillis: Long): String? {
+    // Read through the configuration, so a change of the phone's language recomposes this line.
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     if (epochMillis <= 0) return null
     val zone = java.time.ZoneId.systemDefault()
     val day = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
@@ -413,11 +415,11 @@ private fun relativeDay(epochMillis: Long): String? {
         }
 
         day.isAfter(today.minusDays(7)) -> {
-            java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.getDefault()).format(day)
+            java.time.format.DateTimeFormatter.ofPattern("EEE", locale).format(day)
         }
 
         else -> {
-            java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()).format(day)
+            java.time.format.DateTimeFormatter.ofPattern("d MMM", locale).format(day)
         }
     }
 }

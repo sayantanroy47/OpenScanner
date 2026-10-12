@@ -98,7 +98,9 @@ class LibraryViewModel(
         Chrome(
             trashCount = trash.size,
             libraryBytes = totalBytes,
-            draft = drafts.firstOrNull(),
+            // A session that took no pages (the camera opened and closed) is not a scan to resume: offering
+            // "0 pages · keep going" was the card's only content in that case.
+            draft = drafts.firstOrNull { it.pageCount > 0 },
             justTrashed = justTrashed,
         )
     }

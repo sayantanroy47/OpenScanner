@@ -22,7 +22,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -180,10 +182,16 @@ fun PaperStack(
                 .clip(shape)
                 .background(Color.White),
         ) {
-            content?.invoke()
+            CompositionLocalProvider(LocalOnWhitePaper provides true) { content?.invoke() }
         }
     }
 }
+
+/**
+ * True inside a [PaperStack]'s page: what is drawn there sits on white paper, so a placeholder should let the white
+ * show rather than paint the theme's paper colour (near-black in dark mode) over it.
+ */
+val LocalOnWhitePaper = staticCompositionLocalOf { false }
 
 /** The per-document status badge (FR-LIB-008). */
 @Composable
