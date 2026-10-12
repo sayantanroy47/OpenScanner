@@ -67,12 +67,15 @@ class OcrStoreTest {
     }
 
     @Test
-    fun a_page_with_no_text_is_not_in_the_index() = runTest {
-        val (_, pageId) = page()
+    fun a_page_with_no_text_keeps_only_its_title_in_the_index() = runTest {
+        val (_, pageId) = page("Invoice")
         save(pageId, "something")
         save(pageId, "   ")
 
-        assertThat(db.indexedRows).isEmpty()
+        // Still findable by its document's title (the search field promises titles and page text), but the old text is gone.
+        val row = db.indexedRows.single()
+        assertThat(row[2].isBlank()).isTrue()
+        assertThat(row[3]).isEqualTo("Invoice")
     }
 
     @Test

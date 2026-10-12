@@ -68,8 +68,10 @@ class OcrStore(
     /** Re-indexes one page with [text], leaving exactly one row for it. */
     suspend fun index(pageId: String, documentId: String, text: String) {
         search.unindexPage(pageId)
-        if (text.isBlank()) return
         val title = documents.byId(documentId)?.title.orEmpty()
+        // A page with no text (a photo, a blank back) still carries its document's title; the search field promises
+        // titles as well as page text, so it is indexed whenever there is either.
+        if (text.isBlank() && title.isBlank()) return
         search.addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = now())
     }
 

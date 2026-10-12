@@ -947,6 +947,9 @@ class CameraViewModel(
             persistence.finishSession(session.documentId)
             session.documentId
         }
+        // Finishing goes through the persistence layer, which cannot reach the pipeline; without this the finished
+        // pages were never rendered, read (OCR) or indexed, so search found nothing — not even the title.
+        (split ?: listOf(session.documentId)).forEach(actions::reprocess)
         state.value = state.value.copy(
             busy = false,
             finishedDocumentId = finishedId,
