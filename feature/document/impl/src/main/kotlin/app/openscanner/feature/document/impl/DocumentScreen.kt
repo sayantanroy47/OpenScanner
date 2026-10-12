@@ -554,9 +554,17 @@ private fun SelectionBar(
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(start = 6.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Leaving the selection comes first, beside the count, so it never scrolls off with the chips.
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(
+                app.openscanner.core.ui.R.string.os_core_ui_action_clear_selection,
+            ),
+            onClick = { onAction(DocumentAction.ClearSelection) },
+        )
         Text(
             text = selectedIds.size.toString(),
             color = OsTheme.colors.ink,
@@ -622,13 +630,6 @@ private fun SelectionBar(
                 onDeleted(selectedIds.size)
                 onAction(DocumentAction.DeleteSelected)
             },
-        )
-        OsIconButton(
-            icon = OsIcons.Close,
-            contentDescription = stringResource(
-                app.openscanner.core.ui.R.string.os_core_ui_action_clear_selection,
-            ),
-            onClick = { onAction(DocumentAction.ClearSelection) },
         )
     }
 }
