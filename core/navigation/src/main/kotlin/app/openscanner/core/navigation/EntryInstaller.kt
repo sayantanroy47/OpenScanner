@@ -73,6 +73,12 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(BarcodeHistoryRoute::class)
         subclass(ImportRoute::class)
         subclass(ReturnRoute::class)
+        subclass(DiagnosticsRoute::class)
+        subclass(CrashReportRoute::class)
+        subclass(OnboardingRoute::class)
+        subclass(IdPhotoRoute::class)
+        subclass(TableRoute::class)
+        subclass(VerifyRoute::class)
     }
 }
 

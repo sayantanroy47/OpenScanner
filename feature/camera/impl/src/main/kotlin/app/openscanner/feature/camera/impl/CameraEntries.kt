@@ -57,7 +57,7 @@ class CameraEntries
         private val tier: TierPolicy,
         private val settings: SettingsStoreFactory,
         /** The page detector (FR-CAP-002). */
-        private val detectors: DetectorRegistry? = null,
+        private val detectors: DetectorRegistry,
     ) : EntryInstaller {
         override val order: Int = 120
 
@@ -88,7 +88,7 @@ class CameraEntries
                     scanning = scanningStore,
                     onFinished = { documentId ->
                         // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
-                        navigator.goTo(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
+                        navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
                     },
                     onDismiss = { navigator.goTo(LibraryRoute) },
                 )
