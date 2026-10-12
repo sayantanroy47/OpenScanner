@@ -339,8 +339,10 @@ fun CameraScreen(
             )
 
             GuidanceChip(
-                hint = state.guidance.hint,
-                promptKey = state.promptKey,
+                // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does not
+                // apply; it says what it does need.
+                hint = if (state.readsBarcodes) Guidance.Hint.NONE else state.guidance.hint,
+                promptKey = if (state.readsBarcodes) "barcode_point" else state.promptKey,
                 visible = state.camera is CameraState.Previewing,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
