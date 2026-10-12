@@ -66,6 +66,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.idphoto.BackgroundReplacer
 import app.openscanner.core.domain.idphoto.CropRect
@@ -148,7 +149,7 @@ internal fun IdPhotoContent(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_close),
                 onClick = onDismiss,
             )
@@ -306,12 +307,12 @@ private fun NudgeRow(onAction: (IdPhotoAction) -> Unit) {
             onClick = { onAction(IdPhotoAction.Move(-NUDGE, 0f)) },
         )
         OsIconButton(
-            icon = Icons.Filled.KeyboardArrowUp,
+            icon = OsIcons.ChevronUp,
             contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_up),
             onClick = { onAction(IdPhotoAction.Move(0f, -NUDGE)) },
         )
         OsIconButton(
-            icon = Icons.Filled.KeyboardArrowDown,
+            icon = OsIcons.ChevronDown,
             contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_down),
             onClick = { onAction(IdPhotoAction.Move(0f, NUDGE)) },
         )
@@ -326,7 +327,7 @@ private fun NudgeRow(onAction: (IdPhotoAction) -> Unit) {
             onClick = { onAction(IdPhotoAction.Zoom(1f / ZOOM_STEP)) },
         )
         OsIconButton(
-            icon = Icons.Filled.Add,
+            icon = OsIcons.Add,
             contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_bigger_head),
             onClick = { onAction(IdPhotoAction.Zoom(ZOOM_STEP)) },
         )

@@ -4,9 +4,12 @@ package app.openscanner.feature.library.impl
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,11 +29,14 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osViewModel
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -91,7 +97,7 @@ fun TrashScreen(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = backLabel,
                 onClick = onBack,
             )
@@ -133,40 +139,57 @@ private fun TrashRow(
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
 ) {
-    Column(
+    // The library's own look for a document, a page stack and its title, with the two things the trash can do with it.
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 22.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = document.title,
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = pluralStringResource(
-                R.plurals.os_feature_library_impl_days_left,
-                daysLeft,
-                deletedOn(document.trashedAt),
-                daysLeft,
-            ),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        PaperStack(
+            pageCount = document.pageCount,
+            modifier = Modifier.padding(top = 6.dp, end = 6.dp).size(width = 52.dp, height = 68.dp),
         ) {
-            OsTextButton(
-                text = stringResource(R.string.os_feature_library_impl_restore_action),
-                onClick = onRestore,
+            PageThumbnail(
+                path = document.coverThumbPath,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                alignment = Alignment.TopCenter,
             )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_library_impl_delete_forever_action),
-                onClick = onDeleteForever,
-                color = OsTheme.colors.error,
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = document.title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
             )
+            Text(
+                text = pluralStringResource(
+                    R.plurals.os_feature_library_impl_days_left,
+                    daysLeft,
+                    deletedOn(document.trashedAt),
+                    daysLeft,
+                ),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_library_impl_restore_action),
+                    onClick = onRestore,
+                    color = OsTheme.colors.ink,
+                )
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_library_impl_delete_forever_action),
+                    onClick = onDeleteForever,
+                    color = OsTheme.colors.error,
+                )
+            }
         }
     }
 }

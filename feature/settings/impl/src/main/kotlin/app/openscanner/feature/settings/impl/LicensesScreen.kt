@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
 
@@ -55,7 +56,7 @@ fun LicensesScreen(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = backLabel,
                 onClick = onBack,
             )
@@ -117,7 +118,8 @@ private fun LicenseRow(entry: LicenseEntry) {
         entry.licenses.forEach { license ->
             Text(
                 text = license.label,
-                color = OsTheme.colors.accent,
+                // Faint ink, not saffron: one licence among a hundred rows is not the screen's primary action.
+                color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.labelMedium,
             )
         }

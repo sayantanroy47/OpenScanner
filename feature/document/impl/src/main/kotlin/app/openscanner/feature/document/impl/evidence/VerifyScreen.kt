@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.evidence.EvidenceProblem
@@ -102,7 +103,7 @@ internal fun VerifyContent(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                 onClick = onBack,
             )
@@ -154,7 +155,7 @@ private fun Verdict(state: VerifyUiState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.Icon(
-                imageVector = if (good) Icons.Filled.Check else Icons.Filled.Warning,
+                imageVector = if (good) OsIcons.Check else OsIcons.Warning,
                 contentDescription = null,
                 tint = if (good) OsTheme.colors.success else OsTheme.colors.warning,
             )

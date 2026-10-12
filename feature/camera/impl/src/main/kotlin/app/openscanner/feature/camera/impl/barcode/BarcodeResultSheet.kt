@@ -34,6 +34,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.barcode.BarcodeContent
@@ -87,7 +88,7 @@ internal fun BarcodeResultSheet(
                     modifier = Modifier.weight(1f),
                 )
                 OsIconButton(
-                    icon = Icons.Filled.Close,
+                    icon = OsIcons.Close,
                     contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                     onClick = onDismiss,
                     tint = OsTheme.colors.onGlass,

@@ -32,6 +32,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
@@ -121,7 +122,7 @@ internal fun DiagnosticsContent(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(R.string.os_feature_settings_impl_cd_back),
                 onClick = onBack,
             )

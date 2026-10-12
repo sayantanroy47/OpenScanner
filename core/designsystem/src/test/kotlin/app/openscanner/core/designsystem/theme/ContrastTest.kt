@@ -175,8 +175,10 @@ class ContrastTest {
                 // 3:1 large-text floor rather than to 4.5:1. Stated rather than skipped.
                 val muted = ratio(colors.onGlassMuted, composited)
                 if (muted < 3.0) {
-                    failures += ("$name/${tier.name}: onGlassMuted on glass = %.2f:1 (needs 3:1 as a " +
-                        "secondary role)").format(muted)
+                    failures += (
+                        "$name/${tier.name}: onGlassMuted on glass = %.2f:1 (needs 3:1 as a " +
+                            "secondary role)"
+                    ).format(muted)
                 }
             }
         }

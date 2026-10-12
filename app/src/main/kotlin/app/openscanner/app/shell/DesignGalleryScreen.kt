@@ -57,6 +57,7 @@ import app.openscanner.core.designsystem.component.PageStackThumbnail
 import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.developSweep
 import app.openscanner.core.designsystem.motion.processingShimmer
 import app.openscanner.core.designsystem.motion.riseIn
@@ -401,36 +402,36 @@ private fun ButtonsSection() {
         OsGap(1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OsIconButton(
-                icon = Icons.Filled.Search,
+                icon = OsIcons.Search,
                 contentDescription = stringResource(R.string.os_gallery_cd_search),
                 onClick = {},
             )
             OsIconButton(
-                icon = Icons.Filled.Add,
+                icon = OsIcons.Add,
                 contentDescription = stringResource(R.string.os_gallery_cd_add),
                 onClick = {},
             )
             OsIconButton(
-                icon = Icons.Filled.Refresh,
+                icon = OsIcons.Rotate,
                 contentDescription = stringResource(R.string.os_gallery_cd_refresh),
                 onClick = {},
             )
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(
                     app.openscanner.core.ui.R.string.os_core_ui_action_close,
                 ),
                 onClick = {},
             )
             OsIconButton(
-                icon = Icons.Filled.Delete,
+                icon = OsIcons.Delete,
                 contentDescription = stringResource(
                     app.openscanner.core.ui.R.string.os_core_ui_action_delete,
                 ),
                 onClick = {},
             )
             OsIconButton(
-                icon = Icons.Filled.Check,
+                icon = OsIcons.Check,
                 contentDescription = disabled,
                 enabled = false,
                 onClick = {},

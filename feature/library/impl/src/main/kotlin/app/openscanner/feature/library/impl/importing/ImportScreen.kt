@@ -4,20 +4,26 @@ package app.openscanner.feature.library.impl.importing
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,6 +34,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
@@ -68,7 +75,7 @@ fun ImportScreen(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                 onClick = onBack,
             )
@@ -77,18 +84,32 @@ fun ImportScreen(
         Column(contentModifier.fillMaxSize()) {
             when (state.phase) {
                 ImportPhase.CHOOSE -> {
-                    OsListRow(
-                        title = stringResource(R.string.os_feature_library_impl_import_photos),
-                        subtitle = stringResource(R.string.os_feature_library_impl_import_photos_subtitle),
-                        onClick = {
-                            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    )
-                    OsListRow(
-                        title = stringResource(R.string.os_feature_library_impl_import_files),
-                        subtitle = stringResource(R.string.os_feature_library_impl_import_files_subtitle),
-                        onClick = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
-                    )
+                    // The two doors as one card, as the settings groups are drawn.
+                    androidx.compose.foundation.layout.Column(
+                        Modifier
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(OsTheme.colors.card)
+                            .border(1.dp, OsTheme.colors.outline, RoundedCornerShape(20.dp)),
+                    ) {
+                        OsListRow(
+                            leading = OsIcons.Library,
+                            trailing = { Chevron() },
+                            title = stringResource(R.string.os_feature_library_impl_import_photos),
+                            subtitle = stringResource(R.string.os_feature_library_impl_import_photos_subtitle),
+                            onClick = {
+                                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                        app.openscanner.core.designsystem.component.OsDivider()
+                        OsListRow(
+                            leading = OsIcons.Download,
+                            trailing = { Chevron() },
+                            title = stringResource(R.string.os_feature_library_impl_import_files),
+                            subtitle = stringResource(R.string.os_feature_library_impl_import_files_subtitle),
+                            onClick = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+                        )
+                    }
                 }
 
                 ImportPhase.STAGING -> {
@@ -210,3 +231,9 @@ private fun extrasOf(target: DocumentId?, workId: String?): CreationExtras = Mut
 }
 
 private const val MAX_NAMES_SHOWN = 8
+
+/** The quiet "goes somewhere" mark at the end of a row. */
+@Composable
+private fun Chevron() {
+    Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+}

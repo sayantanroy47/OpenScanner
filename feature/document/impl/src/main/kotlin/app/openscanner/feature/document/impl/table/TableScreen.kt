@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
@@ -97,13 +98,13 @@ internal fun TableContent(
         trailing = {
             if (state.table != null) {
                 OsIconButton(
-                    icon = Icons.Filled.Share,
+                    icon = OsIcons.Share,
                     contentDescription = stringResource(R.string.os_feature_document_impl_table_share),
                     onClick = onShare,
                 )
             }
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                 onClick = onBack,
             )

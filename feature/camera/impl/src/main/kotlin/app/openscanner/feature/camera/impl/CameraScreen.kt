@@ -80,6 +80,7 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.CaptureFlash
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
@@ -653,7 +654,7 @@ private fun CameraPermissionExplainer(
             },
         )
         OsIconButton(
-            icon = Icons.Filled.Close,
+            icon = OsIcons.Close,
             contentDescription = stringResource(
                 app.openscanner.core.ui.R.string.os_core_ui_action_close,
             ),
@@ -691,7 +692,7 @@ private fun sessionStamp(): String = DateTimeFormatter
 internal val cameraGlassTier: GlassTier = GlassTier.FROSTED
 
 /** Kept so the tray can show a placeholder while a thumbnail is being generated (Phase 5). */
-internal val placeholderIcon = Icons.Filled.Add
+internal val placeholderIcon = OsIcons.Add
 
 /** The empty-state aspect helper the tray uses before real thumbnails exist. */
 internal val trayAspect: Float = 0.72f

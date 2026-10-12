@@ -197,6 +197,17 @@ object OsIcons {
             "M4 9h10a6 6 0 0 1 0 12h-3",
         )
     }
+
+    // Not on the board's sheet; drawn in its hand (24 grid, 1.8 stroke, round caps) for the screens the board does not show.
+    val ChevronUp: ImageVector by lazy { lineIcon("ChevronUp", "m6 14.5 6-6 6 6") }
+
+    val ChevronDown: ImageVector by lazy { lineIcon("ChevronDown", "m6 9.5 6 6 6-6") }
+
+    val Warning: ImageVector by lazy { lineIcon("Warning", "M12 4 2.8 19.5h18.4z", "M12 10v4.5", "M12 17.2v.1") }
+
+    val Info: ImageVector by lazy {
+        lineIcon("Info", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", "M12 11v5.5", "M12 7.8v.1")
+    }
 }
 
 private fun lineIcon(name: String, vararg paths: String): ImageVector =

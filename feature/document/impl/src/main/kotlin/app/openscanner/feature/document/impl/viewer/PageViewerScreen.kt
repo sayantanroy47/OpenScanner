@@ -60,6 +60,7 @@ import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
@@ -118,7 +119,7 @@ fun PageViewerScreen(
         modifier = modifier,
         trailing = {
             OsIconButton(
-                icon = Icons.Filled.Close,
+                icon = OsIcons.Close,
                 contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                 onClick = onBack,
             )
