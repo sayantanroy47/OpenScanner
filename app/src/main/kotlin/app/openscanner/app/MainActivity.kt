@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.common.CrashConsent
@@ -34,6 +35,7 @@ import app.openscanner.core.datastore.onboarding.OnboardingSettings
 import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.CrashReportRoute
@@ -129,6 +131,15 @@ class MainActivity : ComponentActivity() {
                 glassTier = glassPolicy.resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
+                // The bar icons follow the app's theme, not the system's: a person who picked Dark on a light phone
+                // otherwise got dark icons on the dark paper (and the clock disappeared).
+                val darkTheme = OsTheme.spec.dark
+                androidx.compose.runtime.SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !darkTheme
+                        isAppearanceLightNavigationBars = !darkTheme
+                    }
+                }
                 androidx.compose.runtime.CompositionLocalProvider(LocalKeyEventDispatcher provides keys) {
                     OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
                 }

@@ -26,8 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -108,48 +109,81 @@ fun PageStackThumbnail(
     interaction: InteractionSource? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
-    val sheets = pageCount.coerceIn(1, 3)
-    val motion = OsTheme.motion
-    val pressed = interaction?.let { source ->
-        source.collectIsPressedAsState().value
-    } ?: false
-    val spread by animateFloatAsState(
-        targetValue = if (pressed && motion.animationsEnabled) 1f else 0f,
-        animationSpec = motion.expressive,
-        label = "pageStackSpread",
+    PaperStack(
+        pageCount = pageCount,
+        modifier = modifier.padding(top = 8.dp, end = 8.dp).size(width, height),
+        interaction = interaction,
+        content = content,
     )
-
-    Box(modifier = modifier.size(width = width + 12.dp, height = height + 8.dp)) {
-        // Back sheets first, so the front one paints last.
-        for (index in sheets - 1 downTo 0) {
-            val depth = index
-            // Each sheet starts offset by its depth and opens a further step when held. The front sheet
-            // (depth 0) never moves, so the stack opens out from under it rather than sliding as a whole.
-            val startOffset = depth * 5f
-            val openOffset = startOffset + depth * FAN_OPEN_DP * spread
-            Box(
-                Modifier
-                    .padding(start = openOffset.dp, top = (depth * 3).dp)
-                    .size(width, height)
-                    .rotate(if (depth == 0) 0f else depth * (1.6f + 1.4f * spread))
-                    .shadow(elevation = if (depth == 0) 6.dp else 1.dp, shape = RoundedCornerShape(OsTheme.shape.page))
-                    .clip(RoundedCornerShape(OsTheme.shape.page))
-                    .background(if (depth == 0) OsTheme.colors.paper else OsTheme.colors.surfaceRaised),
-            ) {
-                if (depth == 0 && content != null) content()
-            }
-        }
-    }
 }
 
 /**
- * How far each sheet travels when the stack is held open, in dp per depth step.
+ * A document as the board draws it (`thumb()` in `gen.js`): the first page on top, and for longer documents one or
+ * two sheets showing behind it, each nudged up and right and tilted (1.5 and 3 degrees), the furthest a little
+ * faded. It fills whatever size [modifier] gives it, so the library's 186dp cards and a 38dp resume thumbnail are the
+ * same component.
  *
- * Small on purpose: the stack is 76 dp wide, so a large spread would push the back sheets off the row. What
- * the gesture communicates is "there are more pages under this one", and 4 dp a step at up to two steps is
- * enough to see without the row reflowing.
+ * Held (through [interaction]), the back sheets fan further out, as the board's `.stk:active` does. Under reduce
+ * motion the stack stays at rest; the number of sheets is information and is always shown.
  */
-private const val FAN_OPEN_DP = 4f
+@Composable
+fun PaperStack(
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    interaction: InteractionSource? = null,
+    content: (@Composable () -> Unit)? = null,
+) {
+    val motion = OsTheme.motion
+    val pressed = interaction?.collectIsPressedAsState()?.value ?: false
+    val spread by animateFloatAsState(
+        targetValue = if (pressed && motion.animationsEnabled) 1f else 0f,
+        animationSpec = motion.expressive,
+        label = "paperStackSpread",
+    )
+    val dark = OsTheme.spec.dark
+    val sheet = if (dark) Color(0xFFEDEBE6) else Color(0xFFEAE6DE)
+    val shadow = if (dark) Color.Black.copy(alpha = 0.5f) else Color(0xFF3C2D14).copy(alpha = 0.32f)
+    val shape = RoundedCornerShape(3.dp)
+    Box(modifier) {
+        if (pageCount > 2) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        translationX = (8f + 10f * spread).dp.toPx()
+                        translationY = -(8f + 2f * spread).dp.toPx()
+                        rotationZ = 3f + 5f * spread
+                        alpha = 0.8f
+                    }
+                    .shadow(8.dp, shape, ambientColor = shadow, spotColor = shadow)
+                    .background(sheet, shape),
+            )
+        }
+        if (pageCount > 1) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        translationX = (4f + 6f * spread).dp.toPx()
+                        translationY = -(4f + 2f * spread).dp.toPx()
+                        rotationZ = 1.5f + 3f * spread
+                    }
+                    .shadow(8.dp, shape, ambientColor = shadow, spotColor = shadow)
+                    .background(sheet, shape),
+            )
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { translationY = -(6f * spread).dp.toPx() }
+                .shadow(10.dp, shape, ambientColor = shadow, spotColor = shadow)
+                .clip(shape)
+                .background(Color.White),
+        ) {
+            content?.invoke()
+        }
+    }
+}
 
 /** The per-document status badge (FR-LIB-008). */
 @Composable
@@ -197,11 +231,13 @@ fun OsSwitchRow(
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = OsTheme.colors.onAccent,
+                    // The board's switch: a white knob on both sides, saffron track when on, a hairline track when off.
+                    checkedThumbColor = Color.White,
                     checkedTrackColor = OsTheme.colors.accent,
-                    uncheckedThumbColor = OsTheme.colors.inkMuted,
-                    uncheckedTrackColor = OsTheme.colors.surfaceRaised,
-                    uncheckedBorderColor = OsTheme.colors.outline,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = OsTheme.colors.outline,
+                    uncheckedBorderColor = Color.Transparent,
                 ),
             )
         },
@@ -219,9 +255,11 @@ fun <T> OsSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     Row(
+        // The board's segmented control: a field-coloured track, and the chosen option lifted onto a paper pill.
+        // Ink on paper, not saffron: choosing a theme is not the screen's primary action.
         modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(OsTheme.colors.surfaceRaised)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OsTheme.colors.field)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -230,15 +268,23 @@ fun <T> OsSegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f, fill = true)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .then(if (isSelected) Modifier.background(OsTheme.colors.accent) else Modifier)
+                    .then(
+                        if (isSelected) {
+                            Modifier
+                                .shadow(1.dp, RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(OsTheme.colors.paper)
+                        } else {
+                            Modifier.clip(RoundedCornerShape(11.dp))
+                        },
+                    )
                     .clickable(enabled = !isSelected) { onSelect(option) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label(option),
-                    color = if (isSelected) OsTheme.colors.onAccent else OsTheme.colors.inkMuted,
+                    color = if (isSelected) OsTheme.colors.ink else OsTheme.colors.inkFaint,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }

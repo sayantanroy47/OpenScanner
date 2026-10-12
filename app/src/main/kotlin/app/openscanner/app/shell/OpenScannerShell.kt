@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app.shell
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -17,6 +19,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,6 +43,7 @@ import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.navigation.DockDestination
 import app.openscanner.core.navigation.LibraryRoute
@@ -145,6 +154,21 @@ fun OpenScannerShell(
                         )
 
                         if (dockVisible) {
+                            // The board's fade behind the dock: content dissolves into the paper instead of
+                            // sliding under the glass edge.
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.74f to OsTheme.colors.paper,
+                                            1f to OsTheme.colors.paper,
+                                        ),
+                                    ),
+                            )
                             Dock(
                                 active = active,
                                 onSelect = { destination -> backStack.switchTo(destination) },
@@ -152,7 +176,9 @@ fun OpenScannerShell(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .navigationBarsPadding()
-                                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                                    // 58dp in from each side and 24dp up, per the board; the dock adds 24dp of its own
+                                    // round the bar so its shadow has room inside the cut-out layer.
+                                    .padding(start = 34.dp, end = 34.dp),
                             )
                         }
                     }
@@ -173,45 +199,54 @@ private fun Dock(
     glassState: GlassState,
     modifier: Modifier = Modifier,
 ) {
-    val scanLabel = stringResource(R.string.nav_scan)
-    val libraryLabel = stringResource(R.string.nav_library)
-    val settingsLabel = stringResource(R.string.nav_settings)
-
-    GlassSurface(
-        state = glassState,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(OsTheme.shape.dock),
-    ) {
-        Row(
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                // The board masks a round hole out of the middle of the bar (`circle 48px`, edge at 47px), and the
+                // orb sits in it rather than on top of the glass. The layer is 24dp larger than the bar on every
+                // side so the bar's shadow is drawn inside it rather than cut off at the bar's edge.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawCircle(color = Color.Black, radius = 47.dp.toPx(), blendMode = BlendMode.Clear)
+                }
+                .padding(24.dp),
         ) {
-            OsDockSlot(
-                label = libraryLabel,
-                selected = active == DockDestination.LIBRARY,
-                onClick = { onSelect(DockDestination.LIBRARY) },
-                modifier = Modifier.weight(1f),
-            )
-
-            // The orb occupies the middle slot and rises above the bar.
-            Box(Modifier.width(88.dp), contentAlignment = Alignment.Center) {
-                ScanOrb(
-                    onClick = { onSelect(DockDestination.SCAN) },
-                    contentDescription = stringResource(R.string.cd_scan_orb),
-                    label = scanLabel,
-                    size = 64.dp,
-                )
+            GlassSurface(
+                state = glassState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp),
+                shape = RoundedCornerShape(OsTheme.shape.dock),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    OsDockSlot(
+                        label = stringResource(R.string.nav_library),
+                        icon = OsIcons.Library,
+                        selected = active == DockDestination.LIBRARY,
+                        onClick = { onSelect(DockDestination.LIBRARY) },
+                    )
+                    OsDockSlot(
+                        label = stringResource(R.string.nav_settings),
+                        icon = OsIcons.Settings,
+                        selected = active == DockDestination.SETTINGS,
+                        onClick = { onSelect(DockDestination.SETTINGS) },
+                    )
+                }
             }
-
-            OsDockSlot(
-                label = settingsLabel,
-                selected = active == DockDestination.SETTINGS,
-                onClick = { onSelect(DockDestination.SETTINGS) },
-                modifier = Modifier.weight(1f),
-            )
         }
+        ScanOrb(
+            onClick = { onSelect(DockDestination.SCAN) },
+            contentDescription = stringResource(R.string.cd_scan_orb),
+            size = 76.dp,
+        )
     }
 }
 

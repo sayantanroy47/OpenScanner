@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,18 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,41 +33,45 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.designsystem.component.BadgeTone
 import app.openscanner.core.designsystem.component.ButtonTone
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
+import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
-import app.openscanner.core.designsystem.component.PageStackThumbnail
-import app.openscanner.core.designsystem.component.StatusBadge
+import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.pressScale
 import app.openscanner.core.designsystem.motion.riseIn
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ProcessingState
-import app.openscanner.core.ui.BadgeToneHint
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.PageThumbnail
-import app.openscanner.core.ui.badgeTone
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.statusLabelRes
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -107,89 +112,99 @@ fun LibraryScreen(
         viewModel.onAction(LibraryAction.DismissUndo)
     }
 
+    val context = LocalContext.current
+    val librarySize = remember(state.libraryBytes, context) {
+        android.text.format.Formatter.formatShortFileSize(context, state.libraryBytes)
+    }
     OsScreen(
         title = stringResource(R.string.os_feature_library_impl_library_title),
+        titleStyle = MaterialTheme.typography.displaySmall,
+        // "214 documents · 1.2 GB on this phone", the board's line under the title.
+        subtitle = if (state.loading || state.documents.isEmpty()) {
+            null
+        } else {
+            pluralStringResource(
+                R.plurals.os_feature_library_impl_count_line,
+                state.documents.size,
+                state.documents.size,
+                librarySize,
+            )
+        },
         modifier = modifier,
         trailing = {
             // Bringing files in is the library's job (FR-LIB-001), so its door is here beside the trash's.
-            OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
-            if (state.trashCount > 0) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_library_impl_trash_action) +
-                        " - " + state.trashCount,
-                    onClick = onOpenTrash,
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.trashCount > 0) {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_library_impl_trash_action) +
+                            " " + state.trashCount,
+                        onClick = onOpenTrash,
+                    )
+                }
+                OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
             }
         },
     ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            SearchField(
-                onClick = onSearch,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-
-            state.recoverableDraft?.let { draft ->
-                DraftRecoveryBanner(
-                    draft = draft,
-                    onResume = { onResumeDraft(draft.id) },
-                    onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                )
+        val groups = rememberGroups(state.documents)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = contentModifier.fillMaxSize(),
+            // Leave room for the floating dock.
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 148.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
+                SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
             }
-
+            state.recoverableDraft?.let { draft ->
+                item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
+                    ResumeCard(
+                        draft = draft,
+                        onResume = { onResumeDraft(draft.id) },
+                        onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
+                        modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
             if (state.isEmpty) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     OsEmptyState(
                         title = stringResource(R.string.os_feature_library_impl_empty_title),
                         message = stringResource(R.string.os_feature_library_impl_empty_message),
-                        icon = Icons.Filled.Search,
+                        icon = OsIcons.Scan,
+                        modifier = Modifier.padding(top = 96.dp),
                         action = {
                             OsPrimaryButton(
                                 text = stringResource(R.string.os_feature_library_impl_scan_action),
                                 onClick = onScan,
-                                // **`INK`, because the board says "Saffron used only on the orb" (1.2-06).**
-                                // The orb sits docked a few centimetres below this button and is the one accent
-                                // this screen is allowed; a second Saffron fill would split exactly the
-                                // attention the orb exists to take. The empty state's own copy already points
-                                // at the orb below, so a neutral button that also works is the honest reading
-                                // rather than a lost call to action.
+                                // Ink: the orb docked below is this screen's one Saffron thing (1.2-06).
                                 tone = ButtonTone.INK,
                             )
                         },
                     )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    // Leave room for the floating dock.
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 148.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    item(key = "recent-header") {
-                        Text(
-                            text = stringResource(R.string.os_feature_library_impl_recent_header)
-                                .uppercase(),
-                            color = OsTheme.colors.inkFaint,
-                            style = AppType.sectionHeader,
-                            modifier = Modifier.padding(vertical = 10.dp),
-                        )
-                    }
-                    items(
-                        items = state.documents,
-                        key = { it.id.value },
-                        contentType = { "document" },
-                    ) { document ->
-                        // `indexOf` rather than the lazy list's own index: `items` gives the position within
-                        // the *visible* range, so a scrolled list would restart the stagger at zero and the
-                        // rows below the fold would arrive again. The document's own position is what the
-                        // board means by "in order".
-                        val position = state.documents.indexOfFirst { it.id == document.id }
-                        DocumentRow(
+            }
+            var position = 2
+            groups.forEach { group ->
+                item(key = "header-${group.kind}", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = stringResource(group.kind.label),
+                        color = OsTheme.colors.inkFaint,
+                        style = AppType.sectionHeader,
+                        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+                    )
+                }
+                group.documents.forEach { document ->
+                    val index = position++
+                    item(key = document.id.value, contentType = "document") {
+                        DocumentCard(
                             document = document,
+                            group = group.kind,
                             onClick = { onOpenDocument(document.id) },
                             onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
                             onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
-                            modifier = Modifier.riseIn(index = position),
+                            modifier = Modifier.riseIn(index = index),
                         )
                     }
                 }
@@ -198,122 +213,176 @@ fun LibraryScreen(
     }
 }
 
-/** One document: page stack, title, metadata and the row's own delete affordance. */
+/** The board's three groups. A document belongs to the first one whose window contains its last change. */
+private enum class Group(@param:StringRes val label: Int) {
+    TODAY(R.string.os_feature_library_impl_group_today),
+    WEEK(R.string.os_feature_library_impl_group_week),
+    EARLIER(R.string.os_feature_library_impl_group_earlier),
+}
+
+private data class DocumentGroup(val kind: Group, val documents: List<Document>)
+
 @Composable
-private fun DocumentRow(
+private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = remember(documents) {
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    documents
+        .groupBy { document ->
+            val day = Instant.ofEpochMilli(document.updatedAt.toEpochMilliseconds()).atZone(zone).toLocalDate()
+            when {
+                day == today -> Group.TODAY
+                day.isAfter(today.minusDays(7)) -> Group.WEEK
+                else -> Group.EARLIER
+            }
+        }
+        .toSortedMap()
+        .map { (kind, list) -> DocumentGroup(kind, list) }
+}
+
+/**
+ * One document, as the board's library card: its pages as a paper stack, the title, and a short line — the page
+ * count and a time that suits the group (09:12 today, a weekday this week, a date before that). A document that is
+ * still being read or failed says so under it; one that is done says nothing.
+ *
+ * Moving it to the trash is a long press (with undo), so the grid stays free of per-card buttons.
+ */
+@Composable
+private fun DocumentCard(
     document: Document,
+    group: Group,
     onClick: () -> Unit,
     onTrash: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // The interaction source is hoisted so both the press scale and the page-stack fan read the *same*
-    // press. Two sources would be two answers to "is this row held", which is how a fan opens while the row
-    // is not scaled â€” a small inconsistency that reads as a bug.
+    // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
-    Row(
+    val trashLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete)
+    Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(OsTheme.shape.card))
             .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onLongClickLabel = trashLabel,
+                onLongClick = onTrash,
+                onClick = onClick,
+            )
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(trashLabel) {
+                        onTrash()
+                        true
+                    },
+                )
+            },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PageStackThumbnail(pageCount = document.pageCount, interaction = interaction) {
-            // The first page, from the thumbnail file the pipeline wrote; the paper colour shows until it exists.
-            PageThumbnail(path = document.coverThumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
+        PaperStack(
+            pageCount = document.pageCount,
+            interaction = interaction,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, end = 8.dp)
+                .height(186.dp),
+        ) {
+            // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
+            PageThumbnail(
+                path = document.coverThumbPath,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+            )
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Column {
             Text(
                 text = document.title,
                 color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
             Text(
-                text = document.metadataLine(),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodySmall,
+                text = document.cardLine(group),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall.tabular(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
             )
-            if (document.processingState != ProcessingState.IDLE) {
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusBadge(
+            when (document.processingState) {
+                ProcessingState.QUEUED, ProcessingState.PROCESSING -> ReadingLine(
+                    text = stringResource(document.processingState.statusLabelRes()),
+                )
+
+                ProcessingState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
                         text = stringResource(document.processingState.statusLabelRes()),
-                        tone = document.processingState.badgeTone().toBadgeTone(),
+                        color = OsTheme.colors.error,
+                        style = MaterialTheme.typography.bodySmall,
                     )
-                    // A run that failed offers another go: what failed is the text of some page or a render, and the
-                    // pipeline keeps whatever succeeded, so a retry starts where the last run stopped.
-                    if (document.processingState == ProcessingState.FAILED) {
-                        OsTextButton(
-                            text = stringResource(R.string.os_feature_library_impl_retry_action),
-                            onClick = onRetry,
-                        )
-                    }
+                    // What failed is the text of some page or a render; the pipeline keeps whatever succeeded, so a
+                    // retry starts where the last run stopped.
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_library_impl_retry_action),
+                        onClick = onRetry,
+                    )
                 }
+
+                else -> Unit
             }
         }
-        Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = stringResource(
-                app.openscanner.core.ui.R.string.os_core_ui_action_delete,
-            ),
-            tint = OsTheme.colors.inkFaint,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .clickable(role = Role.Button, onClick = onTrash)
-                .padding(14.dp),
-        )
     }
 }
 
-private fun BadgeToneHint.toBadgeTone(): BadgeTone = when (this) {
-    BadgeToneHint.NEUTRAL -> BadgeTone.NEUTRAL
-    BadgeToneHint.ACTIVE -> BadgeTone.ACTIVE
-    BadgeToneHint.SUCCESS -> BadgeTone.SUCCESS
-    BadgeToneHint.ERROR -> BadgeTone.ERROR
-}
-
-/** "12 pages - 4.2 MB - 7 Oct 14:05", the line the library shows under every title. */
+/** The board's "Reading text" line: a short bar and the label, while the pipeline works on a document. */
 @Composable
-private fun Document.metadataLine(): String {
-    val pages = pluralStringResource(
-        R.plurals.os_feature_library_impl_pages,
-        pageCount,
-        pageCount,
-    )
-    val context = LocalContext.current
-    val size = remember(sizeBytes, context) {
-        android.text.format.Formatter.formatShortFileSize(context, sizeBytes)
+private fun ReadingLine(text: String) {
+    Row(
+        Modifier.padding(top = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(width = 56.dp, height = 3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(OsTheme.colors.outline),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.64f)
+                    .background(OsTheme.colors.inkFaint),
+            )
+        }
+        Text(text = text, color = OsTheme.colors.inkFaint, style = AppType.metadata.copy(fontSize = 11.5.sp))
     }
-    val stamp = remember(updatedAt) {
-        metadataStamp().format(
-            java.time.LocalDateTime.ofInstant(
-                java.time.Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()),
-                ZoneId.systemDefault(),
-            ),
-        )
+}
+
+/** "3 pages · 09:12": the page count and the time in the form the card's group calls for. */
+@Composable
+private fun Document.cardLine(group: Group): String {
+    val pages = pluralStringResource(R.plurals.os_feature_library_impl_pages, pageCount, pageCount)
+    val stamp = remember(updatedAt, group) {
+        val time = Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()).atZone(ZoneId.systemDefault())
+        val pattern = when (group) {
+            Group.TODAY -> "HH:mm"
+            Group.WEEK -> "EEE"
+            Group.EARLIER -> "d MMM"
+        }
+        // Resolved per call: the user can change the system language while the app runs.
+        DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(time)
     }
-    return stringResource(R.string.os_feature_library_impl_size_and_pages, pages, "$size - $stamp")
+    return stringResource(R.string.os_feature_library_impl_size_and_pages, pages, stamp)
 }
 
 /**
- * The pattern is resolved per call rather than cached in a field: the user can change the system
- * language while the app is running, and a date stamped in the previous locale would be wrong.
- */
-private fun metadataStamp(): DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
-
-/**
- * The search field that opens search (FR-LIB-007). It is a button rather than a text field: tapping
- * it opens the dedicated search screen, which owns the query and the grouped results.
+ * The search field that opens search (FR-LIB-007): the board's soft field, 48dp tall with 16dp corners. It is a
+ * button rather than a text field; tapping it opens the search screen, which owns the query and the results.
  */
 @Composable
 private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -323,81 +392,96 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
-            .background(OsTheme.colors.surfaceRaised)
+            .clip(RoundedCornerShape(16.dp))
+            .background(OsTheme.colors.field)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Filled.Search,
+            imageVector = OsIcons.Search,
             contentDescription = null,
-            tint = OsTheme.colors.inkMuted,
-            modifier = Modifier.size(18.dp),
+            tint = OsTheme.colors.inkFaint,
+            modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(10.dp))
-        Text(text = label, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+        )
     }
 }
 
 /**
- * The draft-recovery card (FR-CAP-011).
+ * The resume card (FR-CAP-011): the unfinished scan's pages, "Unfinished scan", how many pages and from when, and a
+ * chevron — the board's one glass card in the library. Tapping it resumes; the small cross discards the draft.
  *
- * **It floats, so it is glass** (M1 task 1.2-06, `docs/design/README.md`): the dock, the Scan orb, the resume
- * card and the camera controls are the four glass surfaces, and everything else sits flat on paper. It was a
- * flat `accentSoft` fill, which put it with the paper — and a flat accent panel is also a second Saffron thing
- * on a screen that is allowed one.
- *
- * The glass state is remembered per card rather than hoisted: this is the only surface inside the library's
- * scrolling body, and the shell's shared `GlassState` backs the dock. Two sources for one blur would double
- * the capture cost for no visual gain.
+ * The glass state is remembered per card rather than hoisted: the shell's shared state backs the dock, and two
+ * sources for one blur would double the capture cost for no visual gain.
  */
 @Composable
-private fun DraftRecoveryBanner(
+private fun ResumeCard(
     draft: Document,
     onResume: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val glassState = rememberGlassState()
+    val since = remember(draft.updatedAt) {
+        DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+            .format(Instant.ofEpochMilli(draft.updatedAt.toEpochMilliseconds()).atZone(ZoneId.systemDefault()))
+    }
     GlassSurface(
         state = glassState,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(OsTheme.shape.card),
+        shape = RoundedCornerShape(22.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.os_feature_library_impl_resume_title),
-                color = OsTheme.colors.onGlass,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = pluralStringResource(
-                    R.plurals.os_feature_library_impl_resume_message,
-                    draft.pageCount,
-                    draft.title,
-                    draft.pageCount,
-                ),
-                color = OsTheme.colors.onGlassMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_library_impl_resume_action),
-                    onClick = onResume,
-                    // Ink, not accent: this card is already on a screen whose one Saffron thing is the orb,
-                    // and it is itself one of the four glass surfaces (1.2-06).
-                    tone = ButtonTone.INK,
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onResume)
+                .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PaperStack(
+                pageCount = draft.pageCount,
+                modifier = Modifier.padding(top = 6.dp, end = 6.dp).size(width = 38.dp, height = 50.dp),
+            ) {
+                PageThumbnail(path = draft.coverThumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.os_feature_library_impl_resume_title),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
                 )
-                Spacer(Modifier.width(8.dp))
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_library_impl_discard_action),
-                    onClick = onDiscard,
-                    color = OsTheme.colors.onGlassMuted,
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.os_feature_library_impl_resume_line,
+                        draft.pageCount,
+                        draft.pageCount,
+                        since,
+                    ),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tabular(),
                 )
             }
+            Icon(
+                imageVector = OsIcons.ChevronRight,
+                contentDescription = null,
+                tint = OsTheme.colors.inkFaint,
+                modifier = Modifier.size(20.dp),
+            )
+            OsIconButton(
+                icon = OsIcons.Close,
+                contentDescription = stringResource(R.string.os_feature_library_impl_cd_discard_draft),
+                onClick = onDiscard,
+                tint = OsTheme.colors.inkFaint,
+                size = 44.dp,
+            )
         }
     }
 }

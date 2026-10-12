@@ -71,4 +71,16 @@
     </plurals>
     <string name="os_feature_library_impl_import_open">Open</string>
     <string name="os_feature_library_impl_import_close">Done</string>
+    <plurals name="os_feature_library_impl_count_line">
+        <item quantity="one">%1$d document · %2$s on this phone</item>
+        <item quantity="other">%1$d documents · %2$s on this phone</item>
+    </plurals>
+    <string name="os_feature_library_impl_group_today">Today</string>
+    <string name="os_feature_library_impl_group_week">This week</string>
+    <string name="os_feature_library_impl_group_earlier">Earlier</string>
+    <plurals name="os_feature_library_impl_resume_line">
+        <item quantity="one">%1$d page from %2$s · keep going</item>
+        <item quantity="other">%1$d pages from %2$s · keep going</item>
+    </plurals>
+    <string name="os_feature_library_impl_cd_discard_draft">Discard the unfinished scan</string>
 </resources>

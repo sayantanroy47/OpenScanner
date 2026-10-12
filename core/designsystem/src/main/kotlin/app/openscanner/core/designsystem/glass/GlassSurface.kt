@@ -10,6 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -77,7 +81,9 @@ fun GlassSurface(
             style = HazeBlurStyle {
                 blurRadius(resolved.blurRadius)
                 noiseFactor(resolved.grainAlpha)
-                backgroundColor(resolved.tint)
+                // The tint goes in with its alpha. Passing the opaque colour (as the first build did) turned every
+                // glass surface into a solid slab — a white dock in light mode, a brown one in dark.
+                backgroundColor(resolved.tint.copy(alpha = resolved.tintAlpha))
                 // Saturation is a colour-matrix effect; 1.0 leaves the blurred input untouched.
                 if (resolved.saturation != 1f) {
                     colorEffects(
@@ -96,11 +102,32 @@ fun GlassSurface(
         Modifier.background(resolved.tint.copy(alpha = resolved.tintAlpha))
     }
 
+    val start = resolved.sheenStart
+    val end = resolved.sheenEnd
+    val sheen = if (start != null && end != null) {
+        Modifier.background(Brush.linearGradient(listOf(start, end)))
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
+            // A floating surface casts the board's soft shadow; drawn before the clip so it falls outside the shape.
+            .shadow(elevation = 18.dp, shape = shape, ambientColor = resolved.shadow, spotColor = resolved.shadow)
             .clip(shape)
             .then(blurModifier)
-            .border(width = borderWidth, color = resolved.rim, shape = shape),
+            .then(sheen)
+            .border(width = borderWidth, color = resolved.rim, shape = shape)
+            // The inset highlight along the top edge (`inset 0 1px 0 var(--rimtop)`): light catching the rim.
+            .drawWithContent {
+                drawContent()
+                val inset = minOf(size.height, size.width) / 2f
+                drawLine(
+                    color = resolved.rimTop,
+                    start = Offset(inset, 1.dp.toPx()),
+                    end = Offset(size.width - inset, 1.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
         content = content,
     )
 }

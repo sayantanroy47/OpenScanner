@@ -109,8 +109,9 @@ fun OsPrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .defaultMinSize(minHeight = 52.dp)
+            // The board's primary action is a pill (Save, Share, Next), not a rounded rectangle.
+            .clip(RoundedCornerShape(percent = 50))
             .background(background)
             .clickable(
                 interactionSource = interaction,
@@ -119,7 +120,7 @@ fun OsPrimaryButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -143,9 +144,10 @@ fun OsSecondaryButton(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
-            .border(1.dp, OsTheme.colors.outline, RoundedCornerShape(OsTheme.shape.chip))
+            .defaultMinSize(minHeight = 50.dp)
+            // The board's secondary action (Save to device, Print) is a soft field fill with no outline.
+            .clip(RoundedCornerShape(18.dp))
+            .background(OsTheme.colors.field)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -155,12 +157,13 @@ fun OsSecondaryButton(
             )
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.labelLarge)
+        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -176,8 +179,10 @@ fun OsTextButton(
     val interaction = remember { MutableInteractionSource() }
     Text(
         text = text,
-        color = color ?: OsTheme.colors.accent,
-        style = MaterialTheme.typography.labelLarge,
+        // Ink, not saffron: the board spends its one accent on the primary action, and quiet actions
+        // (Reset, Edit, Copy all) are secondary ink.
+        color = color ?: OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.titleSmall,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
@@ -208,12 +213,12 @@ fun OsIconButton(
     tint: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val effective = tint ?: if (selected) OsTheme.colors.accent else OsTheme.colors.ink
+    val effective = tint ?: OsTheme.colors.ink
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) OsTheme.colors.accentSoft else Color.Transparent)
+            .background(if (selected) OsTheme.colors.field else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -265,17 +270,9 @@ fun OsChip(
     tone: ChipTone = ChipTone.ACCENT,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val inkTone = tone == ChipTone.INK
-    val background = when {
-        !selected -> Color.Transparent
-        inkTone -> OsTheme.colors.ink
-        else -> OsTheme.colors.accentSoft
-    }
-    val border = when {
-        !selected -> OsTheme.colors.outline
-        inkTone -> OsTheme.colors.ink
-        else -> OsTheme.colors.accent
-    }
+    // The board has one chip: a soft field fill, and an ink fill with paper text when chosen. [tone] is kept for
+    // callers but no longer changes the look — saffron selection spent the screen's one accent on a filter.
+    val background = if (selected) OsTheme.colors.ink else OsTheme.colors.field
     // **The two tones differ in the unselected case as well, and that is not an oversight.** An unselected
     // accent chip's label has always been `inkMuted` — a de-emphasised peer beside an accent-filled one. The ink
     // tone uses `ink` for unselected, because on a filter row where *selection is the ink fill*, a label that
@@ -286,9 +283,7 @@ fun OsChip(
     // nobody would have seen in review.
     val contentColor = when {
         !enabled -> OsTheme.colors.inkFaint
-        selected && inkTone -> OsTheme.colors.paper
-        selected -> OsTheme.colors.accent
-        inkTone -> OsTheme.colors.ink
+        selected -> OsTheme.colors.paper
         else -> OsTheme.colors.inkMuted
     }
     Row(
@@ -296,11 +291,6 @@ fun OsChip(
             .defaultMinSize(minHeight = 36.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(background)
-            .border(
-                width = 1.dp,
-                color = border,
-                shape = RoundedCornerShape(percent = 50),
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -327,10 +317,10 @@ fun OsChip(
 @Composable
 fun OsSectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
+        text = text,
         style = AppType.sectionHeader,
         color = OsTheme.colors.inkFaint,
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 12.dp),
     )
 }
 
@@ -347,7 +337,7 @@ fun OsListRow(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -360,7 +350,7 @@ fun OsListRow(
                     Modifier
                 },
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -368,9 +358,14 @@ fun OsListRow(
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.bodyLarge)
+            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
             if (subtitle != null) {
-                Text(subtitle, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
             }
         }
         if (trailing != null) {

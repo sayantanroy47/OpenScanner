@@ -163,8 +163,10 @@ class ContrastTest {
             val dark = name.endsWith("dark")
             GlassTier.entries.forEach { tier ->
                 val glass = GlassTokens.forTier(tier, colors, dark)
-                // A glass surface floats over the background, so its own tint composites onto that.
-                val composited = over(glass.tint, colors.background)
+                // A glass surface floats over the background: its tint composites onto that at the tint's own alpha,
+                // and the sheen goes on top. The sheen's brightest stop is the worst case for light text.
+                val tinted = over(glass.tint.copy(alpha = glass.tintAlpha), colors.background)
+                val composited = glass.sheenStart?.let { over(it, tinted) } ?: tinted
                 val primary = ratio(colors.onGlass, composited)
                 if (primary < 4.5) {
                     failures += "$name/${tier.name}: onGlass on glass = %.2f:1".format(primary)
@@ -173,8 +175,8 @@ class ContrastTest {
                 // 3:1 large-text floor rather than to 4.5:1. Stated rather than skipped.
                 val muted = ratio(colors.onGlassMuted, composited)
                 if (muted < 3.0) {
-                    failures += "$name/${tier.name}: onGlassMuted on glass = %.2f:1 (needs 3:1 as a " +
-                        "secondary role)".format(muted)
+                    failures += ("$name/${tier.name}: onGlassMuted on glass = %.2f:1 (needs 3:1 as a " +
+                        "secondary role)").format(muted)
                 }
             }
         }

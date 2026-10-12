@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -28,6 +29,8 @@ fun PageThumbnail(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    /** Where a crop keeps the picture; the library keeps a page's top, where its heading is. */
+    alignment: Alignment = Alignment.Center,
 ) {
     val paper = OsTheme.colors.paper
     Box(modifier.background(paper)) {
@@ -37,6 +40,7 @@ fun PageThumbnail(
                 model = file,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = Modifier.matchParentSize(),
             )
         }
