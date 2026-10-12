@@ -100,7 +100,7 @@ data class PrivacyUiState(
     val entries: List<EgressEntry> = emptyList(),
     val blockedCount: Int = 0,
     val allowedCount: Int = 0,
-    /** True when this build holds the INTERNET permission, which `foss` does not. */
+    /** True when this build holds the INTERNET permission (every flavour does, for consented pack downloads). */
     val canReachNetwork: Boolean = false,
     val consent: EgressConsent = EgressConsent.None,
     val packs: List<LanguagePackStatus> = emptyList(),

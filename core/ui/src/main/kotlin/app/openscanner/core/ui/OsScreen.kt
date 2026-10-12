@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.ui
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,6 +82,7 @@ fun OsSettingsSectionFrame(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             )
         }
-        Box(Modifier.fillMaxWidth()) { content() }
+        // A Column, not a Box: sections pass their rows straight in, and a Box drew them all on top of each other.
+        Column(Modifier.fillMaxWidth()) { content() }
     }
 }

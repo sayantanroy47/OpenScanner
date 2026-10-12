@@ -2,8 +2,10 @@
 package app.openscanner.feature.settings.impl
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +42,8 @@ fun SettingsScreen(
                     section.Content(Modifier.fillMaxWidth())
                 }
             }
+            // Room to scroll the last row clear of the floating dock (the library's list keeps the same 148dp).
+            Spacer(Modifier.height(148.dp))
         }
     }
 }

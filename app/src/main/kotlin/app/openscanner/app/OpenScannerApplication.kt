@@ -76,9 +76,9 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         app.openscanner.core.common.OsLog.i("App", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         // A crash leaves a scrubbed report on the phone only if the person turned that on (M1 1.25-03); nothing is ever sent.
         installCrashReporter()
-        // The platform's own answer about the network, rather than an assumption: the `foss` flavour
-        // declares no INTERNET permission, so a request in it fails in the platform and the privacy
-        // screen can say which situation the user is in.
+        // The platform's own answer about the network, rather than an assumption. Every flavour holds
+        // INTERNET for consented language-pack downloads (see the manifest), so the privacy screen reads
+        // the grant instead of trusting a flavour name, and says which situation the user is in.
         app.openscanner.core.security.EgressPermissions.init(
             declaresInternet = packageManager.checkPermission(
                 android.Manifest.permission.INTERNET,
