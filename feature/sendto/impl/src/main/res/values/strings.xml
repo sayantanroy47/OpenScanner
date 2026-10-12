@@ -50,4 +50,9 @@
     <string name="os_feature_sendto_impl_too_many_pages">A long image holds up to 25 pages. Choose a page range, or another format.</string>
     <string name="os_feature_sendto_impl_too_large">These pages would make a picture too large to build. Choose fewer pages, or another format.</string>
     <string name="os_feature_sendto_impl_no_text">None of these pages has recognised text yet.</string>
+    <string name="os_feature_sendto_impl_share_to_app">Share to an app</string>
+    <string name="os_feature_sendto_impl_privacy_note">Nothing leaves your phone except through the app you pick.</string>
+    <string name="os_feature_sendto_impl_estimate_note">Estimated size of the file</string>
+    <string name="os_feature_sendto_impl_pages_choose">Choose pages</string>
+    <string name="os_feature_sendto_impl_pages_all_again">Share every page</string>
 </resources>

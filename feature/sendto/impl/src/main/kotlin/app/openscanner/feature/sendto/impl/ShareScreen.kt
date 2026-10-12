@@ -8,6 +8,8 @@ import android.print.PrintManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +42,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -55,7 +63,9 @@ import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
@@ -115,99 +125,208 @@ fun ShareScreen(
         savePending = false
     }
 
-    OsScreen(
-        title = stringResource(R.string.os_feature_sendto_impl_title),
-        subtitle = state.document?.title,
-        modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = Icons.Filled.Close,
-                contentDescription = stringResource(R.string.os_feature_sendto_impl_cd_close),
-                onClick = onDismiss,
-            )
-        },
-    ) { contentModifier ->
-        Column(
-            contentModifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
-        ) {
-            FormatRow(
-                selected = state.format,
-                isTable = state.document?.docType == DocumentType.TABLE,
-                isEvidence = state.document?.docType == DocumentType.EVIDENCE,
-                onSelect = { viewModel.onAction(ShareAction.SetFormat(it)) },
-            )
-
-            RangeRow(
-                state = state,
-                onText = { viewModel.onAction(ShareAction.SetRangeText(it)) },
-                onClear = { viewModel.onAction(ShareAction.ClearRange) },
-            )
-
-            if (state.format == ExportFormat.PDF) {
-                OsSwitchRow(
-                    title = stringResource(R.string.os_feature_sendto_impl_searchable),
-                    subtitle = stringResource(R.string.os_feature_sendto_impl_searchable_subtitle),
-                    checked = state.includeTextLayer,
-                    onCheckedChange = { viewModel.onAction(ShareAction.SetIncludeTextLayer(it)) },
-                )
-            }
-
-            if (state.format == ExportFormat.PDF) {
-                SizeTargetRow(
-                    selected = state.sizeTargetBytes,
-                    onSelect = { viewModel.onAction(ShareAction.SetSizeTarget(it)) },
-                )
-            }
-            PresetRow(
-                state = state,
-                onApply = { viewModel.onAction(ShareAction.ApplyPreset(it)) },
-                onSave = { viewModel.onAction(ShareAction.SavePreset(it)) },
-                onDelete = { viewModel.onAction(ShareAction.DeletePreset(it)) },
-            )
-            SizeEstimateCard(state)
-
-            state.messageKey?.let { key ->
-                Text(
-                    text = stringResource(
-                        when (key) {
-                            "saved" -> R.string.os_feature_sendto_impl_saved
-
-                            "save_failed" -> R.string.os_feature_sendto_impl_save_failed
-
-                            // The share button's own precondition. Saying "the export failed" about a file that was
-                            // built correctly would send the user looking for free space.
-                            "no_apps" -> R.string.os_feature_sendto_impl_no_apps
-
-                            "export_too_many_pages" -> R.string.os_feature_sendto_impl_too_many_pages
-
-                            "export_too_large" -> R.string.os_feature_sendto_impl_too_large
-
-                            "export_no_text" -> R.string.os_feature_sendto_impl_no_text
-
-                            else -> R.string.os_feature_sendto_impl_export_failed
-                        },
-                    ),
-                    // A saved file is good news and is not drawn as an error.
-                    color = if (key == "saved") OsTheme.colors.inkMuted else OsTheme.colors.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
+    // The board draws Share as a sheet risen over the document it shares: the document's title shows dimmed above it,
+    // and tapping that strip closes the sheet.
+    Box(modifier.fillMaxSize().background(OsTheme.colors.scrim)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .statusBarsPadding()
+                    .height(96.dp)
+                    .clickable(onClick = onDismiss),
             ) {
+                Text(
+                    text = state.document?.title.orEmpty(),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 28.dp),
+                )
+            }
+            val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .shadow(24.dp, sheet)
+                    .clip(sheet)
+                    .background(OsTheme.colors.paper)
+                    .border(1.dp, OsTheme.colors.rim, sheet)
+                    .navigationBarsPadding()
+                    .padding(start = 22.dp, end = 22.dp, bottom = 16.dp),
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = 10.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(OsTheme.colors.outline)
+                        .align(Alignment.CenterHorizontally),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.os_feature_sendto_impl_title),
+                            color = OsTheme.colors.ink,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            text = fileName(state.document?.title, state.format),
+                            color = OsTheme.colors.inkFaint,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tabular(),
+                        )
+                    }
+                    OsIconButton(
+                        icon = OsIcons.Close,
+                        contentDescription = stringResource(R.string.os_feature_sendto_impl_cd_close),
+                        onClick = onDismiss,
+                    )
+                }
+
+                // The options scroll; the sheet's actions below stay where a thumb is, whatever is open above them.
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    FormatRow(
+                        selected = state.format,
+                        isTable = state.document?.docType == DocumentType.TABLE,
+                        isEvidence = state.document?.docType == DocumentType.EVIDENCE,
+                        onSelect = { viewModel.onAction(ShareAction.SetFormat(it)) },
+                    )
+
+                    if (state.pageCount > 1) {
+                        RangeRow(
+                            state = state,
+                            onText = { viewModel.onAction(ShareAction.SetRangeText(it)) },
+                            onClear = { viewModel.onAction(ShareAction.ClearRange) },
+                        )
+                    }
+
+                    if (state.format == ExportFormat.PDF) {
+                        SizeTargetRow(
+                            selected = state.sizeTargetBytes,
+                            onSelect = { viewModel.onAction(ShareAction.SetSizeTarget(it)) },
+                        )
+                    }
+                    SizeEstimateCard(state)
+
+                    if (state.format == ExportFormat.PDF) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.os_feature_sendto_impl_searchable),
+                                    color = OsTheme.colors.ink,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = stringResource(R.string.os_feature_sendto_impl_searchable_subtitle),
+                                    color = OsTheme.colors.inkFaint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = state.includeTextLayer,
+                                onCheckedChange = { viewModel.onAction(ShareAction.SetIncludeTextLayer(it)) },
+                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                    checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                    checkedTrackColor = OsTheme.colors.accent,
+                                    checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    uncheckedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                    uncheckedTrackColor = OsTheme.colors.outline,
+                                    uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                            )
+                        }
+                    }
+
+                    PresetRow(
+                        state = state,
+                        onApply = { viewModel.onAction(ShareAction.ApplyPreset(it)) },
+                        onSave = { viewModel.onAction(ShareAction.SavePreset(it)) },
+                        onDelete = { viewModel.onAction(ShareAction.DeletePreset(it)) },
+                    )
+
+                    state.messageKey?.let { key ->
+                        Text(
+                            text = stringResource(
+                                when (key) {
+                                    "saved" -> R.string.os_feature_sendto_impl_saved
+
+                                    "save_failed" -> R.string.os_feature_sendto_impl_save_failed
+
+                                    // The share button's own precondition. Saying "the export failed" about a file that was
+                                    // built correctly would send the user looking for free space.
+                                    "no_apps" -> R.string.os_feature_sendto_impl_no_apps
+
+                                    "export_too_many_pages" -> R.string.os_feature_sendto_impl_too_many_pages
+
+                                    "export_too_large" -> R.string.os_feature_sendto_impl_too_large
+
+                                    "export_no_text" -> R.string.os_feature_sendto_impl_no_text
+
+                                    else -> R.string.os_feature_sendto_impl_export_failed
+                                },
+                            ),
+                            // A saved file is good news and is not drawn as an error.
+                            color = if (key == "saved") OsTheme.colors.inkMuted else OsTheme.colors.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_sendto_impl_save),
+                        icon = OsIcons.Download,
+                        enabled = state.canExport && state.artifact != null,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val folder = state.defaultFolderUri?.let(Uri::parse)
+                            val stillGranted = folder != null && context.contentResolver.persistedUriPermissions.any {
+                                it.uri == folder && it.isWritePermission
+                            }
+                            if (folder != null && stillGranted) {
+                                saveInto(folder)
+                            } else {
+                                savePending = true
+                                folderPicker.launch(null)
+                            }
+                        },
+                    )
+                    // Printing a PDF goes through Android's print framework, which is what gives the user the system's print
+                    // preview and every installed print service without the app knowing any of them (FR-SND-001).
+                    if (state.format == ExportFormat.PDF) {
+                        OsSecondaryButton(
+                            text = stringResource(R.string.os_feature_sendto_impl_print),
+                            icon = OsIcons.Print,
+                            enabled = state.canExport && state.artifact != null,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val artifact = state.artifact ?: return@OsSecondaryButton
+                                printPdf(context, artifact.path, state.document?.title.orEmpty())
+                                viewModel.onAction(ShareAction.HandedOff)
+                            },
+                        )
+                    }
+                }
+                if (state.defaultFolderUri != null) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_sendto_impl_change_folder),
+                        onClick = {
+                            savePending = false
+                            folderPicker.launch(null)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_share),
+                    text = stringResource(R.string.os_feature_sendto_impl_share_to_app),
+                    icon = OsIcons.Share,
                     enabled = state.canExport && state.artifact != null,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val artifact = state.artifact ?: return@OsPrimaryButton
                         val files = ShareIntents.filesOf(artifact)
@@ -219,54 +338,44 @@ fun ShareScreen(
                         }
                     },
                 )
-                Spacer(Modifier.width(10.dp))
-                OsSecondaryButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_save),
-                    enabled = state.canExport && state.artifact != null,
-                    onClick = {
-                        val folder = state.defaultFolderUri?.let(Uri::parse)
-                        val stillGranted = folder != null && context.contentResolver.persistedUriPermissions.any {
-                            it.uri == folder && it.isWritePermission
-                        }
-                        if (folder != null && stillGranted) {
-                            saveInto(folder)
-                        } else {
-                            savePending = true
-                            folderPicker.launch(null)
-                        }
-                    },
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        OsIcons.Shield,
+                        contentDescription = null,
+                        tint = OsTheme.colors.inkFaint,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.os_feature_sendto_impl_privacy_note),
+                        color = OsTheme.colors.inkFaint,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
-            if (state.defaultFolderUri != null) {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_change_folder),
-                    onClick = {
-                        savePending = false
-                        folderPicker.launch(null)
-                    },
-                    modifier = Modifier.padding(start = 12.dp, top = 8.dp),
-                )
-            }
-
-            // Printing a PDF goes through Android's print framework, which is what gives the user the
-            // system's print preview and every installed print service without the app knowing any of
-            // them (FR-SND-001).
-            if (state.format == ExportFormat.PDF) {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_print),
-                    enabled = state.canExport && state.artifact != null,
-                    onClick = {
-                        val artifact = state.artifact ?: return@OsTextButton
-                        printPdf(context, artifact.path, state.document?.title.orEmpty())
-                        viewModel.onAction(ShareAction.HandedOff)
-                    },
-                    modifier = Modifier.padding(start = 12.dp),
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** "Scan 6 Oct, 09.12.pdf": what the shared file will be called, as the board shows under the title. */
+@Composable
+private fun fileName(title: String?, format: ExportFormat): String {
+    val base = (title ?: "OpenScanner").replace(':', '.').replace('/', '-')
+    val extension = when (format) {
+        ExportFormat.PDF -> "pdf"
+        ExportFormat.JPG -> "jpg"
+        ExportFormat.ZIP -> "zip"
+        ExportFormat.LONG_IMAGE -> "jpg"
+        ExportFormat.TXT -> "txt"
+        ExportFormat.XLSX -> "xlsx"
+        ExportFormat.CSV -> "csv"
+        ExportFormat.EVIDENCE -> "zip"
+    }
+    return "$base.$extension"
 }
 
 /** The format segmented control; unavailable formats are simply absent (FR-SND-001). */
@@ -292,18 +401,15 @@ private fun FormatRow(
             ExportFormat.TXT,
         )
     }
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(
-            text = stringResource(R.string.os_feature_sendto_impl_format_title).uppercase(),
-            color = OsTheme.colors.inkFaint,
-            style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-        )
-        OsSegmentedControl(
-            options = options,
-            selected = selected,
-            onSelect = onSelect,
-            label = { format ->
-                stringResource(
+    SheetLabel(stringResource(R.string.os_feature_sendto_impl_format_title))
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { format ->
+            OsChip(
+                text = stringResource(
                     when (format) {
                         ExportFormat.PDF -> R.string.os_feature_sendto_impl_format_pdf
                         ExportFormat.JPG -> R.string.os_feature_sendto_impl_format_jpg
@@ -314,11 +420,24 @@ private fun FormatRow(
                         ExportFormat.CSV -> R.string.os_feature_sendto_impl_format_csv
                         ExportFormat.EVIDENCE -> R.string.os_feature_sendto_impl_format_evidence
                     },
-                )
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+                ),
+                onClick = { onSelect(format) },
+                selected = format == selected,
+                modifier = Modifier.height(40.dp),
+            )
+        }
     }
+}
+
+/** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
+@Composable
+private fun SheetLabel(text: String) {
+    Text(
+        text = text,
+        color = OsTheme.colors.inkFaint,
+        style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
+        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+    )
 }
 
 /** The page range: "All 12 pages" by default, with a free-text field for "2-5". */
@@ -328,12 +447,8 @@ private fun RangeRow(
     onText: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Text(
-            text = stringResource(R.string.os_feature_sendto_impl_pages_title).uppercase(),
-            color = OsTheme.colors.inkFaint,
-            style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-        )
+    Column {
+        SheetLabel(stringResource(R.string.os_feature_sendto_impl_pages_title))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.range == app.openscanner.core.domain.export.PageRange.All) {
                 OsChip(
@@ -345,6 +460,11 @@ private fun RangeRow(
                     onClick = onClear,
                     selected = true,
                 )
+                Spacer(Modifier.width(8.dp))
+                OsChip(
+                    text = stringResource(R.string.os_feature_sendto_impl_pages_choose),
+                    onClick = { onText("1") },
+                )
             } else {
                 androidx.compose.material3.OutlinedTextField(
                     value = state.rangeText,
@@ -354,7 +474,11 @@ private fun RangeRow(
                     modifier = Modifier.width(220.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                OsChip(text = "x", onClick = onClear)
+                OsIconButton(
+                    icon = OsIcons.Close,
+                    contentDescription = stringResource(R.string.os_feature_sendto_impl_pages_all_again),
+                    onClick = onClear,
+                )
             }
         }
     }
@@ -407,15 +531,10 @@ private fun SizeTargetRow(selected: Long?, onSelect: (Long?) -> Unit) {
         MEGABYTE / 2 to R.string.os_feature_sendto_impl_size_under_500kb,
         MEGABYTE / 5 to R.string.os_feature_sendto_impl_size_under_200kb,
     )
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            text = stringResource(R.string.os_feature_sendto_impl_size_target_label),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
+    Column(Modifier.fillMaxWidth()) {
+        SheetLabel(stringResource(R.string.os_feature_sendto_impl_size_target_label))
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -449,15 +568,10 @@ private fun PresetRow(
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     val selected = state.presets.firstOrNull { it.id == state.selectedPresetId }
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            text = stringResource(R.string.os_feature_sendto_impl_presets_label),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
+    Column(Modifier.fillMaxWidth()) {
+        SheetLabel(stringResource(R.string.os_feature_sendto_impl_presets_label))
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -485,7 +599,7 @@ private fun PresetRow(
         }
         if (naming) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 androidx.compose.material3.OutlinedTextField(
@@ -556,38 +670,48 @@ private fun SizeEstimateCard(state: ShareUiState) {
     // catching exactly the case where "how big is it" has no answer.
     val overTarget = target != null && bytes != null && bytes > target
 
-    Column(
+    val shape = RoundedCornerShape(18.dp)
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.card))
-            .background(OsTheme.colors.surface)
-            .padding(16.dp),
+            .padding(top = 16.dp, bottom = 8.dp)
+            .clip(shape)
+            .background(OsTheme.colors.card)
+            .border(1.dp, OsTheme.colors.outline, shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.headlineSmall,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleLarge.tabular(),
+            )
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_estimate_note),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (fraction != null) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.width(16.dp))
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
+                    .width(96.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(OsTheme.shape.indicator))
                     .background(OsTheme.colors.outline),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(fraction)
-                        .height(6.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(OsTheme.shape.indicator))
                         // Over the ceiling the bar goes to `error` rather than simply maxing out: a user who
                         // chose 500 KB and got 1.9 MB needs to see that the target was missed, and a bar that
                         // stopped at full would look like it just fitted.
                         .background(
-                            if (overTarget) OsTheme.colors.error else OsTheme.colors.accent,
+                            if (overTarget) OsTheme.colors.error else OsTheme.colors.ink,
                         ),
                 )
             }
