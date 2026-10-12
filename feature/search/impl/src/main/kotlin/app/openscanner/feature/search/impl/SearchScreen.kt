@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.search.impl
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,24 +34,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.PaperStack
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.search.SearchHit
-import app.openscanner.core.ui.OsScreen
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.PageThumbnail
 
 /**
  * Searching the library (FR-SRCH-001).
@@ -60,6 +78,9 @@ import app.openscanner.core.ui.osViewModel
 fun SearchScreen(
     viewModel: SearchViewModel,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
+    /** The page's thumbnail and its number in the document, for a result row; null while it is unknown. */
+    pageInfo: suspend (pageId: String) -> PageInfo? = { null },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusRequester = androidx.compose.runtime.remember { FocusRequester() }
@@ -71,80 +92,112 @@ fun SearchScreen(
         focusRequester.requestFocus()
     }
 
-    OsScreen(
-        title = stringResource(R.string.os_feature_search_impl_title),
-        modifier = modifier,
-    ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { viewModel.onAction(SearchAction.SetQuery(it)) },
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.os_feature_search_impl_placeholder)) },
-                leadingIcon = { androidx.compose.material3.Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        OsIconButton(
-                            icon = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.os_feature_search_impl_cd_clear),
-                            onClick = { viewModel.onAction(SearchAction.Clear) },
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
+        // The board's search bar: back, and the soft field with the search icon, the query and a clear.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 18.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsIconButton(
+                icon = OsIcons.Back,
+                contentDescription = stringResource(R.string.os_feature_search_impl_cd_back),
+                onClick = onBack,
+            )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(OsTheme.colors.field)
+                    .padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    OsIcons.Search,
+                    contentDescription = null,
+                    tint = OsTheme.colors.inkFaint,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (state.query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.os_feature_search_impl_placeholder),
+                            color = OsTheme.colors.inkFaint,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
                         )
                     }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        // Dismissing the keyboard is what lets the user read the results on a phone whose
-                        // keyboard covers two thirds of the screen.
-                        keyboard?.hide()
-                    },
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .focusRequester(focusRequester),
-            )
-
-            when {
-                state.searching && state.results.isEmpty() -> {
-                    SearchProgress()
-                }
-
-                state.isEmptyResult -> {
-                    OsEmptyState(
-                        title = stringResource(R.string.os_feature_search_impl_no_results),
-                        message = stringResource(
-                            R.string.os_feature_search_impl_no_results_subtitle,
-                            state.query.trim(),
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = { viewModel.onAction(SearchAction.SetQuery(it)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = OsTheme.colors.ink),
+                        cursorBrush = SolidColor(OsTheme.colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            // Dismissing the keyboard is what lets the user read the results on a phone whose keyboard
+                            // covers two thirds of the screen.
+                            onSearch = { keyboard?.hide() },
                         ),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
-
-                state.isIndexEmpty -> {
-                    OsEmptyState(
-                        title = stringResource(R.string.os_feature_search_impl_empty_index),
-                        message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
-                    )
-                }
-
-                state.results.isEmpty() -> {
-                    OsEmptyState(
-                        title = stringResource(R.string.os_feature_search_impl_prompt),
-                        message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
-                    )
-                }
-
-                else -> {
-                    ResultList(
-                        state = state,
-                        onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
-                        onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
+                if (state.query.isNotEmpty()) {
+                    OsIconButton(
+                        icon = OsIcons.Close,
+                        contentDescription = stringResource(R.string.os_feature_search_impl_cd_clear),
+                        onClick = { viewModel.onAction(SearchAction.Clear) },
+                        size = 40.dp,
+                        tint = OsTheme.colors.inkFaint,
                     )
                 }
             }
         }
+
+        when {
+            state.searching && state.results.isEmpty() -> {
+                SearchProgress()
+            }
+
+            state.isEmptyResult -> {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_search_impl_no_results),
+                    message = stringResource(
+                        R.string.os_feature_search_impl_no_results_subtitle,
+                        state.query.trim(),
+                    ),
+                )
+            }
+
+            state.isIndexEmpty -> {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_search_impl_empty_index),
+                    message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
+                )
+            }
+
+            state.results.isEmpty() -> {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_search_impl_prompt),
+                    message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
+                )
+            }
+
+            else -> {
+                ResultList(
+                    state = state,
+                    pageInfo = pageInfo,
+                    onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
+                    onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
+                )
+            }
+        }
     }
 }
+
+/** What a result row shows about its page: the thumbnail and the page's number. */
+data class PageInfo(val thumbPath: String?, val number: Int)
 
 /**
  * Which results the list shows.
@@ -152,13 +205,7 @@ fun SearchScreen(
  * ## Why this is UI state and not a view-model action (M1 task 1.2-07)
  *
  * The artboard's row is `All · Titles · Text`, and every result already carries `matchedInTitle` — so the
- * filter is a *view* of data the screen holds, not a new query. Making it a re-query would mean the provider
- * grew a parameter that only changes how rows are displayed, and it would make a filter tap cost a database
- * round trip.
- *
- * The consequence to be honest about: with a filter active the count line says how many rows are *shown*, not
- * how many matched. The board's own copy ("4 results · titles and text") describes the unfiltered case, so the
- * count reads `n results` when filtered and the plural line is unchanged otherwise.
+ * filter is a *view* of data the screen holds, not a new query.
  */
 private enum class ResultFilter { ALL, TITLES, TEXT }
 
@@ -166,6 +213,7 @@ private enum class ResultFilter { ALL, TITLES, TEXT }
 @Composable
 private fun ResultList(
     state: SearchUiState,
+    pageInfo: suspend (String) -> PageInfo?,
     onOpen: (SearchHit) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -176,133 +224,201 @@ private fun ResultList(
         ResultFilter.TITLES -> state.results.filter { it.matchedInTitle }
         ResultFilter.TEXT -> state.results.filter { !it.matchedInTitle }
     }
-    // The board separates the two kinds, and it does so with **headings rather than per-row badges** when both
-    // are present. With a filter active only one kind can appear, so a heading would be a label on everything
-    // — which is why the headings are conditional rather than always drawn.
     val titleMatches = matches.filter { it.matchedInTitle }
     val textMatches = matches.filter { !it.matchedInTitle }
-    val showHeadings = filter == ResultFilter.ALL && titleMatches.isNotEmpty() && textMatches.isNotEmpty()
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // `ChipTone.INK`, not the default accent: the board fills the chosen filter with ink, because a
-            // filter row is a set of peers and an accent-filled peer reads as the screen's primary action.
-            OsChip(
-                text = stringResource(R.string.os_feature_search_impl_filter_all),
-                onClick = { filter = ResultFilter.ALL },
-                selected = filter == ResultFilter.ALL,
-                tone = ChipTone.INK,
-            )
-            OsChip(
-                text = stringResource(R.string.os_feature_search_impl_filter_titles),
-                onClick = { filter = ResultFilter.TITLES },
-                selected = filter == ResultFilter.TITLES,
-                tone = ChipTone.INK,
-            )
-            OsChip(
-                text = stringResource(R.string.os_feature_search_impl_filter_text),
-                onClick = { filter = ResultFilter.TEXT },
-                selected = filter == ResultFilter.TEXT,
-                tone = ChipTone.INK,
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 32.dp)) {
+        item(key = "filters") {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OsChip(
+                    text = stringResource(R.string.os_feature_search_impl_filter_all),
+                    onClick = { filter = ResultFilter.ALL },
+                    selected = filter == ResultFilter.ALL,
+                )
+                OsChip(
+                    text = stringResource(R.string.os_feature_search_impl_filter_titles),
+                    onClick = { filter = ResultFilter.TITLES },
+                    selected = filter == ResultFilter.TITLES,
+                )
+                OsChip(
+                    text = stringResource(R.string.os_feature_search_impl_filter_text),
+                    onClick = { filter = ResultFilter.TEXT },
+                    selected = filter == ResultFilter.TEXT,
+                )
+            }
+            Text(
+                text = pluralStringResource(R.plurals.os_feature_search_impl_result_count, matches.size, matches.size),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
             )
         }
-        Text(
-            text = pluralStringResource(
-                R.plurals.os_feature_search_impl_result_count,
-                matches.size,
-                matches.size,
-            ),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (showHeadings) {
-                item(key = "header-titles") {
-                    ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles))
-                }
+        if (titleMatches.isNotEmpty()) {
+            item(key = "header-titles") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles)) }
+            items(titleMatches, key = { "t" + it.pageId + it.documentId }) { hit ->
+                ResultRow(
+                    hit = hit,
+                    pageInfo = pageInfo,
+                    onOpen = { onOpen(hit) },
+                    onDelete = { onDelete(hit.documentId) },
+                )
             }
-            items(titleMatches, key = { it.pageId + it.documentId }) { hit ->
-                ResultRow(hit = hit, onOpen = { onOpen(hit) }, onDelete = { onDelete(hit.documentId) })
-            }
-            if (showHeadings) {
-                item(key = "header-text") {
-                    ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text))
-                }
-            }
-            items(textMatches, key = { it.pageId + it.documentId }) { hit ->
-                ResultRow(hit = hit, onOpen = { onOpen(hit) }, onDelete = { onDelete(hit.documentId) })
+        }
+        if (textMatches.isNotEmpty()) {
+            item(key = "header-text") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text)) }
+            items(textMatches, key = { "x" + it.pageId + it.documentId }) { hit ->
+                ResultRow(
+                    hit = hit,
+                    pageInfo = pageInfo,
+                    onOpen = { onOpen(hit) },
+                    onDelete = { onDelete(hit.documentId) },
+                )
             }
         }
     }
 }
 
-/** The board's `In titles` / `In text` divider label. */
+/** The board's `In titles` / `In text` label, over a hairline. */
 @Composable
 private fun ResultGroupHeader(text: String) {
-    Column(Modifier.fillMaxWidth()) {
-        OsDivider()
-        Text(
-            text = text,
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-        )
-    }
+    Text(
+        text = text,
+        color = OsTheme.colors.inkFaint,
+        style = AppType.sectionHeader,
+        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+    )
 }
 
-/** One result: the badge, the title, and the matched text with its match bracketed. */
+/**
+ * One result as the board draws it: the page's thumbnail, the document's title, "Page 7 · Mon", and the matched text with the
+ * match highlighted. The title is highlighted too when that is where the query matched. Moving the document to the trash is
+ * a long press, as in the library.
+ */
 @Composable
 private fun ResultRow(
     hit: SearchHit,
+    pageInfo: suspend (String) -> PageInfo?,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val info by androidx.compose.runtime.produceState<PageInfo?>(null, hit.pageId) { value = pageInfo(hit.pageId) }
+    val mark = OsTheme.colors.accent.copy(alpha = 0.3f)
+    val deleteLabel = stringResource(R.string.os_feature_search_impl_cd_delete)
     Column(Modifier.fillMaxWidth()) {
+        androidx.compose.material3.HorizontalDivider(color = OsTheme.colors.outline)
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = deleteLabel,
+                    onLongClick = onDelete,
+                    onClick = onOpen,
+                )
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(deleteLabel) {
+                            onDelete()
+                            true
+                        },
+                    )
+                }
+                .padding(vertical = 12.dp),
         ) {
-            OsChip(
-                text = stringResource(
-                    when {
-                        hit.matchedInTitle -> {
-                            R.string.os_feature_search_impl_badge_title
-                        }
-
-                        hit.source != app.openscanner.core.domain.search.SearchSource.WORD -> {
-                            R.string.os_feature_search_impl_badge_contains
-                        }
-
-                        else -> {
-                            R.string.os_feature_search_impl_badge_text
-                        }
-                    },
-                ),
-                onClick = onOpen,
-            )
-            Spacer(Modifier.weight(1f))
-            OsIconButton(
-                icon = Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.os_feature_search_impl_cd_delete),
-                onClick = onDelete,
-            )
+            PaperStack(pageCount = 1, modifier = Modifier.size(width = 44.dp, height = 58.dp)) {
+                PageThumbnail(
+                    path = info?.thumbPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = Alignment.TopCenter,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (hit.matchedInTitle)
+                        highlighted(
+                            hit.snippetFor(hit.title),
+                            mark,
+                        )
+                    else
+                        AnnotatedString(hit.title),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(
+                        info?.let { stringResource(R.string.os_feature_search_impl_page_number, it.number) },
+                        relativeDay(hit.updatedAt),
+                    ).joinToString(" · "),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                if (!hit.matchedInTitle && hit.snippet.isNotBlank()) {
+                    Text(
+                        // The page's line breaks are the scanner's, not the reader's: one sentence reads better in three lines.
+                        text = highlighted(hit.snippet.replace(Regex("\\s+"), " ").trim(), mark),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
         }
-        OsListRow(
-            title = hit.title,
-            subtitle = hit.snippet,
-            onClick = onOpen,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(4.dp))
-        OsDivider()
+    }
+}
+
+/**
+ * The title with the query's words bracketed, so a title match is marked the same way a text match is. The index brackets the
+ * snippet, not the title, so the bracketed words of the snippet are found again in the title.
+ */
+private fun SearchHit.snippetFor(title: String): String {
+    val words = Regex("\\[([^\\]]+)]").findAll(snippet).map { it.groupValues[1] }.toSet()
+    if (words.isEmpty()) return title
+    var out = title
+    words.forEach { word -> out = out.replace(Regex(Regex.escape(word), RegexOption.IGNORE_CASE)) { "[${it.value}]" } }
+    return out
+}
+
+/**
+ * The snippet with the index's `[match]` brackets turned into the board's highlighter: a soft saffron mark behind the matched
+ * words, and no brackets left in the text.
+ */
+private fun highlighted(text: String, mark: Color): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    val pattern = Regex("\\[([^\\]]*)]")
+    pattern.findAll(text).forEach { match ->
+        append(text.substring(i, match.range.first))
+        withStyle(SpanStyle(background = mark)) { append(match.groupValues[1]) }
+        i = match.range.last + 1
+    }
+    append(text.substring(i))
+}
+
+/** "today", a weekday this week, or "28 Sep" before that, as the board's result rows date a page. */
+@Composable
+private fun relativeDay(epochMillis: Long): String? {
+    if (epochMillis <= 0) return null
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
+    return when {
+        day == today -> {
+            stringResource(R.string.os_feature_search_impl_today)
+        }
+
+        day.isAfter(today.minusDays(7)) -> {
+            java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.getDefault()).format(day)
+        }
+
+        else -> {
+            java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()).format(day)
+        }
     }
 }
 
@@ -315,12 +431,6 @@ private fun SearchProgress() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
     ) {
-        CircularProgressIndicator(color = OsTheme.colors.accent)
+        CircularProgressIndicator(color = OsTheme.colors.inkFaint, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
     }
-}
-
-/** A hairline between results; the design system's divider is a colour and a thickness. */
-@Composable
-private fun OsDivider() {
-    androidx.compose.material3.HorizontalDivider(color = OsTheme.colors.outline)
 }

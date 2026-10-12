@@ -3,8 +3,10 @@ package app.openscanner.feature.search.impl
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.PageViewerRoute
@@ -43,6 +45,7 @@ class SearchEntries
         private val navigator: AppNavigator,
         private val searchProvider: SearchProvider,
         private val actions: DocumentActions,
+        private val repository: DocumentRepository,
     ) : EntryInstaller {
         override val order: Int = 40
 
@@ -63,7 +66,15 @@ class SearchEntries
                         },
                     )
                 }
-                SearchScreen(viewModel = viewModel)
+                SearchScreen(
+                    viewModel = viewModel,
+                    onBack = { navigator.back() },
+                    pageInfo = { pageId ->
+                        repository.page(PageId(pageId))?.let {
+                            PageInfo(thumbPath = it.thumbPath, number = it.index + 1)
+                        }
+                    },
+                )
             }
         }
     }

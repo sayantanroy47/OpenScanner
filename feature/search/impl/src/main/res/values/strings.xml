@@ -23,4 +23,7 @@
     <string name="os_feature_search_impl_filter_text">Text</string>
     <string name="os_feature_search_impl_in_titles">In titles</string>
     <string name="os_feature_search_impl_in_text">In text</string>
+    <string name="os_feature_search_impl_cd_back">Back</string>
+    <string name="os_feature_search_impl_page_number">Page %1$d</string>
+    <string name="os_feature_search_impl_today">today</string>
 </resources>
