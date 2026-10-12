@@ -36,6 +36,7 @@ import app.openscanner.core.security.EgressPermissions
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.LanguagePackStatus
 import app.openscanner.core.security.PackState
+import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
 import dev.zacsweers.metro.AppScope
@@ -190,81 +191,36 @@ private fun PrivacyContent(
     onAction: (PrivacyAction) -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        // The headline, and the only sentence most users will read. The two counted sentences are
-        // plurals rather than strings, because "1 requests have left this device" is not a sentence.
-        Text(
-            text = when {
-                !state.canReachNetwork -> {
-                    stringResource(R.string.os_feature_settings_impl_privacy_status_no_network)
-                }
+    // The headline, and the only sentence most users will read. The two counted sentences are plurals rather than strings,
+    // because "1 requests have left this device" is not a sentence.
+    val headline = when {
+        !state.canReachNetwork -> stringResource(R.string.os_feature_settings_impl_privacy_status_no_network)
 
-                state.allowedCount == 0 -> {
-                    pluralStringResource(
-                        R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
-                        state.allowedCount,
-                        state.allowedCount,
-                    )
-                }
-
-                else -> {
-                    pluralStringResource(
-                        R.plurals.os_feature_settings_impl_privacy_status_sent,
-                        state.allowedCount,
-                        state.allowedCount,
-                    )
-                }
-            },
-            color = if (state.summaryIsStrong) OsTheme.colors.success else OsTheme.colors.warning,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        state.allowedCount == 0 -> pluralStringResource(
+            R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
+            state.allowedCount,
+            state.allowedCount,
         )
 
-        Text(
-            text = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        else -> pluralStringResource(
+            R.plurals.os_feature_settings_impl_privacy_status_sent,
+            state.allowedCount,
+            state.allowedCount,
         )
-
-        if (state.entries.isEmpty()) {
-            OsListRow(
-                title = stringResource(R.string.os_feature_settings_impl_privacy_ledger_empty),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            state.entries.take(LEDGER_PREVIEW).forEach { entry ->
-                LedgerRow(entry)
-                OsDivider()
-            }
-        }
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsTextButton(
-                text = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
-                enabled = state.entries.isNotEmpty(),
-                onClick = { onAction(PrivacyAction.ClearLog) },
-            )
-            Spacer(Modifier.width(8.dp))
-            OsTextButton(
-                text = stringResource(R.string.os_feature_settings_impl_privacy_refresh),
-                onClick = { onAction(PrivacyAction.Refresh) },
-            )
-        }
-
-        // The consent switches. Downloading is the only purpose a user can have a reason to allow in
-        // v1.0, because the only thing the app ever fetches is a model.
+    }
+    OsSettingsSectionFrame(
+        title = stringResource(R.string.os_feature_settings_impl_privacy_title),
+        subtitle = headline,
+        modifier = modifier,
+    ) {
+        // The consent switches. Downloading is the only purpose a user can have a reason to allow in v1.0, because the only
+        // thing the app ever fetches is a model.
         OsSwitchRow(
             title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
             subtitle = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads_subtitle),
             checked = state.consent != EgressConsent.None,
-            // The switch is meaningless in a build that cannot reach the network, and offering it would
-            // suggest it could do something.
+            // The switch is meaningless in a build that cannot reach the network, and offering it would suggest it could do
+            // something.
             enabled = state.canReachNetwork,
             onCheckedChange = { allowed ->
                 onAction(
@@ -274,29 +230,57 @@ private fun PrivacyContent(
                 )
             },
         )
-
         OsDivider()
         CrashReportsSwitch()
+        OsDivider()
 
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            text = stringResource(R.string.os_feature_settings_impl_privacy_packs_title),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
-
-        val installed = state.packs.filter { it.state == PackState.INSTALLED }
-        if (installed.isEmpty()) {
-            OsListRow(
-                title = stringResource(R.string.os_feature_settings_impl_privacy_packs_empty),
-                modifier = Modifier.fillMaxWidth(),
+        // What the app has tried to send, newest first; empty is the normal case and says so.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.entries.isNotEmpty()) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
+                    onClick = { onAction(PrivacyAction.ClearLog) },
+                )
+            }
+            OsTextButton(
+                text = stringResource(R.string.os_feature_settings_impl_privacy_refresh),
+                onClick = { onAction(PrivacyAction.Refresh) },
+            )
+        }
+        if (state.entries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.os_feature_settings_impl_privacy_ledger_empty),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             )
         } else {
+            state.entries.take(LEDGER_PREVIEW).forEach { entry ->
+                OsDivider()
+                LedgerRow(entry)
+            }
+        }
+
+        val installed = state.packs.filter { it.state == PackState.INSTALLED }
+        if (installed.isNotEmpty()) {
+            OsDivider()
+            Text(
+                text = stringResource(R.string.os_feature_settings_impl_privacy_packs_title),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            )
             installed.forEach { status ->
                 PackRow(status) { onAction(PrivacyAction.RemovePack(status.pack.id)) }
-                OsDivider()
             }
         }
     }

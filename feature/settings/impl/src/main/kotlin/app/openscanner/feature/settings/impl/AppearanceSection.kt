@@ -4,6 +4,8 @@ package app.openscanner.feature.settings.impl
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -15,6 +17,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.theme.GlassTierPreference
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
@@ -32,7 +35,8 @@ import app.openscanner.core.ui.osViewModel
  */
 class AppearanceSection : SettingsSection {
     override val id: String = "appearance"
-    override val order: Int = 10
+    // After Scanning and Text recognition, as on the board: what the app does comes before how it looks.
+    override val order: Int = 200
     override val searchKeywords: List<String> =
         listOf("theme", "dark", "light", "glass", "blur", "motion", "haptics", "appearance")
 
@@ -45,35 +49,42 @@ class AppearanceSection : SettingsSection {
         val state by viewModel.state.collectAsStateWithLifecycle()
         val glassPreference = GlassTierPreference.fromId(state.glassTier)
 
-        Column(modifier.fillMaxWidth()) {
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_settings_impl_theme_label)) {
+        // The board's Appearance card: Theme and Glass each a label over a segmented control, then the two switches.
+        OsSettingsSectionFrame(title = title(), modifier = modifier) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_theme_label),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 OsSegmentedControl(
                     options = ThemeMode.entries,
                     selected = ThemeMode.fromId(state.themeMode),
                     onSelect = { viewModel.onAction(AppearanceAction.SetThemeMode(it)) },
                     label = { mode -> stringResource(mode.labelRes()) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
-                OsDivider()
             }
-
-            OsSettingsSectionFrame(
-                title = stringResource(R.string.os_feature_settings_impl_glass_label),
-                subtitle = stringResource(glassPreference.subtitleRes()),
-            ) {
+            OsDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_glass_label),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(glassPreference.subtitleRes()),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 OsSegmentedControl(
                     options = GlassTierPreference.entries,
                     selected = glassPreference,
                     onSelect = { viewModel.onAction(AppearanceAction.SetGlassTier(it)) },
                     label = { tier -> stringResource(tier.labelRes()) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
             }
-
             OsDivider()
             OsSwitchRow(
                 title = stringResource(R.string.os_feature_settings_impl_reduce_motion_title),
@@ -81,14 +92,13 @@ class AppearanceSection : SettingsSection {
                 checked = state.reduceMotion,
                 onCheckedChange = { viewModel.onAction(AppearanceAction.SetReduceMotion(it)) },
             )
-
+            OsDivider()
             OsSwitchRow(
                 title = stringResource(R.string.os_feature_settings_impl_haptics_title),
                 subtitle = stringResource(R.string.os_feature_settings_impl_haptics_subtitle),
                 checked = state.hapticsEnabled,
                 onCheckedChange = { viewModel.onAction(AppearanceAction.SetHaptics(it)) },
             )
-            OsDivider()
         }
     }
 }

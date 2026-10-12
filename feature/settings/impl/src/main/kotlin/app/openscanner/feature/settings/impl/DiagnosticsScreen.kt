@@ -142,7 +142,7 @@ internal fun DiagnosticsContent(
                     items(report.sections, key = { it.title }) { section ->
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                             Text(
-                                text = section.title.uppercase(),
+                                text = section.title,
                                 color = OsTheme.colors.inkFaint,
                                 style = MaterialTheme.typography.labelSmall,
                             )

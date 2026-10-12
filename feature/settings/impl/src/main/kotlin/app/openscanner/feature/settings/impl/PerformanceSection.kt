@@ -66,15 +66,15 @@ class PerformanceSection : SettingsSection {
                     label = { option -> stringResource(option.labelRes()) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                )
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_performance_restart),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
                 )
             }
-            Text(
-                text = stringResource(R.string.os_feature_settings_impl_performance_restart),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
         }
     }
 }
