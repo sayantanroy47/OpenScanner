@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
@@ -61,7 +62,8 @@ class DocumentEntries
             entry<DocumentRoute> { route ->
                 DocumentScreenHost(
                     documentId = DocumentId(route.documentId),
-                    onBack = { navigator.goTo(LibraryRoute) },
+                    // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
+                    onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
                     onShare = { navigator.goTo(ShareRoute(route.documentId)) },
                     // The page id is the *screen's* to supply — it is the one that knows which page the user is
                     // looking at — so this lambda receives it rather than inventing one.
@@ -71,12 +73,13 @@ class DocumentEntries
                     onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
                     onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
                     onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
+                    onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
                 )
             }
             entry<VerifyRoute> { route ->
                 VerifyScreen(
                     documentId = DocumentId(route.documentId),
-                    onBack = { navigator.goTo(DocumentRoute(route.documentId)) },
+                    onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
                     onShare = { navigator.goTo(ShareRoute(route.documentId)) },
                 )
             }
@@ -84,7 +87,7 @@ class DocumentEntries
                 TableScreen(
                     documentId = DocumentId(route.documentId),
                     pageId = PageId(route.pageId),
-                    onBack = { navigator.goTo(DocumentRoute(route.documentId)) },
+                    onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
                     onShare = { navigator.goTo(ShareRoute(route.documentId)) },
                 )
             }
@@ -111,6 +114,7 @@ private fun DocumentScreenHost(
     onMakeIdPhoto: (String) -> Unit,
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
+    onAddPages: () -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -122,6 +126,7 @@ private fun DocumentScreenHost(
         onMakeIdPhoto = onMakeIdPhoto,
         onOpenTable = onOpenTable,
         onVerify = onVerify,
+        onAddPages = onAddPages,
         undoHost = LocalUndoHost.current,
     )
 }

@@ -222,4 +222,12 @@
     <string name="os_feature_document_impl_notice_glare_fused">Shots combined: %1$d%% of the glare is gone</string>
     <string name="os_feature_document_impl_glare_no_match">These shots do not look like one picture, so nothing was combined. Take each from the same spot, tilting the print a little between shots.</string>
     <string name="os_feature_document_impl_glare_failed">The shots could not be combined.</string>
+    <string name="os_feature_document_impl_details">Details</string>
+    <string name="os_feature_document_impl_cd_back">Back</string>
+    <string name="os_feature_document_impl_searchable">Searchable text</string>
+    <string name="os_feature_document_impl_add">Add</string>
+    <string name="os_feature_document_impl_text_on_page">Text on page %1$d</string>
+    <string name="os_feature_document_impl_copy_all">Copy all</string>
+    <string name="os_feature_document_impl_text_reading">Reading the text…</string>
+    <string name="os_feature_document_impl_text_none">No text was found on this page.</string>
 </resources>

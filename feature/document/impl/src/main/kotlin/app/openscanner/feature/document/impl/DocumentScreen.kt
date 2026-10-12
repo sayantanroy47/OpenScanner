@@ -4,9 +4,11 @@ package app.openscanner.feature.document.impl
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +20,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,13 +69,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -80,7 +93,14 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.StatusBadge
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.glass.GlassState
+import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.glass.glassSource
+import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.stack.SeparatorReader
@@ -146,6 +166,8 @@ fun DocumentScreen(
     onOpenTable: (pageId: String) -> Unit = {},
     /** Opens the check of an evidence document's record (M1 1.23-04). */
     onVerify: () -> Unit = {},
+    /** More pages from the camera, from the board's Add tile. */
+    onAddPages: () -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -173,110 +195,213 @@ fun DocumentScreen(
         pendingUndo = null
     }
 
-    OsScreen(
-        title = state.document?.title ?: stringResource(R.string.os_feature_document_impl_title),
-        // The board's metadata line: pages, size, paper size and when it was saved. It replaces a bare
-        // "Page 1 of 6", which told the user where they were in the *grid* but nothing about the document —
-        // and the page position is still shown, at the end, because it is the one part that changes as they
-        // scroll.
-        subtitle = state.document?.let { document ->
-            documentMetadataLine(document, state.currentPageIndex, state.pages.size)
-        },
-        modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = Icons.Filled.Share,
-                contentDescription = stringResource(
-                    app.openscanner.core.ui.R.string.os_core_ui_action_share,
-                ),
-                onClick = onShare,
-            )
-            OsIconButton(
-                icon = Icons.Filled.Info,
-                contentDescription = stringResource(R.string.os_feature_document_impl_cd_details),
-                onClick = { viewModel.onAction(DocumentAction.ToggleDetails) },
-            )
-        },
-    ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            if (state.document?.docType == DocumentType.EVIDENCE && !state.selectionMode) {
-                EvidenceBar(onVerify = onVerify)
+    val glass = rememberGlassState()
+    val currentPage = state.pages.getOrNull(state.currentPageIndex)
+    // The board's "Text on page 1": the current page's recognised text, re-read whenever the page or its text changes.
+    val pageText by androidx.compose.runtime.produceState<String?>(
+        null,
+        currentPage?.id,
+        currentPage?.recipe,
+        state.document?.processingState,
+    ) {
+        value = if (currentPage == null) null else viewModel.currentPageText()
+    }
+    val copyText: () -> Unit = {
+        scope.launch {
+            val text = viewModel.currentPageText()
+            if (text.isBlank()) {
+                undoHost?.show(noTextMessage)
+            } else {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("OpenScanner", text)))
+                undoHost?.show(copiedMessage)
             }
-            if (state.document?.docType == DocumentType.TABLE && !state.selectionMode && state.pages.isNotEmpty()) {
-                val current = state.pages.getOrElse(state.currentPageIndex) { state.pages.first() }
-                TableBar(onOpen = { onOpenTable(current.id.value) })
-            }
-            SelectionBar(
-                state = state,
-                onAction = viewModel::onAction,
-                onMakeIdPhoto = onMakeIdPhoto,
-            ) { count ->
-                pendingUndo = resources.getQuantityString(
-                    R.plurals.os_feature_document_impl_pages_deleted,
-                    count,
-                    count,
-                )
-            }
+        }
+    }
+    val gridState = rememberLazyGridState()
+    var dragging by remember { mutableStateOf<PageId?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
 
-            if (state.pages.isEmpty() && !state.loading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    OsEmptyState(
-                        title = stringResource(R.string.os_feature_document_impl_empty_title),
-                        message = stringResource(R.string.os_feature_document_impl_empty_message),
+    Box(modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .glassSource(glass)
+                .statusBarsPadding(),
+        ) {
+            if (state.selectionMode) {
+                SelectionBar(
+                    state = state,
+                    onAction = viewModel::onAction,
+                    onMakeIdPhoto = onMakeIdPhoto,
+                ) { count ->
+                    pendingUndo = resources.getQuantityString(
+                        R.plurals.os_feature_document_impl_pages_deleted,
+                        count,
+                        count,
                     )
                 }
             } else {
-                // `weight(1f)` rather than `fillMaxSize`, so the action bar below keeps its height. The grid
-                // used to take the whole column, which is the other half of why this bar could not simply be
-                // appended: with `fillMaxSize` it would have been pushed off the bottom of the screen.
-                PageGrid(
-                    pages = state.pages,
-                    selected = state.selected,
-                    selectionMode = state.selectionMode,
-                    onOpen = { onEdit(it.value) },
-                    onVisiblePage = { viewModel.onAction(DocumentAction.GoToPage(it)) },
-                    onToggle = { viewModel.onAction(DocumentAction.ToggleSelection(it)) },
-                    onMove = { pageId, delta ->
-                        viewModel.onAction(DocumentAction.MovePage(pageId, delta))
-                    },
-                    onRotate = { pageId -> viewModel.onAction(DocumentAction.RotatePage(pageId, 90)) },
-                    onReset = { pageId -> viewModel.onAction(DocumentAction.ResetPage(pageId)) },
-                    modifier = Modifier.weight(1f),
-                )
+                // The board's top row: back on the left, the quiet actions on the right.
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OsIconButton(
+                        icon = OsIcons.Back,
+                        contentDescription = stringResource(R.string.os_feature_document_impl_cd_back),
+                        onClick = onBack,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_document_impl_details),
+                        onClick = { viewModel.onAction(DocumentAction.ToggleDetails) },
+                    )
+                    if (currentPage != null) {
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_document_impl_action_edit),
+                            onClick = { onEdit(currentPage.id.value) },
+                        )
+                    }
+                }
             }
 
-            // The board's action bar, below the body and above the dock. Hidden while pages are selected,
-            // because `SelectionBar` is then the bar for what the user is doing — two bars at once would make
-            // "Delete" ambiguous about *what* it deletes.
-            if (!state.selectionMode && state.pages.isNotEmpty()) {
-                DocumentActionBar(
-                    onShare = onShare,
-                    // The page the user is on. `currentPageIndex` is what the metadata line and the grid share,
-                    // so "the page you are looking at" means one thing on this screen rather than two.
-                    onEdit = {
-                        state.pages.getOrNull(state.currentPageIndex)?.let { onEdit(it.id.value) }
-                    },
-                    onReadText = {
-                        state.pages.getOrNull(state.currentPageIndex)?.let { onReadText(it.id.value) }
-                    },
-                    // The current page's recognised text (M1 1.8-10); a page with none says so instead of copying
-                    // an empty string, which would look like it worked.
-                    onCopyText = {
-                        scope.launch {
-                            val text = viewModel.currentPageText()
-                            if (text.isBlank()) {
-                                undoHost?.show(noTextMessage)
-                            } else {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("OpenScanner", text)))
-                                undoHost?.show(copiedMessage)
-                            }
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(PAGE_COLUMNS),
+                modifier = Modifier.fillMaxSize(),
+                // Room for the floating action dock.
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 132.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        Text(
+                            text = state.document?.title ?: stringResource(R.string.os_feature_document_impl_title),
+                            color = OsTheme.colors.ink,
+                            style = MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier
+                                .semantics { heading() }
+                                .clickable(role = Role.Button) { viewModel.onAction(DocumentAction.ShowRename) },
+                        )
+                        state.document?.let { document ->
+                            Text(
+                                text = documentMetadataLine(document, state.pages.size),
+                                color = OsTheme.colors.inkFaint,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp).tabular(),
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
                         }
-                    },
-                    copyTextEnabled = true,
-                    onInsertFile = onInsertFile,
-                    onDelete = { viewModel.onAction(DocumentAction.TrashDocument) },
-                )
+                        DocumentChips(
+                            searchable = !pageText.isNullOrBlank(),
+                            evidence = state.document?.docType == DocumentType.EVIDENCE,
+                            table = state.document?.docType == DocumentType.TABLE && currentPage != null,
+                            onVerify = onVerify,
+                            onOpenTable = { currentPage?.let { onOpenTable(it.id.value) } },
+                        )
+                    }
+                }
+                if (state.pages.isEmpty() && !state.loading) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        OsEmptyState(
+                            title = stringResource(R.string.os_feature_document_impl_empty_title),
+                            message = stringResource(R.string.os_feature_document_impl_empty_message),
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = state.pages,
+                    key = { _, page -> page.id.value },
+                    contentType = { _, _ -> "page" },
+                ) { index, page ->
+                    val isDragged = dragging == page.id
+                    PageCell(
+                        page = page,
+                        position = index,
+                        total = state.pages.size,
+                        isCurrent = index == state.currentPageIndex,
+                        isSelected = page.id in state.selected,
+                        isDragged = isDragged,
+                        dragOffset = if (isDragged) dragOffset else Offset.Zero,
+                        selectionMode = state.selectionMode,
+                        onOpen = {
+                            // The first tap shows the page's text below; a second opens it for editing.
+                            if (index == state.currentPageIndex) {
+                                onEdit(page.id.value)
+                            } else {
+                                viewModel.onAction(DocumentAction.GoToPage(index))
+                            }
+                        },
+                        onToggle = { viewModel.onAction(DocumentAction.ToggleSelection(page.id)) },
+                        onDragStart = {
+                            dragging = page.id
+                            dragOffset = Offset.Zero
+                        },
+                        onDrag = { delta -> dragOffset += delta },
+                        onDragEnd = { cancelled ->
+                            // The grid's first item is the title, so a page's item index is its position plus one.
+                            val from = index + 1
+                            val info = gridState.layoutInfo.visibleItemsInfo
+                            val self = info.firstOrNull { it.index == from }
+                            if (self != null && !PageReorder.isTap(dragOffset.x, dragOffset.y, TAP_SLOP_PX)) {
+                                val cells = info
+                                    .filter { it.index in 1..state.pages.size }
+                                    .map {
+                                        PageReorder.Cell(
+                                            it.index,
+                                            it.offset.x.toFloat(),
+                                            it.offset.y.toFloat(),
+                                            (it.offset.x + it.size.width).toFloat(),
+                                            (it.offset.y + it.size.height).toFloat(),
+                                        )
+                                    }
+                                val centre = Offset(
+                                    self.offset.x + self.size.width / 2f + dragOffset.x,
+                                    self.offset.y + self.size.height / 2f + dragOffset.y,
+                                )
+                                val to = PageReorder.target(cells, centre.x, centre.y, from)
+                                if (to != from) viewModel.onAction(DocumentAction.MovePage(page.id, to - from))
+                            } else if (!cancelled) {
+                                viewModel.onAction(DocumentAction.ToggleSelection(page.id))
+                            }
+                            dragging = null
+                            dragOffset = Offset.Zero
+                        },
+                        onMove = { delta -> viewModel.onAction(DocumentAction.MovePage(page.id, delta)) },
+                        onRotate = { viewModel.onAction(DocumentAction.RotatePage(page.id, 90)) },
+                    )
+                }
+                if (state.pages.isNotEmpty()) {
+                    item(key = "add") { AddPageCell(onClick = onAddPages) }
+                    item(key = "text", span = { GridItemSpan(maxLineSpan) }) {
+                        PageTextCard(
+                            pageNumber = state.currentPageIndex + 1,
+                            text = pageText,
+                            onCopy = copyText,
+                            onOpen = { currentPage?.let { onReadText(it.id.value) } },
+                        )
+                    }
+                }
             }
+        }
+
+        // The board's floating action dock: Share (the screen's one accent), then Edit, Copy text and Delete. It gives way
+        // to the selection bar while pages are selected, so "Delete" never has two meanings at once.
+        if (!state.selectionMode && state.pages.isNotEmpty()) {
+            DocumentActionDock(
+                glass = glass,
+                onShare = onShare,
+                onEdit = { currentPage?.let { onEdit(it.id.value) } },
+                onCopyText = copyText,
+                onDelete = {
+                    viewModel.onAction(DocumentAction.TrashDocument)
+                    onBack()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            )
         }
     }
 
@@ -287,6 +412,10 @@ fun DocumentScreen(
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
+                onInsertFile = {
+                    viewModel.onAction(DocumentAction.DismissDetails)
+                    onInsertFile()
+                },
                 onDelete = {
                     viewModel.onAction(DocumentAction.TrashDocument)
                     viewModel.onAction(DocumentAction.DismissDetails)
@@ -360,7 +489,7 @@ fun DocumentScreen(
  * "Page 1 of 6" alone told the user where they were in the grid and nothing about the document.
  */
 @Composable
-private fun documentMetadataLine(document: Document, currentPageIndex: Int, pageCount: Int): String {
+private fun documentMetadataLine(document: Document, pageCount: Int): String {
     val parts = buildList {
         if (pageCount > 0) {
             add(
@@ -382,15 +511,6 @@ private fun documentMetadataLine(document: Document, currentPageIndex: Int, page
                 formatClock(document.updatedAt),
             ),
         )
-        if (pageCount > 0) {
-            add(
-                stringResource(
-                    R.string.os_feature_document_impl_page_of,
-                    currentPageIndex + 1,
-                    pageCount,
-                ),
-            )
-        }
     }
     return parts.joinToString(" · ")
 }
@@ -420,112 +540,6 @@ private fun formatBytes(bytes: Long): String {
     }
 }
 
-/**
- * The board's bottom actions: `Share · Edit · Copy text · Delete`.
- *
- * ## Two rows, because one does not fit and the first two attempts both failed visibly
- *
- * The board draws all four in one row at 430 dp. At the app's 320 dp baseline that does not fit, and the two
- * obvious fixes are both wrong:
- *
- * 1. **Natural widths** pushed `Delete` off the right edge — a destructive action the user cannot reach. The
- *    baseline showed it immediately.
- * 2. **Equal weights** squeezed the labels instead, so `Edit` wrapped to `Edi/t` and `Delete` to `De/let/e`.
- *    Readable in the sense that the letters were all present, and useless as a control.
- *
- * So the primary gets its own full-width row and the three quiet actions share the row above it. That is
- * **the board's own reading order with the line break moved** — the accent stays the last thing before the dock,
- * which is where a thumb is, and no label is truncated at any width.
- *
- * ## Why the primary is the accent on this screen
- *
- * `Share` is the one action a document screen is for, so it spends the Saffron — which is exactly why the
- * `OsChip` filter row on Search must not.
- *
- * ## `Copy text` is drawn and disabled, not hidden
- *
- * It copies the current page's recognised text, which does not exist until Phase 1.8. Drawing it disabled is
- * honest — the control is visibly present, visibly unavailable, and a TalkBack user is told so rather than
- * finding nothing. A hidden action would leave a gap in the layout for the next phase to rediscover.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun DocumentActionBar(
-    onShare: () -> Unit,
-    onEdit: () -> Unit,
-    onReadText: () -> Unit,
-    onCopyText: () -> Unit,
-    onInsertFile: () -> Unit,
-    onDelete: () -> Unit,
-    copyTextEnabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-    ) {
-        // A flow, not a row: four text actions do not fit side by side on a narrow phone, and a row squeezes the last
-        // one into a column of single letters. The flow wraps whole buttons onto a second line instead.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.Center,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_action_edit),
-                onClick = onEdit,
-            )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_action_read_text),
-                onClick = onReadText,
-            )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_action_copy_text),
-                onClick = onCopyText,
-                enabled = copyTextEnabled,
-            )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_action_insert_file),
-                onClick = onInsertFile,
-            )
-            OsTextButton(
-                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
-                onClick = onDelete,
-                color = OsTheme.colors.error,
-            )
-        }
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_document_impl_action_share),
-            onClick = onShare,
-            icon = Icons.Filled.Share,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-        )
-    }
-}
-
-/** An evidence document's way into the check of its record (M1 1.23-04). */
-@Composable
-private fun EvidenceBar(onVerify: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        OsChip(
-            text = stringResource(R.string.os_feature_document_impl_verify_open),
-            selected = true,
-            onClick = onVerify,
-        )
-    }
-}
-
-/** A table document's way into its cells (M1 1.22-02). */
-@Composable
-private fun TableBar(onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        OsChip(text = stringResource(R.string.os_feature_document_impl_table_open), selected = true, onClick = onOpen)
-    }
-}
-
 /** The bar that replaces the header while pages are selected. */
 @Composable
 private fun SelectionBar(
@@ -539,15 +553,21 @@ private fun SelectionBar(
     Row(
         Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = selectedIds.size.toString(),
-            color = OsTheme.colors.accent,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(end = 12.dp),
         )
+        OsChip(
+            text = stringResource(R.string.os_feature_document_impl_cd_rotate),
+            onClick = { selectedIds.forEach { onAction(DocumentAction.RotatePage(it, 90)) } },
+        )
+        Spacer(Modifier.width(8.dp))
         OsChip(
             text = stringResource(R.string.os_feature_document_impl_duplicate_pages),
             onClick = { onAction(DocumentAction.DuplicateSelected(selectedIds)) },
@@ -594,7 +614,7 @@ private fun SelectionBar(
         }
         Spacer(Modifier.width(8.dp))
         OsIconButton(
-            icon = Icons.Filled.Delete,
+            icon = OsIcons.Delete,
             contentDescription = stringResource(
                 app.openscanner.core.ui.R.string.os_core_ui_action_delete,
             ),
@@ -604,7 +624,7 @@ private fun SelectionBar(
             },
         )
         OsIconButton(
-            icon = Icons.Filled.Close,
+            icon = OsIcons.Close,
             contentDescription = stringResource(
                 app.openscanner.core.ui.R.string.os_core_ui_action_clear_selection,
             ),
@@ -614,146 +634,53 @@ private fun SelectionBar(
 }
 
 /**
- * The page grid (FR-EDT-008, M1 1.5-13).
- *
- * A tap opens the page in the review screen, a long press **and drag** moves it, and a long press that does not move
- * selects it (and once anything is selected, a tap toggles). The move and rotate buttons stay on every cell for the
- * people who cannot drag: nothing here needs a gesture that has no button.
- *
- * With more than a screenful of pages a scrubber appears under the grid, because scrolling a 300-page scan with a
- * thumb is the part nobody enjoys.
- *
- * [modifier] is passed in rather than fixed, because the screen gives it `weight(1f)` so the action bar below keeps
- * its height. A `fillMaxSize` here would have pushed that bar off the bottom of the screen.
+ * The board's chips under the title: "Searchable text" once the page has been read, and the doors an evidence or a table
+ * document has into its own screen.
  */
 @Composable
-private fun PageGrid(
-    pages: List<Page>,
-    selected: Set<PageId>,
-    selectionMode: Boolean,
-    onOpen: (PageId) -> Unit,
-    onToggle: (PageId) -> Unit,
-    onMove: (PageId, Int) -> Unit,
-    onRotate: (PageId) -> Unit,
-    onReset: (PageId) -> Unit,
-    onVisiblePage: (Int) -> Unit,
-    modifier: Modifier = Modifier,
+private fun DocumentChips(
+    searchable: Boolean,
+    evidence: Boolean,
+    table: Boolean,
+    onVerify: () -> Unit,
+    onOpenTable: () -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var dragging by remember { mutableStateOf<PageId?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-
-    // Read through a flow, not in composition: the first visible index changes on every scroll frame, and reading it
-    // while composing would recompose the whole grid for it.
-    var visiblePage by remember { mutableIntStateOf(0) }
-    LaunchedEffect(gridState) {
-        androidx.compose.runtime.snapshotFlow { gridState.firstVisibleItemIndex }.collect {
-            visiblePage = it
-            onVisiblePage(it)
-        }
-    }
-
-    Column(modifier.padding(horizontal = 16.dp)) {
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 148.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(
-                items = pages,
-                key = { _, page -> page.id.value },
-                contentType = { _, _ -> "page" },
-            ) { index, page ->
-                val isDragged = dragging == page.id
-                PageCell(
-                    page = page,
-                    position = index,
-                    total = pages.size,
-                    isSelected = page.id in selected,
-                    isDragged = isDragged,
-                    dragOffset = if (isDragged) dragOffset else Offset.Zero,
-                    selectionMode = selectionMode,
-                    onOpen = { onOpen(page.id) },
-                    onToggle = { onToggle(page.id) },
-                    onDragStart = {
-                        dragging = page.id
-                        dragOffset = Offset.Zero
-                    },
-                    onDrag = { delta -> dragOffset += delta },
-                    onDragEnd = { cancelled ->
-                        val from = index
-                        val info = gridState.layoutInfo.visibleItemsInfo
-                        val self = info.firstOrNull { it.index == from }
-                        if (self != null && !PageReorder.isTap(dragOffset.x, dragOffset.y, TAP_SLOP_PX)) {
-                            val cells = info.map {
-                                PageReorder.Cell(
-                                    it.index,
-                                    it.offset.x.toFloat(),
-                                    it.offset.y.toFloat(),
-                                    (it.offset.x + it.size.width).toFloat(),
-                                    (it.offset.y + it.size.height).toFloat(),
-                                )
-                            }
-                            val centre = Offset(
-                                self.offset.x + self.size.width / 2f + dragOffset.x,
-                                self.offset.y + self.size.height / 2f + dragOffset.y,
-                            )
-                            val to = PageReorder.target(cells, centre.x, centre.y, from)
-                            if (to != from) onMove(page.id, to - from)
-                        } else if (!cancelled) {
-                            onToggle(page.id)
-                        }
-                        dragging = null
-                        dragOffset = Offset.Zero
-                    },
-                    onMove = { delta -> onMove(page.id, delta) },
-                    onRotate = { onRotate(page.id) },
-                    onReset = { onReset(page.id) },
-                )
-            }
-        }
-        if (pages.size > SCRUBBER_FROM) {
-            PageScrubber(
-                pageCount = pages.size,
-                current = visiblePage,
-                onScrub = { index -> scope.launch { gridState.scrollToItem(index) } },
+    if (!searchable && !evidence && !table) return
+    Row(
+        Modifier
+            .padding(top = 14.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (searchable) {
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_searchable),
+                leading = OsIcons.Check,
+                onClick = {},
+                enabled = false,
             )
         }
+        if (evidence) {
+            OsChip(text = stringResource(R.string.os_feature_document_impl_verify_open), onClick = onVerify)
+        }
+        if (table) {
+            OsChip(text = stringResource(R.string.os_feature_document_impl_table_open), onClick = onOpenTable)
+        }
     }
 }
 
-/** A slider over the page numbers: "go to page N" on a long document (M1 1.5-13). */
-@Composable
-private fun PageScrubber(pageCount: Int, current: Int, onScrub: (Int) -> Unit) {
-    val label = stringResource(R.string.os_feature_document_impl_cd_scrubber)
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        androidx.compose.material3.Slider(
-            value = current.toFloat(),
-            onValueChange = { onScrub(it.toInt().coerceIn(0, pageCount - 1)) },
-            valueRange = 0f..(pageCount - 1).toFloat(),
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-        )
-        Text(
-            text = stringResource(R.string.os_feature_document_impl_scrubber_position, current + 1, pageCount),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-}
-
+/**
+ * One page of the grid, as the board draws it: the page itself with its shadow and its number under it, the page the text
+ * card shows ringed in ink. A tap shows that page's text, a second tap opens it in the editor, a long press selects it and
+ * a long press that moves drags it to a new place. Rotate and the moves are also accessibility actions, so nothing here
+ * needs a gesture that has no other way in.
+ */
 @Composable
 private fun PageCell(
     page: Page,
     position: Int,
     total: Int,
+    isCurrent: Boolean,
     isSelected: Boolean,
     isDragged: Boolean,
     dragOffset: Offset,
@@ -765,23 +692,35 @@ private fun PageCell(
     onDragEnd: (cancelled: Boolean) -> Unit,
     onMove: (Int) -> Unit,
     onRotate: () -> Unit,
-    onReset: () -> Unit,
 ) {
     val pageDescription = stringResource(R.string.os_feature_document_impl_cd_page, position + 1)
+    val rotateLabel = stringResource(R.string.os_feature_document_impl_cd_rotate)
+    val earlierLabel = stringResource(R.string.os_feature_document_impl_move_left)
+    val laterLabel = stringResource(R.string.os_feature_document_impl_move_right)
+    val shape = RoundedCornerShape(4.dp)
     Column(
         Modifier.graphicsLayer {
             translationX = dragOffset.x
             translationY = dragOffset.y
             alpha = if (isDragged) DRAG_ALPHA else 1f
         },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f)
-                .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
-                .background(if (isSelected) OsTheme.colors.accentSoft else OsTheme.colors.paper)
-                .pointerInput(page.id, selectionMode) {
+                .height(102.dp)
+                .border(
+                    width = if (isSelected || isCurrent) 2.dp else 0.dp,
+                    color = if (isSelected) OsTheme.colors.accent else OsTheme.colors.ink.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(6.dp),
+                )
+                .padding(if (isSelected || isCurrent) 3.dp else 0.dp)
+                .shadow(6.dp, shape)
+                .clip(shape)
+                .background(androidx.compose.ui.graphics.Color.White)
+                .pointerInput(page.id, selectionMode, isCurrent) {
                     detectTapGestures(onTap = { if (selectionMode) onToggle() else onOpen() })
                 }
                 .pointerInput(page.id) {
@@ -799,69 +738,219 @@ private fun PageCell(
                     contentDescription = pageDescription
                     selected = isSelected
                     role = Role.Button
+                    customActions = buildList {
+                        add(
+                            CustomAccessibilityAction(rotateLabel) {
+                                onRotate()
+                                true
+                            },
+                        )
+                        if (position > 0) {
+                            add(
+                                CustomAccessibilityAction(earlierLabel) {
+                                    onMove(-1)
+                                    true
+                                },
+                            )
+                        }
+                        if (position < total - 1) {
+                            add(
+                                CustomAccessibilityAction(laterLabel) {
+                                    onMove(1)
+                                    true
+                                },
+                            )
+                        }
+                    }
                 },
-            contentAlignment = Alignment.Center,
         ) {
             PageThumbnail(
                 path = page.thumbPath,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
+                alignment = Alignment.TopCenter,
             )
+        }
+        Text(
+            text = (position + 1).toString(),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp).tabular(),
+        )
+    }
+}
+
+/** The board's dashed "Add" tile at the end of the pages: more pages from the camera. */
+@Composable
+private fun AddPageCell(onClick: () -> Unit) {
+    val label = stringResource(R.string.os_feature_document_impl_add)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(102.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .drawBehind {
+                    drawRoundRect(
+                        color = androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.6f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                            ),
+                        ),
+                    )
+                }
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                OsIcons.Add,
+                contentDescription = null,
+                tint = OsTheme.colors.inkFaint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = label,
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+        )
+    }
+}
+
+/**
+ * The board's text card: "Text on page N", Copy all, and the page's recognised text. Tapping the text opens the page
+ * viewer, where words can be selected and corrected (M1 1.8-09).
+ */
+@Composable
+private fun PageTextCard(pageNumber: Int, text: String?, onCopy: () -> Unit, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(shape)
+            .background(OsTheme.colors.card)
+            .border(1.dp, OsTheme.colors.outline, shape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = (position + 1).toString(),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(OsTheme.colors.paper)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                text = stringResource(R.string.os_feature_document_impl_text_on_page, pageNumber),
+                color = OsTheme.colors.inkFaint,
+                style = AppType.sectionHeader,
+                modifier = Modifier.weight(1f),
             )
-            if (!page.recipe.isPristine) {
-                StatusBadge(
-                    text = stringResource(R.string.os_feature_document_impl_edited),
-                    tone = BadgeTone.ACTIVE,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .clickable(role = Role.Button, onClick = onCopy)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    OsIcons.Copy,
+                    contentDescription = null,
+                    tint = OsTheme.colors.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.os_feature_document_impl_copy_all),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
                 )
             }
         }
+        Text(
+            text = when {
+                text == null -> stringResource(R.string.os_feature_document_impl_text_reading)
+                text.isBlank() -> stringResource(R.string.os_feature_document_impl_text_none)
+                else -> text.trim()
+            },
+            color = if (text.isNullOrBlank()) OsTheme.colors.inkFaint else OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = TEXT_PREVIEW_LINES,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, end = 8.dp),
+        )
+    }
+}
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            OsIconButton(
-                icon = Icons.Filled.Edit,
-                contentDescription = stringResource(R.string.os_feature_document_impl_cd_rotate),
-                onClick = onRotate,
-                size = 40.dp,
+/**
+ * The board's floating action dock: a glass bar with the saffron Share pill and three line-icon tools. It floats over the
+ * pages, so it is one of the screen's glass surfaces.
+ */
+@Composable
+private fun DocumentActionDock(
+    glass: GlassState,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onCopyText: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_document_impl_action_share),
+                onClick = onShare,
+                icon = OsIcons.Share,
             )
-            OsIconButton(
-                icon = Icons.Filled.Close,
-                contentDescription = stringResource(R.string.os_feature_document_impl_cd_reset),
-                onClick = onReset,
-                size = 40.dp,
+            DockTool(
+                OsIcons.Crop,
+                stringResource(R.string.os_feature_document_impl_action_edit),
+                onEdit,
+                Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.os_feature_document_impl_move_left),
-                onClick = { onMove(-1) },
-                enabled = position > 0,
-                size = 40.dp,
+            DockTool(
+                OsIcons.Text,
+                stringResource(R.string.os_feature_document_impl_action_copy_text),
+                onCopyText,
+                Modifier.weight(1f),
             )
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.os_feature_document_impl_move_right),
-                onClick = { onMove(1) },
-                enabled = position < total - 1,
-                size = 40.dp,
+            DockTool(
+                OsIcons.Delete,
+                stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
+                onDelete,
+                Modifier.weight(1f),
             )
         }
     }
 }
 
-private const val SCRUBBER_FROM = 12
+@Composable
+private fun DockTool(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = OsTheme.colors.inkMuted, modifier = Modifier.size(21.dp))
+        Text(text = label, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+private const val PAGE_COLUMNS = 4
+private const val TEXT_PREVIEW_LINES = 8
+
 private const val TAP_SLOP_PX = 16f
 private const val DRAG_ALPHA = 0.85f
 
@@ -873,6 +962,7 @@ private fun DetailsSheet(
     onRename: () -> Unit,
     onFields: () -> Unit,
     onMerge: () -> Unit,
+    onInsertFile: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -894,7 +984,7 @@ private fun DetailsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 OsIconButton(
-                    icon = Icons.Filled.Edit,
+                    icon = OsIcons.Edit,
                     contentDescription = stringResource(
                         R.string.os_feature_document_impl_cd_rename,
                     ),
@@ -947,6 +1037,11 @@ private fun DetailsSheet(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_action_insert_file),
+                onClick = onInsertFile,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
             if (document.pageCount > 0) {
                 OsTextButton(
                     text = stringResource(R.string.os_feature_document_impl_merge_into),

@@ -83,8 +83,8 @@
     <string name="os_feature_editor_impl_whiten_paper">Whiten paper</string>
     <string name="os_feature_editor_impl_white_balance">White balance</string>
     <string name="os_feature_editor_impl_filter_original">Original</string>
-    <string name="os_feature_editor_impl_filter_magic_color">Magic Color</string>
-    <string name="os_feature_editor_impl_filter_grayscale">Grayscale</string>
+    <string name="os_feature_editor_impl_filter_magic_color">Color</string>
+    <string name="os_feature_editor_impl_filter_grayscale">Gray</string>
     <string name="os_feature_editor_impl_filter_black_and_white">B&amp;W</string>
     <string name="os_feature_editor_impl_filter_lighten">Lighten</string>
     <string name="os_feature_editor_impl_filter_eco">Eco</string>
