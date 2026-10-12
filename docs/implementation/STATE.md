@@ -15,6 +15,45 @@ Each verified step is committed, so `git log` is the record of what actually pas
 
 ---
 
+## 0. Recovery pass (2026-10-12/13): what using the app found
+
+M1 was marked complete, but on a phone the app crashed, ignored the Quiet glass design, and much of the
+scan flow did nothing. The gates above were green throughout: they test parts, and nothing drove the app.
+This pass drove the real APK on the emulator (`OpenScanner_API36`, camera set to `virtualscene` with a
+document on the wall poster) and fixed what it found. Branch `fix/m1-recovery`.
+
+**Broken, now fixed and seen working on the emulator**
+
+| Found | Cause | Fix |
+|---|---|---|
+| Crash when the app went to the background on onboarding (and five other screens) | Six `NavKey`s missing from `AppRouteSerializers` | Registered |
+| No page outline, no auto-capture, every shot a full-frame crop | `CameraEntries.detectors` was `DetectorRegistry? = null`; Metro passed the default | Required parameter |
+| Dock over every screen, hiding Review's tools and the document's Share | Shown unless the route was the camera | Library and Settings only |
+| Back bounced into Review; camera stayed bound under Review; Back from a document pushed another Library | `goTo` used for hand-overs and for Back | `AppNavigator.replaceTop`, `back()` |
+| Scans never rendered, read or indexed; search found nothing, not even titles | Camera finished through `CapturePersistence`, which cannot reach the pipeline | Camera requests processing; blank pages indexed by title |
+| Settings rows drawn on top of each other | `OsSettingsSectionFrame` content in a `Box` | `Column` |
+| Granting the camera in system settings did nothing until the screen was rebuilt | Permission read once | Re-read on resume |
+| "Unfinished scan · 0 pages" after opening and closing the camera | Any draft offered | Drafts with pages only |
+| Barcode mode said "Hold still" | Page guidance shown in a mode that reads codes | Mode prompt |
+
+**The design.** The root causes were in the design system, not the screens: the variable font declared
+one weight (titles hairline, bold synthetic), glass lost its tint alpha (solid slabs), Material defaults
+everywhere (filled icons, saffron on every control, text-only dock). Type, glass, components, icons
+(`OsIcons`, generated from the prototype's own paths), dock and orb were rebuilt to the board's values,
+then Library, Camera, Review, Document, Share, Search and Settings to their artboards, and the screens the
+board does not draw were brought into the same language. Screenshot baselines were re-recorded.
+
+**The page detector does not hold on real photographs** (measured, not fixed — the owner's call to keep it
+for now). On 6,652 test images of `DocCornerDataset` (evaluation only, research licence): IoU ≥ 0.90 on
+44% of ordinary page photos against 89% on the synthetic set; 96% on SmartDoc-style photos (n = 75); and a
+confident page on **89% of photos with no page** (the emulator's living room produces one). An edge-support
+gate on the predicted quad was measured and rejected: at 3–5% loss of good detections it removes only
+10–17% of false ones. The fix needs real photographs and negatives in training (task 1.3-13) or a
+presence model trained with negatives. See DEFERRALS §8.
+
+**OCR is sound.** PP-OCRv5 read a 3264×2448 receipt photo at 0.92 mean confidence, € signs included; a
+reference Python pipeline reproduced the app's output exactly on a weak (640 px) photo.
+
 ## 1. Verified green
 
 Everything in this section was run and passed. Nothing else may be assumed.

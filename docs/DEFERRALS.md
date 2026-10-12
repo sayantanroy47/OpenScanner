@@ -306,3 +306,17 @@ deletes it says so.
 | 1.26-09 | The weekly vulnerability scan | `tools/release/osv.md` says how; no CI job runs it. Renovate now proposes updates to the git submodules |
 | 1.26-10 | A signed release and Play internal testing | The owner's signing key does not exist and was not made. `B:OpenScanner-release-test` (outside the repository) holds APKs signed with a throwaway test key, for trying the build; they cannot update, or be updated by, a release |
 | 1.26-11 | Everything on the publishing checklist | Written, not started: the repository is private, no store listing exists, no key exists |
+
+### The page detector on real photographs (measured 2026-10-12)
+
+`page_corners_v1` was trained only on generated images. Measured on 6,652 real test images
+(`mapo80/DocCornerDataset`, evaluation only): all four corners within 2% of the long edge on 17.5% (synthetic:
+77.9%), IoU ≥ 0.90 on 33.6% overall and 44% of ordinary page photos, 96% on SmartDoc photos (n = 75), and a
+page reported on 89% of photos that contain none — the plausibility gate passes 94% of them. Cheap fixes were
+tried and do not move it: training-style resampling, letterboxing, contrast stretch, flip averaging, and an
+edge-support gate on the predicted quad (10–17% of false pages removed at 3–5% loss of good ones).
+
+What it needs: real photographs **and negatives** in training (1.3-13), or a presence model trained with
+negatives; a 256 px input is the next cheapest lever for corner accuracy. Until then auto-capture can fire on a
+scene with no page in it. The owner chose to keep the model for now (2026-10-12).
+
