@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,12 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,16 +40,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.AutoCaptureRing
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
@@ -75,20 +80,34 @@ internal fun CameraTopBar(
     onAction: (CameraAction) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    moreOpen: Boolean = false,
+    onToggleMore: () -> Unit = {},
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        GlassSurface(state = glass, shape = CircleShape, tierOverride = GlassTier.FROSTED) {
-            OsIconButton(
-                icon = Icons.Filled.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onClose,
-                tint = OsTheme.colors.onGlass,
-            )
-        }
+        CamCircleButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
+            onClick = onClose,
+        )
         Spacer(Modifier.weight(1f))
         // A mode that reads codes takes no photographs, so there is nothing for auto-capture to arm.
         if (!state.readsBarcodes) {
-            GlassSurface(state = glass, shape = RoundedCornerShape(percent = 50), tierOverride = GlassTier.FROSTED) {
+            // The board's auto-capture pill: a dot (saffron while armed) and the state in words.
+            Row(
+                Modifier
+                    .height(44.dp)
+                    .camChrome(RoundedCornerShape(percent = 50))
+                    .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (state.autoCapture) OsTheme.colors.accent else OsTheme.colors.onGlassMuted),
+                )
                 Text(
                     text = stringResource(
                         if (state.autoCapture) {
@@ -97,25 +116,65 @@ internal fun CameraTopBar(
                             R.string.os_feature_camera_impl_auto_off
                         },
                     ),
-                    color = OsTheme.colors.onGlass,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(percent = 50))
-                        .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    color = CamInk,
+                    style = MaterialTheme.typography.titleSmall,
                 )
             }
         }
         Spacer(Modifier.weight(1f))
-        GlassSurface(state = glass, shape = CircleShape, tierOverride = GlassTier.FROSTED) {
-            OsIconButton(
-                icon = CameraIcons.Bolt,
-                contentDescription = stringResource(R.string.os_feature_camera_impl_torch),
-                onClick = { onAction(CameraAction.ToggleTorch) },
-                selected = state.session?.torchOn == true,
-                tint = if (state.session?.torchOn == true) OsTheme.colors.accent else OsTheme.colors.onGlass,
-            )
-        }
+        // Grid, level, lens, stacks and the shutter sound are not on the board; they live behind this one button so
+        // the viewfinder stays clear.
+        CamCircleButton(
+            icon = OsIcons.Settings,
+            contentDescription = stringResource(R.string.os_feature_camera_impl_more_controls),
+            onClick = onToggleMore,
+            selected = moreOpen,
+        )
+        Spacer(Modifier.width(8.dp))
+        CamCircleButton(
+            icon = OsIcons.Flash,
+            contentDescription = stringResource(R.string.os_feature_camera_impl_torch),
+            onClick = { onAction(CameraAction.ToggleTorch) },
+            selected = state.session?.torchOn == true,
+        )
+    }
+}
+
+/**
+ * The camera's chrome material (`.cam` on the board): a dark, mostly opaque fill with a faint rim and a soft shadow.
+ * Over a live picture a blur costs the most and reads the worst, so the camera never uses the glass blur.
+ */
+internal fun Modifier.camChrome(shape: Shape): Modifier = this
+    .shadow(elevation = 12.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+    .clip(shape)
+    .background(Color(0xBD1C1916))
+    .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
+
+/** The camera's ink: the board's warm white. */
+internal val CamInk = Color(0xFFF5F0E8)
+
+@Composable
+private fun CamCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .camChrome(CircleShape)
+            .then(if (selected) Modifier.background(CamInk) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) Color(0xFF1A1714) else CamInk,
+            modifier = Modifier.size(21.dp),
+        )
     }
 }
 
@@ -128,6 +187,7 @@ internal fun CameraBottomSheet(
     onAction: (CameraAction) -> Unit,
     onOpenBarcodeHistory: () -> Unit,
     modifier: Modifier = Modifier,
+    moreOpen: Boolean = false,
 ) {
     var trayOpen by remember { mutableStateOf(false) }
     val pages = state.session?.pages.orEmpty()
@@ -137,7 +197,7 @@ internal fun CameraBottomSheet(
         shape = RoundedCornerShape(topStart = SHEET_RADIUS, topEnd = SHEET_RADIUS),
         tierOverride = GlassTier.FROSTED,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)) {
             if (state.readsBarcodes) {
                 // No shutter, no pages, no tray: the mode row, and the log of what was read.
                 ModeRow(
@@ -154,7 +214,10 @@ internal fun CameraBottomSheet(
                 Spacer(Modifier.height(8.dp))
                 return@Column
             }
-            SecondaryControls(state, onAction)
+            if (moreOpen) {
+                SecondaryControls(state, onAction)
+                Spacer(Modifier.height(4.dp))
+            }
             if (trayOpen && pages.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 PageTray(
@@ -177,7 +240,6 @@ internal fun CameraBottomSheet(
                     PageStack(
                         pages = pages,
                         thumbnail = pages.lastOrNull()?.let { thumbnails[it.id] },
-                        open = trayOpen,
                         onClick = { trayOpen = !trayOpen },
                     )
                 }
@@ -240,14 +302,14 @@ internal fun ModeRow(
             ) {
                 Text(
                     text = modeTitle(mode.id),
-                    color = OsTheme.colors.onGlass.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
-                    style = MaterialTheme.typography.labelLarge,
+                    color = CamInk.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
+                    style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(
                     Modifier
-                        .size(5.dp)
+                        .size(4.dp)
                         .clip(CircleShape)
                         .background(if (selected) OsTheme.colors.accent else OsTheme.colors.accent.copy(alpha = 0f)),
                 )
@@ -345,10 +407,10 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
         Box(
             Modifier
                 .size(SHUTTER_OUTER)
-                .border(BorderStroke(3.dp, OsTheme.colors.onGlass), CircleShape)
+                .border(BorderStroke(3.dp, CamInk), CircleShape)
                 .padding(5.dp)
                 .clip(CircleShape)
-                .background(OsTheme.colors.onGlass.copy(alpha = if (state.capturing) BUSY_ALPHA else 1f))
+                .background(CamInk.copy(alpha = if (state.capturing) BUSY_ALPHA else 1f))
                 .clickable(role = Role.Button, onClickLabel = label) { onClick() }
                 .semantics { contentDescription = label },
         )
@@ -357,21 +419,31 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
 
 @Composable
 private fun DoneButton(onClick: () -> Unit) {
-    Text(
-        text = stringResource(R.string.os_feature_camera_impl_finish),
-        color = OsTheme.colors.onGlass,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .border(BorderStroke(1.dp, OsTheme.colors.rim), RoundedCornerShape(percent = 50))
+    // The board's Done: a camera-chrome pill, the word and a chevron.
+    Row(
+        Modifier
+            .height(46.dp)
+            .camChrome(RoundedCornerShape(percent = 50))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
-    )
+            .padding(start = 20.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_camera_impl_finish),
+            color = CamInk,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Icon(OsIcons.ChevronRight, contentDescription = null, tint = CamInk, modifier = Modifier.size(18.dp))
+    }
 }
 
-/** The stack of captured pages: the last page, a count, and a tap that opens the tray. */
+/**
+ * The stack of captured pages, as the board's tray: the last page as a small paper stack and a cream badge with the
+ * count at its corner. A tap opens the tray.
+ */
 @Composable
-private fun PageStack(pages: List<CapturedPage>, thumbnail: String?, open: Boolean, onClick: () -> Unit) {
+private fun PageStack(pages: List<CapturedPage>, thumbnail: String?, onClick: () -> Unit) {
     if (pages.isEmpty()) {
         Spacer(Modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT))
         return
@@ -379,27 +451,27 @@ private fun PageStack(pages: List<CapturedPage>, thumbnail: String?, open: Boole
     val label = pluralStringResource(R.plurals.os_feature_camera_impl_page_counter, pages.size, pages.size)
     Box(
         Modifier
-            .size(width = STACK_WIDTH, height = STACK_HEIGHT)
-            .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
-            .border(
-                width = if (open) 2.dp else 1.dp,
-                color = if (open) OsTheme.colors.onGlass else OsTheme.colors.rim,
-                shape = RoundedCornerShape(OsTheme.shape.thumbnail),
-            )
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = label }
+            .padding(top = 10.dp, end = 10.dp),
     ) {
-        PageThumbnail(path = thumbnail, contentDescription = null, modifier = Modifier.matchParentSize())
+        PaperStack(
+            pageCount = pages.size,
+            modifier = Modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT),
+        ) {
+            PageThumbnail(path = thumbnail, contentDescription = null, modifier = Modifier.matchParentSize())
+        }
         Text(
             text = pages.size.toString(),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF1A1714),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(3.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 10.dp, y = (-10).dp)
+                .size(24.dp)
                 .clip(CircleShape)
-                .background(OsTheme.colors.paper)
-                .padding(horizontal = 6.dp, vertical = 1.dp),
+                .background(Color(0xFFF5F0E8))
+                .wrapContentSize(Alignment.Center),
         )
     }
 }
@@ -449,7 +521,7 @@ private fun TrayThumbnail(
                 .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) OsTheme.colors.accent else OsTheme.colors.rim,
+                    color = if (focused) CamInk else OsTheme.colors.rim,
                     shape = RoundedCornerShape(OsTheme.shape.thumbnail),
                 )
                 .clickable(role = Role.Button) {
@@ -468,7 +540,7 @@ private fun TrayThumbnail(
                     selected = true,
                 )
                 OsIconButton(
-                    icon = Icons.Filled.Close,
+                    icon = OsIcons.Close,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_keep_page),
                     onClick = { onAction(CameraAction.DismissQuality(page.id)) },
                     size = 32.dp,
@@ -478,7 +550,7 @@ private fun TrayThumbnail(
         } else if (focused) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsIconButton(
-                    icon = Icons.Filled.KeyboardArrowLeft,
+                    icon = OsIcons.Back,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_move_left),
                     onClick = { onAction(CameraAction.MovePage(page.id, -1)) },
                     enabled = index > 0,
@@ -486,21 +558,21 @@ private fun TrayThumbnail(
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
-                    icon = Icons.Filled.Refresh,
+                    icon = OsIcons.Camera,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_retake_page),
                     onClick = { onAction(CameraAction.RetakePage(page.id)) },
                     size = 32.dp,
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
-                    icon = Icons.Filled.Delete,
+                    icon = OsIcons.Delete,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_delete_page),
                     onClick = { onAction(CameraAction.DeletePage(page.id)) },
                     size = 32.dp,
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
-                    icon = Icons.Filled.KeyboardArrowRight,
+                    icon = OsIcons.ChevronRight,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_move_right),
                     onClick = { onAction(CameraAction.MovePage(page.id, 1)) },
                     enabled = index < total - 1,

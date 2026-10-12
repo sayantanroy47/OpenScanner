@@ -52,6 +52,7 @@ class EditorEntries
                     onRetake = { pageId ->
                         navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
                     },
+                    onBack = { navigator.back() },
                 )
             }
         }

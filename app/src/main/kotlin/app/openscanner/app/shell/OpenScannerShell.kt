@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,6 +130,10 @@ fun OpenScannerShell(
                 containerColor = OsTheme.colors.background,
                 contentColor = OsTheme.colors.ink,
                 snackbarHost = { OsSnackbarHost(snackbarHostState) },
+                // Edge to edge: every screen draws behind the system bars and pads its own controls clear of them.
+                // The scaffold's default insets lifted every screen above the navigation bar and left a strip of bare
+                // paper under the camera's sheet and the dock's fade.
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { padding ->
                 // **The paper, and it is the app's bottom layer (1.2-02).** The design puts everything
                 // except the dock, the orb, the resume card and the camera controls flat on this texture,

@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -272,6 +273,22 @@ fun CameraScreen(
         volume
     }
 
+    // The camera is always dark, so its bar icons are light whatever the app's theme; the app's own choice comes back
+    // when the camera closes.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val appDark = OsTheme.spec.dark
+    androidx.compose.runtime.DisposableEffect(view, appDark) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars?.isAppearanceLightStatusBars = !appDark
+            bars?.isAppearanceLightNavigationBars = !appDark
+        }
+    }
+    var moreOpen by remember { mutableStateOf(false) }
+
     CameraTheme {
         val glass = rememberGlassState()
         Box(
@@ -303,17 +320,21 @@ fun CameraScreen(
             if (state.session?.levelVisible == true) {
                 LevelIndicator(
                     tilt = rememberDeviceTilt(enabled = state.camera is CameraState.Previewing),
+                    // Under the torch, in a chrome circle of its own: a bare needle in the middle of the picture read
+                    // as a scratch on the preview.
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(Alignment.TopEnd)
                         .statusBarsPadding()
-                        .padding(top = 112.dp),
+                        .padding(top = 64.dp, end = 16.dp),
                 )
             }
 
             QuadOverlay(
                 quad = state.detectedQuad,
                 others = state.detectedQuads.drop(1),
-                searching = state.camera is CameraState.Previewing && state.session != null,
+                // No travelling frame while nothing is found: it ran under the controls, and the hint already says
+                // the camera is looking. The outline appears with the page.
+                searching = false,
             )
 
             GuidanceChip(
@@ -339,10 +360,12 @@ fun CameraScreen(
                 glass = glass,
                 onAction = viewModel::onAction,
                 onClose = onDismiss,
+                moreOpen = moreOpen,
+                onToggleMore = { moreOpen = !moreOpen },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
 
             state.lastErrorKey?.let { key ->
@@ -393,9 +416,9 @@ fun CameraScreen(
                 thumbnails = state.thumbnails,
                 onAction = viewModel::onAction,
                 onOpenBarcodeHistory = onOpenBarcodeHistory,
+                moreOpen = moreOpen,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
+                    .align(Alignment.BottomCenter),
             )
 
             if (state.barcodeUnavailable && state.readsBarcodes) {
@@ -695,11 +718,10 @@ private fun GuidanceChip(
     if (!visible || text == null) return
     Text(
         text = text,
-        color = OsTheme.colors.onGlass,
-        style = MaterialTheme.typography.labelLarge,
+        color = CamInk,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
         modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(OsTheme.colors.scrim)
+            .camChrome(RoundedCornerShape(percent = 50))
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
@@ -822,7 +844,8 @@ private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.os_feature_camera_impl_level)
     Box(
         modifier
-            .size(36.dp)
+            .size(44.dp)
+            .camChrome(androidx.compose.foundation.shape.CircleShape)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -834,7 +857,7 @@ private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
                     .background(OsTheme.colors.success),
             )
         } else {
-            LevelNeedle(angleDegrees = tilt.directionDegrees, modifier = Modifier.size(36.dp))
+            LevelNeedle(angleDegrees = tilt.directionDegrees, modifier = Modifier.size(28.dp))
         }
     }
 }

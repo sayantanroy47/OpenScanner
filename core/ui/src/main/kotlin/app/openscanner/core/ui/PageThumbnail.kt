@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import app.openscanner.core.designsystem.theme.OsTheme
 import coil3.compose.AsyncImage
@@ -31,9 +32,10 @@ fun PageThumbnail(
     contentScale: ContentScale = ContentScale.Crop,
     /** Where a crop keeps the picture; the library keeps a page's top, where its heading is. */
     alignment: Alignment = Alignment.Center,
+    /** What shows until the picture loads, and round a fitted picture; transparent where the page sits on the desk. */
+    background: Color = OsTheme.colors.paper,
 ) {
-    val paper = OsTheme.colors.paper
-    Box(modifier.background(paper)) {
+    Box(modifier.background(background)) {
         if (path != null) {
             val file = remember(path) { File(path) }
             AsyncImage(

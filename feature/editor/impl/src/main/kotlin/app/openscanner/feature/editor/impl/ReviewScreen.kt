@@ -17,18 +17,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -53,9 +55,13 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.document.UndoToken
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
@@ -82,6 +88,7 @@ fun ReviewScreen(
     onAddPages: () -> Unit,
     onRetake: (PageId) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<ReviewViewModel>(
         key = "review-${documentId.value}",
@@ -89,6 +96,7 @@ fun ReviewScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val undoHost = LocalUndoHost.current
+    var moreOpen by remember { mutableStateOf(false) }
 
     // The appearance is committed and re-rendered only once the user stops changing it. A slider drag emits a value per
     // frame, and rendering each one would mean a full encode per frame of a gesture.
@@ -108,138 +116,194 @@ fun ReviewScreen(
         viewModel.onAction(ReviewAction.DismissUndo)
     }
 
-    OsScreen(
-        title = stringResource(
-            if (state.isCropping) {
-                R.string.os_feature_editor_impl_crop_title
-            } else if (state.isErasing) {
-                R.string.os_feature_editor_impl_erase_title
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
+        ReviewHeader(
+            title = stringResource(
+                if (state.isCropping) {
+                    R.string.os_feature_editor_impl_crop_title
+                } else if (state.isErasing) {
+                    R.string.os_feature_editor_impl_erase_title
+                } else {
+                    R.string.os_feature_editor_impl_review_title
+                },
+            ),
+            // "Page 1 of 3 · Auto": where the user is, and the look the page has.
+            subtitle = if (state.hasPages) {
+                stringResource(R.string.os_feature_editor_impl_page_of, state.currentIndex + 1, state.pageCount) +
+                    " · " + stringResource(filterTitle(state.filter.id))
             } else {
-                R.string.os_feature_editor_impl_review_title
+                null
             },
-        ),
-        subtitle = if (state.hasPages) {
-            stringResource(R.string.os_feature_editor_impl_page_of, state.currentIndex + 1, state.pageCount)
-        } else {
-            null
-        },
-        modifier = modifier,
-        trailing = {
-            if (state.isCropping) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_editor_impl_done),
-                    onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
-                )
-            } else if (state.isErasing) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_editor_impl_done),
-                    enabled = state.eraserStrokes.isNotEmpty(),
-                    onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
-                )
-            } else {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_editor_impl_save),
-                    enabled = state.hasPages,
-                    onClick = { viewModel.commitAndExit(onDone) },
-                )
-            }
-        },
-    ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            onBack = onBack,
+            trailing = {
                 when {
-                    !state.hasPages && !state.loading -> {
-                        Text(
-                            text = stringResource(R.string.os_feature_editor_impl_empty),
-                            color = OsTheme.colors.inkMuted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-
-                    state.isCropping && state.originalPath != null -> {
-                        CropEditorSurface(
-                            imagePath = state.originalPath!!,
-                            imageWidth = state.originalWidth,
-                            imageHeight = state.originalHeight,
-                            quad = state.quad,
-                            detectedQuad = state.detectedQuad,
-                            onQuadChange = { viewModel.onAction(ReviewAction.SetQuad(it)) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    state.isErasing -> {
-                        EraserSurface(
-                            imagePath = state.resultPath ?: state.originalPath,
-                            imageWidth = state.resultWidth,
-                            imageHeight = state.resultHeight,
-                            strokes = state.eraserStrokes,
-                            brushRadius = state.brushRadius,
-                            onStroke = { viewModel.onAction(ReviewAction.AddStroke(it)) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    else -> {
-                        ResultImage(path = state.resultPath ?: state.originalPath, modifier = Modifier.fillMaxSize())
-                    }
-                }
-                if (state.rendering) {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center), color = OsTheme.colors.accent)
-                }
-                if (state.retakeSuggested && !state.isCropping && !state.isErasing) {
-                    RetakeNotice(
-                        grade = state.quality?.grade?.name.orEmpty(),
-                        onRetake = { state.currentPage?.let { onRetake(it.id) } },
-                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    state.isCropping -> OsTextButton(
+                        text = stringResource(R.string.os_feature_editor_impl_done),
+                        color = OsTheme.colors.ink,
+                        onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
                     )
+
+                    state.isErasing -> OsTextButton(
+                        text = stringResource(R.string.os_feature_editor_impl_done),
+                        color = OsTheme.colors.ink,
+                        enabled = state.eraserStrokes.isNotEmpty(),
+                        onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
+                    )
+
+                    // The board's Reset: back to the look the page arrived with.
+                    !state.adjustments.isDefault || state.ops.isNotEmpty() -> OsTextButton(
+                        text = stringResource(R.string.os_feature_editor_impl_reset),
+                        onClick = {
+                            viewModel.onAction(ReviewAction.SetAdjustments(Adjustments()))
+                            state.ops.keys.forEach { viewModel.onAction(ReviewAction.SetOpParameters(it, null)) }
+                        },
+                    )
+                }
+            },
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                !state.hasPages && !state.loading -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_editor_impl_empty),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                state.isCropping && state.originalPath != null -> {
+                    CropEditorSurface(
+                        imagePath = state.originalPath!!,
+                        imageWidth = state.originalWidth,
+                        imageHeight = state.originalHeight,
+                        quad = state.quad,
+                        detectedQuad = state.detectedQuad,
+                        onQuadChange = { viewModel.onAction(ReviewAction.SetQuad(it)) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                state.isErasing -> {
+                    EraserSurface(
+                        imagePath = state.resultPath ?: state.originalPath,
+                        imageWidth = state.resultWidth,
+                        imageHeight = state.resultHeight,
+                        strokes = state.eraserStrokes,
+                        brushRadius = state.brushRadius,
+                        onStroke = { viewModel.onAction(ReviewAction.AddStroke(it)) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                else -> {
+                    ResultImage(path = state.resultPath ?: state.originalPath, modifier = Modifier.fillMaxSize())
                 }
             }
-
-            if (state.isCropping) {
-                CropToolbar(state = state, onAction = viewModel::onAction)
-            } else if (state.isErasing) {
-                EraserToolbar(state = state, onAction = viewModel::onAction)
-            } else if (state.hasPages) {
-                if (state.pageCount > 1) {
-                    PageStrip(state = state, onAction = viewModel::onAction)
-                }
-                EnhancePanel(
-                    filters = filters,
-                    selectedFilterId = state.filter.id,
-                    adjustments = state.adjustments,
-                    swatches = state.swatches,
-                    onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
-                    onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
-                    ops = state.ops,
-                    onOpChange = { id, parameters -> viewModel.onAction(ReviewAction.SetOpParameters(id, parameters)) },
-                    onErase = { viewModel.onAction(ReviewAction.EnterErase) },
+            if (state.rendering) {
+                // A thin bar along the page's foot rather than a spinner over the text.
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 64.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp)),
+                    color = OsTheme.colors.ink,
+                    trackColor = OsTheme.colors.outline,
+                    gapSize = 0.dp,
                 )
-                if (state.pageCount > 1) {
-                    OsTextButton(
-                        color = OsTheme.colors.ink,
-                        text = stringResource(R.string.os_feature_editor_impl_apply_to_all),
-                        onClick = { viewModel.onAction(ReviewAction.ApplyLookToAll) },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
-                if (state.paperSheetOpen) {
-                    PaperSheet(
-                        current = state.currentPage?.recipe?.pageSize ?: PageSize(),
-                        onPick = { viewModel.onAction(ReviewAction.SetPaper(it)) },
-                        onClose = { viewModel.onAction(ReviewAction.ShowPaperSheet(false)) },
-                    )
-                }
-                ResultToolbar(
-                    state = state,
-                    onAction = viewModel::onAction,
-                    onRetake = onRetake,
-                    onAddPages = onAddPages,
+            }
+            if (state.retakeSuggested && !state.isCropping && !state.isErasing) {
+                RetakeNotice(
+                    grade = state.quality?.grade?.name.orEmpty(),
+                    onRetake = { state.currentPage?.let { onRetake(it.id) } },
+                    onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
                 )
             }
         }
+
+        if (state.isCropping) {
+            CropToolbar(state = state, onAction = viewModel::onAction)
+        } else if (state.isErasing) {
+            EraserToolbar(state = state, onAction = viewModel::onAction)
+        } else if (state.hasPages) {
+            PageStrip(state = state, onAction = viewModel::onAction, onAddPages = onAddPages)
+            EnhancePanel(
+                filters = filters,
+                selectedFilterId = state.filter.id,
+                adjustments = state.adjustments,
+                swatches = state.swatches,
+                placeholder = state.currentPage?.thumbPath,
+                autoPreview = state.resultPath.takeIf { state.filter.id == FilterIds.AUTO },
+                onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
+                onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
+                ops = state.ops,
+                onOpChange = { id, parameters -> viewModel.onAction(ReviewAction.SetOpParameters(id, parameters)) },
+                onErase = {
+                    moreOpen = false
+                    viewModel.onAction(ReviewAction.EnterErase)
+                },
+                showTools = moreOpen,
+            )
+            if (moreOpen) {
+                MorePanel(state = state, onAction = viewModel::onAction)
+            }
+            if (state.paperSheetOpen) {
+                PaperSheet(
+                    current = state.currentPage?.recipe?.pageSize ?: PageSize(),
+                    onPick = { viewModel.onAction(ReviewAction.SetPaper(it)) },
+                    onClose = { viewModel.onAction(ReviewAction.ShowPaperSheet(false)) },
+                )
+            }
+            ReviewBar(
+                state = state,
+                moreOpen = moreOpen,
+                onToggleMore = { moreOpen = !moreOpen },
+                onAction = viewModel::onAction,
+                onRetake = onRetake,
+                onSave = { viewModel.commitAndExit(onDone) },
+            )
+        }
+    }
+}
+
+/** The board's Review header: back, the title with "Page 1 of 3 · Auto" under it, and one quiet action on the right. */
+@Composable
+private fun ReviewHeader(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OsIconButton(
+            icon = OsIcons.Back,
+            contentDescription = stringResource(R.string.os_feature_editor_impl_cd_back),
+            onClick = onBack,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                )
+            }
+        }
+        trailing()
     }
 }
 
@@ -256,7 +320,7 @@ private fun RetakeNotice(grade: String, onRetake: () -> Unit, onDismiss: () -> U
             onClick = onRetake,
         )
         OsIconButton(
-            icon = Icons.Filled.Close,
+            icon = OsIcons.Close,
             contentDescription = stringResource(R.string.os_feature_editor_impl_retake_dismiss),
             onClick = onDismiss,
             size = 40.dp,
@@ -312,123 +376,217 @@ private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit
     }
 }
 
-/** The page as it will be saved, on the desk: fitted, never cropped by the box. */
+/** The page as it will be saved, on the desk: fitted, never cropped by the box, with the paper's own shadow. */
 @Composable
 private fun ResultImage(path: String?, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.os_feature_editor_impl_cd_result)
-    Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.padding(horizontal = 28.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
         PageThumbnail(
             path = path,
             contentDescription = label,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
+            background = Color.Transparent,
         )
     }
 }
 
-/** The pages of the document, small; tapping one opens it, and the current one is ringed in the accent. */
+/**
+ * The pages of the document as the board draws them: small sheets, the current one ringed in ink, and a dashed tile at the
+ * end that adds pages. Tapping a sheet opens it.
+ */
 @Composable
-private fun PageStrip(state: ReviewUiState, onAction: (ReviewAction) -> Unit) {
+private fun PageStrip(state: ReviewUiState, onAction: (ReviewAction) -> Unit, onAddPages: () -> Unit) {
+    val shape = RoundedCornerShape(4.dp)
     LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(state.pages, key = { _, page -> page.id.value }) { index, page ->
             val selected = index == state.currentIndex
             val label = stringResource(R.string.os_feature_editor_impl_cd_page_thumbnail, index + 1)
             Box(
                 Modifier
-                    .size(width = 40.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(OsTheme.shape.thumbnail))
-                    .border(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) OsTheme.colors.accent else OsTheme.colors.outline,
-                        shape = RoundedCornerShape(OsTheme.shape.thumbnail),
-                    )
+                    .size(width = 38.dp, height = 50.dp)
+                    .border(width = if (selected) 2.dp else 0.dp, color = OsTheme.colors.ink, shape = shape)
+                    .padding(if (selected) 3.dp else 0.dp)
+                    .clip(RoundedCornerShape(2.dp))
                     .clickable(role = Role.Button) { onAction(ReviewAction.SelectPage(index)) }
                     .semantics { contentDescription = label },
             ) {
                 PageThumbnail(path = page.thumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
             }
         }
+        item(key = "add") {
+            val label = stringResource(R.string.os_feature_editor_impl_cd_add)
+            Box(
+                Modifier
+                    .size(width = 38.dp, height = 50.dp)
+                    .dashedBorder(OsTheme.colors.inkFaint, 4.dp)
+                    .clickable(role = Role.Button, onClick = onAddPages)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    OsIcons.Add,
+                    contentDescription = null,
+                    tint = OsTheme.colors.inkFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
-/** What the result view offers, ordered by how often each is used. */
+/** A 1.5dp dashed outline, as the board's add tile. */
+private fun Modifier.dashedBorder(color: Color, radius: Dp): Modifier =
+    drawBehind {
+        drawRoundRect(
+            color = color,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+            ),
+        )
+    }
+
+/**
+ * The board's tool bar: Rotate, Crop and Retake as icon-over-label tools, More for everything the board does not draw,
+ * and the one saffron thing on the screen — "Save 3 pages" — on the right.
+ */
 @Composable
-private fun ResultToolbar(
+private fun ReviewBar(
     state: ReviewUiState,
+    moreOpen: Boolean,
+    onToggleMore: () -> Unit,
     onAction: (ReviewAction) -> Unit,
     onRetake: (PageId) -> Unit,
-    onAddPages: () -> Unit,
+    onSave: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(OsTheme.colors.outline))
         state.messageKey?.let { key ->
             Text(
                 text = stringResource(messageFor(key)),
                 color = OsTheme.colors.error,
                 style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
-            Spacer(Modifier.height(4.dp))
         }
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OsTextButton(
-                color = OsTheme.colors.ink,
-                text = stringResource(R.string.os_feature_editor_impl_crop),
+            ReviewTool(
+                icon = OsIcons.Rotate,
+                label = stringResource(R.string.os_feature_editor_impl_cd_rotate),
+                onClick = { onAction(ReviewAction.RotateClockwise) },
+            )
+            ReviewTool(
+                icon = OsIcons.Crop,
+                label = stringResource(R.string.os_feature_editor_impl_crop),
                 enabled = state.currentPage != null,
                 onClick = { onAction(ReviewAction.EnterCrop) },
             )
-            OsIconButton(
-                icon = Icons.Filled.Refresh,
-                contentDescription = stringResource(R.string.os_feature_editor_impl_cd_rotate),
-                onClick = { onAction(ReviewAction.RotateClockwise) },
-            )
-            OsTextButton(
-                color = OsTheme.colors.ink,
-                text = stringResource(R.string.os_feature_editor_impl_paper),
-                onClick = { onAction(ReviewAction.ShowPaperSheet(!state.paperSheetOpen)) },
-            )
-            OsTextButton(
-                color = OsTheme.colors.ink,
-                text = stringResource(R.string.os_feature_editor_impl_cd_retake),
+            ReviewTool(
+                icon = OsIcons.Camera,
+                label = stringResource(R.string.os_feature_editor_impl_cd_retake),
                 enabled = state.currentPage != null,
                 onClick = { state.currentPage?.let { onRetake(it.id) } },
             )
+            ReviewTool(
+                icon = OsIcons.Settings,
+                label = stringResource(R.string.os_feature_editor_impl_more),
+                selected = moreOpen,
+                onClick = onToggleMore,
+            )
+            Spacer(Modifier.weight(1f))
+            OsPrimaryButton(
+                text = pluralStringResource(
+                    R.plurals.os_feature_editor_impl_save_pages,
+                    state.pageCount,
+                    state.pageCount,
+                ),
+                enabled = state.hasPages,
+                onClick = onSave,
+            )
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowLeft,
-                contentDescription = stringResource(R.string.os_feature_editor_impl_cd_move_left),
+    }
+}
+
+/** One tool in the bar: a 22dp line icon over an 11sp label. */
+@Composable
+private fun ReviewTool(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+) {
+    val color = when {
+        !enabled -> OsTheme.colors.inkFaint
+        selected -> OsTheme.colors.ink
+        else -> OsTheme.colors.inkMuted
+    }
+    Column(
+        Modifier
+            .size(width = 54.dp, height = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) OsTheme.colors.field else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Text(text = label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+/**
+ * What the board leaves out but a document still needs: the paper size, one look for every page, and moving or removing
+ * the current page. The clean-up tools sit above it in the enhance panel while it is open.
+ */
+@Composable
+private fun MorePanel(state: ReviewUiState, onAction: (ReviewAction) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_paper),
+            selected = state.paperSheetOpen,
+            onClick = { onAction(ReviewAction.ShowPaperSheet(!state.paperSheetOpen)) },
+        )
+        if (state.pageCount > 1) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_apply_to_all),
+                onClick = { onAction(ReviewAction.ApplyLookToAll) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_cd_move_left),
                 enabled = state.currentIndex > 0,
                 onClick = { onAction(ReviewAction.MoveCurrent(-1)) },
             )
-            OsIconButton(
-                icon = Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.os_feature_editor_impl_cd_delete),
-                enabled = state.currentPage != null,
-                onClick = { onAction(ReviewAction.DeleteCurrent) },
-            )
-            OsIconButton(
-                icon = Icons.Filled.Add,
-                contentDescription = stringResource(R.string.os_feature_editor_impl_cd_add),
-                onClick = onAddPages,
-            )
-            OsIconButton(
-                icon = Icons.Filled.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.os_feature_editor_impl_cd_move_right),
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_cd_move_right),
                 enabled = state.currentIndex < state.pageCount - 1,
                 onClick = { onAction(ReviewAction.MoveCurrent(1)) },
             )
         }
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_cd_delete),
+            enabled = state.currentPage != null,
+            onClick = { onAction(ReviewAction.DeleteCurrent) },
+        )
     }
 }
 
@@ -461,7 +619,7 @@ private fun CropToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit) 
                 onClick = { onAction(ReviewAction.ResetCrop) },
             )
             OsIconButton(
-                icon = Icons.Filled.Add,
+                icon = OsIcons.Add,
                 contentDescription = stringResource(R.string.os_feature_editor_impl_cd_expand),
                 onClick = { onAction(ReviewAction.ExpandCrop) },
             )

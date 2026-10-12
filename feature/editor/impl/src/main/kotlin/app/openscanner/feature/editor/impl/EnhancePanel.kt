@@ -2,6 +2,7 @@
 package app.openscanner.feature.editor.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -34,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -72,6 +76,12 @@ fun EnhancePanel(
     ops: Map<String, Map<String, String>> = emptyMap(),
     onOpChange: (opId: String, parameters: Map<String, String>?) -> Unit = { _, _ -> },
     onErase: () -> Unit = {},
+    /** The page's own thumbnail, shown on a tile until that filter's swatch has been made. */
+    placeholder: String? = null,
+    /** The rendered page while Auto is its look, so the Auto tile shows what Auto chose rather than the raw capture. */
+    autoPreview: String? = null,
+    /** The adjustments and clean-up tools; the board's review shows only the filters, so these wait behind More. */
+    showTools: Boolean = true,
 ) {
     var showAdjustments by remember { mutableStateOf(false) }
 
@@ -81,14 +91,23 @@ fun EnhancePanel(
             .padding(vertical = 4.dp),
     ) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The board's first tile: Auto, the per-page choice the pipeline makes from the page's histogram.
+            item(key = FilterIds.AUTO) {
+                FilterSwatch(
+                    id = FilterIds.AUTO,
+                    swatch = swatches[FilterIds.AUTO] ?: autoPreview ?: placeholder,
+                    selected = selectedFilterId == FilterIds.AUTO,
+                    onClick = { onFilterSelected(FilterIds.AUTO) },
+                )
+            }
             items(filters, key = { it.id }) { filter ->
                 FilterSwatch(
-                    spec = filter,
-                    swatch = swatches[filter.id],
+                    id = filter.id,
+                    swatch = swatches[filter.id] ?: placeholder,
                     selected = filter.id == selectedFilterId,
                     onClick = {
                         // Picking a filter applies the adjustments it implies, so a user who chooses
@@ -104,6 +123,8 @@ fun EnhancePanel(
                 )
             }
         }
+
+        if (!showTools) return@Column
 
         Spacer(Modifier.height(6.dp))
 
@@ -144,44 +165,42 @@ fun EnhancePanel(
     }
 }
 
-/** One filter's swatch: a two-colour tile that says what the filter does. */
+/**
+ * One filter's tile, as the board draws it: the page itself with the filter on it (made by the engine the export uses), a
+ * small sheet with an ink ring when chosen, and the filter's name under it.
+ */
 @Composable
 private fun FilterSwatch(
-    spec: FilterSpec,
+    id: String,
     swatch: String?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val filterName = stringResource(filterTitle(spec.id))
+    val filterName = stringResource(filterTitle(id))
+    val shape = RoundedCornerShape(10.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(64.dp)
+            .widthIn(min = 60.dp, max = 84.dp)
+            .clip(shape)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = filterName }
-            .padding(vertical = 4.dp),
+            .semantics { contentDescription = filterName },
     ) {
         Box(
             Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(if (selected) OsTheme.colors.accent else OsTheme.colors.surfaceRaised),
-            contentAlignment = Alignment.Center,
+                .size(width = 56.dp, height = 72.dp)
+                .border(width = if (selected) 2.dp else 0.dp, color = OsTheme.colors.ink, shape = shape)
+                .padding(if (selected) 4.dp else 0.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(OsTheme.colors.field),
         ) {
-            // The page itself with this filter on it, made by the engine the export uses (1.6-06); paper until it exists.
-            PageThumbnail(
-                path = swatch,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape),
-            )
+            PageThumbnail(path = swatch, contentDescription = null, modifier = Modifier.matchParentSize())
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = filterName,
-            color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
             maxLines = 1,
         )
     }
@@ -266,8 +285,9 @@ private fun AdjustmentSlider(
 }
 
 /** The label of a filter, from its id; a filter this build has no name for shows a generic one rather than nothing. */
-private fun filterTitle(id: String): Int = when (id) {
+internal fun filterTitle(id: String): Int = when (id) {
     FilterIds.ORIGINAL -> R.string.os_feature_editor_impl_filter_original
+    FilterIds.AUTO -> R.string.os_feature_editor_impl_filter_auto
     FilterIds.MAGIC_COLOR -> R.string.os_feature_editor_impl_filter_magic_color
     FilterIds.GRAYSCALE -> R.string.os_feature_editor_impl_filter_grayscale
     FilterIds.BLACK_AND_WHITE -> R.string.os_feature_editor_impl_filter_black_and_white
