@@ -128,9 +128,7 @@ private data class OrbLook(
 ) {
     companion object {
         private val dark = OrbLook(
-            // The board's alphas (.92/.66/.6) assume a blurred backdrop lighting the glass from behind; over the dock's
-            // cut-out there is only near-black paper, so the stops are near-opaque to keep the orb as bright.
-            stops = listOf(Color(0xFAFFEAB3), Color(0xF0F2B13A), Color(0xE6B06C12)),
+            stops = listOf(Color(0xEBFFEAB3), Color(0xA8F2B13A), Color(0x99B06C12)),
             rim = Color(0xA6FFECBE),
             ink = Color(0xFF2A1A00),
             glow = Color(0x4DF2B13A),
