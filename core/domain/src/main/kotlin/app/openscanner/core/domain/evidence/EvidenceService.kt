@@ -62,7 +62,8 @@ class EvidenceService(
      * the person has to confirm their screen lock first; the screen asks, and calls this again.
      */
     suspend fun countersign(documentId: DocumentId): OsResult<EvidenceBundle> = withContext(dispatchers.io) {
-        val signer = counterSigner ?: return@withContext OsResult.failure(OsError.Failed("evidence_countersign_unavailable"))
+        val signer =
+            counterSigner ?: return@withContext OsResult.failure(OsError.Failed("evidence_countersign_unavailable"))
         val bundle = bundleOf(documentId) ?: return@withContext OsResult.failure(OsError.NotFound)
         val signature = try {
             signer.sign(bundle.manifest)

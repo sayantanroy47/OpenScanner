@@ -128,9 +128,11 @@ class DocumentActions(
     suspend fun purgeExpired(now: Instant = Clock.System.now()): Int =
         withContext(dispatchers.io) {
             val cutoff = now.minus(Document.TRASH_RETENTION).toEpochMilliseconds()
-            val expired = repository.expiredTrash(cutoff)
-            expired.forEach { document -> repository.purge(document.id) }
-            expired.size
+            // The empty shells a merge leaves go as soon as its undo is long gone; they hold no page to keep for 30 days.
+            val emptyCutoff = now.minus(EMPTY_SHELL_RETENTION).toEpochMilliseconds()
+            val expired = repository.expiredTrash(cutoff) +
+                repository.expiredTrash(emptyCutoff).filter { it.pageCount == 0 }
+            expired.distinctBy { it.id }.onEach { document -> repository.purge(document.id) }.size
         }
 
     // ---------------------------------------------------------------- pages
@@ -201,3 +203,6 @@ class DocumentActions(
         return label.replaceFirstChar { it.uppercase() } + " " + stamp
     }
 }
+
+/** How long the empty document a merge leaves in the trash is kept: well past the undo, short of the 30 days. */
+private val EMPTY_SHELL_RETENTION = kotlin.time.Duration.parse("1h")

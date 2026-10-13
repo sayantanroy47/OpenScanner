@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
-import kotlinx.coroutines.flow.update
-import app.openscanner.core.domain.document.PageMoves
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import dev.zacsweers.metro.AppScope
@@ -19,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +39,8 @@ data class LibraryUiState(
     val lastTrashed: Document? = null,
     /** How many documents the last trash took, for the snackbar's words. */
     val lastTrashedCount: Int = 0,
+    /** The documents the last trash took, which the snackbar's Undo restores. */
+    val lastTrashedIds: List<DocumentId> = emptyList(),
     /** The documents chosen by a long press, in the order they were chosen (M1 1.18-03). */
     val selected: List<DocumentId> = emptyList(),
     /** How many documents were just merged into one, for the undo snackbar; null when none were. */
@@ -63,7 +65,11 @@ sealed interface LibraryAction {
     data object MergeSelected : LibraryAction
     data object UndoMerge : LibraryAction
     data object DismissMerge : LibraryAction
-    data object UndoTrash : LibraryAction
+    /**
+     * Restores [ids]. The snackbar carries them: it outlives the state that showed it (the screen dismisses that state as soon as
+     * the snackbar is up), so an undo that read the state back would find nothing to restore.
+     */
+    data class UndoTrash(val ids: List<DocumentId>) : LibraryAction
     data object DismissUndo : LibraryAction
     data class DiscardDraft(val id: DocumentId) : LibraryAction
 
@@ -149,6 +155,7 @@ class LibraryViewModel(
             recoverableDraft = chromeState.draft,
             lastTrashed = chromeState.justTrashed.firstOrNull(),
             lastTrashedCount = chromeState.justTrashed.size,
+            lastTrashedIds = chromeState.justTrashed.map { it.id },
             // A document that left the library (trashed elsewhere, merged) leaves the selection too.
             selected = chromeState.selection.selected.filter { id -> documents.any { it.id == id } },
             justMerged = chromeState.selection.merged,
@@ -168,21 +175,24 @@ class LibraryViewModel(
                     lastTrashed.value = listOfNotNull(document)
                 }
 
-                LibraryAction.UndoTrash -> {
-                    lastTrashed.value.forEach { document -> actions.restore(document.id) }
-                    lastTrashed.value = emptyList()
+                is LibraryAction.UndoTrash -> {
+                    action.ids.forEach { id -> actions.restore(id) }
                 }
 
                 LibraryAction.DismissUndo -> {
                     lastTrashed.value = emptyList()
                 }
 
-                is LibraryAction.ToggleSelected -> selection.update {
-                    val chosen = if (action.id in it.selected) it.selected - action.id else it.selected + action.id
-                    it.copy(selected = chosen)
+                is LibraryAction.ToggleSelected -> {
+                    selection.update {
+                        val chosen = if (action.id in it.selected) it.selected - action.id else it.selected + action.id
+                        it.copy(selected = chosen)
+                    }
                 }
 
-                LibraryAction.ClearSelection -> selection.update { it.copy(selected = emptyList()) }
+                LibraryAction.ClearSelection -> {
+                    selection.update { it.copy(selected = emptyList()) }
+                }
 
                 LibraryAction.TrashSelected -> {
                     val ids = selection.value.selected
@@ -209,7 +219,7 @@ class LibraryViewModel(
                 }
 
                 LibraryAction.DismissMerge -> {
-                    mergeUndo = null
+                    // Only the notice goes: the snackbar is still up, and its Undo runs the merge's undo, kept until the next merge.
                     selection.update { it.copy(merged = null) }
                 }
 

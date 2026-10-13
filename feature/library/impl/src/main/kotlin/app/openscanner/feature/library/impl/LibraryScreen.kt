@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
-import app.openscanner.core.designsystem.glass.rememberGlassState
-import app.openscanner.core.designsystem.glass.glassSource
-import app.openscanner.core.designsystem.glass.GlassState
-import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +58,9 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.pressScale
@@ -120,7 +119,8 @@ fun LibraryScreen(
     LaunchedEffect(state.lastTrashed) {
         if (state.lastTrashed == null) return@LaunchedEffect
         val message = if (state.lastTrashedCount > 1) trashedSeveral else trashedMessage
-        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(LibraryAction.UndoTrash) }
+        val ids = state.lastTrashedIds
+        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(LibraryAction.UndoTrash(ids)) }
         viewModel.onAction(LibraryAction.DismissUndo)
     }
     val mergedMessage = state.justMerged?.let { pluralStringResource(R.plurals.os_feature_library_impl_merged, it, it) }
@@ -168,86 +168,86 @@ fun LibraryScreen(
         val groups = rememberGroups(state.documents)
         val glass = rememberGlassState()
         Box(contentModifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().glassSource(glass),
-            // Leave room for the floating dock.
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 148.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
-                SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
-            }
-            state.recoverableDraft?.let { draft ->
-                item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
-                    ResumeCard(
-                        draft = draft,
-                        onResume = { onResumeDraft(draft.id) },
-                        onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
-                        modifier = Modifier.riseIn(index = 1),
-                    )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize().glassSource(glass),
+                // Leave room for the floating dock.
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 148.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
+                    SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
                 }
-            }
-            if (state.isEmpty) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                    OsEmptyState(
-                        title = stringResource(R.string.os_feature_library_impl_empty_title),
-                        message = stringResource(R.string.os_feature_library_impl_empty_message),
-                        icon = OsIcons.Scan,
-                        modifier = Modifier.padding(top = 96.dp),
-                        action = {
-                            OsPrimaryButton(
-                                text = stringResource(R.string.os_feature_library_impl_scan_action),
-                                onClick = onScan,
-                                // Ink: the orb docked below is this screen's one Saffron thing (1.2-06).
-                                tone = ButtonTone.INK,
-                            )
-                        },
-                    )
-                }
-            }
-            var position = 2
-            groups.forEach { group ->
-                item(key = "header-${group.kind}", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = stringResource(group.kind.label),
-                        color = OsTheme.colors.inkFaint,
-                        style = AppType.sectionHeader,
-                        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-                    )
-                }
-                group.documents.forEach { document ->
-                    val index = position++
-                    item(key = document.id.value, contentType = "document") {
-                        val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
-                        DocumentCard(
-                            document = document,
-                            group = group.kind,
-                            selected = document.id in state.selected,
-                            // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
-                            onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
-                            onSelect = toggle,
-                            onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
-                            onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
-                            modifier = Modifier.riseIn(index = index),
+                state.recoverableDraft?.let { draft ->
+                    item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
+                        ResumeCard(
+                            draft = draft,
+                            onResume = { onResumeDraft(draft.id) },
+                            onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
+                            modifier = Modifier.riseIn(index = 1),
                         )
                     }
                 }
+                if (state.isEmpty) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        OsEmptyState(
+                            title = stringResource(R.string.os_feature_library_impl_empty_title),
+                            message = stringResource(R.string.os_feature_library_impl_empty_message),
+                            icon = OsIcons.Scan,
+                            modifier = Modifier.padding(top = 96.dp),
+                            action = {
+                                OsPrimaryButton(
+                                    text = stringResource(R.string.os_feature_library_impl_scan_action),
+                                    onClick = onScan,
+                                    // Ink: the orb docked below is this screen's one Saffron thing (1.2-06).
+                                    tone = ButtonTone.INK,
+                                )
+                            },
+                        )
+                    }
+                }
+                var position = 2
+                groups.forEach { group ->
+                    item(key = "header-${group.kind}", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = stringResource(group.kind.label),
+                            color = OsTheme.colors.inkFaint,
+                            style = AppType.sectionHeader,
+                            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+                        )
+                    }
+                    group.documents.forEach { document ->
+                        val index = position++
+                        item(key = document.id.value, contentType = "document") {
+                            val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
+                            DocumentCard(
+                                document = document,
+                                group = group.kind,
+                                selected = document.id in state.selected,
+                                // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
+                                onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
+                                onSelect = toggle,
+                                onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                                onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
+                                modifier = Modifier.riseIn(index = index),
+                            )
+                        }
+                    }
+                }
             }
-        }
-        if (state.selecting) {
-            SelectionBar(
-                glass = glass,
-                count = state.selected.size,
-                onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
-                onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
-                onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
-            )
-        }
+            if (state.selecting) {
+                SelectionBar(
+                    glass = glass,
+                    count = state.selected.size,
+                    onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
+                    onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
+                    onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
+                )
+            }
         }
     }
 }

@@ -129,7 +129,13 @@ fun OpenScannerShell(
                 modifier = modifier.fillMaxSize(),
                 containerColor = OsTheme.colors.background,
                 contentColor = OsTheme.colors.ink,
-                snackbarHost = { OsSnackbarHost(snackbarHostState) },
+                // Above the dock where there is one, so an undo is never drawn over the orb and the tabs.
+                snackbarHost = {
+                    OsSnackbarHost(
+                        snackbarHostState,
+                        modifier = if (dockVisible) Modifier.padding(bottom = DOCK_CLEARANCE) else Modifier,
+                    )
+                },
                 // Edge to edge: every screen draws behind the system bars and pads its own controls clear of them.
                 // The scaffold's default insets lifted every screen above the navigation bar and left a strip of bare
                 // paper under the camera's sheet and the dock's fade.
@@ -266,3 +272,6 @@ private fun NavBackStack<NavKey>.switchTo(destination: DockDestination) {
     add(LibraryRoute)
     if (route != LibraryRoute) add(route)
 }
+
+/** How far an undo sits above the bottom while the dock shows: the dock and its orb, and a little air. */
+private val DOCK_CLEARANCE = 112.dp

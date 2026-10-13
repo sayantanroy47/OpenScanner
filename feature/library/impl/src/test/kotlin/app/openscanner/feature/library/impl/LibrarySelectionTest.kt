@@ -52,7 +52,9 @@ class LibrarySelectionTest {
                 parentFile?.mkdirs()
                 writeBytes(byteArrayOf(index.toByte()))
             }
-            repository.addPage(document.id, file.absolutePath, "h$index", "capture", pageId = id, width = 10, height = 10)
+            repository.addPage(
+                document.id, file.absolutePath, "h$index", "capture", pageId = id, width = 10, height = 10,
+            )
         }
         return document.id
     }
@@ -83,6 +85,9 @@ class LibrarySelectionTest {
         assertThat(viewModel.state.value.selected).isEmpty()
         assertThat(viewModel.state.value.justMerged).isEqualTo(3)
 
+        // As the screen does it: the notice is dismissed as soon as the snackbar is up, and Undo is tapped afterwards.
+        viewModel.onAction(LibraryAction.DismissMerge)
+        yield()
         viewModel.onAction(LibraryAction.UndoMerge)
         yield()
 
@@ -108,7 +113,11 @@ class LibrarySelectionTest {
         yield()
         assertThat(viewModel.state.value.lastTrashedCount).isEqualTo(2)
 
-        viewModel.onAction(LibraryAction.UndoTrash)
+        // The snackbar keeps the ids; the state is dismissed before the person taps Undo.
+        val ids = viewModel.state.value.lastTrashedIds
+        viewModel.onAction(LibraryAction.DismissUndo)
+        yield()
+        viewModel.onAction(LibraryAction.UndoTrash(ids))
         yield()
         assertThat(repository.document(a)!!.isTrashed).isFalse()
         assertThat(repository.document(b)!!.isTrashed).isFalse()

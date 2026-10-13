@@ -67,8 +67,12 @@ class DocumentRepository(
     fun observeLive(): Flow<List<Document>> =
         documents.observeLive().map { list -> list.map(DocumentEntity::toDomain) }
 
+    /**
+     * The trash as a person sees it. A document whose pages all went into another one by a merge is trashed only so the merge can be
+     * undone; with nothing in it there is nothing to restore, so it is not listed (and [DocumentActions.purgeExpired] removes it).
+     */
     fun observeTrash(): Flow<List<Document>> =
-        documents.observeTrash().map { list -> list.map(DocumentEntity::toDomain) }
+        documents.observeTrash().map { list -> list.map(DocumentEntity::toDomain).filter { it.pageCount > 0 } }
 
     /** Unfinished capture sessions, offered for recovery (FR-CAP-011). */
     fun observeDrafts(): Flow<List<Document>> =
