@@ -187,6 +187,10 @@ data class CameraUiState(
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
         }
 
+    /** True when the active mode can take a page by itself, so the auto-capture switch means something. */
+    val offersAutoCapture: Boolean
+        get() = modes.firstOrNull { it.id == activeModeId }?.info?.supportsAutoCapture != false
+
     /** True when the active mode reads the viewfinder's text instead of keeping pages (Text grab, M1 1.15-01). */
     val readsTextLive: Boolean
         get() = modes.firstOrNull { it.id == activeModeId }?.let { !it.createsDocument && !it.readsBarcodes } == true
@@ -551,7 +555,12 @@ class CameraViewModel(
             analyseBarcodes(frame)
             return
         }
-        if (!mode.createsDocument) readLiveText(frame)
+        if (!mode.createsDocument) {
+            // Text grab looks for lines, not a page: no outline, and no page guidance ("hold still") to follow.
+            readLiveText(frame)
+            state.update { it.copy(detectedQuad = null, guidance = NO_GUIDANCE) }
+            return
+        }
         val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
         val detection = detectors?.detect(frame, hints) ?: Detection.fullFrame()
         val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
@@ -1354,6 +1363,9 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
 )
 
 private const val NANOS_PER_MILLI = 1_000_000L
+
+/** No advice: what a mode that is not looking for a page shows. */
+private val NO_GUIDANCE = Guidance(Guidance.Hint.NONE, GuidanceScores(), readyToCapture = false)
 
 /** How often Text grab reads the viewfinder: often enough to follow a hand, rarely enough for a Lite phone. */
 private const val LIVE_TEXT_EVERY_MS = 1_500L

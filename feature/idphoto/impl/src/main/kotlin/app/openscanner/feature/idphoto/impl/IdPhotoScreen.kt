@@ -585,8 +585,14 @@ private fun presetName(preset: IdPhotoPreset): String {
         },
     )
     // The country is named by the platform in the person's language, so there is nothing to translate here.
+    val language = LocalLocale.current.platformLocale
+    // A region the builder will not take (not two letters or three digits) is shown by its code, as a name it has none.
     val country = preset.country.takeIf { it.isNotBlank() }
-        ?.let { Locale("", it).getDisplayCountry(LocalLocale.current.platformLocale) }
+        ?.let { code ->
+            runCatching {
+                Locale.Builder().setRegion(code).build().getDisplayCountry(language)
+            }.getOrDefault(code)
+        }
     return if (country != null) {
         stringResource(R.string.os_feature_idphoto_impl_preset_name, country, kind)
     } else {
@@ -627,16 +633,12 @@ private fun messageText(message: IdPhotoMessage): Int = when (message) {
     IdPhotoMessage.COULD_NOT_SAVE -> R.string.os_feature_idphoto_impl_could_not_save
 }
 
-/** The picture shrunk by a power of two until its long side is at most [MAX_EDGE], which is plenty for a screen. */
-private fun decodeSampled(path: String): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_EDGE) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
-}
+/**
+ * The picture shrunk until its long side is about [MAX_EDGE], which is plenty for a screen, and **upright**: an untouched
+ * camera page's picture is its original, whose turn is in its EXIF tag, and the frame is measured on the upright picture.
+ */
+private fun decodeSampled(path: String): ImageBitmap? =
+    app.openscanner.core.common.UprightBitmap.decodeFile(path, maxEdge = MAX_EDGE)?.asImageBitmap()
 
 /** Hands a JPEG to another app through the app's file provider, with a temporary read grant and no other access. */
 private fun shareJpeg(context: Context, file: File) {

@@ -23,6 +23,8 @@ class IdPhotoCaptureMode : CaptureMode {
         defaultFilterId = FilterIds.ORIGINAL,
         defaultDocType = DocumentType.PHOTO,
         sourceMode = SourceMode.ID_PHOTO,
+        // A person is taken when they are ready, not when a page outline settles.
+        supportsAutoCapture = false,
     )
 
     // A lamp's reflection on a forehead is not a reason to refuse the shot.

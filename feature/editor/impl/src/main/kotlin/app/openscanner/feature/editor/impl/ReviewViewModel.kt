@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
-import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -706,14 +705,8 @@ private fun ReviewUiState.withoutStrokes() = copy(eraserStrokes = emptyList(), e
  * few hundred pixels across: the wand's strokes are as coarse as its bands, so more detail would only cost memory.
  */
 private fun wandStrokes(path: String, x: Int, y: Int): List<BrushStroke> {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    val longest = maxOf(bounds.outWidth, bounds.outHeight)
-    if (longest <= 0) return emptyList()
-    var sample = 1
-    while (longest / (sample * 2) >= WAND_SIDE) sample *= 2
-    val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?: return emptyList()
+    // Upright, as the eraser shows it: an untouched page's picture is its original, turned by its EXIF tag.
+    val bitmap = app.openscanner.core.common.UprightBitmap.decodeFile(path, maxEdge = WAND_SIDE) ?: return emptyList()
     return try {
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)

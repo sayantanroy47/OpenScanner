@@ -92,8 +92,9 @@ internal fun CameraTopBar(
             onClick = onClose,
         )
         Spacer(Modifier.weight(1f))
-        // A mode that reads codes takes no photographs, so there is nothing for auto-capture to arm.
-        if (!state.readsBarcodes) {
+        // A mode that reads codes takes no photographs, and Text grab and ID photo are taken by hand, so there is nothing
+        // for auto-capture to arm.
+        if (!state.readsBarcodes && state.offersAutoCapture) {
             // The board's auto-capture pill: a dot (saffron while armed) and the state in words.
             Row(
                 Modifier

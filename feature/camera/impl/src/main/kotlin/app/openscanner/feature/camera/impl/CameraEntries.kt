@@ -92,7 +92,9 @@ class CameraEntries(
                 },
                 onDismiss = { navigator.goTo(LibraryRoute) },
                 onIdPhoto = { documentId, pageId ->
-                    navigator.replaceTop(app.openscanner.core.navigation.IdPhotoRoute(documentId, pageId))
+                    // The picture's document sits under the maker, so leaving the maker shows what was kept.
+                    navigator.replaceTop(app.openscanner.core.navigation.DocumentRoute(documentId))
+                    navigator.goTo(app.openscanner.core.navigation.IdPhotoRoute(documentId, pageId))
                 },
             )
         }
