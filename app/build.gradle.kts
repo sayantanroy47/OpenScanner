@@ -247,3 +247,18 @@ licensee {
     // human. Kept as an explicit opt-in so it is a decision recorded in this file rather than a default.
     allowUrl("https://github.com/opencv/opencv/blob/master/LICENSE")
 }
+
+// Every release build's R8 mapping, kept per version outside the build directory (M1 1.25-03): a crash report from a release
+// carries renamed frames, and this is the file that names them again. `release-mappings/` is ignored by git; the release
+// checklist copies it beside the signed APKs.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val archive = tasks.register<Copy>("archive${name}Mapping") {
+            from(layout.buildDirectory.file("outputs/mapping/${variant.name}/mapping.txt"))
+            val version = variant.outputs.first().versionCode.orNull
+            into(rootProject.layout.projectDirectory.dir("release-mappings/${variant.name}/$version"))
+        }
+        tasks.matching { it.name == "minify${name}WithR8" }.configureEach { finalizedBy(archive) }
+    }
+}

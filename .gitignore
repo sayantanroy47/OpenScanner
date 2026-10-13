@@ -82,3 +82,6 @@ __pycache__/
 # The interop lane (tools/interop)
 tools/interop/node_modules/
 tools/interop/corpus/
+
+# R8 mappings archived per release version (M1 1.25-03); kept beside the release, not in the repository.
+/release-mappings/
