@@ -117,6 +117,7 @@ import app.openscanner.engine.imaging.LkQuadTracker
 import app.openscanner.engine.imaging.PageOrientationClassifier
 import app.openscanner.engine.imaging.TrackedDetector
 import app.openscanner.engine.imaging.codec.AndroidImageImporter
+import app.openscanner.engine.imaging.codec.JpegStreamWriter
 import app.openscanner.engine.imaging.codec.NativePixelCodec
 import app.openscanner.engine.imaging.ml.MlDocumentDetector
 import app.openscanner.engine.imaging.ml.MlOrientationClassifier
@@ -403,7 +404,19 @@ class AppContainer(
                 },
                 JpegExporter(dispatchers),
                 ZipExporter(dispatchers),
-                LongImageExporter(dispatchers),
+                // Stitched in bands by the native encoder, so a long document is not limited by one bitmap (M1 1.11-12).
+                LongImageExporter(dispatchers) { file, width, height, quality ->
+                    val stream = JpegStreamWriter.open(file, width, height, quality)
+                    stream?.let { writer ->
+                        object : app.openscanner.core.domain.export.BandWriter {
+                            override fun write(rgb: ByteArray, rows: Int) = writer.write(rgb, rows)
+
+                            override fun finish() = writer.finish()
+
+                            override fun close() = writer.close()
+                        }
+                    }
+                },
                 TextExporter(dispatchers) { document, index ->
                     documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.textOf(it) }
                 },

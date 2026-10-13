@@ -130,6 +130,23 @@ class ZipExporter(
 }
 
 /**
+ * A JPEG written a band of rows at a time (M1 1.11-12); `JpegStreamWriter` in production. An interface because the encoder is
+ * native and lives in the codec module, which this one does not depend on.
+ */
+fun interface BandedJpeg {
+    /** A writer for a [width] x [height] JPEG at [file], or null when one cannot be started. */
+    fun open(file: File, width: Int, height: Int, quality: Int): BandWriter?
+}
+
+interface BandWriter : java.io.Closeable {
+    /** Writes [rows] rows of interleaved RGB; false when the encoder failed. */
+    fun write(rgb: ByteArray, rows: Int): Boolean
+
+    /** Ends the file; false when it could not be completed. */
+    fun finish(): Boolean
+}
+
+/**
  * One tall image: the pages stitched vertically (FR-CNV-003).
  *
  * The stitch is done on the JPEGs' *decoded* pixels, which means this exporter needs a decoder. It
@@ -144,6 +161,8 @@ class ZipExporter(
  */
 class LongImageExporter(
     private val dispatchers: AppDispatchers,
+    /** The banded encoder; null keeps the whole-bitmap path and its page limit. */
+    private val banded: BandedJpeg? = null,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.LONG_IMAGE
 
@@ -154,6 +173,9 @@ class LongImageExporter(
         destination: String,
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
+        banded?.let { encoder ->
+            return@withContext exportInBands(encoder, document, pages, spec, File(destination))
+        }
         if (pages.size > MAX_PAGES) throw ExportException("export_too_many_pages")
 
         // Measured before anything is decoded: the sizes are the pages' own, and a picture that cannot be allocated is a
@@ -216,6 +238,79 @@ class LongImageExporter(
         )
     }
 
+    /**
+     * The long image stitched a page at a time into a JPEG written in bands (M1 1.11-12): only one page's pixels are held at once,
+     * so the length of the document no longer decides whether it can be made. A JPEG cannot be taller than 65,500 pixels, so a
+     * document longer than that is drawn smaller to fit, in proportion, rather than refused.
+     */
+    private fun exportInBands(
+        encoder: BandedJpeg,
+        document: Document,
+        pages: List<ExportPage>,
+        spec: ExportSpec,
+        target: File,
+    ): ExportArtifact {
+        val widest = pages.maxOf { it.widthPx }
+        val tallest = pages.sumOf { it.heightPx.toLong() } + GAP_PX.toLong() * (pages.size - 1)
+        val scale = minOf(1.0, MAX_JPEG_SIDE.toDouble() / tallest, MAX_JPEG_SIDE.toDouble() / widest)
+        val width = (widest * scale).toInt().coerceAtLeast(1)
+        val heights = pages.map { (it.heightPx * scale).toInt().coerceAtLeast(1) }
+        val gap = (GAP_PX * scale).toInt().coerceAtLeast(1)
+        val height = heights.sum() + gap * (pages.size - 1)
+
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        val writer = encoder.open(temp, width, height, spec.quality.coerceIn(1, 100))
+            ?: throw ExportException("export_encode_failed")
+        writer.use {
+            pages.forEachIndexed { index, page ->
+                val bitmap = decode(page.jpeg)
+                val pageHeight = heights[index]
+                val pageWidth = (bitmap.width * pageHeight.toDouble() / bitmap.height).toInt().coerceIn(1, width)
+                val scaled = android.graphics.Bitmap.createScaledBitmap(bitmap, pageWidth, pageHeight, true)
+                if (scaled !== bitmap) bitmap.recycle()
+                val band = IntArray(width * pageHeight) { WHITE }
+                val left = (width - pageWidth) / 2
+                scaled.getPixels(band, left, width, 0, 0, pageWidth, pageHeight)
+                scaled.recycle()
+                if (!writer.write(toRgb(band), pageHeight)) throw ExportException("export_encode_failed")
+                if (index < pages.lastIndex) {
+                    val white = ByteArray(width * gap * 3) { -1 }
+                    if (!writer.write(white, gap)) throw ExportException("export_encode_failed")
+                }
+            }
+            if (!writer.finish()) throw ExportException("export_encode_failed")
+        }
+        if (!temp.renameTo(target)) {
+            target.delete()
+            if (!temp.renameTo(target)) {
+                temp.delete()
+                throw ExportException("export_write_failed")
+            }
+        }
+        val stem = FilenameTemplate.sanitise(
+            FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
+        )
+        return ExportArtifact(
+            path = target.absolutePath,
+            format = format,
+            mimeType = format.mimeType,
+            sizeBytes = target.length(),
+            displayName = FilenameTemplate.withExtension(stem, format),
+        )
+    }
+
+    /** ARGB pixels to interleaved RGB bytes. */
+    private fun toRgb(argb: IntArray): ByteArray {
+        val out = ByteArray(argb.size * 3)
+        argb.forEachIndexed { i, c ->
+            out[i * 3] = (c shr RED_SHIFT).toByte()
+            out[i * 3 + 1] = (c shr GREEN_SHIFT).toByte()
+            out[i * 3 + 2] = c.toByte()
+        }
+        return out
+    }
+
     private fun decode(jpeg: ByteArray): android.graphics.Bitmap =
         app.openscanner.core.common.UprightBitmap.decode(jpeg)
             ?: throw ExportException("export_decode_failed")
@@ -231,6 +326,12 @@ class LongImageExporter(
 
         /** 64 megapixels is a 256 MB bitmap: the most a phone can be asked for with any confidence. */
         const val MAX_PIXELS = 64_000_000L
+
+        /** The longest side a JPEG can have. */
+        const val MAX_JPEG_SIDE = 65_500
+        const val WHITE = -1
+        const val RED_SHIFT = 16
+        const val GREEN_SHIFT = 8
     }
 }
 

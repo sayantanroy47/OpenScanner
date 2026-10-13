@@ -308,3 +308,101 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeLibjpegVersion(
     (void)thiz;
     return (*env)->NewStringUTF(env, LIBJPEG_TURBO_VERSION);
 }
+
+/* --------------------------------------------------------------------------------------------- */
+/* Streaming encode (M1 1.11-12)                                                                  */
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * A JPEG written to a file a band of rows at a time, so a picture taller than any bitmap a phone can hold can still be made:
+ * the long-image export stitches pages one after another into it. Each call sets its own jump point before it touches
+ * libjpeg, because the error handler jumps to the calling thread's record and the calls may come from different threads.
+ */
+typedef struct {
+    struct jpeg_compress_struct cinfo;
+    struct jpeg_error_mgr jerr;
+    FILE *file;
+} os_stream;
+
+static void os_stream_free(os_stream *stream) {
+    if (stream == NULL) return;
+    jpeg_destroy_compress(&stream->cinfo);
+    if (stream->file != NULL) fclose(stream->file);
+    free(stream);
+}
+
+JNIEXPORT jlong JNICALL
+Java_app_openscanner_engine_imaging_codec_JpegStreamWriter_nativeBegin(
+    JNIEnv *env, jobject thiz, jstring path, jint width, jint height, jint quality) {
+    (void)thiz;
+    if (path == NULL || width <= 0 || height <= 0 || width > 65500 || height > 65500) return 0;
+    os_stream *stream = (os_stream *)calloc(1, sizeof(os_stream));
+    if (stream == NULL) return 0;
+    const char *file_path = (*env)->GetStringUTFChars(env, path, NULL);
+    stream->file = file_path != NULL ? fopen(file_path, "wb") : NULL;
+    if (file_path != NULL) (*env)->ReleaseStringUTFChars(env, path, file_path);
+    if (stream->file == NULL) {
+        free(stream);
+        return 0;
+    }
+    os_error.message[0] = '\0';
+    stream->cinfo.err = jpeg_std_error(&stream->jerr);
+    stream->jerr.error_exit = os_error_exit;
+    stream->jerr.output_message = os_output_message;
+    if (setjmp(os_error.jump)) {
+        os_stream_free(stream);
+        return 0;
+    }
+    jpeg_create_compress(&stream->cinfo);
+    jpeg_stdio_dest(&stream->cinfo, stream->file);
+    stream->cinfo.image_width = (JDIMENSION)width;
+    stream->cinfo.image_height = (JDIMENSION)height;
+    stream->cinfo.input_components = 3;
+    stream->cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&stream->cinfo);
+    jpeg_set_quality(&stream->cinfo, quality, TRUE);
+    jpeg_start_compress(&stream->cinfo, TRUE);
+    return (jlong)(intptr_t)stream;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_openscanner_engine_imaging_codec_JpegStreamWriter_nativeWrite(
+    JNIEnv *env, jobject thiz, jlong handle, jbyteArray rgb, jint rows) {
+    (void)thiz;
+    os_stream *stream = (os_stream *)(intptr_t)handle;
+    if (stream == NULL || rgb == NULL || rows <= 0) return JNI_FALSE;
+    const size_t row_bytes = (size_t)stream->cinfo.image_width * 3u;
+    if ((size_t)(*env)->GetArrayLength(env, rgb) < row_bytes * (size_t)rows) return JNI_FALSE;
+    jbyte *pixels = (*env)->GetByteArrayElements(env, rgb, NULL);
+    if (pixels == NULL) return JNI_FALSE;
+    if (setjmp(os_error.jump)) {
+        (*env)->ReleaseByteArrayElements(env, rgb, pixels, JNI_ABORT);
+        return JNI_FALSE;
+    }
+    for (jint r = 0; r < rows && stream->cinfo.next_scanline < stream->cinfo.image_height; r++) {
+        JSAMPROW row = (JSAMPROW)((unsigned char *)pixels + (size_t)r * row_bytes);
+        jpeg_write_scanlines(&stream->cinfo, &row, 1);
+    }
+    (*env)->ReleaseByteArrayElements(env, rgb, pixels, JNI_ABORT);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_openscanner_engine_imaging_codec_JpegStreamWriter_nativeFinish(
+    JNIEnv *env, jobject thiz, jlong handle) {
+    (void)env;
+    (void)thiz;
+    os_stream *stream = (os_stream *)(intptr_t)handle;
+    if (stream == NULL) return JNI_FALSE;
+    jboolean ok = JNI_TRUE;
+    if (setjmp(os_error.jump)) {
+        ok = JNI_FALSE;
+    } else if (stream->cinfo.next_scanline < stream->cinfo.image_height) {
+        /* Fewer rows than promised: the file would be a broken JPEG, so it is not finished. */
+        ok = JNI_FALSE;
+    } else {
+        jpeg_finish_compress(&stream->cinfo);
+    }
+    os_stream_free(stream);
+    return ok;
+}
