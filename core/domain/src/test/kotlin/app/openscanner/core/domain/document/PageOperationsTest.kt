@@ -171,6 +171,27 @@ class PageOperationsTest {
     }
 
     @Test
+    fun apply_to_all_carries_the_clean_up_but_each_page_keeps_its_own_eraser_strokes() = runTest {
+        val (id, pages) = document(3)
+        val strokes = app.openscanner.core.model.RecipeOp(
+            app.openscanner.core.model.RecipeOpIds.INPAINT,
+            1,
+            mapOf("s" to "1"),
+        )
+        repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(ops = listOf(strokes)))
+        val dewarp = app.openscanner.core.model.RecipeOp(
+            app.openscanner.core.model.RecipeOpIds.DEWARP,
+            1,
+            mapOf("mode" to "auto"),
+        )
+
+        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments(), ops = listOf(dewarp, strokes))
+
+        assertThat(repository.page(pages[0])!!.recipe.ops).containsExactly(dewarp)
+        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(dewarp, strokes)
+    }
+
+    @Test
     fun one_look_for_every_page_is_one_undo_that_restores_each_pages_own_look() = runTest {
         val (id, pages) = document(3)
         val oldLook = FilterRef(id = FilterIds.GRAYSCALE)

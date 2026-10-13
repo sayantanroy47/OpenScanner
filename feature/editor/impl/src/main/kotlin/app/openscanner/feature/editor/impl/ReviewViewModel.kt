@@ -469,6 +469,7 @@ class ReviewViewModel(
                         state.value.pages.map { it.id },
                         state.value.filter,
                         state.value.adjustments,
+                        ops = state.value.currentPage?.recipe?.ops,
                     ).getOrNull() ?: return@launch
                     state.update { it.copy(undo = token) }
                     reloadPages()

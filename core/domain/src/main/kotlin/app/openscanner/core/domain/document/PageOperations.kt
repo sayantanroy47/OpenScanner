@@ -12,6 +12,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOp
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.RotationSource
 
 /**
@@ -81,11 +82,27 @@ class PageOperations(
      * The token holds each page's own previous recipe, so undoing puts back what each page had - pages that began
      * with different looks do not all come back with the same one.
      */
-    suspend fun applyLook(pageIds: List<PageId>, filter: FilterRef, adjust: Adjustments): OsResult<UndoToken> {
+    suspend fun applyLook(
+        pageIds: List<PageId>,
+        filter: FilterRef,
+        adjust: Adjustments,
+        /**
+         * The clean-up operations to carry too (M1 1.17): each page keeps its own eraser strokes, which belong to its picture,
+         * and takes every other operation from these. Null leaves each page's operations as they are.
+         */
+        ops: List<app.openscanner.core.model.RecipeOp>? = null,
+    ): OsResult<UndoToken> {
         val before = pageIds.mapNotNull { repository.page(it) }
         if (before.isEmpty()) return OsResult.failure(OsError.NotFound)
         before.forEach { page ->
-            repository.updateRecipe(page.id, page.recipe.copy(filter = filter, adjust = adjust)).errorOrNull()
+            val pageOps = if (ops == null) {
+                page.recipe.ops
+            } else {
+                ops.filter { it.op != RecipeOpIds.INPAINT } +
+                    page.recipe.ops.filter { it.op == RecipeOpIds.INPAINT }
+            }
+            val next = page.recipe.copy(filter = filter, adjust = adjust, ops = pageOps)
+            repository.updateRecipe(page.id, next).errorOrNull()
                 ?.let { return OsResult.failure(it) }
         }
         val documents = before.map { it.documentId }.distinct()
