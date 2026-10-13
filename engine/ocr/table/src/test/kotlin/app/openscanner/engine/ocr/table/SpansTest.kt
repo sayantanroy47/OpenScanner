@@ -108,4 +108,26 @@ class SpansTest {
         assertThat(table.cellAt(0, 0)).isEqualTo(TableCell(0, 0, "Side", rowSpan = 2, columnSpan = 1))
         assertThat(table.cellAt(0, 1)).isEqualTo(TableCell(0, 1, "x"))
     }
+
+    @Test
+    fun a_cell_wrapped_onto_a_second_line_joins_its_row_and_a_row_with_an_empty_key_further_down_does_not() {
+        val text = listOf(
+            listOf("Item", "Notes"),
+            listOf("Widget", "blue, sold"),
+            listOf("", "in pairs"),
+            listOf("Gadget", "red"),
+            listOf("", "none left"),
+        )
+        // Rows sit 0.05 apart; the wrapped line is 0.025 under its row, the last row is a full pitch down.
+        val centres = listOf(0.10f, 0.15f, 0.175f, 0.225f, 0.275f)
+
+        val joined = TableStructure.joinWrapped(text, centres)
+
+        assertThat(joined).containsExactly(
+            listOf("Item", "Notes"),
+            listOf("Widget", "blue, sold in pairs"),
+            listOf("Gadget", "red"),
+            listOf("", "none left"),
+        ).inOrder()
+    }
 }

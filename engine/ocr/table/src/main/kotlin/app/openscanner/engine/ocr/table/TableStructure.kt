@@ -120,7 +120,7 @@ object TableStructure {
             for (word in row) grid[r][columnOf(word, edges)].add(word)
         }
         val text = grid.map { row -> row.map { cell -> cell.sortedBy { centreX(it) }.joinToString(" ") { it.text } } }
-        val trimmed = withoutEmpty(text)
+        val trimmed = withoutEmpty(joinWrapped(text, rows.map { row -> row.map { centreY(it) }.average().toFloat() }))
         if (trimmed.size < 2 || (trimmed.maxOfOrNull { it.size } ?: 0) < 2) return null
         val box = listOf(
             words.minOf { it.bounds[0] },
@@ -129,6 +129,29 @@ object TableStructure {
             words.maxOf { it.bounds[3] },
         )
         return Table.of(trimmed, box, ruled = false)
+    }
+
+    /**
+     * Rows that are the second line of a wrapped cell joined back to the row above (M1 1.22-01). Such a line sits closer to the
+     * row before it than rows sit to each other, and its first column is empty (a row's key is written once); its text joins
+     * the cells above it, column by column.
+     */
+    internal fun joinWrapped(text: List<List<String>>, centres: List<Float>): List<List<String>> {
+        if (text.size < 3) return text
+        val gaps = centres.zipWithNext { a, b -> b - a }.sorted()
+        val pitch = gaps[gaps.size / 2]
+        val out = ArrayList<MutableList<String>>()
+        text.forEachIndexed { r, row ->
+            val above = out.lastOrNull()
+            val close = r > 0 && centres[r] - centres[r - 1] < pitch * WRAP_PITCH
+            val continues = above != null && close && row.firstOrNull().isNullOrBlank() && above.first().isNotBlank()
+            if (continues) {
+                row.forEachIndexed { c, cell -> if (cell.isNotBlank()) above!![c] = (above[c] + " " + cell).trim() }
+            } else {
+                out += row.toMutableList()
+            }
+        }
+        return out
     }
 
     /** The words gathered into rows by their height on the page, top to bottom; a row's words are left to right. */
@@ -221,6 +244,9 @@ object TableStructure {
     private fun centreY(word: OcrWord): Float = word.bounds.let { (it[1] + it[3]) / 2f }
 
     private const val MERGE = 0.006f
+
+    /** A line closer than this share of the usual row pitch to the one above is that row's second line. */
+    private const val WRAP_PITCH = 0.75f
 
     /** A rule counts as an edge when it covers the stretch but for this share at each end (rules stop short of a crossing). */
     private const val EDGE_INSET = 0.25f
