@@ -775,10 +775,12 @@ class AppContainer(
         // reach the scans that were made before it.
         applicationScope.launch {
             runCatching {
-                val wanted = settingsStoreFactory
+                val settings = settingsStoreFactory
                     .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
-                    .get().backfill
-                if (wanted && ocrBackfill.pending() > 0) ocrBackfillScheduler.enqueue()
+                    .get()
+                if (settings.backfill && ocrBackfill.pending() > 0) {
+                    ocrBackfillScheduler.enqueue(whileCharging = settings.backfillWhileCharging)
+                }
             }
         }
         // The camera provider is warmed in the background so the first tap on Scan finds it ready (spike S12).

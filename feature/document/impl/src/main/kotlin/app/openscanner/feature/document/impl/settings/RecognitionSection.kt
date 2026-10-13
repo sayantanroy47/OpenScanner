@@ -117,6 +117,14 @@ class RecognitionSection : SettingsSection {
                     checked = state.settings.backfill,
                     onCheckedChange = { viewModel.onAction(RecognitionAction.SetBackfill(it)) },
                 )
+                if (state.settings.backfill) {
+                    OsSwitchRow(
+                        title = stringResource(R.string.os_feature_document_impl_backfill_charging_title),
+                        subtitle = stringResource(R.string.os_feature_document_impl_backfill_charging_subtitle),
+                        checked = state.settings.backfillWhileCharging,
+                        onCheckedChange = { viewModel.onAction(RecognitionAction.SetBackfillWhileCharging(it)) },
+                    )
+                }
             }
 
             OsSettingsSectionFrame(title = stringResource(R.string.os_feature_document_impl_languages_label)) {

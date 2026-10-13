@@ -56,6 +56,7 @@ sealed interface RecognitionAction {
 
     /** Switches reading older pages in the background on or off (M1 1.21-03). */
     data class SetBackfill(val enabled: Boolean) : RecognitionAction
+    data class SetBackfillWhileCharging(val enabled: Boolean) : RecognitionAction
 
     /** Asks to install a pack; shows the confirmation when one is due, otherwise starts the download. */
     data class InstallPack(val packId: String) : RecognitionAction
@@ -228,6 +229,10 @@ class RecognitionViewModel(
                     current.copy(backfill = action.enabled)
                 }
 
+                is RecognitionAction.SetBackfillWhileCharging -> {
+                    current.copy(backfillWhileCharging = action.enabled)
+                }
+
                 is RecognitionAction.SetReuseRelatedScripts -> {
                     current.copy(reuseRelatedScripts = action.reuse)
                 }
@@ -239,9 +244,23 @@ class RecognitionViewModel(
         }
         // The languages or the switch changed what there is to read: ask the backfill to look, or to stop (M1 1.21-03).
         when (action) {
-            is RecognitionAction.SetBackfill -> if (action.enabled) backfill.enqueue() else backfill.cancel()
-            is RecognitionAction.AddLanguage, is RecognitionAction.RemoveLanguage -> backfill.enqueue()
-            else -> Unit
+            is RecognitionAction.SetBackfill -> {
+                if (action.enabled) backfill.enqueue(state.value.settings.backfillWhileCharging) else backfill.cancel()
+            }
+
+            is RecognitionAction.SetBackfillWhileCharging -> {
+                // The queued run carries the old rule: it is replaced by one with the new.
+                backfill.cancel()
+                if (state.value.settings.backfill) backfill.enqueue(action.enabled)
+            }
+
+            is RecognitionAction.AddLanguage, is RecognitionAction.RemoveLanguage -> {
+                backfill.enqueue(state.value.settings.backfillWhileCharging)
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
 }

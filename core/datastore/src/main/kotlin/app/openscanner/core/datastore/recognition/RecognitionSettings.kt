@@ -44,6 +44,12 @@ data class RecognitionSettings(
      * and it only runs when the battery is not low. Turning it off stops the work at once; nothing is lost.
      */
     val backfill: Boolean = true,
+    /**
+     * The background reading waits for the phone to be charging (M1 1.21-03): a large library is hundreds of pages of
+     * recognition, which is the phone's battery and warmth while the person uses it. On by default; off, it runs whenever the
+     * battery is not low. New scans are read at once either way: this is only the catching up.
+     */
+    val backfillWhileCharging: Boolean = true,
 ) {
     companion object {
         val Default = RecognitionSettings()

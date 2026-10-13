@@ -139,12 +139,18 @@ class OcrBackfillWorker(
  * at app start, when a language pack is installed, and when the languages change.
  */
 class OcrBackfillScheduler(private val context: Context) {
-    fun enqueue() {
+    /** Queues the reading; [whileCharging] holds it until the phone is charging (the setting's default). */
+    fun enqueue(whileCharging: Boolean = true) {
         val manager = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
+        val constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .setRequiresCharging(whileCharging)
+            .build()
         val request = OneTimeWorkRequestBuilder<OcrBackfillWorker>()
-            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
+        // REPLACE when the charging rule changed is not needed: a queued run that has not started is replaced by the next ask.
         manager.enqueueUniqueWork(OcrBackfillWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
