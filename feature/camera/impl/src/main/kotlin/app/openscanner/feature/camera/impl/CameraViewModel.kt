@@ -1000,6 +1000,14 @@ class CameraViewModel(
                     if (retakePageId != null) finish()
                 }
                 checkQuality(page.id)
+                // A mode may have made more pages of this shot (a book spread's second half): they are checked and get a
+                // picture in the tray too, now that the mode has given them their crops.
+                state.value.session?.pages
+                    ?.filter {
+                        it.id != page.id && it.id !in state.value.thumbnails &&
+                            it.id !in state.value.baselinePageIds
+                    }
+                    ?.forEach { checkQuality(it.id) }
                 // Several documents: the other pages in the picture are kept too, each cut by its own outline from the
                 // same still, so one press of the shutter makes as many pages as there are pages on the table (1.18-01).
                 quadsAtShutter.drop(1).forEach { other ->
@@ -1234,9 +1242,12 @@ class CameraViewModel(
 
         override suspend fun reorderPages(orderedIds: List<PageId>) {
             persistence.reorder(session.documentId, orderedIds)
-            val byId = session.pages.associateBy { it.id }
+            // The session as it is now, not as it was when this context was made: a mode that copied a page a moment ago
+            // (a book spread's second half) must not see that copy dropped from the tray by the reorder.
+            val current = state.value.session ?: session
+            val byId = current.pages.associateBy { it.id }
             val reordered = orderedIds.mapNotNull { byId[it] }
-            state.value = state.value.copy(session = session.copy(pages = reordered))
+            state.value = state.value.copy(session = current.copy(pages = reordered))
         }
 
         override suspend fun setFilter(pageId: PageId, filterId: String) {

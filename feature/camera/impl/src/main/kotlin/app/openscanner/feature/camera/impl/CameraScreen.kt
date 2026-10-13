@@ -479,7 +479,6 @@ fun CameraScreen(
                 val (first, _) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
                 BookStartSheet(
                     startPage = first,
-                    glass = glass,
                     onSet = { viewModel.onAction(CameraAction.SetBookStart(it)) },
                     onCancel = { viewModel.onAction(CameraAction.EditBookStart(false)) },
                     modifier = Modifier

@@ -296,6 +296,36 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun a_spread_copied_then_put_in_order_keeps_both_halves_in_the_tray() = runTest {
+        // What the book modes do with each shot: copy the page for the second half, then put the pages in order.
+        val splitting = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "book",
+                titleKey = "capture_mode_book",
+                defaultFilterId = "auto",
+                defaultDocType = DocumentType.BOOK,
+                sourceMode = SourceMode.BOOK,
+            ),
+        ) {
+            override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
+                val spread = context.lastPageId()
+                val copy = context.duplicatePage(spread) ?: return true
+                context.reorderPages(context.pageIds().filter { it != copy } + copy)
+                return true
+            }
+        }
+        val rig = rig(registry = CaptureModeRegistry(listOf(splitting), defaultId = "book"))
+
+        rig.shoot()
+        rig.shoot()
+
+        val session = rig.viewModel.uiState.value.session!!
+        assertThat(session.pages).hasSize(4)
+        assertThat(rig.viewModel.uiState.value.addedCount).isEqualTo(4)
+        assertThat(rig.repository.pages(session.documentId).map { it.id }).isEqualTo(session.pages.map { it.id })
+    }
+
+    @Test
     fun the_book_start_page_names_the_next_spread_whatever_was_taken_before() = runTest {
         val rig = rig()
         rig.shoot()

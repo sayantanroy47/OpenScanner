@@ -317,6 +317,14 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A book's page counter first: in a book mode it is the one thing here that changes with every shot (1.7-04).
+        if (state.activeModeId == "book" || state.activeModeId == "book_rtl") {
+            val (first, last) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
+            OsChip(
+                text = stringResource(R.string.os_feature_camera_impl_book_pages, first, last),
+                onClick = { onAction(CameraAction.EditBookStart(true)) },
+            )
+        }
         if (state.lenses.size > 1) {
             OsChip(
                 text = stringResource(R.string.os_feature_camera_impl_lens),
@@ -352,13 +360,6 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
                     text = stringResource(R.string.os_feature_camera_impl_hands_free),
                     onClick = { onAction(CameraAction.ToggleHandsFree) },
                     selected = state.handsFree,
-                )
-            }
-            if (state.activeModeId == "book" || state.activeModeId == "book_rtl") {
-                val (first, last) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_book_pages, first, last),
-                    onClick = { onAction(CameraAction.EditBookStart(true)) },
                 )
             }
             if (state.duplexPhase != DuplexPhase.BACKS) {
