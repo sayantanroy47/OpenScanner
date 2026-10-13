@@ -291,7 +291,9 @@ class AppContainer(
     }
 
     /** Moves pages between documents, merges documents and stitches pieces of a long page, each with an undo (M1 1.18). */
-    val pageMoves: PageMoves by lazy { PageMoves(documentRepository, pipelineScheduler, NativePixelCodec) }
+    val pageMoves: PageMoves by lazy {
+        PageMoves(documentRepository, pipelineScheduler, NativePixelCodec, textOf = { ocrJob.readRecorded(it) })
+    }
 
     /** The passport and ID photo maker: a page to a file a portal accepts, a print sheet and a library document (M1 1.20). */
     val idPhotoMaker: IdPhotoMaker by lazy {

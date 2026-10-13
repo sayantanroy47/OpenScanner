@@ -147,6 +147,20 @@ class LongStitcherTest {
     }
 
     @Test
+    fun a_roll_the_pixels_cannot_place_is_joined_where_its_text_says_it_overlaps() {
+        val flat = PixelImage.filled(width, 900, 240, 238, 232)
+        for (y in 0 until 900 step 30) for (x in 40 until 560) for (dy in 0 until 8) flat.set(x, y + dy, 30, 30, 36)
+
+        val result = LongStitcher.stitch(listOf(flat, flat.copy()), hints = listOf(300))
+
+        assertThat(result).isInstanceOf(LongStitcher.Result.Joined::class.java)
+        assertThat((result as LongStitcher.Result.Joined).overlaps.single()).isIn(
+            com.google.common.collect.Range.closed(300 - 12, 300 + 12),
+        )
+        assertThat(result.image.height).isEqualTo(1800 - result.overlaps.single())
+    }
+
+    @Test
     fun one_piece_is_not_a_stitch() {
         val result = LongStitcher.stitch(listOf(roll(900, seed = 1)))
 

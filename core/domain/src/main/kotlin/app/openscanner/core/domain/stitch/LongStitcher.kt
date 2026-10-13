@@ -45,13 +45,21 @@ object LongStitcher {
     var diagnostics: String = ""
         private set
 
-    fun stitch(pieces: List<PixelImage>): Result {
+    /**
+     * Joins [pieces], top to bottom. [hints] is, for each join, where the text says the overlap is (rows of the lower piece,
+     * [TextOverlap]), or null: a join the pixels cannot decide between several places is made at the place the text names,
+     * if the pixels match there too.
+     */
+    fun stitch(pieces: List<PixelImage>, hints: List<Int?> = emptyList()): Result {
         if (pieces.size < 2) return Result.Refused(Failure.TOO_FEW_PIECES, 0)
         val width = pieces.first().width
         val same = pieces.map { if (it.width == width) it else resizeToWidth(it, width) }
         val joins = ArrayList<Join>()
         for (i in 0 until same.size - 1) {
-            when (val found = findJoin(same[i], same[i + 1])) {
+            // The text's overlap is in rows of the piece as it came; the piece may have been brought to the first's width.
+            val scale = same[i + 1].height.toFloat() / pieces[i + 1].height
+            val hint = hints.getOrNull(i)?.let { (it * scale).roundToInt() }
+            when (val found = findJoin(same[i], same[i + 1], hint)) {
                 is Found.Join -> joins += found.join
                 is Found.Nothing -> return Result.Refused(Failure.NO_OVERLAP_FOUND, i)
                 is Found.Unsure -> return Result.Refused(Failure.AMBIGUOUS_OVERLAP, i)
@@ -76,7 +84,7 @@ object LongStitcher {
     /** One candidate overlap, measured at full size. */
     private class Candidate(val overlap: Int, val dx: Int, val cost: Double, val signal: Double)
 
-    private fun findJoin(a: PixelImage, b: PixelImage): Found {
+    private fun findJoin(a: PixelImage, b: PixelImage, hint: Int? = null): Found {
         val scale = max(1, a.width / SEARCH_WIDTH)
         val small = SearchPlane.of(a, scale)
         val other = SearchPlane.of(b, scale)
@@ -142,8 +150,39 @@ object LongStitcher {
         // not noise. A roll of lines that all begin alike makes a shifted overlap fairly good but never nearly as good as the
         // true one; a roll of identical lines makes them equal, which is exactly the case to refuse.
         val rival = measured.drop(1).firstOrNull { abs(it.overlap - winner.overlap) > reach * 2 }
-        if (rival != null && rival.cost < max(winner.cost * RIVAL_RATIO, winner.cost + MIN_MARGIN)) return Found.Unsure
+        if (rival != null && rival.cost < max(winner.cost * RIVAL_RATIO, winner.cost + MIN_MARGIN)) {
+            // Several places fit. The text may say which: the candidate it points at is taken if the pixels agree there.
+            val tolerance = max(HINT_ROWS, (min(a.height, b.height) * HINT_SHARE).toInt())
+            val named = hint?.let { h ->
+                measured.firstOrNull { abs(it.overlap - h) <= tolerance }
+                    ?: nearHint(a, b, grayA, grayB, background, h, reach)
+            }
+            val good = named != null && named.cost <= MAX_FINE_COST && named.cost <= named.signal * MAX_COST_SHARE
+            return if (good) Found.Join(Join(named.overlap, named.dx)) else Found.Unsure
+        }
         return Found.Join(Join(winner.overlap, winner.dx))
+    }
+
+    /** The best match within a few rows of the overlap the text named, measured at full size; null when there is none. */
+    private fun nearHint(
+        a: PixelImage,
+        b: PixelImage,
+        grayA: ByteArray,
+        grayB: ByteArray,
+        background: Int,
+        hint: Int,
+        reach: Int,
+    ): Candidate? {
+        var best: Candidate? = null
+        for (overlap in (hint - HINT_ROWS)..(hint + HINT_ROWS)) {
+            if (overlap < MIN_OVERLAP_ROWS || overlap > min(a.height, b.height) - 1) continue
+            for (dx in -reach..reach) {
+                val found = fullDifference(grayA, a.width, a.height, grayB, b.width, b.height, overlap, dx, background)
+                    ?: continue
+                if (found.signal >= MIN_SIGNAL && (best == null || found.cost < best.cost)) best = found
+            }
+        }
+        return best
     }
 
     /** A piece as a small grey plane the search can afford to try every overlap on. */
@@ -389,6 +428,10 @@ object LongStitcher {
     }
 
     private const val SEARCH_WIDTH = 200
+
+    /** How far from the text's overlap a pixel candidate may be and still be the one it names. */
+    private const val HINT_ROWS = 12
+    private const val HINT_SHARE = 0.03f
     private const val CANDIDATES = 6
     private const val SEPARATION_ROWS = 4
     private const val MIN_OVERLAP_ROWS = 6

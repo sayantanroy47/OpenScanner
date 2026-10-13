@@ -7,12 +7,14 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.photo.GlareFusion
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.domain.stitch.LongStitcher
+import app.openscanner.core.domain.stitch.TextOverlap
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import app.openscanner.engine.ocr.OcrPageResult
 import java.io.File
 
 /**
@@ -48,6 +50,8 @@ class PageMoves(
     private val repository: DocumentRepository,
     private val processing: ProcessingRequester = ProcessingRequester.None,
     private val codec: PixelCodec? = null,
+    /** A page's recognised text when it has been read, which helps a stitch find where pieces meet (M1 1.18-02). */
+    private val textOf: suspend (Page) -> OcrPageResult? = { null },
 ) {
     /** Moves [pageIds] to the end of [target]. */
     suspend fun move(pageIds: List<PageId>, target: DocumentId): OsResult<PageMoveResult> =
@@ -126,8 +130,15 @@ class PageMoves(
             val bytes = runCatching { file.readBytes() }.getOrNull() ?: return OsResult.failure(OsError.NotFound)
             pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
         }
+        // Where the text says each pair of pieces meets, for the joins the pixels cannot decide on their own.
+        val texts = pages.map { runCatching { textOf(it) }.getOrNull() }
+        val hints = (0 until pages.size - 1).map { i ->
+            val upper = texts[i] ?: return@map null
+            val lower = texts[i + 1] ?: return@map null
+            TextOverlap.estimate(upper, lower, pieces[i].height, pieces[i + 1].height)
+        }
         val joined = try {
-            LongStitcher.stitch(pieces)
+            LongStitcher.stitch(pieces, hints)
         } catch (_: OutOfMemoryError) {
             return OsResult.failure(OsError.Failed("stitch_too_big"))
         }
