@@ -751,6 +751,7 @@ private fun promptText(key: String?): String? = when (key) {
     "duplicate_skipped" -> stringResource(R.string.os_feature_camera_impl_prompt_duplicate)
     "duplex_fronts" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_fronts)
     "duplex_backs" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs)
+    "duplex_backs_each" -> stringResource(R.string.os_feature_camera_impl_prompt_duplex_backs_each)
     "textgrab_point" -> stringResource(R.string.os_feature_camera_impl_prompt_textgrab)
     "table_flat" -> stringResource(R.string.os_feature_camera_impl_prompt_table)
     "evidence_hold" -> stringResource(R.string.os_feature_camera_impl_prompt_evidence)

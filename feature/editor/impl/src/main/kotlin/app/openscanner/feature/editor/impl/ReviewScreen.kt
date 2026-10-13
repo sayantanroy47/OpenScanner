@@ -130,7 +130,7 @@ fun ReviewScreen(
             // "Page 1 of 3 · Auto": where the user is, and the look the page has.
             subtitle = if (state.hasPages) {
                 stringResource(R.string.os_feature_editor_impl_page_of, state.currentIndex + 1, state.pageCount) +
-                    " · " + stringResource(filterTitle(state.filter.id))
+                    " · " + filterLabel(state.filter.id, state.autoChoice)
             } else {
                 null
             },
@@ -237,6 +237,7 @@ fun ReviewScreen(
                 swatches = state.swatches,
                 placeholder = state.currentPage?.thumbPath,
                 autoPreview = state.resultPath.takeIf { state.filter.id == FilterIds.AUTO },
+                autoChoice = state.autoChoice.takeIf { state.filter.id == FilterIds.AUTO },
                 onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
                 onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
                 ops = state.ops,
@@ -387,6 +388,7 @@ private fun ResultImage(path: String?, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
             background = Color.Transparent,
+            keepPrevious = true,
         )
     }
 }

@@ -99,4 +99,5 @@
         <item quantity="other">Save %1$d pages</item>
     </plurals>
     <string name="os_feature_editor_impl_filter_auto">Auto</string>
+    <string name="os_feature_editor_impl_filter_auto_chose">Auto (%1$s)</string>
 </resources>

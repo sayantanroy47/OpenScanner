@@ -54,4 +54,14 @@
     <string name="os_feature_sendto_impl_estimate_note">Estimated size of the file</string>
     <string name="os_feature_sendto_impl_pages_choose">Choose pages</string>
     <string name="os_feature_sendto_impl_pages_all_again">Share every page</string>
+    <string name="os_feature_sendto_impl_more_options">More options</string>
+    <string name="os_feature_sendto_impl_paper_label">Paper size</string>
+    <string name="os_feature_sendto_impl_paper_auto">As scanned</string>
+    <string name="os_feature_sendto_impl_paper_a4">A4</string>
+    <string name="os_feature_sendto_impl_paper_letter">Letter</string>
+    <string name="os_feature_sendto_impl_paper_legal">Legal</string>
+    <string name="os_feature_sendto_impl_paper_a5">A5</string>
+    <string name="os_feature_sendto_impl_quality_label">Image quality</string>
+    <string name="os_feature_sendto_impl_name_label">File name</string>
+    <string name="os_feature_sendto_impl_name_hint">Used for every file you share or save. Leave empty for the title.</string>
 </resources>

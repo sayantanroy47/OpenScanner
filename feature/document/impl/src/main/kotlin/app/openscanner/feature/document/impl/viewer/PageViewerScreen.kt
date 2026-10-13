@@ -214,6 +214,27 @@ private fun ViewerPage(
     var box by remember { mutableStateOf(IntSize.Zero) }
     val label = stringResource(R.string.os_feature_document_impl_cd_page_image)
 
+    // Opened from a search result: zoom once onto the first word that matched, so the person lands on it rather than
+    // hunting for a small outline on a whole page (M1 1.10-06). Pinching or a double tap takes over from there.
+    var landedOnMatch by remember(page.id) { mutableStateOf(false) }
+    LaunchedEffect(result, highlights, box) {
+        if (landedOnMatch || result == null || box == IntSize.Zero) return@LaunchedEffect
+        val ref = highlights.firstOrNull() ?: return@LaunchedEffect
+        val word = result.lines.getOrNull(ref.line)?.words?.getOrNull(ref.word)?.takeIf { it.hasUsableBox }
+            ?: return@LaunchedEffect
+        val focus = matchFocus(
+            box = box,
+            aspect = image.width.toFloat() / image.height,
+            centerX = word.corners.map { it.x }.average().toFloat(),
+            centerY = word.corners.map { it.y }.average().toFloat(),
+            scale = MATCH_SCALE,
+        )
+        scale = MATCH_SCALE
+        offset = focus
+        landedOnMatch = true
+        onZoomed(true)
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -310,6 +331,21 @@ private fun ViewerPage(
             }
         }
     }
+}
+
+/**
+ * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is fitted into
+ * [box] and centred, and the layer scales about the box's centre, so a point at `p` from the centre lands at `p * scale + offset`;
+ * the offset is held to the same limits a pinch is, so the page never slides away from an edge.
+ */
+internal fun matchFocus(box: IntSize, aspect: Float, centerX: Float, centerY: Float, scale: Float): Offset {
+    val fitWidth = minOf(box.width.toFloat(), box.height * aspect)
+    val fitHeight = fitWidth / aspect
+    val px = (centerX - 0.5f) * fitWidth
+    val py = (centerY - 0.5f) * fitHeight
+    val limitX = box.width * (scale - 1f) / 2f
+    val limitY = box.height * (scale - 1f) / 2f
+    return Offset((-px * scale).coerceIn(-limitX, limitX), (-py * scale).coerceIn(-limitY, limitY))
 }
 
 /** The outline of one word, in the canvas's own pixels; null for a word with no usable box. */
@@ -551,5 +587,8 @@ private val SHEET_RADIUS = 24.dp
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
+
+/** How far a search result zooms in on its first match: a word of body text becomes easy to read. */
+private const val MATCH_SCALE = 2.5f
 private const val SELECTION_ALPHA = 0.32f
 private const val FOUND_ALPHA = 0.18f

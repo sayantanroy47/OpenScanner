@@ -203,6 +203,8 @@ object OsIcons {
 
     val ChevronDown: ImageVector by lazy { lineIcon("ChevronDown", "m6 9.5 6 6 6-6") }
 
+    val Remove: ImageVector by lazy { lineIcon("Remove", "M5 12h14") }
+
     val Warning: ImageVector by lazy { lineIcon("Warning", "M12 4 2.8 19.5h18.4z", "M12 10v4.5", "M12 17.2v.1") }
 
     val Info: ImageVector by lazy {

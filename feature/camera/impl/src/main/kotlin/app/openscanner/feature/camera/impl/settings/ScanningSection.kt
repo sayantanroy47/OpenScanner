@@ -2,8 +2,10 @@
 package app.openscanner.feature.camera.impl.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,15 +14,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.OsDivider
+import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
@@ -91,18 +101,31 @@ class ScanningSection : SettingsSection {
                 OsDivider()
                 // The board's "Default filter" and "Page size" slots are not drawn, for the reason in this
                 // class's KDoc: both write values nothing reads yet, and a row that looks like it worked is
-                // worse than a row that is missing. These two timing rows *do* have readers — the countdown
-                // ring and the session window consume them — so they take those slots.
-                val seconds = state.autoCaptureMillis / 1000f
-                OsListRow(
+                // worse than a row that is missing. These timing rows *do* have readers — the countdown
+                // ring, the session window and the hands-free timer consume them — so they take those slots.
+                SecondsRow(
                     title = stringResource(R.string.os_feature_camera_impl_auto_capture_window_title),
-                    subtitle = stringResource(R.string.os_feature_camera_impl_auto_capture_window, seconds),
+                    millis = state.autoCaptureMillis,
+                    range = ScanningSettings.AUTO_CAPTURE_RANGE,
+                    stepMillis = 400,
+                    onChange = { viewModel.onAction(ScanningAction.SetAutoCaptureMillis(it)) },
                 )
                 OsDivider()
-                val continuation = state.continuationMillis / 1000f
-                OsListRow(
+                SecondsRow(
                     title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
-                    subtitle = stringResource(R.string.os_feature_camera_impl_continuation_window, continuation),
+                    millis = state.continuationMillis,
+                    range = ScanningSettings.CONTINUATION_RANGE,
+                    stepMillis = 1000,
+                    onChange = { viewModel.onAction(ScanningAction.SetContinuationMillis(it)) },
+                )
+                OsDivider()
+                SecondsRow(
+                    title = stringResource(R.string.os_feature_camera_impl_hands_free_interval_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_hands_free_interval_subtitle),
+                    millis = state.handsFreeIntervalMillis,
+                    range = ScanningSettings.HANDS_FREE_RANGE,
+                    stepMillis = 1000,
+                    onChange = { viewModel.onAction(ScanningAction.SetHandsFreeIntervalMillis(it)) },
                 )
                 // Stacks (M1 1.16): continuous capture, cutting at separator sheets, and dropping blank backs.
                 OsDivider()
@@ -173,4 +196,45 @@ class ScanningSection : SettingsSection {
             }
         }
     }
+}
+
+/** A duration in seconds with a step down and up, the value between them: compact enough for a settings card. */
+@Composable
+private fun SecondsRow(
+    title: String,
+    millis: Int,
+    range: IntRange,
+    stepMillis: Int,
+    onChange: (Int) -> Unit,
+    subtitle: String? = null,
+) {
+    val seconds = stringResource(R.string.os_feature_camera_impl_seconds, millis / 1000f)
+    OsListRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = seconds },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OsIconButton(
+                    icon = OsIcons.Remove,
+                    contentDescription = stringResource(R.string.os_feature_camera_impl_cd_shorter, title),
+                    enabled = millis - stepMillis >= range.first,
+                    onClick = { onChange(millis - stepMillis) },
+                )
+                Text(
+                    text = seconds,
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    modifier = Modifier.widthIn(min = 40.dp),
+                    textAlign = TextAlign.Center,
+                )
+                OsIconButton(
+                    icon = OsIcons.Add,
+                    contentDescription = stringResource(R.string.os_feature_camera_impl_cd_longer, title),
+                    enabled = millis + stepMillis <= range.last,
+                    onClick = { onChange(millis + stepMillis) },
+                )
+            }
+        },
+    )
 }

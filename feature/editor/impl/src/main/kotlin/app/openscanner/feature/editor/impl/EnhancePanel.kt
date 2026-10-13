@@ -80,6 +80,8 @@ fun EnhancePanel(
     placeholder: String? = null,
     /** The rendered page while Auto is its look, so the Auto tile shows what Auto chose rather than the raw capture. */
     autoPreview: String? = null,
+    /** The filter Auto picked for the page, named on the Auto tile ("Auto (B&W)", FR-EDT-004). */
+    autoChoice: String? = null,
     /** The adjustments and clean-up tools; the board's review shows only the filters, so these wait behind More. */
     showTools: Boolean = true,
 ) {
@@ -101,6 +103,7 @@ fun EnhancePanel(
                     id = FilterIds.AUTO,
                     swatch = swatches[FilterIds.AUTO] ?: autoPreview ?: placeholder,
                     selected = selectedFilterId == FilterIds.AUTO,
+                    autoChoice = autoChoice,
                     onClick = { onFilterSelected(FilterIds.AUTO) },
                 )
             }
@@ -175,8 +178,9 @@ private fun FilterSwatch(
     swatch: String?,
     selected: Boolean,
     onClick: () -> Unit,
+    autoChoice: String? = null,
 ) {
-    val filterName = stringResource(filterTitle(id))
+    val filterName = filterLabel(id, autoChoice)
     val shape = RoundedCornerShape(10.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -283,6 +287,15 @@ private fun AdjustmentSlider(
         )
     }
 }
+
+/** A filter's name as the strip shows it: Auto names what it chose for the page ("Auto (B&W)") once a render has said. */
+@Composable
+internal fun filterLabel(id: String, autoChoice: String?): String =
+    if (id == FilterIds.AUTO && autoChoice != null && autoChoice != FilterIds.AUTO) {
+        stringResource(R.string.os_feature_editor_impl_filter_auto_chose, stringResource(filterTitle(autoChoice)))
+    } else {
+        stringResource(filterTitle(id))
+    }
 
 /** The label of a filter, from its id; a filter this build has no name for shows a generic one rather than nothing. */
 internal fun filterTitle(id: String): Int = when (id) {

@@ -28,6 +28,7 @@ sealed interface ScanningAction {
     data class SetShutterSound(val enabled: Boolean) : ScanningAction
     data class SetRememberTorch(val enabled: Boolean) : ScanningAction
     data class SetContinuationMillis(val millis: Int) : ScanningAction
+    data class SetHandsFreeIntervalMillis(val millis: Int) : ScanningAction
     data class SetDefaultMode(val modeId: String) : ScanningAction
     data class SetDefaultFilter(val filterId: String) : ScanningAction
     data class SetContinuousMode(val enabled: Boolean) : ScanningAction
@@ -95,6 +96,12 @@ class ScanningViewModel(
                     is ScanningAction.SetContinuationMillis -> {
                         current.copy(
                             continuationMillis = action.millis.coerceIn(ScanningSettings.CONTINUATION_RANGE),
+                        )
+                    }
+
+                    is ScanningAction.SetHandsFreeIntervalMillis -> {
+                        current.copy(
+                            handsFreeIntervalMillis = action.millis.coerceIn(ScanningSettings.HANDS_FREE_RANGE),
                         )
                     }
 

@@ -46,6 +46,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -86,6 +88,10 @@ data class ReviewUiState(
     val originalHeight: Int = 0,
     /** The page as rendered, or null until the first render lands. */
     val resultPath: String? = null,
+    /** The look the full render on screen was made with, so a late live preview does not cover it. */
+    val renderedLook: Pair<FilterRef, Adjustments>? = null,
+    /** The filter Auto settled on for this page, so the strip can say "Auto (B&W)"; null while the page has a chosen filter. */
+    val autoChoice: String? = null,
     /** True while a render is in flight, so the screen can show progress rather than a stale image. */
     val rendering: Boolean = false,
     val messageKey: String? = null,
@@ -246,13 +252,38 @@ class ReviewViewModel(
         /** How many times, and how far apart, a page's grade is looked for while the pipeline is still reading it. */
         private const val QUALITY_LOOKS = 15
         private const val QUALITY_LOOK_MS = 2000L
+
+        /** The least time between two live previews: about eight a second, which reads as following the finger. */
+        private const val LIVE_PREVIEW_GAP_MS = 120L
     }
 
     private val state = MutableStateFlow(ReviewUiState())
     val uiState: StateFlow<ReviewUiState> = state.asStateFlow()
 
+    /** What the sliders say now, for the live preview; conflated, so a drag yields the latest look, not a queue of them. */
+    private val liveRequests = MutableStateFlow<Pair<FilterRef, Adjustments>?>(null)
+
     init {
         viewModelScope.launch { load() }
+        viewModelScope.launch {
+            // While a slider moves the page is filtered at a small size a few times a second (M1 1.6-08); when it settles,
+            // the screen asks for the full render, which replaces the preview. A preview that lands after that is dropped.
+            liveRequests.filterNotNull().conflate().collect { (filter, adjust) ->
+                val page = state.value.currentPage ?: return@collect
+                if (state.value.isCropping) return@collect
+                val path = swatchMaker.preview(page, filter, adjust)
+                state.update {
+                    val stillWanted = it.currentPage?.id == page.id && it.filter == filter && it.adjustments == adjust
+                    if (path != null && stillWanted &&
+                        it.renderedLook != (filter to adjust)
+                    )
+                        it.copy(resultPath = path)
+                    else
+                        it
+                }
+                delay(LIVE_PREVIEW_GAP_MS)
+            }
+        }
     }
 
     private suspend fun load() {
@@ -320,6 +351,7 @@ class ReviewViewModel(
 
             is ReviewAction.SetAdjustments -> {
                 state.update { it.copy(adjustments = action.adjustments) }
+                liveRequests.value = state.value.filter to action.adjustments
             }
 
             is ReviewAction.SetOp -> {
@@ -554,6 +586,8 @@ class ReviewViewModel(
                 it.copy(
                     rendering = false,
                     resultPath = rendered.getOrNull()?.path ?: page.originalPath,
+                    autoChoice = rendered.getOrNull()?.autoFilterId,
+                    renderedLook = page.recipe.filter to page.recipe.adjust,
                     resultWidth = rendered.getOrNull()?.widthPx ?: page.width,
                     resultHeight = rendered.getOrNull()?.heightPx ?: page.height,
                 )

@@ -68,11 +68,46 @@ class FilterSwatches(
         }
     }
 
+    /**
+     * A quick look at [page] with [filter] and [adjust], for while a slider is moving (M1 1.6-08): the same [FilterStep] the
+     * export runs, on a smaller copy of the page as cropped and turned. That copy - the warped base - is made once per crop
+     * and kept beside the swatches, so each frame of a drag costs one filter pass on a small picture, not a warp of the original.
+     * Each look is its own file (the screen loads by path), and the one before it is removed. Null when it could not be made.
+     */
+    suspend fun preview(page: Page, filter: FilterRef, adjust: Adjustments): String? = withContext(dispatchers.io) {
+        val bare = page.copy(
+            recipe = page.recipe.copy(filter = FilterRef(FilterIds.ORIGINAL), adjust = Adjustments()),
+        )
+        val key = renderer.renderKey(bare, bare.recipe).take(KEY_CHARS)
+        val baseFile = fileStore.renderFile(page.documentId, page.id, "livebase_$key", "jpg")
+        val base = if (baseFile.isFile && baseFile.length() > 0) {
+            baseFile.readBytes()
+        } else {
+            val rendered = renderer.render(bare).getOrNull() ?: return@withContext null
+            val full = runCatching { File(rendered.path).readBytes() }.getOrNull() ?: return@withContext null
+            val small = ops.thumbnail(full, PREVIEW_EDGE_PX).jpeg
+            fileStore.writeAtomically(baseFile, small)
+            small
+        }
+        val recipe = bare.recipe.copy(filter = filter, adjust = adjust)
+        val output = filterStep.process(StepInput(base, bare, recipe, preview = true)).getOrNull()
+        val jpeg = output?.jpeg?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        val stamp = "live_${key}_${recipe.contentHash().take(KEY_CHARS)}"
+        val file = fileStore.renderFile(page.documentId, page.id, stamp, "jpg")
+        if (fileStore.writeAtomically(file, jpeg).errorOrNull() != null) return@withContext null
+        file.parentFile?.listFiles { other -> other.name.startsWith("render_live_") && other.name != file.name }
+            ?.forEach { it.delete() }
+        file.absolutePath
+    }
+
     private fun swatchFile(page: Page, key: String, filterId: String): File =
         fileStore.renderFile(page.documentId, page.id, "swatch_${key.take(KEY_CHARS)}_$filterId", "jpg")
 
     private companion object {
         const val SWATCH_EDGE_PX = 160
+
+        /** Big enough to judge contrast on a phone screen, small enough to filter several times a second. */
+        const val PREVIEW_EDGE_PX = 900
         const val KEY_CHARS = 16
     }
 }

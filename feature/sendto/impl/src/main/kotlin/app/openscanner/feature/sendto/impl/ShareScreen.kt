@@ -26,23 +26,29 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +78,7 @@ import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlinx.coroutines.Dispatchers
@@ -172,7 +179,7 @@ fun ShareScreen(
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
-                            text = fileName(state.document?.title, state.format),
+                            text = fileName(state.fileBaseName ?: state.document?.title, state.format),
                             color = OsTheme.colors.inkFaint,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tabular(),
                         )
@@ -240,6 +247,13 @@ fun ShareScreen(
                             )
                         }
                     }
+
+                    MoreOptions(
+                        state = state,
+                        onPageSize = { viewModel.onAction(ShareAction.SetPageSize(it)) },
+                        onQuality = { viewModel.onAction(ShareAction.SetQuality(it)) },
+                        onTemplate = { viewModel.onAction(ShareAction.SetFilenameTemplate(it)) },
+                    )
 
                     PresetRow(
                         state = state,
@@ -428,6 +442,141 @@ private fun FormatRow(
         }
     }
 }
+
+/**
+ * What the board's sheet leaves out but a person sometimes needs (M1 1.11-09, 1.11-10): the paper a PDF is laid on, the JPEG
+ * quality when no size ceiling is choosing it, and the name the file gets. Folded away by default, so the sheet stays the board's.
+ */
+@Composable
+private fun MoreOptions(
+    state: ShareUiState,
+    onPageSize: (PaperPreset) -> Unit,
+    onQuality: (Int) -> Unit,
+    onTemplate: (String) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { open = !open }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_more_options),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (open) OsIcons.ChevronUp else OsIcons.ChevronDown,
+                contentDescription = null,
+                tint = OsTheme.colors.inkMuted,
+            )
+        }
+        if (!open) return@Column
+
+        if (state.format == ExportFormat.PDF) {
+            SheetLabel(stringResource(R.string.os_feature_sendto_impl_paper_label))
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PAPER_CHOICES.forEach { (preset, label) ->
+                    OsChip(
+                        text = stringResource(label),
+                        onClick = { onPageSize(preset) },
+                        selected = state.pageSize == preset,
+                        tone = ChipTone.INK,
+                    )
+                }
+            }
+        }
+
+        if (state.qualityApplies) {
+            // The slider moves locally and commits on release: the export is rebuilt once per decision, not per pixel.
+            var quality by remember(state.quality) { mutableFloatStateOf(state.quality.toFloat()) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SheetLabel(stringResource(R.string.os_feature_sendto_impl_quality_label))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = quality.toInt().toString(),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            Slider(
+                value = quality,
+                onValueChange = { quality = it },
+                onValueChangeFinished = { onQuality(quality.toInt()) },
+                valueRange = ShareViewModel.MIN_QUALITY.toFloat()..ShareViewModel.MAX_QUALITY.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = OsTheme.colors.ink,
+                    activeTrackColor = OsTheme.colors.ink,
+                    inactiveTrackColor = OsTheme.colors.outline,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        SheetLabel(stringResource(R.string.os_feature_sendto_impl_name_label))
+        var template by remember(state.filenameTemplate, state.defaultTemplate) {
+            mutableStateOf(state.filenameTemplate ?: state.defaultTemplate)
+        }
+        BasicTextField(
+            value = template,
+            onValueChange = {
+                template = it
+                onTemplate(it)
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = OsTheme.colors.ink),
+            cursorBrush = SolidColor(OsTheme.colors.ink),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(OsTheme.colors.field)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TEMPLATE_TOKENS.forEach { token ->
+                OsChip(
+                    text = token,
+                    onClick = {
+                        template = (template + token).trim()
+                        onTemplate(template)
+                    },
+                    tone = ChipTone.INK,
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.os_feature_sendto_impl_name_hint),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+private val PAPER_CHOICES = listOf(
+    PaperPreset.AUTO to R.string.os_feature_sendto_impl_paper_auto,
+    PaperPreset.A4 to R.string.os_feature_sendto_impl_paper_a4,
+    PaperPreset.LETTER to R.string.os_feature_sendto_impl_paper_letter,
+    PaperPreset.LEGAL to R.string.os_feature_sendto_impl_paper_legal,
+    PaperPreset.A5 to R.string.os_feature_sendto_impl_paper_a5,
+)
+
+/** The template words worth a tap; the rest ({type}, {counter:3}, {date:yyyy}) are typed. */
+private val TEMPLATE_TOKENS = listOf("{title}", "{date}", "{time}", "{pages}")
 
 /** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
 @Composable

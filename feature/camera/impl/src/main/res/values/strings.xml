@@ -100,9 +100,12 @@
     <string name="os_feature_camera_impl_shutter_sound_title">Shutter sound</string>
     <string name="os_feature_camera_impl_shutter_sound_subtitle">Always on where the law requires it</string>
     <string name="os_feature_camera_impl_auto_capture_window_title">Auto-capture window</string>
-    <string name="os_feature_camera_impl_auto_capture_window">Auto-capture after %1$.1f s</string>
     <string name="os_feature_camera_impl_continuation_window_title">Keep session open</string>
-    <string name="os_feature_camera_impl_continuation_window">Keep the session open for %1$.1f s</string>
+    <string name="os_feature_camera_impl_hands_free_interval_title">Hands-free page wait</string>
+    <string name="os_feature_camera_impl_hands_free_interval_subtitle">Longest wait for a page turn in book modes</string>
+    <string name="os_feature_camera_impl_seconds">%1$.1f s</string>
+    <string name="os_feature_camera_impl_cd_shorter">Shorter %1$s</string>
+    <string name="os_feature_camera_impl_cd_longer">Longer %1$s</string>
     <!-- The barcode mode: result sheet, actions and history (M1 1.7-08, 1.7-09). -->
     <string name="os_feature_camera_impl_barcode_wifi">Wi-Fi network: %1$s</string>
     <string name="os_feature_camera_impl_barcode_wifi_security">Security: %1$s</string>
@@ -143,9 +146,12 @@
     <string name="os_feature_camera_impl_several">Several</string>
     <string name="os_feature_camera_impl_prompt_handsfree">Turn the page - it is taken when the picture settles</string>
     <string name="os_feature_camera_impl_now_the_backs">Now the backs</string>
+    <string name="os_feature_camera_impl_backs_whole_stack">Backs: stack turned over</string>
+    <string name="os_feature_camera_impl_backs_each_sheet">Backs: sheet by sheet</string>
     <string name="os_feature_camera_impl_prompt_duplicate">Same page - skipped. Show the next one.</string>
     <string name="os_feature_camera_impl_prompt_duplex_fronts">Fronts first, then tap Now the backs</string>
     <string name="os_feature_camera_impl_prompt_duplex_backs">Turn the stack over and scan the backs</string>
+    <string name="os_feature_camera_impl_prompt_duplex_backs_each">Turn each sheet over and scan the backs from the first</string>
     <plurals name="os_feature_camera_impl_blank_backs_dropped">
         <item quantity="one">%1$d blank back removed</item>
         <item quantity="other">%1$d blank backs removed</item>

@@ -71,7 +71,7 @@ data class ShareUiState(
     val presets: List<ExportPresets.Preset> = emptyList(),
     /** The preset the current settings came from, until one of them is changed by hand. */
     val selectedPresetId: String? = null,
-    /** The quality, longest edge and bit depth a preset carries; the sheet has no control for them, so only a preset moves them. */
+    /** The JPEG quality, longest edge and bit depth; quality has its own slider under More options, the others come from a preset. */
     val quality: Int = ExportSpec.DEFAULT_QUALITY,
     val maxLongEdgePx: Int = ExportSpec.DEFAULT_MAX_LONG_EDGE,
     val oneBit: Boolean = false,
@@ -79,7 +79,18 @@ data class ShareUiState(
     val defaultFolderUri: String? = null,
     /** The person's own filename template, or null for the default. */
     val filenameTemplate: String? = null,
+    /** The template used when the person has none of their own. */
+    val defaultTemplate: String = FilenameTemplate.DEFAULT,
 ) {
+    /** The shared file's name without its extension, as the template makes it for this document. */
+    val fileBaseName: String?
+        get() = document?.let { FilenameTemplate.resolve(filenameTemplate ?: defaultTemplate, it, pageCount) }
+
+    /** True when the quality slider means something: an image is encoded and no size ceiling is choosing it instead. */
+    val qualityApplies: Boolean
+        get() = sizeTargetBytes == null &&
+            format in setOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE) && !oneBit
+
     /** The presets that make the format being exported, which is what the preset row offers. */
     val presetsForFormat: List<ExportPresets.Preset> get() = presets.filter { it.format == format }
 
@@ -106,6 +117,12 @@ sealed interface ShareAction {
      * a 1.9 MB file fits in 500 KB.
      */
     data class SetSizeTarget(val bytes: Long?) : ShareAction
+
+    /** The JPEG quality, 40 to 100 (M1 1.11-09). */
+    data class SetQuality(val quality: Int) : ShareAction
+
+    /** The person's filename template; blank goes back to the default (M1 1.11-10). */
+    data class SetFilenameTemplate(val template: String) : ShareAction
 
     /** Takes everything a preset carries: its format, quality, paper, text layer and size ceiling. */
     data class ApplyPreset(val id: String) : ShareAction
@@ -164,9 +181,13 @@ class ShareViewModel(
 
         /** Long enough to swallow a slider sweep, short enough to feel immediate. */
         const val ESTIMATE_DEBOUNCE_MS = 250L
+
+        /** Below this a scanned page's text breaks up into blocks; above 100 there is nothing. */
+        const val MIN_QUALITY = 40
+        const val MAX_QUALITY = 100
     }
 
-    private val state = MutableStateFlow(ShareUiState())
+    private val state = MutableStateFlow(ShareUiState(defaultTemplate = defaultTemplate))
     val uiState: StateFlow<ShareUiState> = state.asStateFlow()
 
     /** Rebuild requests, debounced so a slider sweep produces one export (FR-PDF-005). */
@@ -249,6 +270,20 @@ class ShareViewModel(
 
             is ShareAction.SetSizeTarget -> {
                 state.value = state.value.copy(sizeTargetBytes = action.bytes, artifact = null, selectedPresetId = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetQuality -> {
+                val quality = action.quality.coerceIn(MIN_QUALITY, MAX_QUALITY)
+                if (quality == state.value.quality) return
+                state.value = state.value.copy(quality = quality, artifact = null, selectedPresetId = null)
+                requestRebuild()
+            }
+
+            is ShareAction.SetFilenameTemplate -> {
+                val template = action.template.takeIf { it.isNotBlank() && it != state.value.defaultTemplate }
+                state.value = state.value.copy(filenameTemplate = template, artifact = null)
+                viewModelScope.launch { sendTo.update { it.copy(filenameTemplate = template) } }
                 requestRebuild()
             }
 
@@ -355,7 +390,7 @@ class ShareViewModel(
     private fun ShareUiState.toSpec(): ExportSpec = ExportSpec(
         format = format,
         pageRange = range,
-        filename = document?.let { FilenameTemplate.resolve(this.filenameTemplate ?: defaultTemplate, it, pageCount) },
+        filename = fileBaseName,
         pageSize = pageSize,
         includeTextLayer = includeTextLayer,
         quality = quality,

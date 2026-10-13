@@ -132,8 +132,12 @@ data class CameraUiState(
     val textGrab: TextGrabState = TextGrabState.None,
     /** Continuous mode: the next page is taken at its sharpest, with no dwell, and a page seen again is skipped (1.16-01). */
     val continuous: Boolean = false,
+    /** Hands-free: the longest wait for a page turn before a steady page is taken anyway (1.17-02). */
+    val handsFreeIntervalMillis: Long = PageTurnPolicy.DEFAULT_INTERVAL_MILLIS,
     /** Which pass of a two-sided stack this is (1.16-02). */
     val duplexPhase: DuplexPhase = DuplexPhase.OFF,
+    /** How the backs will come: the whole stack turned over (last sheet first), or each sheet turned on its own (1.16-02). */
+    val backOrder: Duplex.BackOrder = Duplex.BackOrder.REVERSED,
     /** The pages of the fronts pass, set when the person turns to the backs. */
     val frontPageIds: List<PageId> = emptyList(),
     /** True while the page under the camera is one already taken, so the prompt can say it was skipped (1.16-01). */
@@ -160,6 +164,7 @@ data class CameraUiState(
             duplicateSkipped -> "duplicate_skipped"
             handsFree && modes.firstOrNull { it.id == activeModeId }?.pageTurnCapture == true -> "handsfree_turn"
             duplexPhase == DuplexPhase.FRONTS -> "duplex_fronts"
+            duplexPhase == DuplexPhase.BACKS && backOrder == Duplex.BackOrder.SAME -> "duplex_backs_each"
             duplexPhase == DuplexPhase.BACKS -> "duplex_backs"
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
         }
@@ -228,6 +233,9 @@ sealed interface CameraAction {
 
     /** Starts or stops taking a stack in two passes. */
     data object ToggleDuplex : CameraAction
+
+    /** Switches between a stack turned over as a whole and sheets turned one by one. */
+    data object ToggleBackOrder : CameraAction
 
     /** The fronts are done; the stack has been turned over. */
     data object StartDuplexBacks : CameraAction
@@ -343,6 +351,7 @@ class CameraViewModel(
                         continuous = settings.continuousMode,
                         splitAtSeparators = settings.splitAtSeparators,
                         dropBlankBacks = settings.dropBlankBacks,
+                        handsFreeIntervalMillis = settings.handsFreeIntervalMillis.toLong(),
                         session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
                     )
                 }
@@ -509,6 +518,10 @@ class CameraViewModel(
         var firedHash: Long? = null
         val shouldFire: Boolean
         if (autoEnabled && state.value.handsFree && mode.pageTurnCapture) {
+            if (state.value.handsFreeIntervalMillis != pageTurnInterval) {
+                pageTurnInterval = state.value.handsFreeIntervalMillis
+                pageTurn = PageTurnPolicy(intervalMillis = pageTurnInterval)
+            }
             // Hands-free (M1 1.17-02): a page is taken when the picture settles after a page turn, or when the timer says so.
             val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
             var fire = pageTurn.onFrame(guidance.scores.steadiness, good, now) &&
@@ -581,7 +594,8 @@ class CameraViewModel(
     private val continuousPolicy = ContinuousPolicy()
 
     /** Decides when hands-free takes the next page of a book; touched only on the analysis lane. */
-    private val pageTurn = PageTurnPolicy()
+    private var pageTurn = PageTurnPolicy()
+    private var pageTurnInterval = PageTurnPolicy.DEFAULT_INTERVAL_MILLIS
 
     /** The last few pages of the stack, by fingerprint, so a page shown again is not taken again. */
     private val duplicates = DuplicateGuard()
@@ -742,6 +756,18 @@ class CameraViewModel(
                         DuplexPhase.FRONTS -> it.copy(duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList())
                         DuplexPhase.BACKS -> it
                     }
+                }
+            }
+
+            CameraAction.ToggleBackOrder -> {
+                state.update {
+                    val next = if (it.backOrder ==
+                        Duplex.BackOrder.REVERSED
+                    )
+                        Duplex.BackOrder.SAME
+                    else
+                        Duplex.BackOrder.REVERSED
+                    it.copy(backOrder = next)
                 }
             }
 
@@ -959,7 +985,7 @@ class CameraViewModel(
 
     /**
      * Puts the two passes of a stack in order (M1 1.16-02): a front, then its back, with the backs that are blank taken out.
-     * The stack was turned over, so the backs came last sheet first. Returns the session as it is now and the pages removed,
+     * A stack turned over brings the backs last sheet first; sheets turned one by one keep their order. Returns the session as it is now and the pages removed,
      * which are kept so the screen can offer to put them back.
      */
     private suspend fun mergeDuplex(session: CaptureSession, mode: CaptureMode): Pair<CaptureSession, List<Page>> {
@@ -969,7 +995,7 @@ class CameraViewModel(
         if (fronts.isEmpty() || backs.isEmpty()) return session to emptyList()
         val context = contextFor(session, mode)
         val blank = if (state.value.dropBlankBacks) backs.filter { isBlank(context, it) }.toSet() else emptySet()
-        val merged = Duplex.interleave(fronts, backs, Duplex.BackOrder.REVERSED)
+        val merged = Duplex.interleave(fronts, backs, state.value.backOrder)
         val before = session.pages.filter { it.id in baseline }.map { it.id }
         persistence.reorder(session.documentId, before + merged)
         val removed = if (blank.isEmpty()) emptyList() else actions.deletePages(blank.toList()).getOrNull().orEmpty()

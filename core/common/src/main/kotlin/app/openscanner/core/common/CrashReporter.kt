@@ -62,11 +62,26 @@ class CrashReporter(
     }
 
     /** Writes a report for [failure]; returns its file. Public so a test (and a handled failure) can ask for one. */
-    fun write(threadName: String, failure: Throwable): File {
+    fun write(threadName: String, failure: Throwable): File = writeText(now()) { body(threadName, failure) }
+
+    /**
+     * Writes a report stamped [at]: the shared header (time, app, phone), [body], then the recent events. Used for an exception
+     * caught here and for an ending read back from the system afterwards ([ExitReports]).
+     */
+    fun writeText(at: Instant, body: StringBuilder.() -> Unit): File {
         directory.mkdirs()
-        val at = now()
         val file = File(directory, "crash-${at.toEpochMilli()}.txt")
-        file.writeText(report(at, threadName, failure))
+        file.writeText(
+            buildString {
+                appendLine("OpenScanner crash report")
+                appendLine("Time: ${STAMP.format(at)}")
+                describe().forEach { appendLine(it) }
+                body()
+                appendLine()
+                appendLine("Recent events:")
+                RingLog.snapshot().takeLast(LOG_LINES).forEach { appendLine("  $it") }
+            },
+        )
         prune()
         return file
     }
@@ -98,10 +113,7 @@ class CrashReporter(
         reports().dropLast(KEEP).forEach { delete(it) }
     }
 
-    private fun report(at: Instant, threadName: String, failure: Throwable): String = buildString {
-        appendLine("OpenScanner crash report")
-        appendLine("Time: ${STAMP.format(at)}")
-        describe().forEach { appendLine(it) }
+    private fun StringBuilder.body(threadName: String, failure: Throwable) {
         appendLine("Thread: ${RingLog.scrub(threadName)}")
         appendLine()
         var current: Throwable? = failure
@@ -116,9 +128,6 @@ class CrashReporter(
             current = current.cause?.takeIf { it !== current }
             depth++
         }
-        appendLine()
-        appendLine("Recent events:")
-        RingLog.snapshot().takeLast(LOG_LINES).forEach { appendLine("  $it") }
     }
 
     companion object {

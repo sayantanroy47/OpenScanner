@@ -93,7 +93,7 @@ class OpenScannerApplication : Application(), Configuration.Provider {
     }
 
     private fun installCrashReporter() {
-        app.openscanner.core.common.CrashReporter(
+        val reporter = app.openscanner.core.common.CrashReporter(
             directory = app.openscanner.core.common.CrashReporter.directoryOf(this),
             consent = { app.openscanner.core.common.CrashConsent.isOn(this) },
             describe = {
@@ -104,7 +104,12 @@ class OpenScannerApplication : Application(), Configuration.Provider {
                     "Tier: ${app.openscanner.core.common.DeviceTierDetector.detect(this)}",
                 )
             },
-        ).install()
+        )
+        reporter.install()
+        // Native crashes and ANRs never reach the handler; Android says afterwards how the last process ended. Off the main
+        // thread, because an ANR's trace is a file to read.
+        val consent = app.openscanner.core.common.CrashConsent.isOn(this)
+        Thread({ app.openscanner.core.common.ExitReports.collect(this, reporter, consent) }, "exit-reports").start()
     }
 
     /**

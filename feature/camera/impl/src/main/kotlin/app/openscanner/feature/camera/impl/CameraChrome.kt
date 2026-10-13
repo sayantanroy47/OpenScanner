@@ -62,6 +62,7 @@ import app.openscanner.core.designsystem.motion.AutoCaptureRing
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.PageThumbnail
@@ -355,6 +356,19 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
                     text = stringResource(R.string.os_feature_camera_impl_two_sides),
                     onClick = { onAction(CameraAction.ToggleDuplex) },
                     selected = state.duplexPhase == DuplexPhase.FRONTS,
+                )
+            }
+            if (state.duplexPhase != DuplexPhase.OFF) {
+                // The order only matters at the merge, so it can be changed until Done.
+                OsChip(
+                    text = stringResource(
+                        if (state.backOrder == Duplex.BackOrder.SAME) {
+                            R.string.os_feature_camera_impl_backs_each_sheet
+                        } else {
+                            R.string.os_feature_camera_impl_backs_whole_stack
+                        },
+                    ),
+                    onClick = { onAction(CameraAction.ToggleBackOrder) },
                 )
             }
             if (state.duplexPhase == DuplexPhase.FRONTS && state.addedCount > 0) {
