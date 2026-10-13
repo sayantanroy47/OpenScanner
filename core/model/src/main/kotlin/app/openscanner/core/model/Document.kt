@@ -43,6 +43,9 @@ enum class SourceMode(val id: String) {
     /** Pages that can later prove they were taken here, then, and unchanged (M1 1.23-02). */
     EVIDENCE("evidence"),
 
+    /** A picture of a person taken to become a passport or visa photograph (M1 1.20-02). */
+    ID_PHOTO("idphoto"),
+
     /**
      * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan
      * (M1 1.12). Stored as text like the others, so adding it needs no schema change and an older build reads it as

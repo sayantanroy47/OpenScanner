@@ -339,7 +339,8 @@ fun CameraScreen(
                 onLenses = viewModel::onLenses,
                 onFocus = { x, y, lock -> viewModel.onAction(CameraAction.FocusAt(x, y, lock)) },
                 lensKey = state.activeLensId,
-                highDetail = state.readsBarcodes,
+                // Codes and live text need the detail: a barcode's bars and a line's letters are lost at the usual size.
+                highDetail = state.readsBarcodes || state.readsTextLive,
                 modifier = Modifier.fillMaxSize().glassSource(glass),
             )
 
@@ -370,6 +371,13 @@ fun CameraScreen(
                 // the camera is looking. The outline appears with the page.
                 searching = false,
             )
+
+            if (state.readsTextLive && state.textGrab == TextGrabState.None) {
+                LiveTextOverlay(
+                    lines = state.liveText,
+                    onPick = { viewModel.onAction(CameraAction.PickLiveLine(it)) },
+                )
+            }
 
             GuidanceChip(
                 // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does not

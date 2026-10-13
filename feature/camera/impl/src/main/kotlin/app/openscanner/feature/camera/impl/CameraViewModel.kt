@@ -55,6 +55,7 @@ import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
+import app.openscanner.feature.camera.contract.LiveTextLine
 import app.openscanner.feature.camera.contract.TextGrabOutcome
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeReadTracker
@@ -134,6 +135,8 @@ data class CameraUiState(
     val barcodeUnavailable: Boolean = false,
     /** What Text grab is showing: nothing, a read in progress, or the lines it found (M1 1.15-01). */
     val textGrab: TextGrabState = TextGrabState.None,
+    /** The lines Text grab sees in the viewfinder now, outlined on the preview to be tapped (M1 1.15-01). */
+    val liveText: List<LiveTextLine> = emptyList(),
     /** Continuous mode: the next page is taken at its sharpest, with no dwell, and a page seen again is skipped (1.16-01). */
     val continuous: Boolean = false,
     /** Whether a code read is added to the barcode history (Settings, 1.7-09). */
@@ -183,6 +186,10 @@ data class CameraUiState(
             duplexPhase == DuplexPhase.BACKS -> "duplex_backs"
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
         }
+
+    /** True when the active mode reads the viewfinder's text instead of keeping pages (Text grab, M1 1.15-01). */
+    val readsTextLive: Boolean
+        get() = modes.firstOrNull { it.id == activeModeId }?.let { !it.createsDocument && !it.readsBarcodes } == true
 
     /** True when the active mode reads codes instead of taking photographs (M1 1.7-08). */
     val readsBarcodes: Boolean get() = modes.firstOrNull { it.id == activeModeId }?.readsBarcodes == true
@@ -245,6 +252,9 @@ sealed interface CameraAction {
 
     /** Closes the Text grab sheet. Nothing was kept, so there is nothing to discard. */
     data object DismissTextGrab : CameraAction
+
+    /** A line outlined on the live picture was tapped: it is offered to copy or share (M1 1.15-01). */
+    data class PickLiveLine(val line: LiveTextLine) : CameraAction
 
     data object ToggleContinuous : CameraAction
 
@@ -459,6 +469,7 @@ class CameraViewModel(
         state.value = state.value.copy(
             activeModeId = mode.id,
             modeNote = null,
+            liveText = emptyList(),
             barcodeResult = null,
             detectedQuad = null,
             textGrab = TextGrabState.None,
@@ -540,6 +551,7 @@ class CameraViewModel(
             analyseBarcodes(frame)
             return
         }
+        if (!mode.createsDocument) readLiveText(frame)
         val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
         val detection = detectors?.detect(frame, hints) ?: Detection.fullFrame()
         val quad = smoother.update(detection.quad.takeIf { detection.isUsable })
@@ -647,6 +659,37 @@ class CameraViewModel(
      * in two frames running - opens the sheet and goes in the history. There is no page to find, no guidance and no
      * shutter in this mode, so none of that runs.
      */
+    /** When the last viewfinder frame was handed to the recogniser, and whether it is still reading it. */
+    private var liveTextAt = Long.MIN_VALUE / 2
+
+    @Volatile
+    private var liveTextBusy = false
+
+    /**
+     * Reads the text in a viewfinder frame now and then (M1 1.15-01): at most one frame every [LIVE_TEXT_EVERY_MS], never two
+     * at once, off the analysis lane so the preview's guidance is not held up. The frame's bytes are copied, because the
+     * frame goes back to the pool as soon as this returns.
+     */
+    private fun readLiveText(frame: LumaImage) {
+        val grabber = textGrabber ?: return
+        val now = nowMillis()
+        if (liveTextBusy || now - liveTextAt < LIVE_TEXT_EVERY_MS || state.value.textGrab != TextGrabState.None) return
+        liveTextAt = now
+        liveTextBusy = true
+        val bytes = frame.luminance.copyOf(frame.width * frame.height)
+        val width = frame.width
+        val height = frame.height
+        viewModelScope.launch(workContext) {
+            try {
+                val lines = runCatching { grabber.readFrame(bytes, width, height) }.getOrDefault(emptyList())
+                // A mode changed while the frame was read is not shown the old mode's text.
+                if (state.value.readsTextLive) state.update { it.copy(liveText = lines) }
+            } finally {
+                liveTextBusy = false
+            }
+        }
+    }
+
     private suspend fun analyseBarcodes(frame: LumaImage) {
         val reader = barcodes
         if (reader == null || !reader.isAvailable) {
@@ -836,6 +879,10 @@ class CameraViewModel(
                         current.copy(duplexPhase = DuplexPhase.BACKS, frontPageIds = fronts.map { it.id })
                     }
                 }
+            }
+
+            is CameraAction.PickLiveLine -> {
+                state.update { it.copy(textGrab = TextGrabState.Lines(listOf(action.line.text))) }
             }
 
             CameraAction.DismissTextGrab -> {
@@ -1307,6 +1354,9 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
 )
 
 private const val NANOS_PER_MILLI = 1_000_000L
+
+/** How often Text grab reads the viewfinder: often enough to follow a hand, rarely enough for a Lite phone. */
+private const val LIVE_TEXT_EVERY_MS = 1_500L
 
 /** [FinishNotice.glareReduction] when the shots could not be combined. */
 internal const val GLARE_NOT_COMBINED = -1f

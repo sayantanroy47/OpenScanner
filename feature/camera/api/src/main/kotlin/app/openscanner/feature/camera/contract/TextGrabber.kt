@@ -10,7 +10,16 @@ package app.openscanner.feature.camera.contract
  */
 fun interface TextGrabber {
     suspend fun read(jpeg: ByteArray): TextGrabOutcome
+
+    /**
+     * The lines in one viewfinder frame, an upright grey picture of [width] x [height] (M1 1.15-01): the live text the camera
+     * outlines on the preview. Empty when there is none, or when this reader cannot read frames.
+     */
+    suspend fun readFrame(luminance: ByteArray, width: Int, height: Int): List<LiveTextLine> = emptyList()
 }
+
+/** A line read from the viewfinder, with its box as fractions of the frame (left, top, right, bottom). */
+data class LiveTextLine(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /** What reading a photograph gave. */
 sealed interface TextGrabOutcome {

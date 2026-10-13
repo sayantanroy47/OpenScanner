@@ -16,7 +16,7 @@ class IdPhotoCaptureModeTest {
 
     @Test
     fun the_whole_picture_is_kept_with_its_colours_and_goes_to_the_maker() = runTest {
-        val context = FakeCaptureContext(mode = SourceMode.PHOTO)
+        val context = FakeCaptureContext(mode = SourceMode.ID_PHOTO)
 
         assertThat(mode.onCaptured(context, 0)).isTrue()
 

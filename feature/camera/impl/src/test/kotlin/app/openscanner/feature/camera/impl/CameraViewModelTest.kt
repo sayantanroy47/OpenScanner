@@ -447,6 +447,34 @@ class CameraViewModelTest {
         assertThat(rig.viewModel.uiState.value.barcodeUnavailable).isTrue()
     }
 
+    @Test
+    fun text_grab_outlines_the_lines_in_the_viewfinder_and_a_tapped_one_is_offered() = runTest {
+        var reads = 0
+        val line = app.openscanner.feature.camera.contract.LiveTextLine("Platform 9", 0.1f, 0.4f, 0.6f, 0.45f)
+        val grabber = object : TextGrabber {
+            override suspend fun read(jpeg: ByteArray): TextGrabOutcome = TextGrabOutcome.Lines(emptyList())
+
+            override suspend fun readFrame(luminance: ByteArray, width: Int, height: Int) =
+                listOf(line).also { reads++ }
+        }
+        val rig = textGrabRig(grabber)
+
+        // Ten frames a tenth of a second apart: read once, then not again until a second and a half has gone by.
+        rig.feed(variant = 0, frames = 10)
+        assertThat(reads).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.liveText).containsExactly(line)
+        rig.feed(variant = 0, frames = 6)
+        assertThat(reads).isEqualTo(2)
+
+        rig.viewModel.onAction(CameraAction.PickLiveLine(line))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Lines(listOf("Platform 9")))
+
+        // Another mode shows none of it.
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+        assertThat(rig.viewModel.uiState.value.liveText).isEmpty()
+        assertThat(rig.viewModel.uiState.value.readsTextLive).isFalse()
+    }
+
     private fun textGrabRig(grabber: TextGrabber?): Rig {
         val rig = rig(
             registry = CaptureModeRegistry(listOf(mode, textGrabMode), defaultId = "document"),

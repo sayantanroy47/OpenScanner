@@ -22,7 +22,7 @@ class IdPhotoCaptureMode : CaptureMode {
         titleKey = "os_capture_photo_capture_mode_idphoto",
         defaultFilterId = FilterIds.ORIGINAL,
         defaultDocType = DocumentType.PHOTO,
-        sourceMode = SourceMode.PHOTO,
+        sourceMode = SourceMode.ID_PHOTO,
     )
 
     // A lamp's reflection on a forehead is not a reason to refuse the shot.
