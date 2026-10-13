@@ -546,7 +546,7 @@ private fun formatBytes(bytes: Long): String {
 
 /** The bar that replaces the header while pages are selected. */
 @Composable
-private fun SelectionBar(
+internal fun SelectionBar(
     state: DocumentUiState,
     onAction: (DocumentAction) -> Unit,
     onMakeIdPhoto: (String) -> Unit,
@@ -576,7 +576,8 @@ private fun SelectionBar(
             modifier = Modifier.padding(end = 12.dp),
         )
         OsChip(
-            text = stringResource(R.string.os_feature_document_impl_cd_rotate),
+            // Every selected page turns, so the chip does not say "this page".
+            text = stringResource(R.string.os_feature_document_impl_rotate_pages),
             onClick = { selectedIds.forEach { onAction(DocumentAction.RotatePage(it, 90)) } },
         )
         Spacer(Modifier.width(8.dp))
@@ -1107,46 +1108,53 @@ private fun MoveSheetContent(
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        MoveTargets(merge, targets, onPick)
+    }
+}
+
+/** What the move sheet holds, apart from the sheet itself, so it can be drawn on its own (a screenshot). */
+@Composable
+internal fun MoveTargets(merge: Boolean, targets: List<Document>, onPick: (DocumentId?) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Text(
+            text = stringResource(
+                if (merge) {
+                    R.string.os_feature_document_impl_merge_title
+                } else {
+                    R.string.os_feature_document_impl_move_title
+                },
+            ),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        if (!merge) {
+            OsListRow(
+                title = stringResource(R.string.os_feature_document_impl_move_new_document),
+                // The row's 16 dp inset and these 4 line it up with the title at 20.
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                onClick = { onPick(null) },
+            )
+        }
+        if (targets.isEmpty() && merge) {
             Text(
-                text = stringResource(
-                    if (merge) {
-                        R.string.os_feature_document_impl_merge_title
-                    } else {
-                        R.string.os_feature_document_impl_move_title
-                    },
-                ),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
+                text = stringResource(R.string.os_feature_document_impl_move_no_other),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            if (!merge) {
-                OsListRow(
-                    title = stringResource(R.string.os_feature_document_impl_move_new_document),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onPick(null) },
-                )
-            }
-            if (targets.isEmpty() && merge) {
-                Text(
-                    text = stringResource(R.string.os_feature_document_impl_move_no_other),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            targets.forEach { target ->
-                OsListRow(
-                    title = target.title,
-                    subtitle = pluralStringResource(
-                        R.plurals.os_feature_document_impl_meta_pages,
-                        target.pageCount,
-                        target.pageCount,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onPick(target.id) },
-                )
-            }
+        }
+        targets.forEach { target ->
+            OsListRow(
+                title = target.title,
+                subtitle = pluralStringResource(
+                    R.plurals.os_feature_document_impl_meta_pages,
+                    target.pageCount,
+                    target.pageCount,
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                onClick = { onPick(target.id) },
+            )
         }
     }
 }
