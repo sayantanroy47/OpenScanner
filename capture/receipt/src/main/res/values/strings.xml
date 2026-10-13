@@ -6,4 +6,5 @@
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_capture_receipt_capture_mode_receipt" tools:ignore="UnusedResources">Receipt</string>
+    <string name="os_capture_receipt_capture_mode_long" tools:ignore="UnusedResources">Long</string>
 </resources>

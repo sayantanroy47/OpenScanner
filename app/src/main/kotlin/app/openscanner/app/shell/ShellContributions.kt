@@ -13,6 +13,7 @@ import app.openscanner.capture.idcard.idCardCaptureMode
 import app.openscanner.capture.passport.passportCaptureMode
 import app.openscanner.capture.photo.idPhotoCaptureMode
 import app.openscanner.capture.photo.photoCaptureMode
+import app.openscanner.capture.receipt.longCaptureMode
 import app.openscanner.capture.receipt.receiptCaptureMode
 import app.openscanner.capture.table.tableCaptureMode
 import app.openscanner.capture.textgrab.textGrabCaptureMode
@@ -93,6 +94,7 @@ fun captureModes(): List<CaptureMode> = listOf(
     bookRtlCaptureMode,
     whiteboardCaptureMode,
     receiptCaptureMode,
+    longCaptureMode,
     businessCardCaptureMode,
     passportCaptureMode,
     barcodeCaptureMode,

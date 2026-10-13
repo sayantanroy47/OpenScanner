@@ -116,6 +116,20 @@ class FakeCaptureContext(
         return made
     }
 
+    /** Every join the mode asked for, as the pieces it named; [canStitch] false makes the host fail to join them. */
+    val stitches = mutableListOf<List<PageId>>()
+    var canStitch: Boolean = true
+
+    override suspend fun stitch(pageIds: List<PageId>): PageId? {
+        stitches += pageIds
+        if (!canStitch) return null
+        val made = Ids.page()
+        val at = order.indexOf(pageIds.first()).coerceAtLeast(0)
+        order.removeAll(pageIds.toSet())
+        order.add(at.coerceAtMost(order.size), made)
+        return made
+    }
+
     override suspend fun setPageSize(pageSize: PageSize) {
         this.pageSize = pageSize
     }

@@ -187,6 +187,9 @@ data class CameraUiState(
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(pageCount)
         }
 
+    /** True when the active mode joins overlapping pieces, so the last one's bottom is shown as a guide (M1 1.18-02). */
+    val joinsPieces: Boolean get() = modes.firstOrNull { it.id == activeModeId }?.joinsPieces == true
+
     /** True when the active mode can take a page by itself, so the auto-capture switch means something. */
     val offersAutoCapture: Boolean
         get() = modes.firstOrNull { it.id == activeModeId }?.info?.supportsAutoCapture != false
@@ -227,6 +230,8 @@ data class FinishNotice(
      * combined; null when nothing was tried.
      */
     val glareReduction: Float? = null,
+    /** When a Long session's pieces were joined: true when they made one page, false when they were kept (M1 1.18-02). */
+    val stitched: Boolean? = null,
 )
 
 /** The Text grab mode's result, from the shutter to the person closing the sheet. */
@@ -363,6 +368,9 @@ class CameraViewModel(
 
     /** What the Photo mode's combination of shots did, said when the session finishes (M1 1.20-01). */
     private var glareReduction: Float? = null
+
+    /** Whether the Long mode's pieces were joined, said when the session finishes (M1 1.18-02). */
+    private var stitched: Boolean? = null
 
     /** The buffers analysis frames are copied into; the screen hands them to the camera. */
     val framePool = LumaPool()
@@ -1109,6 +1117,7 @@ class CameraViewModel(
                 documents = split?.size ?: 1,
                 droppedBlanks = blanks,
                 glareReduction = glareReduction.also { glareReduction = null },
+                stitched = stitched.also { stitched = null },
             ),
         )
     }
@@ -1279,6 +1288,23 @@ class CameraViewModel(
             val result = moves.fuseGlare(pageIds).getOrNull()
             glareReduction = result?.glareReduction ?: GLARE_NOT_COMBINED
             val made = result?.madePage ?: return null
+            val page = repository.page(made) ?: return null
+            state.value = state.value.copy(
+                session = state.value.session?.let { existing ->
+                    val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
+                    val kept = existing.pages.filterNot { it.id in pageIds }
+                    val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
+                    existing.copy(pages = pages)
+                },
+            )
+            return made
+        }
+
+        override suspend fun stitch(pageIds: List<PageId>): PageId? {
+            val moves = pageMoves ?: return null
+            val made = moves.stitch(pageIds).getOrNull()?.madePage
+            stitched = made != null
+            made ?: return null
             val page = repository.page(made) ?: return null
             state.value = state.value.copy(
                 session = state.value.session?.let { existing ->

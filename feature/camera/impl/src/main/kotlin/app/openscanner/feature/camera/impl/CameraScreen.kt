@@ -275,6 +275,14 @@ fun CameraScreen(
                     undoLabel = undoLabel,
                 ) { actions.restorePages(notice.droppedBlanks) }
             }
+            notice.stitched?.let { joined ->
+                val said = if (joined) {
+                    R.string.os_feature_camera_impl_long_joined
+                } else {
+                    R.string.os_feature_camera_impl_long_kept
+                }
+                undoHost?.show(resources.getString(said))
+            }
             notice.glareReduction?.let { reduction ->
                 // How the combination went, so the person knows whether to take the shots again (M1 1.20-01).
                 val message = when {
@@ -371,6 +379,10 @@ fun CameraScreen(
                 // the camera is looking. The outline appears with the page.
                 searching = false,
             )
+
+            if (state.joinsPieces) {
+                OverlapGhost(path = state.session?.pages?.lastOrNull()?.let { state.thumbnails[it.id] })
+            }
 
             if (state.readsTextLive && state.textGrab == TextGrabState.None) {
                 LiveTextOverlay(
@@ -813,6 +825,8 @@ private fun promptText(key: String?): String? = when (key) {
     "evidence_hold" -> stringResource(R.string.os_feature_camera_impl_prompt_evidence)
     "photo_first" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_first)
     "idphoto" -> stringResource(R.string.os_feature_camera_impl_prompt_idphoto)
+    "long_first" -> stringResource(R.string.os_feature_camera_impl_prompt_long_first)
+    "long_next" -> stringResource(R.string.os_feature_camera_impl_prompt_long_next)
     "photo_tilt" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_tilt)
     "photo_done" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_done)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)

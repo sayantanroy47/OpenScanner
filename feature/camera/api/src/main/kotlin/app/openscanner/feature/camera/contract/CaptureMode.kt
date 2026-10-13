@@ -81,6 +81,12 @@ interface CaptureMode {
      */
     val opensIdPhotoMaker: Boolean get() = false
 
+    /**
+     * True when the mode's shots are overlapping pieces of one long thing, taken top to bottom (M1 1.18-02): the camera shows
+     * the bottom of the last piece at the top of the viewfinder, so the next one is taken repeating it.
+     */
+    val joinsPieces: Boolean get() = false
+
     /** Called after a page's original is safely on disk. Return false to reject the capture. */
     suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean = true
 
@@ -141,6 +147,12 @@ interface CaptureContext {
      * mode's prompt until the next shot (a passport page whose zone is not in view, M1 1.14). A note never refuses a shot.
      */
     fun note(key: String) = Unit
+
+    /**
+     * Joins [pageIds] (overlapping pieces of one long page, top to bottom) into one tall page that takes the place of the
+     * first; returns it, or null when they could not be joined, and the pieces then stay as they are (M1 1.18-02).
+     */
+    suspend fun stitch(pageIds: List<PageId>): PageId? = null
 
     /**
      * A small upright luminance picture of a page's original, no longer than [maxEdgePx] on its long side, for a mode

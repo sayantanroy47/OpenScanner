@@ -60,6 +60,11 @@
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_mode_photo">Photo</string>
     <string name="os_feature_camera_impl_mode_idphoto">ID photo</string>
+    <string name="os_feature_camera_impl_mode_long">Long</string>
+    <string name="os_feature_camera_impl_prompt_long_first">Start at the top. Take each next piece lower down, with the top of the picture repeating the bottom of the last one.</string>
+    <string name="os_feature_camera_impl_prompt_long_next">Move down. Line the faint strip at the top up with the same lines below it, then take the next piece.</string>
+    <string name="os_feature_camera_impl_long_joined">Pieces joined into one long page</string>
+    <string name="os_feature_camera_impl_long_kept">The pieces did not line up, so they were kept as pages. Select them in the document and try Stitch.</string>
     <string name="os_feature_camera_impl_book_pages">pp. %1$d–%2$d</string>
     <string name="os_feature_camera_impl_book_start_title">Which page does the next spread start on?</string>
     <string name="os_feature_camera_impl_book_start_set">Set</string>

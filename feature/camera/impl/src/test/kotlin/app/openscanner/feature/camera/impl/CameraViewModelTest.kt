@@ -341,6 +341,42 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun long_pieces_that_could_not_be_joined_are_kept_and_said_so() = runTest {
+        val joining = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "long",
+                titleKey = "capture_mode_long",
+                defaultFilterId = "receipt",
+                defaultDocType = DocumentType.RECEIPT,
+                sourceMode = SourceMode.LONG,
+            ),
+        ) {
+            override val joinsPieces: Boolean get() = true
+
+            override suspend fun onSessionFinished(context: CaptureContext) {
+                context.stitch(context.capturedThisSession())
+            }
+        }
+        val unreadable = object : app.openscanner.engine.imaging.PixelCodec {
+            override fun decode(jpeg: ByteArray): app.openscanner.engine.imaging.PixelImage? = null
+
+            override fun encode(image: app.openscanner.engine.imaging.PixelImage, quality: Int): ByteArray? = null
+        }
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(joining), defaultId = "long"),
+            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+        )
+        assertThat(rig.viewModel.uiState.value.joinsPieces).isTrue()
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.stitched).isFalse()
+        assertThat(rig.repository.pages(rig.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
+    }
+
+    @Test
     fun shots_that_could_not_be_combined_are_said_so_when_the_session_finishes() = runTest {
         val combining = object : ConfigOnlyCaptureMode(
             info = CaptureModeInfo(
