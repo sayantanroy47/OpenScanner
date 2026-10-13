@@ -13,6 +13,7 @@ import app.openscanner.app.widget.WidgetDocument
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.time.Duration.Companion.seconds
 
 /** What the two home-screen widgets draw (M1 1.13-02). The launcher draws them; these check what they were told to. */
 @RunWith(RobolectricTestRunner::class)
@@ -20,7 +21,7 @@ class WidgetTest {
     private val size = DpSize(250.dp, 110.dp)
 
     @Test
-    fun the_quick_widget_offers_one_button_per_mode() = runGlanceAppWidgetUnitTest {
+    fun the_quick_widget_offers_one_button_per_mode() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
         setContext(ApplicationProvider.getApplicationContext())
         setAppWidgetSize(size)
         provideComposable { QuickScanContent("app.openscanner") }
@@ -31,7 +32,7 @@ class WidgetTest {
     }
 
     @Test
-    fun the_recent_widget_names_each_document_and_says_so_when_there_are_none() = runGlanceAppWidgetUnitTest {
+    fun the_recent_widget_names_each_document_and_says_so_when_there_are_none() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
         setContext(ApplicationProvider.getApplicationContext())
         setAppWidgetSize(size)
         provideComposable {
@@ -50,7 +51,7 @@ class WidgetTest {
     }
 
     @Test
-    fun the_recent_widget_with_no_documents_says_nothing_has_been_scanned() = runGlanceAppWidgetUnitTest {
+    fun the_recent_widget_with_no_documents_says_nothing_has_been_scanned() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
         setContext(ApplicationProvider.getApplicationContext())
         setAppWidgetSize(size)
         provideComposable { RecentContent("app.openscanner", emptyList()) }
@@ -58,3 +59,6 @@ class WidgetTest {
         onNode(hasText("Nothing scanned yet")).assertExists()
     }
 }
+
+/** Glance's default is 2 s, which a loaded machine (a build beside an emulator) runs past; the widgets are not slow. */
+private val TIMEOUT = 30.seconds
