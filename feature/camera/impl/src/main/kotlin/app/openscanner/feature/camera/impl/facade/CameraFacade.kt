@@ -49,6 +49,12 @@ interface CameraFacade {
 
     suspend fun stop()
 
+    /**
+     * Asks for a larger analysis stream at the next [start] (M1 1.7-08): the barcode mode reads codes that are small or far away,
+     * which a 640 x 480 frame cannot resolve. The page detector keeps the small stream, which is all it needs.
+     */
+    fun setHighDetailAnalysis(enabled: Boolean) {}
+
     /** Takes a still. [onImage] receives the JPEG and what it needs to be understood, on the analysis thread. */
     suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult
 
@@ -202,6 +208,20 @@ class CameraXFacade(
             val analysisUseCase = androidx.camera.core.ImageAnalysis.Builder()
                 .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(androidx.camera.core.ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                .apply {
+                    if (highDetail) {
+                        val strategy = androidx.camera.core.resolutionselector.ResolutionStrategy(
+                            Size(DETAIL_WIDTH, DETAIL_HEIGHT),
+                            androidx.camera.core.resolutionselector.ResolutionStrategy
+                                .FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        )
+                        setResolutionSelector(
+                            androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                                .setResolutionStrategy(strategy)
+                                .build(),
+                        )
+                    }
+                }
                 .build()
 
             val captureUseCase = ImageCapture.Builder()
@@ -244,6 +264,12 @@ class CameraXFacade(
             android.util.Log.e("OpenScannerCamera", "CameraX start failed", t)
             CameraStartResult.Failed("camera_start_failed", t)
         }
+    }
+
+    private var highDetail = false
+
+    override fun setHighDetailAnalysis(enabled: Boolean) {
+        highDetail = enabled
     }
 
     override suspend fun stop() {
@@ -429,6 +455,9 @@ class CameraXFacade(
         const val AUTO_CANCEL_SECONDS = 4L
         const val NANOS_PER_MILLI = 1_000_000L
         const val FULL_FRAME_WIDTH_MM = 36f
+        /** The barcode mode's analysis stream: four times the pixels, still cheap for the code reader. */
+        const val DETAIL_WIDTH = 1280
+        const val DETAIL_HEIGHT = 960
         const val ANALYSIS_WIDTH = 640
         const val ANALYSIS_HEIGHT = 480
     }

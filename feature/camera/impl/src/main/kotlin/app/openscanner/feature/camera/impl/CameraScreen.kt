@@ -309,6 +309,7 @@ fun CameraScreen(
                 onLenses = viewModel::onLenses,
                 onFocus = { x, y, lock -> viewModel.onAction(CameraAction.FocusAt(x, y, lock)) },
                 lensKey = state.activeLensId,
+                highDetail = state.readsBarcodes,
                 modifier = Modifier.fillMaxSize().glassSource(glass),
             )
 
@@ -480,6 +481,8 @@ private fun ViewFinder(
     onFocus: (Float, Float, Boolean) -> Unit,
     lensKey: String?,
     modifier: Modifier = Modifier,
+    /** The barcode mode's larger analysis stream (1.7-08); changing it rebinds the camera. */
+    highDetail: Boolean = false,
 ) {
     val previewLabel = stringResource(R.string.os_feature_camera_impl_cd_preview)
     val captureLabel = stringResource(R.string.os_feature_camera_impl_capture)
@@ -498,8 +501,9 @@ private fun ViewFinder(
     val holder = remember { PreviewViewHolder() }
 
     // Keyed on the lens as well: choosing another lens rebinds the camera, which is a restart.
-    LaunchedEffect(holder, lensKey) {
+    LaunchedEffect(holder, lensKey, highDetail) {
         val view = holder.await() ?: return@LaunchedEffect
+        facade.setHighDetailAnalysis(highDetail)
         currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
             is app.openscanner.feature.camera.impl.facade.CameraStartResult.Started -> {
