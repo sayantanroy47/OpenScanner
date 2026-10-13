@@ -2,16 +2,16 @@
 package app.openscanner.feature.camera.impl
 
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.data.capture.CapturePersistence
-import app.openscanner.core.data.capture.SplitGroup
 import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.stack.LumaCrop
 import app.openscanner.core.domain.stack.PageReading
 import app.openscanner.core.domain.stack.PatchT
+import app.openscanner.core.domain.stack.SeparatorCut
+import app.openscanner.core.domain.stack.SeparatorCutter
 import app.openscanner.core.domain.stack.SeparatorReader
 import app.openscanner.core.domain.stack.SeparatorSplitter
-import app.openscanner.core.domain.stack.SessionSplit
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.engine.barcode.BarcodeDecoder
@@ -29,27 +29,14 @@ import kotlinx.coroutines.withContext
 @Inject
 class DocumentSeparatorSplitter(
     private val repository: DocumentRepository,
-    private val persistence: CapturePersistence,
-    private val actions: DocumentActions,
+    private val moves: PageMoves,
+    private val operations: PageOperations,
     private val barcodes: BarcodeDecoder,
 ) : SeparatorSplitter {
-    override suspend fun split(documentId: DocumentId, titleTemplate: String): OsResult<List<DocumentId>> {
-        val document = repository.document(documentId) ?: return OsResult.success(emptyList())
-        val pages = repository.pages(documentId)
-        val readings = pages.map { it.id to read(it) }
-        if (!SessionSplit.hasSeparator(readings.map { it.second })) return OsResult.success(emptyList())
-        val groups = SessionSplit.split(readings)
-        if (groups.isEmpty()) return OsResult.success(emptyList())
-        val made = persistence.finishSessionSplit(
-            draft = documentId,
-            separatorPageIds = readings.filter { it.second.separator }.map { it.first },
-            groups = groups.map { SplitGroup(it.pages, it.asn, it.barcode) },
-            titleFor = { index, count ->
-                String.format(java.util.Locale.getDefault(), titleTemplate, document.title, index, count)
-            },
-        )
-        made.getOrNull()?.forEach(actions::reprocess)
-        return made
+    override suspend fun split(documentId: DocumentId, titleTemplate: String): OsResult<SeparatorCut> {
+        val readings = repository.pages(documentId).map { it.id to read(it) }
+        // The cut is made of steps that each have an undo, so the document screen can offer to put it back (1.16-04).
+        return SeparatorCutter(repository, moves, operations).cut(documentId, readings, titleTemplate)
     }
 
     /** What a page says about being a separator; a page that will not decode is an ordinary page. */

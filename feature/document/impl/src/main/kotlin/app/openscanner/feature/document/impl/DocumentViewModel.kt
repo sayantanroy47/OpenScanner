@@ -94,8 +94,6 @@ data class DocumentUiState(
     val fusing: Boolean = false,
     /** True while the document is being read for separator sheets and cut. */
     val splitting: Boolean = false,
-    /** The documents this one was cut into; the screen leaves, since this document is gone. */
-    val cutInto: List<DocumentId>? = null,
     /** The pages whose text reads badly enough that a retake is worth it, and that the person has not waved off (1.21-01). */
     val retake: Set<PageId> = emptySet(),
 ) {
@@ -401,14 +399,17 @@ class DocumentViewModel(
                 viewModelScope.launch {
                     screen.update { it.copy(detailsVisible = false, splitting = true) }
                     val result = separators.split(documentId, action.titleTemplate)
-                    val made = result.getOrNull()
+                    val cut = result.getOrNull()
+                    val made = cut?.documents
                     val notice = when {
                         made == null -> MoveNotice(MoveNotice.Kind.CUT_FAILED, 0, null)
+
                         made.isEmpty() -> MoveNotice(MoveNotice.Kind.NO_SEPARATORS, 0, null)
-                        else -> MoveNotice(MoveNotice.Kind.CUT_AT_SEPARATORS, made.size, null)
+
+                        // Undo puts the parts and the separator sheets back into this one document (1.16-04).
+                        else -> MoveNotice(MoveNotice.Kind.CUT_AT_SEPARATORS, made.size, cut.undo)
                     }
-                    val parts = made?.takeIf { it.isNotEmpty() }
-                    screen.update { it.copy(splitting = false, notice = notice, cutInto = parts) }
+                    screen.update { it.copy(splitting = false, notice = notice) }
                 }
             }
 

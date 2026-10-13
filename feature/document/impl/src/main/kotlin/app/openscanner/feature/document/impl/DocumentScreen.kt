@@ -407,10 +407,7 @@ fun DocumentScreen(
     }
 
     val splitTitle = stringResource(R.string.os_feature_document_impl_split_part_title)
-    // Cut into parts, this document no longer exists: the library is where the parts are.
-    LaunchedEffect(state.cutInto) {
-        if (state.cutInto != null) onBack()
-    }
+    // Cut into parts, this document is the first of them and stays on screen, with the notice and its undo (1.16-04).
     if (state.detailsVisible) {
         state.document?.let { document ->
             DetailsSheet(
