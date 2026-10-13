@@ -83,6 +83,8 @@
     <string name="os_feature_document_impl_packs_mobile_subtitle">Off: packs wait for Wi-Fi.</string>
     <string name="os_feature_document_impl_packs_sideload_title">Install from files</string>
     <string name="os_feature_document_impl_packs_sideload_subtitle">Pick the downloaded model files, or a ZIP of them. No connection needed.</string>
+    <string name="os_feature_document_impl_packs_sideload_folder_title">Install from a folder</string>
+    <string name="os_feature_document_impl_packs_sideload_folder_subtitle">Every pack file in a folder you copied to this phone</string>
     <plurals name="os_feature_document_impl_sideload_installed">
         <item quantity="one">Installed %1$d pack from your files.</item>
         <item quantity="other">Installed %1$d packs from your files.</item>

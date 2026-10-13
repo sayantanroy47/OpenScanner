@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.evidence
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -265,7 +265,9 @@ private fun Verdict(state: VerifyUiState) {
 
 @Composable
 private fun problemText(problem: EvidenceProblem): String = when (problem) {
-    EvidenceProblem.CounterSignatureInvalid -> stringResource(R.string.os_feature_document_impl_verify_problem_countersign)
+    EvidenceProblem.CounterSignatureInvalid -> {
+        stringResource(R.string.os_feature_document_impl_verify_problem_countersign)
+    }
 
     EvidenceProblem.ManifestUnreadable -> {
         stringResource(R.string.os_feature_document_impl_verify_problem_manifest)

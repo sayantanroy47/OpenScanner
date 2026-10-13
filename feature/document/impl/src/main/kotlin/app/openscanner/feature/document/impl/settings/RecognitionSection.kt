@@ -3,6 +3,7 @@ package app.openscanner.feature.document.impl.settings
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +79,10 @@ class RecognitionSection : SettingsSection {
         val context = LocalContext.current
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) viewModel.sideload(offeredFrom(context, uris))
+        }
+        // A folder of packs copied from a computer or a card (M1 1.9-06): every file under it is offered, at any depth.
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            if (tree != null) viewModel.sideload(offeredFromTree(context, tree))
         }
 
         Column(modifier.fillMaxWidth()) {
@@ -181,6 +186,11 @@ class RecognitionSection : SettingsSection {
                     title = stringResource(R.string.os_feature_document_impl_packs_sideload_title),
                     subtitle = stringResource(R.string.os_feature_document_impl_packs_sideload_subtitle),
                     onClick = { picker.launch(arrayOf("*/*")) },
+                )
+                OsListRow(
+                    title = stringResource(R.string.os_feature_document_impl_packs_sideload_folder_title),
+                    subtitle = stringResource(R.string.os_feature_document_impl_packs_sideload_folder_subtitle),
+                    onClick = { folderPicker.launch(null) },
                 )
                 state.sideload?.let { report ->
                     Text(
@@ -326,6 +336,36 @@ private fun offeredFrom(context: Context, uris: List<Uri>): List<PackSideloader.
         listOf(PackSideloader.Offered(name) { context.contentResolver.openInputStream(uri)!! })
     }
 }
+
+/**
+ * Every file under the folder the person picked, at any depth, by its name; a ZIP inside it is opened like a picked one. The walk
+ * goes through the document provider, so it needs no storage permission and no persisted grant: it happens while the pick is fresh.
+ */
+private fun offeredFromTree(context: Context, tree: Uri): List<PackSideloader.Offered> {
+    val resolver = context.contentResolver
+    val files = ArrayList<Uri>()
+    val pending = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
+    val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE)
+    while (pending.isNotEmpty() && files.size < MAX_FOLDER_FILES) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, pending.removeFirst())
+        runCatching {
+            resolver.query(children, columns, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    if (cursor.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        pending.addLast(id)
+                    } else {
+                        files += DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    }
+                }
+            }
+        }
+    }
+    return offeredFrom(context, files)
+}
+
+/** Enough for every pack this build knows several times over; a folder with more is not a folder of packs. */
+private const val MAX_FOLDER_FILES = 500
 
 /**
  * The device's OCR language, named by the platform rather than hard-coded.

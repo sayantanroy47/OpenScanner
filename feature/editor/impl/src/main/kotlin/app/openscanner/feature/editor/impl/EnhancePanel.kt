@@ -317,12 +317,6 @@ internal fun filterTitle(id: String): Int = when (id) {
 }
 
 /**
- * The clean-up tools (M1 1.17, 1.19-02), one chip each, lit while the page has the operation.
- *
- * A chip that is a plain switch toggles its operation. The two that have a choice - which colour to drop, and how to fit the
- * page - step through their choices on each tap and then off, and say which they are on. The eraser opens its own screen.
- */
-/**
  * The curve of a bowed book page, set by hand (M1 1.17-03): Auto finds the bow of the first and last full line of text; Manual
  * lets the person set how far the top and the bottom bow and where the bow is deepest. Each slider renders when it is let go,
  * because a dewarp is a full pass over the page.
@@ -403,6 +397,12 @@ private const val MAX_BOW = 0.2f
 private const val MIN_APEX = 0.15f
 private const val MAX_APEX = 0.85f
 
+/**
+ * The clean-up tools (M1 1.17, 1.19-02), one chip each, lit while the page has the operation.
+ *
+ * A chip that is a plain switch toggles its operation. The two that have a choice - which colour to drop, and how to fit the
+ * page - step through their choices on each tap and then off, and say which they are on. The eraser opens its own screen.
+ */
 @Composable
 private fun CleanUpChips(
     ops: Map<String, Map<String, String>>,

@@ -185,11 +185,14 @@ object EvidenceVerifier {
         val counter = bundle.counterSignature
         val counterKey = bundle.counterKey
         val countersigned = counter != null && counterKey != null && holds(bundle.manifest, counter, counterKey)
-        if ((counter != null || counterKey != null) && !countersigned) problems += EvidenceProblem.CounterSignatureInvalid
+        if ((counter != null || counterKey != null) && !countersigned) {
+            problems += EvidenceProblem.CounterSignatureInvalid
+        }
         return EvidenceVerdict(problems, manifest, fingerprint, countersigned)
     }
 
-    private fun signatureHolds(bundle: EvidenceBundle): Boolean = holds(bundle.manifest, bundle.signature, bundle.publicKey)
+    private fun signatureHolds(bundle: EvidenceBundle): Boolean =
+        holds(bundle.manifest, bundle.signature, bundle.publicKey)
 
     private fun holds(data: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean = runCatching {
         val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicKey))

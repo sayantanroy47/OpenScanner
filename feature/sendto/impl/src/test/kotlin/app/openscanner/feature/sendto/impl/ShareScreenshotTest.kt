@@ -159,8 +159,10 @@ class ShareScreenshotTest(
     companion object {
         private const val UPDATED_AT = 1_760_000_000_000L
 
-        /** The default the composition root passes; the sheet shows it in the filename field. */
-        // No date: the name is drawn in the sheet, and a baseline must not change from one day to the next.
+        /**
+         * The default the composition root passes; the sheet shows it in the filename field. No date: the name is drawn in the
+         * sheet, and a baseline must not change from one day to the next.
+         */
         private const val DEFAULT_TEMPLATE = "{title}"
 
         @JvmStatic
