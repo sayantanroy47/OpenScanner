@@ -136,6 +136,19 @@ class OcrTextOpsTest {
     }
 
     @Test
+    fun a_line_typed_in_between_has_no_box_and_the_lines_around_it_keep_theirs() {
+        val edited = OcrEdit.apply(page, "Hello world\na line I added\nsecond line\n\nAnother blok")
+
+        assertThat(edited.lines.map { it.text }).containsExactly(
+            "Hello world", "a line I added", "second line", "Another blok",
+        ).inOrder()
+        assertThat(edited.lines.map { line -> line.words.all { it.hasUsableBox } })
+            .containsExactly(true, false, true, true).inOrder()
+        // A corrected typo is still the same line: it keeps the box of "Another block".
+        assertThat(edited.lines[3].bounds!![1]).isWithin(1e-4f).of(0.3f)
+    }
+
+    @Test
     fun an_edit_that_changes_the_line_count_keeps_the_text_without_boxes() {
         val edited = OcrEdit.apply(page, "One\nTwo\nThree\nFour\n\nFive")
 

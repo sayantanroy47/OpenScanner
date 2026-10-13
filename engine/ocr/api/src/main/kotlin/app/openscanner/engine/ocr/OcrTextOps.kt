@@ -9,9 +9,11 @@ import app.openscanner.core.model.Point
  * The text a person edits is the page's text in reading order - lines, with a blank line between blocks - which is
  * what [OcrText.of] produces. Reading it back has to keep the boxes wherever it can, because the boxes are what the
  * selection overlay and the PDF text layer hang on. When the edit left every line in its place (a typo fixed, a word
- * replaced) each line keeps its own box and its words are re-laid along it in proportion to their length. When the
- * number of lines changed, the lines no longer line up with anything on the page, so the edit keeps the *text* and the
- * words have no usable box: search finds them, the text view shows them, and the overlay simply has nothing to draw.
+ * replaced) each line keeps its own box and its words are re-laid along it in proportion to their length. When lines
+ * were added, removed or joined, the edited lines are matched to the page's own by their words (the longest run of lines
+ * that agree, in order): a line that still reads mostly as one on the page keeps that line's box, and only a line that
+ * matches nothing - one the person typed, or one they rewrote beyond recognition - is left without one. Search finds every
+ * word either way; the overlay draws the ones it can place.
  */
 object OcrEdit {
     /** [original] with its text replaced by [edited]; the result is marked as a person's own. */
@@ -21,8 +23,10 @@ object OcrEdit {
             text.lines().filter { it.isNotBlank() }.map { block to it }
         }
         val sameShape = newLines.size == original.lines.size
+        val matched = if (sameShape) null else matchLines(original.lines.map { it.text }, newLines.map { it.second })
         val lines = newLines.mapIndexed { index, (block, text) ->
-            val box = if (sameShape) original.lines[index].bounds else null
+            val source = if (sameShape) index else matched?.get(index)
+            val box = source?.let { original.lines.getOrNull(it)?.bounds }
             val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             OcrLine(layOut(words, box, index, block, original.lines.getOrNull(index)?.words?.firstOrNull()), block)
         }
@@ -58,6 +62,53 @@ object OcrEdit {
         }
         return original.copy(lines = lines, userEdited = true)
     }
+
+    /**
+     * For each edited line, the page line it still is, or null (M1 1.8-11): an alignment that keeps the order of both, scoring a
+     * pair by the share of words they have in common, and pairing only lines that share at least half of their words.
+     */
+    internal fun matchLines(page: List<String>, edited: List<String>): Map<Int, Int> {
+        fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val a = page.map(::words)
+        val b = edited.map(::words)
+        fun score(i: Int, j: Int): Double {
+            if (a[i].isEmpty() || b[j].isEmpty()) return 0.0
+            val common = a[i].toMutableList().let { pool -> b[j].count { pool.remove(it) } }
+            val share = common.toDouble() / maxOf(a[i].size, b[j].size)
+            return if (share >= MIN_LINE_MATCH) share else 0.0
+        }
+        val best = Array(a.size + 1) { DoubleArray(b.size + 1) }
+        for (i in a.indices.reversed()) {
+            for (j in b.indices.reversed()) {
+                val pair = score(i, j).let { if (it > 0) it + best[i + 1][j + 1] else 0.0 }
+                best[i][j] = maxOf(pair, best[i + 1][j], best[i][j + 1])
+            }
+        }
+        val out = HashMap<Int, Int>()
+        var i = 0
+        var j = 0
+        while (i < a.size && j < b.size) {
+            val s = score(i, j)
+            when {
+                s > 0 && best[i][j] == s + best[i + 1][j + 1] -> {
+                    out[j] = i
+                    i++
+                    j++
+                }
+
+                best[i][j] == best[i + 1][j] -> {
+                    i++
+                }
+
+                else -> {
+                    j++
+                }
+            }
+        }
+        return out
+    }
+
+    private const val MIN_LINE_MATCH = 0.5
 
     /** Lays [words] along [box] (left, top, right, bottom) in proportion to their lengths; no box, no usable corners. */
     private fun layOut(words: List<String>, box: FloatArray?, line: Int, block: Int, like: OcrWord?): List<OcrWord> {
