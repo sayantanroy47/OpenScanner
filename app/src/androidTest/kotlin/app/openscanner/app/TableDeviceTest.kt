@@ -10,10 +10,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -47,12 +49,31 @@ class TableDeviceTest {
         listOf("Charger", "2", "15.00"),
     )
 
-    private fun picture(): ByteArray {
-        val width = 1500
-        val height = 800
+    private val second = listOf(
+        listOf("Date", "Amount"),
+        listOf("May", "40"),
+        listOf("June", "75"),
+    )
+
+    private fun picture(): ByteArray = jpeg(1500, 800) { drawGrid(it, rows, 100f, floatArrayOf(520f, 380f, 400f)) }
+
+    /** A page with two ruled tables, one under the other and well apart (M1 1.22-01). */
+    private fun twoTables(): ByteArray = jpeg(1500, 1500) { canvas ->
+        drawGrid(canvas, rows, 100f, floatArrayOf(520f, 380f, 400f))
+        drawGrid(canvas, second, 1000f, floatArrayOf(520f, 380f))
+    }
+
+    private fun jpeg(width: Int, height: Int, draw: (Canvas) -> Unit): ByteArray {
         val bitmap = createBitmap(width, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
+        draw(canvas)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        return out.toByteArray()
+    }
+
+    private fun drawGrid(canvas: Canvas, rows: List<List<String>>, top: Float, columnWidth: FloatArray) {
         val line = Paint().apply {
             color = Color.BLACK
             strokeWidth = 4f
@@ -62,13 +83,11 @@ class TableDeviceTest {
             textSize = 54f
         }
         val left = 100f
-        val top = 100f
-        val columnWidth = floatArrayOf(520f, 380f, 400f)
         val rowHeight = 150f
         var x = left
-        for (c in 0..3) {
+        for (c in 0..columnWidth.size) {
             canvas.drawLine(x, top, x, top + rowHeight * rows.size, line)
-            if (c < 3) x += columnWidth[c]
+            if (c < columnWidth.size) x += columnWidth[c]
         }
         for (r in 0..rows.size) {
             canvas.drawLine(left, top + r * rowHeight, left + columnWidth.sum(), top + r * rowHeight, line)
@@ -80,21 +99,20 @@ class TableDeviceTest {
                 cx += columnWidth[c]
             }
         }
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
-        return out.toByteArray()
     }
 
-    @Test
-    fun aRuledTableIsReadIntoCellsKeptWithThePageAndWrittenAsAWorkbook() = runBlocking {
+    /** A Table document of one page that is [bytes], cropped to the whole picture with its colours as they are. */
+    private suspend fun tablePage(bytes: ByteArray, width: Int, height: Int): Pair<DocumentId, PageId> {
         val repository = container.documentRepository
         val doc = repository.create(title = "Table", docType = DocumentType.TABLE, isDraft = false)
         val id = Ids.page()
         val original = container.fileStore.originalFile(doc.id, id).apply {
             parentFile?.mkdirs()
-            writeBytes(picture())
+            writeBytes(bytes)
         }
-        repository.addPage(doc.id, original.absolutePath, "hash", "capture", pageId = id, width = 1500, height = 800)
+        repository.addPage(
+            doc.id, original.absolutePath, "hash", "capture", pageId = id, width = width, height = height,
+        )
         repository.updateRecipe(
             id,
             repository.page(id)!!.recipe.copy(
@@ -105,6 +123,29 @@ class TableDeviceTest {
                 straighten = 0f,
             ),
         )
+        return doc.id to id
+    }
+
+    @Test
+    fun twoTablesOnOnePageAreReadAsTwo() = runBlocking {
+        val (doc, id) = tablePage(twoTables(), 1500, 1500)
+
+        val processed = container.documentPipeline.process(doc)
+        assertTrue(processed.toString(), processed.isSuccess)
+
+        val record = container.documentTablesStage.tablesOf(container.documentRepository.page(id)!!)
+        assertNotNull("no table was recorded", record)
+        println("TABLES read ${record!!.tables.map { it.grid() }}")
+        assertEquals(2, record.tables.size)
+        assertEquals(rows.map { it.first() }, record.tables[0].grid().map { it.first() })
+        assertEquals(second.map { it.first() }, record.tables[1].grid().map { it.first() })
+    }
+
+    @Test
+    fun aRuledTableIsReadIntoCellsKeptWithThePageAndWrittenAsAWorkbook() = runBlocking {
+        val repository = container.documentRepository
+        val (docId, id) = tablePage(picture(), 1500, 800)
+        val doc = repository.document(docId)!!
 
         val processed = container.documentPipeline.process(doc.id)
         assertTrue(processed.toString(), processed.isSuccess)
