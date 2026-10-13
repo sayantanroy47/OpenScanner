@@ -75,6 +75,12 @@ interface CaptureMode {
      */
     fun promptKey(pagesCaptured: Int): String? = null
 
+    /**
+     * True when the session ends on the shutter and opens the ID photo maker on its picture instead of the review screen
+     * (M1 1.20-02).
+     */
+    val opensIdPhotoMaker: Boolean get() = false
+
     /** Called after a page's original is safely on disk. Return false to reject the capture. */
     suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean = true
 

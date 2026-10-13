@@ -59,6 +59,7 @@
     <string name="os_feature_camera_impl_mode_textgrab">Text grab</string>
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_mode_photo">Photo</string>
+    <string name="os_feature_camera_impl_mode_idphoto">ID photo</string>
     <string name="os_feature_camera_impl_mode_table">Table</string>
     <string name="os_feature_camera_impl_mode_evidence">Evidence</string>
     <string name="os_feature_camera_impl_prompt_evidence">Hold still and keep the whole page in view. The pages are signed when you finish.</string>
@@ -71,6 +72,7 @@
     <string name="os_feature_camera_impl_barcode_history_title">Barcode history</string>
     <string name="os_feature_camera_impl_barcode_history_subtitle">Keep a list of the codes you read, on this phone</string>
     <string name="os_feature_camera_impl_prompt_table">Keep the whole table in view, flat and square to the camera</string>
+    <string name="os_feature_camera_impl_prompt_idphoto">Face the camera against a plain wall, in even light. The head is framed next.</string>
     <string name="os_feature_camera_impl_prompt_photo_first">Take the print as it is. Next, tilt it a little for each shot so the glare moves.</string>
     <string name="os_feature_camera_impl_prompt_photo_tilt">Tilt the print a little so the glare is somewhere else, then take another</string>
     <string name="os_feature_camera_impl_prompt_photo_done">Good. Take one more or tap Done to combine the shots</string>

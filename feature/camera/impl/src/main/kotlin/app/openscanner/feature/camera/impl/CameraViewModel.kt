@@ -114,6 +114,8 @@ data class CameraUiState(
     val resumedDraft: Boolean = false,
     /** Set once the session has been finished, so the screen can leave; null until then. */
     val finishedDocumentId: DocumentId? = null,
+    /** The picture to open in the ID photo maker once finished, when the mode asks for it (M1 1.20-02). */
+    val finishedIdPhotoPageId: PageId? = null,
     /** The back lenses that can focus, closest first (FR-CAP-006). */
     val lenses: List<LensOption> = emptyList(),
     /** The lens bound now, or null when the platform chose. */
@@ -887,6 +889,11 @@ class CameraViewModel(
                     return@fold
                 }
                 state.value = state.value.copy(capturing = false)
+                // One picture is the whole of an ID photo session: it goes straight on to the maker.
+                if (mode.opensIdPhotoMaker) {
+                    finish()
+                    return@fold
+                }
                 val retaking = state.value.pendingRetake ?: retakePageId
                 if (retaking != null) {
                     persistence.replacePage(session.documentId, retaking, page.id)
@@ -997,6 +1004,7 @@ class CameraViewModel(
         state.value = state.value.copy(
             busy = false,
             finishedDocumentId = finishedId,
+            finishedIdPhotoPageId = if (mode.opensIdPhotoMaker) current.pages.lastOrNull()?.id else null,
             finishNotice = FinishNotice(documents = split?.size ?: 1, droppedBlanks = blanks),
         )
     }

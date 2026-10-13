@@ -271,6 +271,29 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun an_id_photo_finishes_on_the_shutter_and_names_its_picture_for_the_maker() = runTest {
+        val idPhoto = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "idphoto",
+                titleKey = "capture_mode_idphoto",
+                defaultFilterId = "original",
+                defaultDocType = DocumentType.PHOTO,
+                sourceMode = SourceMode.PHOTO,
+            ),
+        ) {
+            override val opensIdPhotoMaker: Boolean get() = true
+        }
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, idPhoto), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("idphoto"))
+
+        rig.shoot()
+
+        val state = rig.viewModel.uiState.value
+        val finished = state.finishedDocumentId!!
+        assertThat(state.finishedIdPhotoPageId).isEqualTo(rig.repository.pages(finished).single().id)
+    }
+
+    @Test
     fun a_mode_nobody_registered_is_ignored() = runTest {
         val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
 

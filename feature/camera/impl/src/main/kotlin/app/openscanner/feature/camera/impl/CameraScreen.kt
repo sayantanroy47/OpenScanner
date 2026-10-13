@@ -132,6 +132,8 @@ fun CameraScreen(
     modes: CaptureModeRegistry,
     facadeFactory: (android.content.Context) -> CameraFacade,
     onFinished: (String) -> Unit,
+    /** Opens the ID photo maker on a page, when the mode asks for it (M1 1.20-02); null goes to [onFinished] instead. */
+    onIdPhoto: ((documentId: String, pageId: String) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     /** Puts an ID card's two sides on one sheet; null when this build has no composer (M1 1.7-03). */
@@ -256,6 +258,7 @@ fun CameraScreen(
     // Finishing is the view model job (the mode post-processing and promoting the draft); the screen only
     // leaves once it says the document is ready.
     val currentOnFinished by androidx.compose.runtime.rememberUpdatedState(onFinished)
+    val currentOnIdPhoto by androidx.compose.runtime.rememberUpdatedState(onIdPhoto)
     val undoHost = app.openscanner.core.ui.LocalUndoHost.current
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -276,7 +279,13 @@ fun CameraScreen(
                 undoHost?.show(resources.getQuantityString(made, notice.documents, notice.documents))
             }
         }
-        currentOnFinished(finished.value)
+        val idPhotoPage = state.finishedIdPhotoPageId
+        val openIdPhoto = currentOnIdPhoto
+        if (idPhotoPage != null && openIdPhoto != null) {
+            openIdPhoto(finished.value, idPhotoPage.value)
+        } else {
+            currentOnFinished(finished.value)
+        }
     }
 
     DisposableEffect(facade) {
@@ -762,6 +771,7 @@ private fun promptText(key: String?): String? = when (key) {
     "table_flat" -> stringResource(R.string.os_feature_camera_impl_prompt_table)
     "evidence_hold" -> stringResource(R.string.os_feature_camera_impl_prompt_evidence)
     "photo_first" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_first)
+    "idphoto" -> stringResource(R.string.os_feature_camera_impl_prompt_idphoto)
     "photo_tilt" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_tilt)
     "photo_done" -> stringResource(R.string.os_feature_camera_impl_prompt_photo_done)
     "barcode_point" -> stringResource(R.string.os_feature_camera_impl_prompt_barcode)

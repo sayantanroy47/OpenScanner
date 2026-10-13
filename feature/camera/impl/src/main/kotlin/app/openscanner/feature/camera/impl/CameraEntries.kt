@@ -91,6 +91,9 @@ class CameraEntries(
                     navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
                 },
                 onDismiss = { navigator.goTo(LibraryRoute) },
+                onIdPhoto = { documentId, pageId ->
+                    navigator.replaceTop(app.openscanner.core.navigation.IdPhotoRoute(documentId, pageId))
+                },
             )
         }
         entry<BarcodeHistoryRoute> {

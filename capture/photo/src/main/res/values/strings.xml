@@ -6,4 +6,5 @@
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_capture_photo_capture_mode_photo" tools:ignore="UnusedResources">Photo</string>
+    <string name="os_capture_photo_capture_mode_idphoto" tools:ignore="UnusedResources">ID photo</string>
 </resources>
