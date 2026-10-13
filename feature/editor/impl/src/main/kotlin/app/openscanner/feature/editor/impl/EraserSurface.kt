@@ -3,6 +3,7 @@ package app.openscanner.feature.editor.impl
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,8 @@ internal fun EraserSurface(
     brushRadius: Int,
     onStroke: (BrushStroke) -> Unit,
     modifier: Modifier = Modifier,
+    wand: Boolean = false,
+    onWand: (Pair<Int, Int>) -> Unit = {},
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The stroke in progress, in the view's own pixels, drawn as the finger moves.
@@ -63,7 +66,12 @@ internal fun EraserSurface(
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(frame, brushRadius) {
+                .pointerInput(frame, brushRadius, wand) {
+                    // With the wand a tap selects the mark under it; there is nothing to rub.
+                    if (wand) {
+                        detectTapGestures { tap -> frame.toThousandths(tap)?.let(onWand) }
+                        return@pointerInput
+                    }
                     detectDragGestures(
                         onDragStart = { start -> live = listOf(start) },
                         onDrag = { change, _ ->

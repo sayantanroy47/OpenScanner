@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -20,6 +21,7 @@ import app.openscanner.core.domain.ops.FadedRestoreOp
 import app.openscanner.core.domain.ops.FingerRemovalOp
 import app.openscanner.core.domain.ops.GridRemovalOp
 import app.openscanner.core.domain.ops.InpaintOp
+import app.openscanner.core.domain.ops.MagicWand
 import app.openscanner.core.domain.ops.NormalizePageOp
 import app.openscanner.core.domain.ops.OpSchema
 import app.openscanner.core.domain.quality.PageQualities
@@ -41,6 +43,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +53,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the review screen is showing: the finished page, or the original with the crop over it. */
 enum class ReviewMode {
@@ -108,6 +112,10 @@ data class ReviewUiState(
     val quality: PageQualityReport? = null,
     /** The strokes rubbed so far in the eraser, not yet applied (M1 1.19-02). */
     val eraserStrokes: List<BrushStroke> = emptyList(),
+    /** How many strokes each rub or wand tap added, so taking one back takes back what one gesture made. */
+    val eraserGroups: List<Int> = emptyList(),
+    /** True when a tap selects a mark by its colour instead of the finger rubbing (the magic wand). */
+    val wand: Boolean = false,
     /** The brush's radius in thousandths of the picture's width. */
     val brushRadius: Int = BRUSH_MEDIUM,
     /** The size of the picture the eraser draws on, which is what its strokes are measured against. */
@@ -162,6 +170,11 @@ sealed interface ReviewAction {
     data class AddStroke(val stroke: BrushStroke) : ReviewAction
 
     data object UndoStroke : ReviewAction
+
+    /** A tap with the magic wand at a point of the picture, in thousandths: the mark under it is selected. */
+    data class Wand(val x: Int, val y: Int) : ReviewAction
+
+    data class SetWand(val on: Boolean) : ReviewAction
 
     data object ClearStrokes : ReviewAction
 
@@ -382,19 +395,47 @@ class ReviewViewModel(
             }
 
             ReviewAction.EnterErase -> {
-                state.update { it.copy(mode = ReviewMode.ERASE, eraserStrokes = emptyList()) }
+                state.update { it.withoutStrokes().copy(mode = ReviewMode.ERASE) }
             }
 
             is ReviewAction.AddStroke -> {
-                state.update { it.copy(eraserStrokes = it.eraserStrokes + action.stroke) }
+                state.update {
+                    it.copy(
+                        eraserStrokes = it.eraserStrokes + action.stroke,
+                        eraserGroups =
+                            it.eraserGroups + 1,
+                    )
+                }
+            }
+
+            is ReviewAction.Wand -> {
+                val path = state.value.resultPath ?: return
+                viewModelScope.launch {
+                    val strokes = withContext(Dispatchers.Default) { wandStrokes(path, action.x, action.y) }
+                    if (strokes.isEmpty()) return@launch
+                    state.update {
+                        it.copy(
+                            eraserStrokes = it.eraserStrokes + strokes,
+                            eraserGroups =
+                                it.eraserGroups + strokes.size,
+                        )
+                    }
+                }
+            }
+
+            is ReviewAction.SetWand -> {
+                state.update { it.copy(wand = action.on) }
             }
 
             ReviewAction.UndoStroke -> {
-                state.update { it.copy(eraserStrokes = it.eraserStrokes.dropLast(1)) }
+                state.update {
+                    val last = it.eraserGroups.lastOrNull() ?: 1
+                    it.copy(eraserStrokes = it.eraserStrokes.dropLast(last), eraserGroups = it.eraserGroups.dropLast(1))
+                }
             }
 
             ReviewAction.ClearStrokes -> {
-                state.update { it.copy(eraserStrokes = emptyList()) }
+                state.update { it.withoutStrokes() }
             }
 
             is ReviewAction.SetBrushRadius -> {
@@ -402,14 +443,14 @@ class ReviewViewModel(
             }
 
             ReviewAction.CancelErase -> {
-                state.update { it.copy(mode = ReviewMode.RESULT, eraserStrokes = emptyList()) }
+                state.update { it.withoutStrokes().copy(mode = ReviewMode.RESULT) }
             }
 
             ReviewAction.ApplyErase -> {
                 viewModelScope.launch {
                     val page = state.value.currentPage ?: return@launch
                     val strokes = state.value.eraserStrokes
-                    state.update { it.copy(mode = ReviewMode.RESULT, eraserStrokes = emptyList()) }
+                    state.update { it.withoutStrokes().copy(mode = ReviewMode.RESULT) }
                     if (strokes.isEmpty()) return@launch
                     // What was rubbed out before stays rubbed out: the new strokes join the old.
                     val earlier = page.recipe.ops.firstOrNull { it.op == RecipeOpIds.INPAINT }
@@ -653,6 +694,37 @@ class ReviewViewModel(
 }
 
 private const val ROTATE_STEP = 90
+
+/** The state with one more gesture's strokes, which an undo takes back together. */
+private fun ReviewUiState.withStrokes(strokes: List<BrushStroke>) =
+    copy(eraserStrokes = eraserStrokes + strokes, eraserGroups = eraserGroups + strokes.size)
+
+private fun ReviewUiState.withoutStrokes() = copy(eraserStrokes = emptyList(), eraserGroups = emptyList())
+
+/**
+ * What the magic wand selects at ([x], [y]) in thousandths of the rendered page at [path] (M1 1.19-02). The page is read a
+ * few hundred pixels across: the wand's strokes are as coarse as its bands, so more detail would only cost memory.
+ */
+private fun wandStrokes(path: String, x: Int, y: Int): List<BrushStroke> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    if (longest <= 0) return emptyList()
+    var sample = 1
+    while (longest / (sample * 2) >= WAND_SIDE) sample *= 2
+    val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: return emptyList()
+    return try {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        MagicWand.select(bitmap.width, bitmap.height, pixels, x, y)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/** About how many pixels across the wand reads the page. */
+private const val WAND_SIDE = 600
 
 /** The recipe entry that switches the clean-up operation [opId] on, with its standard parameters. */
 private fun cleanUpOp(opId: String): RecipeOp = when (opId) {

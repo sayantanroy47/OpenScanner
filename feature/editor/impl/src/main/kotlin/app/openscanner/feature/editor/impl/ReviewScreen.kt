@@ -208,6 +208,8 @@ fun ReviewScreen(
                         brushRadius = state.brushRadius,
                         onStroke = { viewModel.onAction(ReviewAction.AddStroke(it)) },
                         modifier = Modifier.fillMaxSize(),
+                        wand = state.wand,
+                        onWand = { (x, y) -> viewModel.onAction(ReviewAction.Wand(x, y)) },
                     )
                 }
 
@@ -355,7 +357,13 @@ private fun RetakeNotice(grade: String, onRetake: () -> Unit, onDismiss: () -> U
 private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Text(
-            text = stringResource(R.string.os_feature_editor_impl_erase_hint),
+            text = stringResource(
+                if (state.wand) {
+                    R.string.os_feature_editor_impl_wand_hint
+                } else {
+                    R.string.os_feature_editor_impl_erase_hint
+                },
+            ),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 4.dp),
@@ -367,18 +375,23 @@ private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit
         ) {
             OsChip(
                 text = stringResource(R.string.os_feature_editor_impl_brush_small),
-                selected = state.brushRadius == BRUSH_SMALL,
-                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_SMALL)) },
+                selected = !state.wand && state.brushRadius == BRUSH_SMALL,
+                onClick = { brush(onAction, BRUSH_SMALL) },
             )
             OsChip(
                 text = stringResource(R.string.os_feature_editor_impl_brush_medium),
-                selected = state.brushRadius == BRUSH_MEDIUM,
-                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_MEDIUM)) },
+                selected = !state.wand && state.brushRadius == BRUSH_MEDIUM,
+                onClick = { brush(onAction, BRUSH_MEDIUM) },
             )
             OsChip(
                 text = stringResource(R.string.os_feature_editor_impl_brush_large),
-                selected = state.brushRadius == BRUSH_LARGE,
-                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_LARGE)) },
+                selected = !state.wand && state.brushRadius == BRUSH_LARGE,
+                onClick = { brush(onAction, BRUSH_LARGE) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_wand),
+                selected = state.wand,
+                onClick = { onAction(ReviewAction.SetWand(true)) },
             )
             OsChip(
                 text = stringResource(R.string.os_feature_editor_impl_erase_undo_stroke),
@@ -396,6 +409,11 @@ private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit
             )
         }
     }
+}
+
+private fun brush(onAction: (ReviewAction) -> Unit, radius: Int) {
+    onAction(ReviewAction.SetWand(false))
+    onAction(ReviewAction.SetBrushRadius(radius))
 }
 
 /** The page as it will be saved, on the desk: fitted, never cropped by the box, with the paper's own shadow. */

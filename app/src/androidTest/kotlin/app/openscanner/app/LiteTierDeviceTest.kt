@@ -243,7 +243,7 @@ class LiteTierDeviceTest {
          * ceiling is what it was measured to need plus a margin, so that the gain from the tier's policy is held and a
          * regression is caught. It is not the requirement.
          */
-        const val CEILING_MB = 520
+        const val CEILING_MB = 470
         const val CLIMB_MB = 40
         const val TIMELINE_EVERY = 50
         const val PER_SECOND = 5
