@@ -204,6 +204,7 @@ class CameraViewModelTest {
         analysisIntervalMillis: Long = 0,
         loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
         oneDocument: Boolean = false,
+        pageMoves: ((DocumentRepository) -> app.openscanner.core.domain.document.PageMoves)? = null,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -237,6 +238,7 @@ class CameraViewModelTest {
             textGrabber = textGrabber,
             evidence = evidence,
             analysisIntervalMillis = analysisIntervalMillis,
+            pageMoves = pageMoves?.invoke(repository),
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
@@ -306,6 +308,40 @@ class CameraViewModelTest {
         val state = rig.viewModel.uiState.value
         assertThat(state.editingBookStart).isFalse()
         assertThat(BookCounter.nextSpread(state.bookStartPage, state.addedCount)).isEqualTo(34 to 35)
+    }
+
+    @Test
+    fun shots_that_could_not_be_combined_are_said_so_when_the_session_finishes() = runTest {
+        val combining = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "photo",
+                titleKey = "capture_mode_photo",
+                defaultFilterId = "original",
+                defaultDocType = DocumentType.PHOTO,
+                sourceMode = SourceMode.PHOTO,
+            ),
+        ) {
+            override suspend fun onSessionFinished(context: CaptureContext) {
+                context.fuseGlare(context.capturedThisSession())
+            }
+        }
+        // A codec that reads nothing: the shots cannot be decoded, so they cannot be combined.
+        val unreadable = object : app.openscanner.engine.imaging.PixelCodec {
+            override fun decode(jpeg: ByteArray): app.openscanner.engine.imaging.PixelImage? = null
+
+            override fun encode(image: app.openscanner.engine.imaging.PixelImage, quality: Int): ByteArray? = null
+        }
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(combining), defaultId = "photo"),
+            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+        )
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.glareReduction).isEqualTo(GLARE_NOT_COMBINED)
+        assertThat(rig.repository.pages(rig.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
     }
 
     @Test

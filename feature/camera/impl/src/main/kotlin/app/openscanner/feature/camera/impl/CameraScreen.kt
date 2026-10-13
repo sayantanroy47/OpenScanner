@@ -275,6 +275,24 @@ fun CameraScreen(
                     undoLabel = undoLabel,
                 ) { actions.restorePages(notice.droppedBlanks) }
             }
+            notice.glareReduction?.let { reduction ->
+                // How the combination went, so the person knows whether to take the shots again (M1 1.20-01).
+                val message = when {
+                    reduction < 0f -> {
+                        resources.getString(R.string.os_feature_camera_impl_glare_not_combined)
+                    }
+
+                    reduction < GLARE_LEFT_BELOW -> {
+                        resources.getString(R.string.os_feature_camera_impl_glare_left)
+                    }
+
+                    else -> {
+                        val percent = (reduction * PERCENT).toInt()
+                        resources.getString(R.string.os_feature_camera_impl_glare_gone, percent)
+                    }
+                }
+                undoHost?.show(message)
+            }
             if (notice.documents > 1) {
                 val made = R.plurals.os_feature_camera_impl_split_done
                 undoHost?.show(resources.getQuantityString(made, notice.documents, notice.documents))
@@ -917,3 +935,7 @@ private fun CameraTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/** Below this share of the glare gone, the person is told that some is left in every shot. */
+private const val GLARE_LEFT_BELOW = 0.6f
+private const val PERCENT = 100

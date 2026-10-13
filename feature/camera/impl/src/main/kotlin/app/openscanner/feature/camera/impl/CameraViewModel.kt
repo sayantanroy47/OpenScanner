@@ -205,7 +205,15 @@ enum class DuplexPhase {
  * What finishing a session did besides saving it (M1 1.16): how many documents it made, and the blank backs it took out,
  * which the screen offers to put back.
  */
-data class FinishNotice(val documents: Int, val droppedBlanks: List<Page>)
+data class FinishNotice(
+    val documents: Int,
+    val droppedBlanks: List<Page>,
+    /**
+     * When the Photo mode combined its shots: how much of the glare went, 0 to 1 (M1 1.20-01); -1 when they could not be
+     * combined; null when nothing was tried.
+     */
+    val glareReduction: Float? = null,
+)
 
 /** The Text grab mode's result, from the shutter to the person closing the sheet. */
 sealed interface TextGrabState {
@@ -335,6 +343,9 @@ class CameraViewModel(
 
     /** True once a draft document exists for this session. */
     private var documentId: DocumentId? = null
+
+    /** What the Photo mode's combination of shots did, said when the session finishes (M1 1.20-01). */
+    private var glareReduction: Float? = null
 
     /** The buffers analysis frames are copied into; the screen hands them to the camera. */
     val framePool = LumaPool()
@@ -1026,7 +1037,11 @@ class CameraViewModel(
             busy = false,
             finishedDocumentId = finishedId,
             finishedIdPhotoPageId = if (mode.opensIdPhotoMaker) current.pages.lastOrNull()?.id else null,
-            finishNotice = FinishNotice(documents = split?.size ?: 1, droppedBlanks = blanks),
+            finishNotice = FinishNotice(
+                documents = split?.size ?: 1,
+                droppedBlanks = blanks,
+                glareReduction = glareReduction.also { glareReduction = null },
+            ),
         )
     }
 
@@ -1190,7 +1205,9 @@ class CameraViewModel(
 
         override suspend fun fuseGlare(pageIds: List<PageId>): PageId? {
             val moves = pageMoves ?: return null
-            val made = moves.fuseGlare(pageIds).getOrNull()?.madePage ?: return null
+            val result = moves.fuseGlare(pageIds).getOrNull()
+            glareReduction = result?.glareReduction ?: GLARE_NOT_COMBINED
+            val made = result?.madePage ?: return null
             val page = repository.page(made) ?: return null
             state.value = state.value.copy(
                 session = state.value.session?.let { existing ->
@@ -1282,6 +1299,9 @@ private fun Page.toCapturedPage(): CapturedPage = CapturedPage(
 )
 
 private const val NANOS_PER_MILLI = 1_000_000L
+
+/** [FinishNotice.glareReduction] when the shots could not be combined. */
+internal const val GLARE_NOT_COMBINED = -1f
 
 /** A barcode outline is four corners, so eight fractions. */
 private const val CORNER_FLOATS = 8
