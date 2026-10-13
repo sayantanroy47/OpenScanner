@@ -17,6 +17,8 @@ class StampTest {
         return op.apply(image, OpParameters(op.schema.normalise(mapOf("text" to text))), OpContext(false))
     }
 
+    private val utc = java.time.ZoneOffset.UTC
+
     private fun page() = PixelImage.filled(640, 480, 240, 240, 240)
 
     @Test
@@ -24,9 +26,9 @@ class StampTest {
         val now = Instant.parse("2026-10-09T09:41:07Z")
         val place = EvidenceManifest.LocationInfo(51.5007, -0.1246, 12f, "2026-10-09T09:41:05Z")
 
-        assertThat(EvidenceStamp.text(now, null)).isEqualTo("2026-10-09 09:41:07 UTC")
-        assertThat(EvidenceStamp.text(now, place)).isEqualTo("2026-10-09 09:41:07 UTC 51.5007 N 0.1246 W")
-        assertThat(EvidenceStamp.text(now, place.copy(latitude = -33.8688, longitude = 151.2093)))
+        assertThat(EvidenceStamp.text(now, null, utc)).isEqualTo("2026-10-09 09:41:07 UTC")
+        assertThat(EvidenceStamp.text(now, place, utc)).isEqualTo("2026-10-09 09:41:07 UTC 51.5007 N 0.1246 W")
+        assertThat(EvidenceStamp.text(now, place.copy(latitude = -33.8688, longitude = 151.2093), utc))
             .isEqualTo("2026-10-09 09:41:07 UTC 33.8688 S 151.2093 E")
     }
 
@@ -35,7 +37,11 @@ class StampTest {
         val now = Instant.parse("2026-10-09T09:41:07Z")
         val place = EvidenceManifest.LocationInfo(-33.8688, 151.2093, 12f, "2026-10-09T09:41:05Z")
 
-        assertThat(EvidenceStamp.text(now, place).all { it in "0123456789-:., UTCNSEW" }).isTrue()
+        val paris = java.time.ZoneId.of("Europe/Paris")
+        val text = EvidenceStamp.text(now, place, paris)
+
+        assertThat(text).isEqualTo("2026-10-09 09:41:07 UTC (11:41 +02:00) 33.8688 S 151.2093 E")
+        assertThat(text.all { it in app.openscanner.core.domain.ops.StampFont.KNOWN }).isTrue()
     }
 
     @Test
