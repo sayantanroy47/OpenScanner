@@ -321,6 +321,7 @@ fun DocumentScreen(
                         total = state.pages.size,
                         isCurrent = index == state.currentPageIndex,
                         isSelected = page.id in state.selected,
+                        retake = page.id in state.retake,
                         isDragged = isDragged,
                         dragOffset = if (isDragged) dragOffset else Offset.Zero,
                         selectionMode = state.selectionMode,
@@ -685,6 +686,8 @@ private fun PageCell(
     isSelected: Boolean,
     isDragged: Boolean,
     dragOffset: Offset,
+    /** The page reads badly: a small warning mark on its corner, and said to a screen reader (1.21-01). */
+    retake: Boolean = false,
     selectionMode: Boolean,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
@@ -694,7 +697,8 @@ private fun PageCell(
     onMove: (Int) -> Unit,
     onRotate: () -> Unit,
 ) {
-    val pageDescription = stringResource(R.string.os_feature_document_impl_cd_page, position + 1)
+    val pageDescription = stringResource(R.string.os_feature_document_impl_cd_page, position + 1) +
+        if (retake) ", " + stringResource(R.string.os_feature_document_impl_retake_suggested) else ""
     val rotateLabel = stringResource(R.string.os_feature_document_impl_cd_rotate)
     val earlierLabel = stringResource(R.string.os_feature_document_impl_move_left)
     val laterLabel = stringResource(R.string.os_feature_document_impl_move_right)
@@ -771,6 +775,24 @@ private fun PageCell(
                 modifier = Modifier.matchParentSize(),
                 alignment = Alignment.TopCenter,
             )
+            if (retake) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(22.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(OsTheme.colors.warning),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = OsIcons.Warning,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
         }
         Text(
             text = (position + 1).toString(),

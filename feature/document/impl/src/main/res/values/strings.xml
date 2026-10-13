@@ -235,4 +235,5 @@
     <string name="os_feature_document_impl_verify_unlock_title">Counter-sign this record</string>
     <string name="os_feature_document_impl_verify_unlock_message">Confirm your screen lock to approve it.</string>
     <string name="os_feature_document_impl_verify_problem_countersign">The counter-signature does not match the record.</string>
+    <string name="os_feature_document_impl_retake_suggested">reads poorly, a retake is suggested</string>
 </resources>

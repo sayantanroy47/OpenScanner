@@ -11,6 +11,7 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -84,6 +86,8 @@ data class DocumentUiState(
     val stitching: Boolean = false,
     /** True while shots are being combined to remove glare (M1 1.20-01). */
     val fusing: Boolean = false,
+    /** The pages whose text reads badly enough that a retake is worth it, and that the person has not waved off (1.21-01). */
+    val retake: Set<PageId> = emptySet(),
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 }
@@ -201,13 +205,26 @@ class DocumentViewModel(
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */
     private var lastDeleted: List<Page> = emptyList()
 
+    private val qualities = PageQualities(ocr)
+
+    /**
+     * Each page's grade, worked out from its recorded text whenever the pages change (a page read since, a retake). It is not
+     * stored: the text is, and the grade follows from it.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val retake = repository.observePages(documentId).mapLatest { pages ->
+        pages.filter { !it.qualityDismissed && qualities.of(it)?.retakeSuggested == true }.mapTo(HashSet()) { it.id }
+    }
+
     val state: StateFlow<DocumentUiState> = combine(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
         fieldsStage.observe(documentId),
-    ) { document, pages, local, fields ->
+        retake,
+    ) { document, pages, local, fields, retakeIds ->
         local.copy(
+            retake = retakeIds,
             loading = false,
             document = document,
             pages = pages,
