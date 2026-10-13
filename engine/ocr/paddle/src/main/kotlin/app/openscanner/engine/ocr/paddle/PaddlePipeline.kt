@@ -177,7 +177,7 @@ internal class PaddlePipeline(
                     confidence = chars.map { it.probability }.average().toFloat(),
                     lineIndex = lineIndex,
                     blockIndex = blockIndex,
-                    alternatives = alternativesOf(chars),
+                    alternatives = alternativesOf(chars, line),
                 ),
             )
             chars = ArrayList()
@@ -191,14 +191,19 @@ internal class PaddlePipeline(
     }
 
     /**
-     * Other readings of a word the model was not sure of: the word with one character swapped for the model's next best at that
-     * place, the likeliest swap first, at most [MAX_ALTERNATIVES]. A swap counts only when the second choice was a real contender
-     * (at least [MIN_RATIO] as likely as the first), and a word the model was sure of has none.
+     * Other readings of a word the model was not sure of, at most [MAX_ALTERNATIVES], and none for a word it was sure of.
+     *
+     * First the beam search's readings of the word's own stretch of the line ([CtcBeam]), which can differ from the greedy
+     * reading in several places at once; then, to fill up, the word with one character swapped for the model's next best at that
+     * place, a swap counting only when the second choice was a real contender (at least [MIN_RATIO] as likely as the first).
      */
-    private fun alternativesOf(chars: List<RecognisedChar>): List<String> {
+    private fun alternativesOf(chars: List<RecognisedChar>, line: RecognisedLine): List<String> {
         val confidence = chars.map { it.probability }.average().toFloat()
         if (confidence >= SURE) return emptyList()
         val original = chars.joinToString("") { it.text }
+        val beam = line.readings(chars.first().firstStep, chars.last().lastStep)
+            .filter { (text, share) -> text != original && share >= MIN_BEAM_SHARE }
+            .map { it.first }
         val options = ArrayList<Pair<Float, String>>()
         chars.forEachIndexed { index, char ->
             for ((text, probability) in char.alternatives) {
@@ -208,7 +213,8 @@ internal class PaddlePipeline(
                 if (swapped != original) options.add(ratio to swapped)
             }
         }
-        return options.sortedByDescending { it.first }.map { it.second }.distinct().take(MAX_ALTERNATIVES)
+        val swaps = options.sortedByDescending { it.first }.map { it.second }
+        return (beam + swaps).distinct().take(MAX_ALTERNATIVES)
     }
 
     private companion object {
@@ -217,6 +223,9 @@ internal class PaddlePipeline(
         const val MIN_RATIO = 0.04f
         const val MIN_PROBABILITY = 0.001f
         const val MAX_ALTERNATIVES = 3
+
+        /** A beam reading is offered when it holds at least this share of the probability of the readings found. */
+        const val MIN_BEAM_SHARE = 0.03f
         const val MIN_SHARPNESS_LINES = 3
     }
 }

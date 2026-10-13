@@ -17,6 +17,10 @@ class EvidenceBundle(
     val publicKey: ByteArray,
     /** The key's attestation chain as PEM, leaf first; empty when the key has none. */
     val attestationPem: String = "",
+    /** The counter-signature over [manifest] by a key that needs the screen lock, or null when none was made (1.23-04). */
+    val counterSignature: ByteArray? = null,
+    /** That key, X.509 SubjectPublicKeyInfo DER. */
+    val counterKey: ByteArray? = null,
 ) {
     /** The files of the record by their path in an export: signature and key in Base64, the rest as they are. */
     fun files(): Map<String, ByteArray> = linkedMapOf(
@@ -24,16 +28,27 @@ class EvidenceBundle(
         SIGNATURE to Base64.getEncoder().encode(signature),
         PUBLIC_KEY to Base64.getEncoder().encode(publicKey),
         ATTESTATION to attestationPem.toByteArray(Charsets.UTF_8),
-    )
+    ).apply {
+        if (counterSignature != null && counterKey != null) {
+            put(COUNTER_SIGNATURE, Base64.getEncoder().encode(counterSignature))
+            put(COUNTER_KEY, Base64.getEncoder().encode(counterKey))
+        }
+    }
+
+    /** This record with a counter-signature added. */
+    fun countersigned(signature: ByteArray, key: ByteArray): EvidenceBundle =
+        EvidenceBundle(manifest, this.signature, publicKey, attestationPem, signature, key)
 
     companion object {
         const val MANIFEST = "evidence/manifest.json"
         const val SIGNATURE = "evidence/manifest.sig"
         const val PUBLIC_KEY = "evidence/manifest.pub"
         const val ATTESTATION = "evidence/attestation.pem"
+        const val COUNTER_SIGNATURE = "evidence/countersign.sig"
+        const val COUNTER_KEY = "evidence/countersign.pub"
 
         /** The files of a record, by their path in an export. */
-        val NAMES: List<String> = listOf(MANIFEST, SIGNATURE, PUBLIC_KEY, ATTESTATION)
+        val NAMES: List<String> = listOf(MANIFEST, SIGNATURE, PUBLIC_KEY, ATTESTATION, COUNTER_SIGNATURE, COUNTER_KEY)
 
         /** The record in [files], or null when the manifest, the signature or the key is missing or not Base64. */
         fun from(files: Map<String, ByteArray>): EvidenceBundle? = runCatching {
@@ -42,6 +57,8 @@ class EvidenceBundle(
                 signature = Base64.getMimeDecoder().decode(files.getValue(SIGNATURE)),
                 publicKey = Base64.getMimeDecoder().decode(files.getValue(PUBLIC_KEY)),
                 attestationPem = files[ATTESTATION]?.toString(Charsets.UTF_8).orEmpty(),
+                counterSignature = files[COUNTER_SIGNATURE]?.let { Base64.getMimeDecoder().decode(it) },
+                counterKey = files[COUNTER_KEY]?.let { Base64.getMimeDecoder().decode(it) },
             )
         }.getOrNull()
     }
@@ -106,6 +123,9 @@ sealed interface EvidenceProblem {
 
     /** A page file is there that the manifest does not list: something was added. */
     data class PageExtra(val file: String) : EvidenceProblem
+
+    /** A counter-signature is there and does not match the manifest and its key (1.23-04). */
+    data object CounterSignatureInvalid : EvidenceProblem
 }
 
 class EvidenceVerdict(
@@ -113,6 +133,8 @@ class EvidenceVerdict(
     val manifest: EvidenceManifest?,
     /** SHA-256 of the signing key, lower-case hex: what to compare with a key known from somewhere else. */
     val keyFingerprint: String?,
+    /** True when a counter-signature is there and holds: the person who unlocked the phone approved the record. */
+    val countersigned: Boolean = false,
 ) {
     val valid: Boolean get() = problems.isEmpty()
 }
@@ -160,15 +182,21 @@ object EvidenceVerifier {
             }
         }
         for (file in pages.keys.filter { it !in listed }.sorted()) problems += EvidenceProblem.PageExtra(file)
-        return EvidenceVerdict(problems, manifest, fingerprint)
+        val counter = bundle.counterSignature
+        val counterKey = bundle.counterKey
+        val countersigned = counter != null && counterKey != null && holds(bundle.manifest, counter, counterKey)
+        if ((counter != null || counterKey != null) && !countersigned) problems += EvidenceProblem.CounterSignatureInvalid
+        return EvidenceVerdict(problems, manifest, fingerprint, countersigned)
     }
 
-    private fun signatureHolds(bundle: EvidenceBundle): Boolean = runCatching {
-        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(bundle.publicKey))
+    private fun signatureHolds(bundle: EvidenceBundle): Boolean = holds(bundle.manifest, bundle.signature, bundle.publicKey)
+
+    private fun holds(data: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean = runCatching {
+        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicKey))
         Signature.getInstance("SHA256withECDSA").run {
             initVerify(key)
-            update(bundle.manifest)
-            verify(bundle.signature)
+            update(data)
+            verify(signature)
         }
     }.getOrDefault(false)
 }

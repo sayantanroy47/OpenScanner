@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.evidence
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -72,10 +73,25 @@ fun VerifyScreen(
             )
         }
     }
+    // The counter-signature's key signs only just after the screen lock is confirmed: the system's own lock screen asks.
+    val unlock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        viewModel.onAction(VerifyAction.Unlocked(result.resultCode == android.app.Activity.RESULT_OK))
+    }
+    val unlockTitle = stringResource(R.string.os_feature_document_impl_verify_unlock_title)
+    val unlockMessage = stringResource(R.string.os_feature_document_impl_verify_unlock_message)
+    LaunchedEffect(state.needsUnlock) {
+        if (!state.needsUnlock) return@LaunchedEffect
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+
+        @Suppress("DEPRECATION")
+        val intent = keyguard?.createConfirmDeviceCredentialIntent(unlockTitle, unlockMessage)
+        if (intent != null) unlock.launch(intent) else viewModel.onAction(VerifyAction.Unlocked(false))
+    }
     VerifyContent(
         state = state,
         onBack = onBack,
         onShare = onShare,
+        onCountersign = { viewModel.onAction(VerifyAction.Countersign) },
         onCheckExport = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
         onRecheck = { viewModel.onAction(VerifyAction.Recheck) },
         modifier = modifier,
@@ -90,6 +106,7 @@ internal fun VerifyContent(
     onCheckExport: () -> Unit,
     onRecheck: () -> Unit,
     modifier: Modifier = Modifier,
+    onCountersign: () -> Unit = {},
 ) {
     OsScreen(
         title = stringResource(R.string.os_feature_document_impl_verify_title),
@@ -123,6 +140,7 @@ internal fun VerifyContent(
                 ) {
                     Verdict(state)
                     state.manifest?.let { Details(it, state.signedByThisPhone) }
+                    Countersignature(state, onCountersign)
                     OsPrimaryButton(
                         text = stringResource(R.string.os_feature_document_impl_verify_share),
                         onClick = onShare,
@@ -142,6 +160,63 @@ internal fun VerifyContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The counter-signature (M1 1.23-04): whether the record carries one, and a way to add it. Adding it asks for the screen lock,
+ * because what it says is "the person who could unlock this phone approved this record".
+ */
+@Composable
+private fun Countersignature(state: VerifyUiState, onCountersign: () -> Unit) {
+    if (!state.hasRecord) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(
+                if (state.countersigned) {
+                    R.string.os_feature_document_impl_verify_countersigned
+                } else {
+                    R.string.os_feature_document_impl_verify_not_countersigned
+                },
+            ),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val blocker = state.counterSignBlocker
+        if (!state.countersigned && !state.ofExport && state.valid) {
+            if (blocker == null) {
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_document_impl_verify_countersign),
+                    onClick = onCountersign,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = stringResource(
+                        if (blocker == "evidence_countersign_no_lock") {
+                            R.string.os_feature_document_impl_verify_countersign_no_lock
+                        } else {
+                            R.string.os_feature_document_impl_verify_countersign_unavailable
+                        },
+                    ),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        state.messageKey?.let { key ->
+            Text(
+                text = stringResource(
+                    if (key == "countersigned") {
+                        R.string.os_feature_document_impl_verify_countersign_done
+                    } else {
+                        R.string.os_feature_document_impl_verify_countersign_failed
+                    },
+                ),
+                color = if (key == "countersigned") OsTheme.colors.inkMuted else OsTheme.colors.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -190,6 +265,8 @@ private fun Verdict(state: VerifyUiState) {
 
 @Composable
 private fun problemText(problem: EvidenceProblem): String = when (problem) {
+    EvidenceProblem.CounterSignatureInvalid -> stringResource(R.string.os_feature_document_impl_verify_problem_countersign)
+
     EvidenceProblem.ManifestUnreadable -> {
         stringResource(R.string.os_feature_document_impl_verify_problem_manifest)
     }

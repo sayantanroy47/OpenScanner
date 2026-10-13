@@ -34,6 +34,14 @@ data class VerifyUiState(
     val signedByThisPhone: Boolean? = null,
     /** True while the result is of a file the person chose, not of the document the screen opened on. */
     val ofExport: Boolean = false,
+    /** True when the record carries a counter-signature that holds (1.23-04). */
+    val countersigned: Boolean = false,
+    /** Why the document cannot be counter-signed now (a message key), or null when it can. */
+    val counterSignBlocker: String? = null,
+    /** True when signing waits for the person to confirm their screen lock; the screen asks and then signs again. */
+    val needsUnlock: Boolean = false,
+    /** A short outcome to show: "countersigned", or a failure's message key. */
+    val messageKey: String? = null,
 )
 
 sealed interface VerifyAction {
@@ -41,6 +49,12 @@ sealed interface VerifyAction {
 
     /** Checks an evidence ZIP the person chose, opened from [input]. */
     data class CheckExport(val input: () -> InputStream?) : VerifyAction
+
+    /** Signs the record a second time with the key that needs the screen lock (1.23-04). */
+    data object Countersign : VerifyAction
+
+    /** The screen lock was confirmed (true) or the person backed out (false). */
+    data class Unlocked(val confirmed: Boolean) : VerifyAction
 }
 
 /**
@@ -79,6 +93,15 @@ class VerifyViewModel(
                 recheck()
             }
 
+            VerifyAction.Countersign -> {
+                countersign()
+            }
+
+            is VerifyAction.Unlocked -> {
+                state.update { it.copy(needsUnlock = false) }
+                if (action.confirmed) countersign()
+            }
+
             is VerifyAction.CheckExport -> {
                 state.update { VerifyUiState(checking = true, ofExport = true) }
                 viewModelScope.launch {
@@ -94,6 +117,7 @@ class VerifyViewModel(
                             manifest = verdict.manifest,
                             signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
                             ofExport = true,
+                            countersigned = verdict.countersigned,
                         )
                     }
                 }
@@ -101,7 +125,7 @@ class VerifyViewModel(
         }
     }
 
-    private fun recheck() {
+    private fun recheck(messageKey: String? = null) {
         state.update { VerifyUiState(checking = true) }
         viewModelScope.launch {
             val verdict = evidence.verify(documentId)
@@ -114,7 +138,22 @@ class VerifyViewModel(
                     problems = verdict.problems,
                     manifest = verdict.manifest,
                     signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
+                    countersigned = verdict.countersigned,
+                    counterSignBlocker = if (verdict.countersigned) null else evidence.counterSignBlocker(documentId),
+                    messageKey = messageKey,
                 )
+            }
+        }
+    }
+
+    private fun countersign() {
+        viewModelScope.launch {
+            val result = evidence.countersign(documentId)
+            val key = result.errorOrNull()?.messageKey
+            when {
+                result.isSuccess -> recheck(messageKey = "countersigned")
+                key == "evidence_countersign_unlock" -> state.update { it.copy(needsUnlock = true, messageKey = null) }
+                else -> state.update { it.copy(messageKey = key ?: "evidence_sign_failed") }
             }
         }
     }

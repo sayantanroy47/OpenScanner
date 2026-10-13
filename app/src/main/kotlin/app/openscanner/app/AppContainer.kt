@@ -350,6 +350,7 @@ class AppContainer(
             },
             device = { EvidenceManifest.DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT) },
             dispatchers = dispatchers,
+            counterSigner = app.openscanner.core.evidence.AndroidCounterSigner(application),
         )
     }
 

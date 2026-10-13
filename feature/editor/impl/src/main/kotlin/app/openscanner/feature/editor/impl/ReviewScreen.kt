@@ -42,7 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -235,7 +236,8 @@ fun ReviewScreen(
             PageStrip(state = state, onAction = viewModel::onAction, onAddPages = onAddPages)
             // The tools scroll inside a capped band, so the page above keeps most of the screen: with the sliders open it is
             // the picture they change, and pushing it off screen would make the live preview pointless.
-            val toolsMax = (LocalConfiguration.current.screenHeightDp * TOOLS_SHARE).dp
+            val toolsMax =
+                with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * TOOLS_SHARE).toDp() }
             Column(Modifier.heightIn(max = toolsMax).verticalScroll(rememberScrollState())) {
                 EnhancePanel(
                     filters = filters,

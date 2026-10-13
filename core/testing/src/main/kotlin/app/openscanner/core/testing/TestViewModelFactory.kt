@@ -25,7 +25,7 @@ import kotlin.reflect.KClass
  *
  * ```kotlin
  * val factory = TestViewModelFactory(
- *     LibraryViewModel::class to { LibraryViewModel(repository, actions) },
+ *     LibraryViewModel::class to { LibraryViewModel(repository, actions, PageMoves(repository)) },
  * )
  * screenshot.setContent {
  *     LocalViewModelFactoryProvider(factory) { LibraryScreen(...) }

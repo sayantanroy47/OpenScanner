@@ -30,11 +30,19 @@ internal class RecognisedLine(
     val contentSteps: Int,
     /** How sharp the strip the line was read from was, 0 to 1, or null when it had too little contrast to say (M1 1.21-01). */
     val sharpness: Float? = null,
+    /** The likeliest classes of each step, kept for the beam search of a word's other readings (M1 1.21-02). */
+    val tops: CtcBeam.StepTops? = null,
+    /** The character of a model class, or null for the blank. */
+    val classText: (Int) -> String? = { null },
 ) {
     val text: String get() = chars.joinToString("") { it.text }
     val confidence: Float get() = if (chars.isEmpty()) 0f else chars.map { it.probability }.average().toFloat()
 
-    fun withSharpness(value: Float?): RecognisedLine = RecognisedLine(chars, contentSteps, value)
+    fun withSharpness(value: Float?): RecognisedLine = RecognisedLine(chars, contentSteps, value, tops, classText)
+
+    /** The best readings of steps [from]..[to] by beam search, likeliest first; empty when the steps were not kept. */
+    fun readings(from: Int, to: Int): List<Pair<String, Float>> =
+        tops?.let { CtcBeam.search(it, from, to, classText) }.orEmpty()
 }
 
 /**
@@ -146,6 +154,9 @@ internal class CtcRecogniser(
         var best = 0f
         var bestStep = 0
         var current: Int
+        val keep = minOf(CtcBeam.KEEP_PER_STEP, classes)
+        val topClasses = Array(steps) { IntArray(keep) }
+        val topProbabilities = Array(steps) { FloatArray(keep) }
         fun flush(endStep: Int) {
             if (previous == BLANK) return
             val text = textOf(previous) ?: return
@@ -167,6 +178,7 @@ internal class CtcRecogniser(
                     argmax = c
                 }
             }
+            keepTops(flat, row, classes, topClasses[t], topProbabilities[t])
             current = argmax
             if (current != previous) {
                 flush(t - 1)
@@ -180,7 +192,24 @@ internal class CtcRecogniser(
             }
         }
         flush(steps - 1)
-        return RecognisedLine(chars, steps)
+        return RecognisedLine(chars, steps, tops = CtcBeam.StepTops(topClasses, topProbabilities), classText = ::textOf)
+    }
+
+    /** The [into] likeliest classes of the row at [row], likeliest first; a small insertion sort, the row is read once. */
+    private fun keepTops(flat: FloatArray, row: Int, classes: Int, into: IntArray, probabilities: FloatArray) {
+        probabilities.fill(-1f)
+        for (c in 0 until classes) {
+            val p = flat[row + c]
+            if (p <= probabilities[probabilities.size - 1]) continue
+            var i = probabilities.size - 1
+            while (i > 0 && probabilities[i - 1] < p) {
+                probabilities[i] = probabilities[i - 1]
+                into[i] = into[i - 1]
+                i--
+            }
+            probabilities[i] = p
+            into[i] = c
+        }
     }
 
     /** The next best characters in the row of probabilities at [row], other than [chosen], the blank and the space. */

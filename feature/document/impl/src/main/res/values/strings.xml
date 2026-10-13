@@ -223,4 +223,14 @@
     <string name="os_feature_document_impl_copy_all">Copy all</string>
     <string name="os_feature_document_impl_text_reading">Reading the text…</string>
     <string name="os_feature_document_impl_text_none">No text was found on this page.</string>
+    <string name="os_feature_document_impl_verify_countersigned">Counter-signed: someone who could unlock this phone approved this record.</string>
+    <string name="os_feature_document_impl_verify_not_countersigned">Not counter-signed.</string>
+    <string name="os_feature_document_impl_verify_countersign">Counter-sign with your screen lock</string>
+    <string name="os_feature_document_impl_verify_countersign_no_lock">Set a screen lock on this phone to counter-sign.</string>
+    <string name="os_feature_document_impl_verify_countersign_unavailable">Counter-signing is not available in this build.</string>
+    <string name="os_feature_document_impl_verify_countersign_done">Counter-signed.</string>
+    <string name="os_feature_document_impl_verify_countersign_failed">The counter-signature could not be made.</string>
+    <string name="os_feature_document_impl_verify_unlock_title">Counter-sign this record</string>
+    <string name="os_feature_document_impl_verify_unlock_message">Confirm your screen lock to approve it.</string>
+    <string name="os_feature_document_impl_verify_problem_countersign">The counter-signature does not match the record.</string>
 </resources>

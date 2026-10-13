@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.DocumentActions
@@ -79,7 +80,7 @@ class LibraryScreenshotTest(
         // factory through the same seam the shell uses. The ViewModel is the real one; only its
         // dependencies come from the fake store above.
         val factory = TestViewModelFactory(
-            LibraryViewModel::class to { LibraryViewModel(repository, actions) },
+            LibraryViewModel::class to { LibraryViewModel(repository, actions, PageMoves(repository)) },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {

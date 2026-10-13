@@ -27,6 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -161,6 +162,9 @@ fun EnhancePanel(
         }
 
         CleanUpChips(ops = ops, onOpChange = onOpChange, onErase = onErase)
+        ops[RecipeOpIds.DEWARP]?.let { dewarp ->
+            CurveControls(parameters = dewarp, onChange = { onOpChange(RecipeOpIds.DEWARP, it) })
+        }
 
         if (showAdjustments) {
             AdjustmentsSliders(adjustments, onAdjustmentsChange)
@@ -318,6 +322,87 @@ internal fun filterTitle(id: String): Int = when (id) {
  * A chip that is a plain switch toggles its operation. The two that have a choice - which colour to drop, and how to fit the
  * page - step through their choices on each tap and then off, and say which they are on. The eraser opens its own screen.
  */
+/**
+ * The curve of a bowed book page, set by hand (M1 1.17-03): Auto finds the bow of the first and last full line of text; Manual
+ * lets the person set how far the top and the bottom bow and where the bow is deepest. Each slider renders when it is let go,
+ * because a dewarp is a full pass over the page.
+ */
+@Composable
+private fun CurveControls(parameters: Map<String, String>, onChange: (Map<String, String>) -> Unit) {
+    val manual = parameters["mode"] == "manual"
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_curve_auto),
+                selected = !manual,
+                onClick = { onChange(mapOf("mode" to "auto")) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_curve_manual),
+                selected = manual,
+                onClick = {
+                    onChange(
+                        mapOf(
+                            "mode" to "manual",
+                            "top" to (parameters["top"] ?: "0"),
+                            "bottom" to (parameters["bottom"] ?: "0"),
+                            "apex" to (parameters["apex"] ?: "0.5"),
+                        ),
+                    )
+                },
+            )
+        }
+        if (!manual) return@Column
+        fun set(key: String, value: Float) = onChange(parameters + (key to "%.3f".format(java.util.Locale.ROOT, value)))
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_top),
+            value = parameters["top"]?.toFloatOrNull() ?: 0f,
+            range = -MAX_BOW..MAX_BOW,
+            onCommit = { set("top", it) },
+        )
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_bottom),
+            value = parameters["bottom"]?.toFloatOrNull() ?: 0f,
+            range = -MAX_BOW..MAX_BOW,
+            onCommit = { set("bottom", it) },
+        )
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_apex),
+            value = parameters["apex"]?.toFloatOrNull() ?: 0.5f,
+            range = MIN_APEX..MAX_APEX,
+            onCommit = { set("apex", it) },
+        )
+    }
+}
+
+@Composable
+private fun CurveSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onCommit: (Float) -> Unit,
+) {
+    var moving by remember(value) { mutableFloatStateOf(value) }
+    Text(
+        text = label,
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Slider(
+        value = moving,
+        onValueChange = { moving = it },
+        onValueChangeFinished = { onCommit(moving) },
+        valueRange = range,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** The bounds `DewarpOp` accepts: a bow of a fifth of the page's height either way, an apex kept off the edges. */
+private const val MAX_BOW = 0.2f
+private const val MIN_APEX = 0.15f
+private const val MAX_APEX = 0.85f
+
 @Composable
 private fun CleanUpChips(
     ops: Map<String, Map<String, String>>,

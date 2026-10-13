@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.evidence.CounterSigner
 import app.openscanner.core.evidence.EvidenceBundle
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.evidence.EvidenceManifests
@@ -43,7 +44,44 @@ class EvidenceService(
     private val device: () -> EvidenceManifest.DeviceInfo,
     private val dispatchers: AppDispatchers,
     private val now: () -> Instant = { Instant.now() },
+    /** The key for counter-signatures, which needs the screen lock; null in a build or test without one (1.23-04). */
+    private val counterSigner: CounterSigner? = null,
 ) {
+    /** Why [documentId] cannot be counter-signed now, as a message key; null when it can (or already is). */
+    suspend fun counterSignBlocker(documentId: DocumentId): String? = withContext(dispatchers.io) {
+        val signer = counterSigner ?: return@withContext "evidence_countersign_unavailable"
+        if (bundleOf(documentId) == null) return@withContext "evidence_not_sealed"
+        when (signer.unavailable()) {
+            CounterSigner.Unavailable.NO_SCREEN_LOCK -> "evidence_countersign_no_lock"
+            null -> null
+        }
+    }
+
+    /**
+     * Adds the counter-signature to [documentId]'s record. Fails with [CounterSigner.NeedsUnlock] (as the error's cause) when
+     * the person has to confirm their screen lock first; the screen asks, and calls this again.
+     */
+    suspend fun countersign(documentId: DocumentId): OsResult<EvidenceBundle> = withContext(dispatchers.io) {
+        val signer = counterSigner ?: return@withContext OsResult.failure(OsError.Failed("evidence_countersign_unavailable"))
+        val bundle = bundleOf(documentId) ?: return@withContext OsResult.failure(OsError.NotFound)
+        val signature = try {
+            signer.sign(bundle.manifest)
+        } catch (failure: CounterSigner.NeedsUnlock) {
+            return@withContext OsResult.failure(OsError.Failed("evidence_countersign_unlock", failure))
+        } catch (failure: Exception) {
+            return@withContext OsResult.failure(OsError.Failed("evidence_sign_failed", failure))
+        }
+        val signed = bundle.countersigned(signature, signer.publicKeyDer())
+        val dir = evidenceDir(documentId).apply { mkdirs() }
+        for (name in listOf(EvidenceBundle.COUNTER_SIGNATURE, EvidenceBundle.COUNTER_KEY)) {
+            val bytes = signed.files().getValue(name)
+            if (fileStore.writeAtomically(File(dir, name.substringAfterLast('/')), bytes).errorOrNull() != null) {
+                return@withContext OsResult.failure(OsError.Failed("evidence_write_failed"))
+            }
+        }
+        OsResult.success(signed)
+    }
+
     /** Seals [documentId] if it is an evidence document that has not been sealed. True when it sealed one just now. */
     suspend fun sealIfNeeded(documentId: DocumentId): Boolean = withContext(dispatchers.io) {
         val document = documents.document(documentId) ?: return@withContext false

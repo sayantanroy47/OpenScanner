@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.glass.glassSource
+import app.openscanner.core.designsystem.glass.GlassState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -106,11 +112,25 @@ fun LibraryScreen(
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
     val trashedMessage = stringResource(R.string.os_feature_library_impl_trashed_message)
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val trashedSeveral = pluralStringResource(
+        R.plurals.os_feature_library_impl_trashed_several,
+        state.lastTrashedCount,
+        state.lastTrashedCount,
+    )
     LaunchedEffect(state.lastTrashed) {
         if (state.lastTrashed == null) return@LaunchedEffect
-        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.onAction(LibraryAction.UndoTrash) }
+        val message = if (state.lastTrashedCount > 1) trashedSeveral else trashedMessage
+        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(LibraryAction.UndoTrash) }
         viewModel.onAction(LibraryAction.DismissUndo)
     }
+    val mergedMessage = state.justMerged?.let { pluralStringResource(R.plurals.os_feature_library_impl_merged, it, it) }
+    LaunchedEffect(state.justMerged) {
+        if (mergedMessage == null) return@LaunchedEffect
+        undoHost?.showUndo(mergedMessage, undoLabel) { viewModel.onAction(LibraryAction.UndoMerge) }
+        viewModel.onAction(LibraryAction.DismissMerge)
+    }
+    // Back leaves the selection before it leaves the screen.
+    BackHandler(enabled = state.selecting) { viewModel.onAction(LibraryAction.ClearSelection) }
 
     val context = LocalContext.current
     val librarySize = remember(state.libraryBytes, context) {
@@ -146,9 +166,11 @@ fun LibraryScreen(
         },
     ) { contentModifier ->
         val groups = rememberGroups(state.documents)
+        val glass = rememberGlassState()
+        Box(contentModifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            modifier = contentModifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().glassSource(glass),
             // Leave room for the floating dock.
             contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 148.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -198,10 +220,14 @@ fun LibraryScreen(
                 group.documents.forEach { document ->
                     val index = position++
                     item(key = document.id.value, contentType = "document") {
+                        val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
                         DocumentCard(
                             document = document,
                             group = group.kind,
-                            onClick = { onOpenDocument(document.id) },
+                            selected = document.id in state.selected,
+                            // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
+                            onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
+                            onSelect = toggle,
                             onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
                             onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
                             modifier = Modifier.riseIn(index = index),
@@ -209,6 +235,66 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+        if (state.selecting) {
+            SelectionBar(
+                glass = glass,
+                count = state.selected.size,
+                onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
+                onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
+                onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
+            )
+        }
+        }
+    }
+}
+
+/**
+ * What can be done with the chosen documents (M1 1.18-03): merge them into the first one chosen, or move them all to the trash.
+ * A glass bar over the grid, above the dock; Clear comes first, beside the count, as on the document screen.
+ */
+@Composable
+private fun SelectionBar(
+    glass: GlassState,
+    count: Int,
+    onClear: () -> Unit,
+    onMerge: () -> Unit,
+    onTrash: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsIconButton(
+                icon = OsIcons.Close,
+                contentDescription = stringResource(R.string.os_feature_library_impl_clear_selection),
+                onClick = onClear,
+            )
+            Text(
+                text = pluralStringResource(R.plurals.os_feature_library_impl_selected_count, count, count),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium.tabular(),
+                modifier = Modifier.weight(1f),
+            )
+            if (count > 1) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_library_impl_merge_action),
+                    color = OsTheme.colors.ink,
+                    onClick = onMerge,
+                )
+            }
+            OsTextButton(
+                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
+                color = OsTheme.colors.error,
+                onClick = onTrash,
+            )
         }
     }
 }
@@ -244,13 +330,16 @@ private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = rem
  * count and a time that suits the group (09:12 today, a weekday this week, a date before that). A document that is
  * still being read or failed says so under it; one that is done says nothing.
  *
- * Moving it to the trash is a long press (with undo), so the grid stays free of per-card buttons.
+ * A long press chooses it (and others, to merge or delete together), so the grid stays free of per-card buttons; a screen
+ * reader also gets Delete as an action.
  */
 @Composable
 private fun DocumentCard(
     document: Document,
     group: Group,
+    selected: Boolean,
     onClick: () -> Unit,
+    onSelect: () -> Unit,
     onTrash: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
@@ -258,6 +347,7 @@ private fun DocumentCard(
     // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
     val trashLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete)
+    val selectLabel = stringResource(R.string.os_feature_library_impl_select_action)
     Column(
         modifier
             .fillMaxWidth()
@@ -266,11 +356,12 @@ private fun DocumentCard(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-                onLongClickLabel = trashLabel,
-                onLongClick = onTrash,
+                onLongClickLabel = selectLabel,
+                onLongClick = onSelect,
                 onClick = onClick,
             )
             .semantics {
+                this.selected = selected
                 customActions = listOf(
                     CustomAccessibilityAction(trashLabel) {
                         onTrash()
@@ -286,7 +377,10 @@ private fun DocumentCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, end = 8.dp)
-                .height(186.dp),
+                .height(186.dp)
+                .then(
+                    if (selected) Modifier.border(2.5.dp, OsTheme.colors.ink, RoundedCornerShape(6.dp)) else Modifier,
+                ),
         ) {
             // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
             PageThumbnail(

@@ -76,4 +76,19 @@
         <item quantity="other">%1$d pages from %2$s · keep going</item>
     </plurals>
     <string name="os_feature_library_impl_cd_discard_draft">Discard the unfinished scan</string>
+    <string name="os_feature_library_impl_select_action">Select</string>
+    <string name="os_feature_library_impl_clear_selection">Clear selection</string>
+    <string name="os_feature_library_impl_merge_action">Merge</string>
+    <plurals name="os_feature_library_impl_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_merged">
+        <item quantity="one">%1$d document merged</item>
+        <item quantity="other">%1$d documents merged into one</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_trashed_several">
+        <item quantity="one">%1$d document moved to the trash</item>
+        <item quantity="other">%1$d documents moved to the trash</item>
+    </plurals>
 </resources>

@@ -85,6 +85,33 @@ class EvidenceTest {
     }
 
     @Test
+    fun a_counter_signature_survives_the_export_files_and_verifies() {
+        val counter = SoftwareSigner()
+        val bundle = sealed().let { it.countersigned(counter.sign(it.manifest), counter.publicKeyDer()) }
+
+        val reread = EvidenceBundle.from(bundle.files())!!
+        val verdict = EvidenceVerifier.verify(reread, pagesOf(originals[0], originals[1]))
+
+        assertThat(bundle.files().keys).containsAtLeast(EvidenceBundle.COUNTER_SIGNATURE, EvidenceBundle.COUNTER_KEY)
+        assertThat(verdict.valid).isTrue()
+        assertThat(verdict.countersigned).isTrue()
+    }
+
+    @Test
+    fun a_counter_signature_by_another_key_or_over_other_bytes_is_a_problem_and_none_is_not() {
+        val counter = SoftwareSigner()
+        val plain = sealed()
+        val wrong = plain.countersigned(counter.sign("something else".toByteArray()), counter.publicKeyDer())
+
+        val verdict = EvidenceVerifier.verify(wrong, pagesOf(originals[0], originals[1]))
+
+        assertThat(verdict.problems).containsExactly(EvidenceProblem.CounterSignatureInvalid)
+        assertThat(verdict.countersigned).isFalse()
+        assertThat(EvidenceVerifier.verify(plain, pagesOf(originals[0], originals[1])).countersigned).isFalse()
+        assertThat(EvidenceVerifier.verify(plain, pagesOf(originals[0], originals[1])).valid).isTrue()
+    }
+
+    @Test
     fun the_manifest_is_the_shape_the_specification_gives_with_the_keys_in_its_order() {
         val text = String(sealed().manifest, Charsets.UTF_8)
 
