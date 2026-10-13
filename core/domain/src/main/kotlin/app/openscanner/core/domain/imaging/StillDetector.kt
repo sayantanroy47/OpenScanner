@@ -13,6 +13,49 @@ import kotlinx.coroutines.withContext
 /** What a screen needs from still-picture detection, so a test can supply the answer. */
 fun interface StillPageDetector {
     suspend fun detect(path: String, hints: DetectionHints): Detection?
+
+    /** True when the picture at [path] already is a page edge to edge (a scan, a screenshot): there is nothing to crop. */
+    suspend fun fillsFrame(path: String): Boolean = false
+}
+
+/**
+ * Whether a picture is a page that fills its frame (M1 1.12-06): its outer band is plain and light all the way round, as the
+ * margin of a scan, a screenshot or a rendered page is. A photograph of a page has a desk, a hand or a shadow somewhere along its
+ * edge. Such a picture is imported as it is; cropping it to a detected outline can only cut into it or skew it.
+ */
+object FlatPage {
+    fun fillsFrame(luma: app.openscanner.engine.imaging.LumaImage): Boolean {
+        val w = luma.width
+        val h = luma.height
+        if (w < MIN_SIDE || h < MIN_SIDE) return false
+        val band = maxOf(2, (minOf(w, h) * BAND).toInt())
+        var count = 0
+        var sum = 0L
+        var squares = 0L
+        var dark = 0
+        fun take(x: Int, y: Int) {
+            val v = luma.luminance[y * w + x].toInt() and 0xFF
+            count++
+            sum += v
+            squares += v.toLong() * v
+            if (v < DARK) dark++
+        }
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (x < band || y < band || x >= w - band || y >= h - band) take(x, y)
+            }
+        }
+        val mean = sum.toDouble() / count
+        val variance = squares.toDouble() / count - mean * mean
+        return mean >= LIGHT && variance <= MAX_VARIANCE && dark.toDouble() / count <= MAX_DARK_SHARE
+    }
+
+    private const val MIN_SIDE = 32
+    private const val BAND = 0.03f
+    private const val LIGHT = 200.0
+    private const val DARK = 120
+    private const val MAX_VARIANCE = 400.0
+    private const val MAX_DARK_SHARE = 0.01
 }
 
 /** The picture at [path] with no mode hints: what the review screen asks. */
@@ -41,6 +84,15 @@ class StillDetector(
                 bitmap.recycle()
             }
         }
+
+    override suspend fun fillsFrame(path: String): Boolean = withContext(dispatchers.default) {
+        val bitmap = UprightBitmap.decodeFile(path, maxEdge = DETECTION_EDGE) ?: return@withContext false
+        try {
+            FlatPage.fillsFrame(Luma.fromBitmap(bitmap))
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     private companion object {
         /** About the size of an analysis frame, which is what the detector was tuned and trained on. */

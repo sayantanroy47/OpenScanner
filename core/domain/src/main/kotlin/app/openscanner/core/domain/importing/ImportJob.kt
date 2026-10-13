@@ -97,14 +97,18 @@ class ImportJob(
             return page != null
         }
 
-        // Pictures first, in the order given: they are the pages of the one document the person chose them for.
+        // Pictures first, in the order given: they are the pages of the one document the person chose them for. One picture
+        // is named after its file, as a PDF is; several are "Imported" and the time, since no one file names them all.
+        val pictures = classified.filter { it.second.isPicture }
+        val pictureTitle =
+            request.title ?: pictures.singleOrNull()?.let { stemOf(it.first.displayName) } ?: galleryTitle()
         for ((staged, format) in classified) {
             if (!format.isPicture) continue
             val picture = images.import(staged.file, limits.pictureLongEdgePx)
             if (picture == null) {
                 failed += staged.displayName
             } else {
-                val document = gallery ?: newDocument(request.title ?: galleryTitle()).also { gallery = it }
+                val document = gallery ?: newDocument(pictureTitle).also { gallery = it }
                 if (!add(document, picture.jpeg, picture.widthPx, picture.heightPx, detect = true)) {
                     failed += staged.displayName
                 }
@@ -142,6 +146,8 @@ class ImportJob(
      * review screen. A failure here never fails the import: a page without a crop is a page.
      */
     private suspend fun cropToPage(pageId: PageId, path: String) {
+        // A scan or a screenshot is already the page: a detected outline inside it would only cut into it or skew it.
+        if (runCatching { detector?.fillsFrame(path) }.getOrNull() == true) return
         val found = runCatching { detector?.detect(path) }.getOrNull() ?: return
         val page = repository.page(pageId) ?: return
         repository.updateRecipe(pageId, page.recipe.copy(quad = found.quad, capturedQuad = found.quad))
