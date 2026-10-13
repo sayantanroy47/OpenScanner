@@ -551,7 +551,9 @@ private fun MoreOptions(
                 OsChip(
                     text = token,
                     onClick = {
-                        template = (template + token).trim()
+                        // A word is added after a space, so "{title}" and "{date}" make "Invoice 2026-10-13", not one word.
+                        val joiner = if (template.isEmpty() || template.last() in " _-.") "" else " "
+                        template = template + joiner + token
                         onTemplate(template)
                     },
                     tone = ChipTone.INK,

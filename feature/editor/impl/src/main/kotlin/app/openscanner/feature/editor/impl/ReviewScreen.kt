@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -230,26 +233,31 @@ fun ReviewScreen(
             EraserToolbar(state = state, onAction = viewModel::onAction)
         } else if (state.hasPages) {
             PageStrip(state = state, onAction = viewModel::onAction, onAddPages = onAddPages)
-            EnhancePanel(
-                filters = filters,
-                selectedFilterId = state.filter.id,
-                adjustments = state.adjustments,
-                swatches = state.swatches,
-                placeholder = state.currentPage?.thumbPath,
-                autoPreview = state.resultPath.takeIf { state.filter.id == FilterIds.AUTO },
-                autoChoice = state.autoChoice.takeIf { state.filter.id == FilterIds.AUTO },
-                onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
-                onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
-                ops = state.ops,
-                onOpChange = { id, parameters -> viewModel.onAction(ReviewAction.SetOpParameters(id, parameters)) },
-                onErase = {
-                    moreOpen = false
-                    viewModel.onAction(ReviewAction.EnterErase)
-                },
-                showTools = moreOpen,
-            )
-            if (moreOpen) {
-                MorePanel(state = state, onAction = viewModel::onAction)
+            // The tools scroll inside a capped band, so the page above keeps most of the screen: with the sliders open it is
+            // the picture they change, and pushing it off screen would make the live preview pointless.
+            val toolsMax = (LocalConfiguration.current.screenHeightDp * TOOLS_SHARE).dp
+            Column(Modifier.heightIn(max = toolsMax).verticalScroll(rememberScrollState())) {
+                EnhancePanel(
+                    filters = filters,
+                    selectedFilterId = state.filter.id,
+                    adjustments = state.adjustments,
+                    swatches = state.swatches,
+                    placeholder = state.currentPage?.thumbPath,
+                    autoPreview = state.resultPath.takeIf { state.filter.id == FilterIds.AUTO },
+                    autoChoice = state.autoChoice.takeIf { state.filter.id == FilterIds.AUTO },
+                    onFilterSelected = { viewModel.onAction(ReviewAction.SetFilter(it)) },
+                    onAdjustmentsChange = { viewModel.onAction(ReviewAction.SetAdjustments(it)) },
+                    ops = state.ops,
+                    onOpChange = { id, parameters -> viewModel.onAction(ReviewAction.SetOpParameters(id, parameters)) },
+                    onErase = {
+                        moreOpen = false
+                        viewModel.onAction(ReviewAction.EnterErase)
+                    },
+                    showTools = moreOpen,
+                )
+                if (moreOpen) {
+                    MorePanel(state = state, onAction = viewModel::onAction)
+                }
             }
             if (state.paperSheetOpen) {
                 PaperSheet(
@@ -770,3 +778,6 @@ private fun reviewExtras(documentId: DocumentId, startPageId: PageId?): Creation
         set(ReviewViewModel.DOCUMENT_ID, documentId)
         if (startPageId != null) set(ReviewViewModel.START_PAGE_ID, startPageId)
     }
+
+/** The most of the screen's height the filters, sliders and More panel may take; they scroll inside it. */
+private const val TOOLS_SHARE = 0.4f

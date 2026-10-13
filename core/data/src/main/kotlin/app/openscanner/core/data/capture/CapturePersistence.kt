@@ -126,6 +126,8 @@ class CapturePersistence(
                         )
                     },
                 ),
+                thumbnails = pages.mapNotNull { page -> page.thumbPath?.let { page.id to it } }.toMap(),
+                isDraft = repository.isDraft(documentId),
             )
         }.fold(
             onSuccess = { OsResult.success(it) },
@@ -230,7 +232,14 @@ class CapturePersistence(
 }
 
 /** A reopened camera session and the document it belongs to. */
-data class ResumedSession(val document: Document, val session: CaptureSession)
+data class ResumedSession(
+    val document: Document,
+    val session: CaptureSession,
+    /** The thumbnails the pages already have, so the camera's page stack shows them rather than blank sheets. */
+    val thumbnails: Map<PageId, String> = emptyMap(),
+    /** True when the document is an unfinished scan rather than a saved document the camera adds pages to. */
+    val isDraft: Boolean = false,
+)
 
 /** One document cut from a session: its pages in order, and what was read off the paper for it (M1 1.16-04). */
 data class SplitGroup(val pageIds: List<PageId>, val asn: Long?, val barcode: String?)

@@ -272,14 +272,11 @@ class ReviewViewModel(
                 val page = state.value.currentPage ?: return@collect
                 if (state.value.isCropping) return@collect
                 val path = swatchMaker.preview(page, filter, adjust)
+                // The finger has usually moved on by the time a preview is ready; it is shown anyway, as the closest look there
+                // is. Only a full render of the look now chosen outranks it.
                 state.update {
-                    val stillWanted = it.currentPage?.id == page.id && it.filter == filter && it.adjustments == adjust
-                    if (path != null && stillWanted &&
-                        it.renderedLook != (filter to adjust)
-                    )
-                        it.copy(resultPath = path)
-                    else
-                        it
+                    val current = it.currentPage?.id == page.id && it.renderedLook != (it.filter to it.adjustments)
+                    if (path != null && current) it.copy(resultPath = path) else it
                 }
                 delay(LIVE_PREVIEW_GAP_MS)
             }

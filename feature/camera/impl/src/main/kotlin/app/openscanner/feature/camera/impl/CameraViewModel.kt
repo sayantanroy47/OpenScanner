@@ -110,6 +110,8 @@ data class CameraUiState(
      * finished document's. Only pages outside this set are this session's to finish or discard.
      */
     val baselinePageIds: Set<PageId> = emptySet(),
+    /** True when the camera reopened an unfinished scan, which Done can finish without a new page. */
+    val resumedDraft: Boolean = false,
     /** Set once the session has been finished, so the screen can leave; null until then. */
     val finishedDocumentId: DocumentId? = null,
     /** The back lenses that can focus, closest first (FR-CAP-006). */
@@ -174,7 +176,7 @@ data class CameraUiState(
 
     /** How many pages this session added, which is what Finish and Discard are about. */
     val addedCount: Int get() = session?.pages?.count { it.id !in baselinePageIds } ?: 0
-    val canFinish: Boolean get() = addedCount > 0 && !busy
+    val canFinish: Boolean get() = (addedCount > 0 || resumedDraft) && !busy
     val pageCount: Int get() = session?.pages?.size ?: 0
 }
 
@@ -377,6 +379,9 @@ class CameraViewModel(
             state.value = state.value.copy(
                 session = reopened.session,
                 baselinePageIds = reopened.session.pages.map { it.id }.toSet(),
+                thumbnails = reopened.thumbnails,
+                // An unfinished scan is still the scan being made: its pages can be finished as they are.
+                resumedDraft = reopened.isDraft && reopened.session.pages.isNotEmpty(),
                 activeModeId = modes.all.firstOrNull { it.info.sourceMode == reopened.session.modeId }?.id
                     ?: state.value.activeModeId,
             )
