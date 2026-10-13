@@ -544,7 +544,7 @@ private fun ViewerBar(
  * kept and searched as the person left it.
  */
 @Composable
-private fun WordSheet(
+internal fun WordSheet(
     word: OcrWord,
     candidates: List<String>,
     rereading: Boolean,
