@@ -70,6 +70,26 @@ fun ImportScreen(
         viewModel.onAction(ImportAction.Picked(uris))
     }
 
+    ImportContent(
+        state = state,
+        onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+        onBack = onBack,
+        onOpenDocument = onOpenDocument,
+        modifier = modifier,
+    )
+}
+
+/** The import screen without its view model and pickers, so each of its phases can be drawn on its own (a screenshot). */
+@Composable
+internal fun ImportContent(
+    state: ImportUiState,
+    onPickPhotos: () -> Unit,
+    onPickFiles: () -> Unit,
+    onBack: () -> Unit,
+    onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     OsScreen(
         title = stringResource(R.string.os_feature_library_impl_import_title),
         modifier = modifier,
@@ -97,9 +117,7 @@ fun ImportScreen(
                             trailing = { Chevron() },
                             title = stringResource(R.string.os_feature_library_impl_import_photos),
                             subtitle = stringResource(R.string.os_feature_library_impl_import_photos_subtitle),
-                            onClick = {
-                                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                            onClick = onPickPhotos,
                         )
                         app.openscanner.core.designsystem.component.OsDivider()
                         OsListRow(
@@ -107,7 +125,7 @@ fun ImportScreen(
                             trailing = { Chevron() },
                             title = stringResource(R.string.os_feature_library_impl_import_files),
                             subtitle = stringResource(R.string.os_feature_library_impl_import_files_subtitle),
-                            onClick = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+                            onClick = onPickFiles,
                         )
                     }
                 }
