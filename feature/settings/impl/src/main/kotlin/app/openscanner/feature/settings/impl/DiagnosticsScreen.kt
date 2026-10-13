@@ -187,7 +187,9 @@ internal fun DiagnosticsContent(
 internal fun shareText(
     context: Context,
     text: String,
-    name: String = "openscanner-diagnostics.txt",
+    // Named for the moment it was made, so two reports sent a week apart are two files, not one overwritten (M1 1.25-02).
+    name: String = "openscanner-diagnostics-" +
+        java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.ROOT).format(java.util.Date()) + ".txt",
 ): Boolean = runCatching {
     val file = File(File(context.cacheDir, "export").apply { mkdirs() }, name)
     file.writeText(text)

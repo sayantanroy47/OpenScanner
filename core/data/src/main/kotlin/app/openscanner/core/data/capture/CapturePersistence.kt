@@ -87,6 +87,8 @@ class CapturePersistence(
                 height = height,
                 pageId = pageId,
             )
+            // The size and the document, never the picture: what the diagnostics log is for (M1 1.25-02).
+            app.openscanner.core.common.OsLog.i("Capture", "page ${width}x$height into ${documentId.value}")
             CapturedPage(
                 id = page.id,
                 originalPath = page.originalPath,

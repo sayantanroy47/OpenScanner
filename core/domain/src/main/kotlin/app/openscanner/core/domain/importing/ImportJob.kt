@@ -3,6 +3,7 @@ package app.openscanner.core.domain.importing
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DeviceTier
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.imaging.StillPageDetector
@@ -136,6 +137,8 @@ class ImportJob(
         }
 
         touched.forEach { requester.request(it) }
+        val summary = "${request.files.size} files, $imported pages into ${touched.size} documents, ${failed.size} failed"
+        OsLog.i("Import", summary)
         return ImportOutcome(documents = touched.toList(), pagesImported = imported, failed = failed)
     }
 

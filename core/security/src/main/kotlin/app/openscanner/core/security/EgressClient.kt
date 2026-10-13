@@ -33,6 +33,15 @@ class EgressClient(
     /** The region the app is in, which decides whether Google Play services are even reachable. */
     private val consent: () -> EgressConsent = { EgressConsent.None },
 ) {
+    /** Records [entry] in the ledger and in the diagnostics log (M1 1.25-02): the purpose, the outcome and the host, no more. */
+    private suspend fun note(entry: EgressEntry) {
+        app.openscanner.core.common.OsLog.i(
+            "Egress",
+            "${entry.purpose} ${entry.outcome} ${entry.destination} sent=${entry.bytesSent} received=${entry.bytesReceived}",
+        )
+        auditLog.record(entry)
+    }
+
     private val inFlight = MutableStateFlow(0)
 
     /** How many requests are waiting for consent, so the UI can show a badge. */
@@ -58,7 +67,7 @@ class EgressClient(
         val host = hostOf(url)
 
         if (!current.allows(purpose)) {
-            auditLog.record(
+            note(
                 EgressEntry(
                     purpose = purpose,
                     // The destination of a forbidden request is itself information the user did not
@@ -76,7 +85,7 @@ class EgressClient(
         val meter = EgressMeter()
         try {
             val value = perform(meter)
-            auditLog.record(
+            note(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
@@ -89,7 +98,7 @@ class EgressClient(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
             // left the device and belong in the ledger.
-            auditLog.record(
+            note(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
@@ -101,7 +110,7 @@ class EgressClient(
             )
             throw cancelled
         } catch (throwable: Throwable) {
-            auditLog.record(
+            note(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
