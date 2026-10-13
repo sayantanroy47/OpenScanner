@@ -156,8 +156,8 @@ interface BandWriter : java.io.Closeable {
  *
  * A very tall document would need an impractically large bitmap, so the exporter refuses above [MAX_PAGES] pages, or
  * [MAX_PIXELS] pixels, and reports why (the sheet says so in words): a silent truncation would be worse than an error.
- * Stitching in bands would lift the limit, but Android's JPEG encoder takes a whole bitmap; the limit is the honest answer
- * until the encoder is the native one.
+ * That limit is the whole-bitmap path's only: with the native [BandedJpeg] encoder (the app's), pages are stitched one at a
+ * time into a JPEG written in bands, and a document longer than a JPEG can be is drawn smaller to fit (M1 1.11-12).
  */
 class LongImageExporter(
     private val dispatchers: AppDispatchers,
