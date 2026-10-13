@@ -79,6 +79,25 @@ class ReviewScreenshotTest(
         screenshot.capture("review_crop")
     }
 
+    /** The eraser with one stroke rubbed across the page, and its toolbar with the wand (M1 1.19-02). */
+    @Test
+    fun reviewEraser() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterErase)
+        created!!.onAction(
+            ReviewAction.AddStroke(
+                app.openscanner.core.domain.ops.BrushStroke(
+                    30,
+                    listOf(
+                        200 to 300, 600 to 340,
+                        800 to 320,
+                    ),
+                ),
+            ),
+        )
+        screenshot.capture("review_eraser")
+    }
+
     @Test
     fun reviewEditor() = reviewEditor(capture = true)
 
