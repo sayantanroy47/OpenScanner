@@ -105,4 +105,5 @@
     <string name="os_feature_editor_impl_curve_top">Top line bow</string>
     <string name="os_feature_editor_impl_curve_bottom">Bottom line bow</string>
     <string name="os_feature_editor_impl_curve_apex">Deepest point, left to right</string>
+    <string name="os_feature_editor_impl_share">Share</string>
 </resources>

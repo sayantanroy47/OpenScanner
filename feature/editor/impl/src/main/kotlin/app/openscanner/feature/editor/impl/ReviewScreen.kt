@@ -93,6 +93,8 @@ fun ReviewScreen(
     onRetake: (PageId) -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
+    /** Saves the pages and shares the document at once (FR-UX-003: Done, Share, the app); null hides the button. */
+    onShare: (() -> Unit)? = null,
 ) {
     val viewModel = osAssistedViewModel<ReviewViewModel>(
         key = "review-${documentId.value}",
@@ -140,6 +142,7 @@ fun ReviewScreen(
             },
             onBack = onBack,
             trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     state.isCropping -> OsTextButton(
                         text = stringResource(R.string.os_feature_editor_impl_done),
@@ -162,6 +165,14 @@ fun ReviewScreen(
                             state.ops.keys.forEach { viewModel.onAction(ReviewAction.SetOpParameters(it, null)) }
                         },
                     )
+                }
+                if (onShare != null && state.hasPages && !state.isCropping && !state.isErasing) {
+                    OsIconButton(
+                        icon = OsIcons.Share,
+                        contentDescription = stringResource(R.string.os_feature_editor_impl_share),
+                        onClick = { viewModel.commitAndExit(onShare) },
+                    )
+                }
                 }
             },
         )

@@ -6,6 +6,7 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -52,6 +53,11 @@ class EditorEntries(
                     navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
                 },
                 onBack = { navigator.back() },
+                // Saved, then shared: the document is what the back button finds after the share (FR-UX-003).
+                onShare = {
+                    navigator.replaceTop(DocumentRoute(route.documentId))
+                    navigator.goTo(ShareRoute(route.documentId, quick = true))
+                },
             )
         }
     }

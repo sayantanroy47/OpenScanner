@@ -99,6 +99,8 @@ fun ShareScreen(
     documentId: DocumentId,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the system's chooser as soon as the default file is ready (the review's Share); the sheet stays behind it. */
+    quick: Boolean = false,
 ) {
     val context = LocalContext.current
     val viewModel = osAssistedViewModel<ShareViewModel>(
@@ -118,6 +120,20 @@ fun ShareScreen(
                 FolderSaver.save(artifact, SafFolderSink(context.contentResolver, folder))
             }
             viewModel.onAction(if (saved != null) ShareAction.Saved(saved) else ShareAction.ExportFailed("save_failed"))
+        }
+    }
+
+    var quickDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(quick, state.artifact, state.estimating) {
+        val artifact = state.artifact
+        if (!quick || quickDone || artifact == null || state.estimating) return@LaunchedEffect
+        quickDone = true
+        val files = ShareIntents.filesOf(artifact)
+        if (ShareIntents.hasReceiver(context, artifact, files)) {
+            context.startActivity(ShareIntents.chooser(context, artifact, files))
+            viewModel.onAction(ShareAction.HandedOff)
+        } else {
+            viewModel.onAction(ShareAction.ExportFailed("no_apps"))
         }
     }
 

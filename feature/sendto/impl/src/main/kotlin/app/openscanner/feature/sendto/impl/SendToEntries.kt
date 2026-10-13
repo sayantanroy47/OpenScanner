@@ -33,6 +33,7 @@ class SendToEntries(
         entry<ShareRoute> { route ->
             ShareScreen(
                 documentId = app.openscanner.core.model.DocumentId(route.documentId),
+                quick = route.quick,
                 onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
             )
         }

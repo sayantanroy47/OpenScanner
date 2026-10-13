@@ -119,7 +119,11 @@ data class VerifyRoute(val documentId: String) : NavKey
 
 /** The share and save sheet for one document (FR-SND-001, Phase 4). */
 @Serializable
-data class ShareRoute(val documentId: String) : NavKey
+data class ShareRoute(
+    val documentId: String,
+    /** Straight to the system's share chooser once the default file is built: the review's Share, the third tap (FR-UX-003). */
+    val quick: Boolean = false,
+) : NavKey
 
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable

@@ -254,11 +254,13 @@ licensee {
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
+        // The final mapping as AGP publishes it (after R8 and the Compose mapping merge), so the copy waits for both.
+        val mapping = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE)
+        val version = variant.outputs.first().versionCode
         val archive = tasks.register<Copy>("archive${name}Mapping") {
-            from(layout.buildDirectory.file("outputs/mapping/${variant.name}/mapping.txt"))
-            val version = variant.outputs.first().versionCode.orNull
-            into(rootProject.layout.projectDirectory.dir("release-mappings/${variant.name}/$version"))
+            from(mapping)
+            into(version.map { rootProject.layout.projectDirectory.dir("release-mappings/${variant.name}/$it").asFile })
         }
-        tasks.matching { it.name == "minify${name}WithR8" }.configureEach { finalizedBy(archive) }
+        tasks.matching { it.name == "assemble$name" || it.name == "bundle$name" }.configureEach { finalizedBy(archive) }
     }
 }
