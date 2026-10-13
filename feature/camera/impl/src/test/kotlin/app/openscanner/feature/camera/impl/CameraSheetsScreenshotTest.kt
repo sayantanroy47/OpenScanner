@@ -71,6 +71,25 @@ class CameraSheetsScreenshotTest(
     }
 
     @Test
+    fun barcodeResult() {
+        val code = app.openscanner.engine.barcode.BarcodeValue(
+            text = "https://openscanner.app/help",
+            bytes = ByteArray(0),
+            symbology = app.openscanner.engine.barcode.Symbology.QR_CODE,
+            corners = FloatArray(0),
+        )
+        overViewfinder {
+            app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet(
+                value = code,
+                glass = rememberGlassState(),
+                onDismiss = {},
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        screenshot.capture("camera_barcode_result")
+    }
+
+    @Test
     fun bookStartPage() {
         overViewfinder {
             BookStartSheet(startPage = 34, onSet = {}, onCancel = {}, modifier = Modifier.align(Alignment.BottomCenter))
