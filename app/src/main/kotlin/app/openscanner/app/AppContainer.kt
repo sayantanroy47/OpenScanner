@@ -687,7 +687,10 @@ class AppContainer(
         )
         Workers.register(
             PackDownloadWorker::class.java,
-            PackDownloadWorker.resolver { app?.graphOrNull()?.languagePacksAccessor },
+            PackDownloadWorker.resolver(
+                manager = { app?.graphOrNull()?.languagePacksAccessor },
+                notifier = { app?.let { PackNotifications(it) } },
+            ),
         )
         Workers.drain()
     }

@@ -99,4 +99,9 @@
     <string name="widget_mode_idcard">ID card</string>
     <string name="widget_mode_receipt">Receipt</string>
     <string name="widget_mode_barcode">Code</string>
+    <string name="pack_download_channel">Language downloads</string>
+    <string name="pack_download_title">Downloading %1$s text recognition</string>
+    <string name="pack_download_progress">%1$d%%</string>
+    <string name="pack_download_starting">Starting</string>
+    <string name="pack_download_cancel">Cancel</string>
 </resources>

@@ -29,12 +29,23 @@ class PackDownloadWorker(
     context: Context,
     params: WorkerParameters,
     private val manager: LanguagePackManager,
+    private val notifier: PackDownloadNotifier? = null,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val packId = inputData.getString(KEY_PACK_ID) ?: return Result.failure()
+        // A foreground download, with its progress in the shade: the person can see it and the system does not stop it when the
+        // app leaves the screen. A phone that refuses (no notification permission, a background start) still downloads.
+        notifier?.let { runCatching { setForeground(it.progress(id, packId, null)) } }
+        var shown = -1
         val result = manager.install(packId) { fraction ->
             // Progress is also in the manager's own state, which the screen reads; this is for anything watching the work.
             setProgressAsync(workDataOf(KEY_PROGRESS to fraction))
+            val percent = (fraction * PERCENT).toInt()
+            val notice = notifier
+            if (notice != null && percent != shown) {
+                shown = percent
+                runCatching { setForegroundAsync(notice.progress(id, packId, fraction)) }
+            }
         }
         return when (result) {
             is PackDownloadResult.Installed -> {
@@ -73,10 +84,24 @@ class PackDownloadWorker(
         fun uniqueName(packId: String) = "openscanner-pack-$packId"
 
         /** Joins the worker registry beside the other workers. */
-        fun resolver(manager: () -> LanguagePackManager?): WorkerResolver = WorkerResolver { context, params ->
-            manager()?.let { ready -> PackDownloadWorker(context, params, ready) }
+        private const val PERCENT = 100
+
+        fun resolver(
+            manager: () -> LanguagePackManager?,
+            notifier: () -> PackDownloadNotifier? = { null },
+        ): WorkerResolver = WorkerResolver { context, params ->
+            manager()?.let { ready -> PackDownloadWorker(context, params, ready, notifier()) }
         }
     }
+}
+
+/**
+ * The notification a pack download shows while it runs (M1 1.9-05). An interface because the notification needs the app's
+ * resources (its channel, words and icon), which this module does not have.
+ */
+fun interface PackDownloadNotifier {
+    /** The foreground notice for the download of [packId] at [fraction] (0 to 1), or an indeterminate one for null. */
+    fun progress(workId: java.util.UUID, packId: String, fraction: Float?): androidx.work.ForegroundInfo
 }
 
 /** Asks for packs to be downloaded, one unique job per pack. */

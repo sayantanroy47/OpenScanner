@@ -80,6 +80,16 @@ class RecognitionSection : SettingsSection {
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) viewModel.sideload(offeredFrom(context, uris))
         }
+        // A download shows its progress in the shade (1.9-05); the permission for that is asked when one starts, and a no only
+        // means the download runs without the notice.
+        val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        fun askForNotice() {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+            val permission = android.Manifest.permission.POST_NOTIFICATIONS
+            val granted =
+                context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) notifications.launch(permission)
+        }
         // A folder of packs copied from a computer or a card (M1 1.9-06): every file under it is offered, at any depth.
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
             if (tree != null) viewModel.sideload(offeredFromTree(context, tree))
@@ -163,7 +173,10 @@ class RecognitionSection : SettingsSection {
                 state.packs.forEach { status ->
                     PackRow(
                         status = status,
-                        onInstall = { viewModel.onAction(RecognitionAction.InstallPack(status.pack.id)) },
+                        onInstall = {
+                            askForNotice()
+                            viewModel.onAction(RecognitionAction.InstallPack(status.pack.id))
+                        },
                         onCancel = { viewModel.onAction(RecognitionAction.CancelPack(status.pack.id)) },
                         onRemove = { viewModel.onAction(RecognitionAction.RemovePack(status.pack.id)) },
                     )

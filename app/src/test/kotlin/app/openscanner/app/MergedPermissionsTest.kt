@@ -31,6 +31,9 @@ class MergedPermissionsTest {
             "android.permission.INTERNET",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
+            // A pack download in the foreground with its progress in the shade (1.9-05); the notice is asked for, not assumed.
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            "android.permission.POST_NOTIFICATIONS",
             // WorkManager's: wake locks and reboot rescheduling for background work, the network state for the download's
             // "Wi-Fi only" constraint, and its foreground service. None of them reaches the network on its own.
             "android.permission.WAKE_LOCK",

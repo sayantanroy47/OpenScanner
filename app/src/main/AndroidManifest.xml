@@ -16,6 +16,12 @@
     -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      A language-pack download runs as a foreground data-sync job with its progress in the shade (M1 1.9-05). The notification
+      permission is asked for when a download starts; refused, the download still runs, without the notice.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
       Location, for Evidence mode alone (M1 1.23-02). It is requested the first time that mode is on the screen, with the reason
@@ -106,6 +112,12 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/recent_widget_info" />
         </receiver>
+
+        <!-- WorkManager's foreground service, declared as the data-sync type a pack download is (Android 14 requires a type). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- The Quick Settings tile (M1 1.13-03): one tap from the shade to the camera. -->
         <service
