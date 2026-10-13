@@ -12,6 +12,7 @@ import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.stack.SeparatorSplitter
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
@@ -54,6 +55,11 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
         GLARE_FUSED,
         GLARE_NO_MATCH,
         GLARE_FAILED,
+
+        /** The document was cut at its separator sheets into [pages] documents, and is gone (M1 1.16-04). */
+        CUT_AT_SEPARATORS,
+        NO_SEPARATORS,
+        CUT_FAILED,
     }
 }
 
@@ -86,6 +92,10 @@ data class DocumentUiState(
     val stitching: Boolean = false,
     /** True while shots are being combined to remove glare (M1 1.20-01). */
     val fusing: Boolean = false,
+    /** True while the document is being read for separator sheets and cut. */
+    val splitting: Boolean = false,
+    /** The documents this one was cut into; the screen leaves, since this document is gone. */
+    val cutInto: List<DocumentId>? = null,
     /** The pages whose text reads badly enough that a retake is worth it, and that the person has not waved off (1.21-01). */
     val retake: Set<PageId> = emptySet(),
 ) {
@@ -94,6 +104,9 @@ data class DocumentUiState(
 
 sealed interface DocumentAction {
     data object ToggleDetails : DocumentAction
+
+    /** Cuts the document at its separator sheets (M1 1.16-04); [titleTemplate] names the parts. */
+    data class SplitAtSeparators(val titleTemplate: String) : DocumentAction
     data object DismissDetails : DocumentAction
     data object ShowRename : DocumentAction
     data object DismissRename : DocumentAction
@@ -167,6 +180,7 @@ class DocumentViewModel(
     private val ocr: OcrJob,
     private val fieldsStage: DocumentFieldsStage,
     private val moves: PageMoves,
+    private val separators: SeparatorSplitter,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -380,6 +394,21 @@ class DocumentViewModel(
                             },
                         )
                     }
+                }
+            }
+
+            is DocumentAction.SplitAtSeparators -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(detailsVisible = false, splitting = true) }
+                    val result = separators.split(documentId, action.titleTemplate)
+                    val made = result.getOrNull()
+                    val notice = when {
+                        made == null -> MoveNotice(MoveNotice.Kind.CUT_FAILED, 0, null)
+                        made.isEmpty() -> MoveNotice(MoveNotice.Kind.NO_SEPARATORS, 0, null)
+                        else -> MoveNotice(MoveNotice.Kind.CUT_AT_SEPARATORS, made.size, null)
+                    }
+                    val parts = made?.takeIf { it.isNotEmpty() }
+                    screen.update { it.copy(splitting = false, notice = notice, cutInto = parts) }
                 }
             }
 

@@ -67,7 +67,7 @@ class DocumentMovesViewModelTest {
     private suspend fun TestScope.viewModelFor(id: DocumentId): DocumentViewModel {
         val viewModel = DocumentViewModel(
             id, repository, DocumentActions(repository, dispatchers), noOcr(), noFields(repository),
-            PageMoves(repository),
+            PageMoves(repository), noSeparators(),
         )
         backgroundScope.launch { viewModel.state.collect { } }
         yield()

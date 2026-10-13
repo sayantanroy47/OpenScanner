@@ -32,3 +32,9 @@ internal fun noOcr(): OcrJob {
         dispatchers = dispatchers,
     )
 }
+
+/** A splitter that finds no separator sheet, for tests that do not cut documents. */
+internal fun noSeparators(): app.openscanner.core.domain.stack.SeparatorSplitter =
+    app.openscanner.core.domain.stack.SeparatorSplitter { _, _ ->
+        app.openscanner.core.common.OsResult.success(emptyList())
+    }

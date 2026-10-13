@@ -406,6 +406,11 @@ fun DocumentScreen(
         }
     }
 
+    val splitTitle = stringResource(R.string.os_feature_document_impl_split_part_title)
+    // Cut into parts, this document no longer exists: the library is where the parts are.
+    LaunchedEffect(state.cutInto) {
+        if (state.cutInto != null) onBack()
+    }
     if (state.detailsVisible) {
         state.document?.let { document ->
             DetailsSheet(
@@ -413,6 +418,7 @@ fun DocumentScreen(
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
+                onSplit = { viewModel.onAction(DocumentAction.SplitAtSeparators(splitTitle)) },
                 onInsertFile = {
                     viewModel.onAction(DocumentAction.DismissDetails)
                     onInsertFile()
@@ -988,6 +994,7 @@ private fun DetailsSheet(
     onInsertFile: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    onSplit: () -> Unit = {},
 ) {
     val context = LocalContext.current
     ModalBottomSheet(
@@ -1065,6 +1072,13 @@ private fun DetailsSheet(
                 onClick = onInsertFile,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
+            if (document.pageCount > 2) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_document_impl_split_at_separators),
+                    onClick = onSplit,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
             if (document.pageCount > 0) {
                 OsTextButton(
                     text = stringResource(R.string.os_feature_document_impl_merge_into),
@@ -1183,6 +1197,18 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
 
     MoveNotice.Kind.GLARE_FAILED -> {
         resources.getString(R.string.os_feature_document_impl_glare_failed)
+    }
+
+    MoveNotice.Kind.CUT_AT_SEPARATORS -> {
+        plural(resources, R.plurals.os_feature_document_impl_notice_cut, notice.pages)
+    }
+
+    MoveNotice.Kind.NO_SEPARATORS -> {
+        resources.getString(R.string.os_feature_document_impl_no_separators)
+    }
+
+    MoveNotice.Kind.CUT_FAILED -> {
+        resources.getString(R.string.os_feature_document_impl_cut_failed)
     }
 }
 

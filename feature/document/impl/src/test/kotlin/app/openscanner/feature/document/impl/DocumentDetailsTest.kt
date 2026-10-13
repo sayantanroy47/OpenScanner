@@ -284,7 +284,15 @@ private suspend fun TestScope.viewModelFor(
     actions: DocumentActions,
 ): DocumentViewModel {
     val viewModel =
-        DocumentViewModel(documentId, repository, actions, noOcr(), noFields(repository), PageMoves(repository))
+        DocumentViewModel(
+            documentId,
+            repository,
+            actions,
+            noOcr(),
+            noFields(repository),
+            PageMoves(repository),
+            noSeparators(),
+        )
     backgroundScope.launch { viewModel.state.collect { } }
     // `UnconfinedTestDispatcher` runs the collector to its first suspension eagerly, but the combine
     // that feeds `state` is built from two flows and completes a step later — so one yield is what

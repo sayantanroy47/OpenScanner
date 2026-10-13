@@ -1263,7 +1263,7 @@ private fun TextGrabOutcome.toState(): TextGrabState = when (this) {
 private const val BLANK_CHECK_EDGE = 400
 private const val SEPARATOR_EDGE = 1600
 
-private fun decodeLuma(path: String, maxEdgePx: Int): LumaImage? {
+internal fun decodeLuma(path: String, maxEdgePx: Int): LumaImage? {
     val bitmap = UprightBitmap.decodeFile(path, maxEdgePx) ?: return null
     return try {
         Luma.fromBitmap(bitmap)
