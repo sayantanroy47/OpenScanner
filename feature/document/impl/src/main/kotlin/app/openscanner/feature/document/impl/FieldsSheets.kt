@@ -50,22 +50,33 @@ internal fun ContactSheet(
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Text(
-                text = stringResource(R.string.os_feature_document_impl_contact_title),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
+        ContactSheetContent(draft, reading, onAdd, onReadAgain)
+    }
+}
+
+/** What the contact sheet holds, apart from the sheet itself, so it can be drawn on its own (a screenshot). */
+@Composable
+internal fun ContactSheetContent(
+    draft: ContactDraft?,
+    reading: Boolean,
+    onAdd: (ContactDraft) -> Unit,
+    onReadAgain: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_contact_title),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(Modifier.height(4.dp))
+        if (draft == null || draft.isEmpty) {
+            NothingRead(
+                message = stringResource(R.string.os_feature_document_impl_contact_none),
+                reading = reading,
+                onReadAgain = onReadAgain,
             )
-            Spacer(Modifier.height(4.dp))
-            if (draft == null || draft.isEmpty) {
-                NothingRead(
-                    message = stringResource(R.string.os_feature_document_impl_contact_none),
-                    reading = reading,
-                    onReadAgain = onReadAgain,
-                )
-            } else {
-                ContactForm(draft, onAdd)
-            }
+        } else {
+            ContactForm(draft, onAdd)
         }
     }
 }
@@ -153,24 +164,30 @@ internal fun PassportSheet(
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text(
-                text = stringResource(R.string.os_feature_document_impl_passport_title),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            if (mrz == null) {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    NothingRead(
-                        message = stringResource(R.string.os_feature_document_impl_passport_none),
-                        reading = reading,
-                        onReadAgain = onReadAgain,
-                    )
-                }
-            } else {
-                PassportFields(mrz)
+        PassportSheetContent(mrz, reading, onReadAgain)
+    }
+}
+
+/** What the passport sheet holds, apart from the sheet itself, so it can be drawn on its own (a screenshot). */
+@Composable
+internal fun PassportSheetContent(mrz: MrzData?, reading: Boolean, onReadAgain: () -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_passport_title),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        if (mrz == null) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                NothingRead(
+                    message = stringResource(R.string.os_feature_document_impl_passport_none),
+                    reading = reading,
+                    onReadAgain = onReadAgain,
+                )
             }
+        } else {
+            PassportFields(mrz)
         }
     }
 }
@@ -211,7 +228,8 @@ private fun ZoneRow(label: Int, value: String, flagged: Boolean) {
     OsListRow(
         title = stringResource(label),
         subtitle = if (flagged) stringResource(R.string.os_feature_document_impl_passport_check_failed) else null,
-        modifier = Modifier.fillMaxWidth(),
+        // The row's own 16 dp inset and these 4 line its label up with the sheet's title and summary at 20.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         trailing = {
             Text(
                 text = value,
