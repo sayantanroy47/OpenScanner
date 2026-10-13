@@ -33,17 +33,24 @@ data class TableUiState(
     val loading: Boolean = true,
     /** True while the page is being read again for its table. */
     val reading: Boolean = false,
-    val table: Table? = null,
+    /** Every table on the page, top to bottom (M1 1.22-01); [table] is the one shown. */
+    val tables: List<Table> = emptyList(),
+    val tableIndex: Int = 0,
     val userEdited: Boolean = false,
     /** The cell the toolbar acts on, and the cell whose text is being typed. */
     val selected: CellRef? = null,
     val editing: CellRef? = null,
     /** True when the page has no text to build a table from, or none that reads as one. */
     val empty: Boolean = false,
-)
+) {
+    val table: Table? get() = tables.getOrNull(tableIndex)
+}
 
 sealed interface TableAction {
     data class Select(val cell: CellRef) : TableAction
+
+    /** Shows another of the page's tables. */
+    data class ShowTable(val index: Int) : TableAction
 
     /** Opens the selected cell's text for typing. */
     data object Edit : TableAction
@@ -113,12 +120,14 @@ class TableViewModel(
     }
 
     private fun show(record: TableDocument?) {
-        val table = record?.tables?.firstOrNull()
+        val all = record?.tables.orEmpty()
+        val table = all.firstOrNull()
         state.update {
             it.copy(
                 loading = false,
                 reading = false,
-                table = table,
+                tables = all,
+                tableIndex = 0,
                 userEdited = record?.userEdited == true,
                 empty = table == null,
                 selected = table?.let { _ -> CellRef(0, 0) },
@@ -131,6 +140,13 @@ class TableViewModel(
         when (action) {
             is TableAction.Select -> {
                 state.update { it.copy(selected = action.cell) }
+            }
+
+            is TableAction.ShowTable -> {
+                state.update {
+                    if (action.index !in it.tables.indices) return
+                    it.copy(tableIndex = action.index, selected = CellRef(0, 0), editing = null)
+                }
             }
 
             TableAction.Edit -> {
@@ -178,10 +194,12 @@ class TableViewModel(
         val changed = edit(table, cell)
         if (changed == table) return
         val selected = CellRef(cell.row.coerceAtMost(changed.rows - 1), cell.column.coerceAtMost(changed.columns - 1))
-        state.update { it.copy(table = changed, userEdited = true, selected = selected) }
+        // The other tables on the page are kept as they are: only the one shown changed.
+        val all = current.tables.toMutableList().also { it[current.tableIndex] = changed }
+        state.update { it.copy(tables = all, userEdited = true, selected = selected) }
         val target = page ?: return
         viewModelScope.launch {
-            tables.save(target, TableDocument(pageId = target.id.value, tables = listOf(changed), userEdited = true))
+            tables.save(target, TableDocument(pageId = target.id.value, tables = all, userEdited = true))
         }
     }
 }

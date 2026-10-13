@@ -130,6 +130,51 @@ class TableTest {
     }
 
     @Test
+    fun two_tables_apart_on_a_page_are_read_as_two() {
+        val second = listOf(
+            listOf("Date", "Amount"),
+            listOf("2 May", "40.00"),
+            listOf("9 May", "12.50"),
+        )
+        // The second table starts well below the first: a gap of several rows.
+        val upper = page(items, lefts).lines
+        val lower = second.mapIndexed { r, row ->
+            OcrLine(row.mapIndexed { c, cell -> word(cell, listOf(0.1f, 0.5f)[c], r, top = 0.6f) })
+        }
+        val result = OcrPageResult("p", upper + lower, "en", "test", "1")
+
+        val tables = TableStructure.recognizeAll(result)
+
+        assertThat(tables.map { it.grid() }).containsExactly(items, second).inOrder()
+        assertThat(TableStructure.recognize(result)!!.grid()).isEqualTo(items)
+    }
+
+    @Test
+    fun two_drawn_grids_that_share_no_rule_are_two_tables() {
+        fun grid(top: Float) = Ruling(
+            horizontals = listOf(top, top + 0.1f, top + 0.2f).map { RuleLine(it, 0.1f, 0.9f) },
+            verticals = listOf(0.1f, 0.5f, 0.9f).map { RuleLine(it, top, top + 0.2f) },
+        )
+        val a = grid(0.1f)
+        val b = grid(0.6f)
+        val ruling = Ruling(a.horizontals + b.horizontals, a.verticals + b.verticals)
+        fun cells(top: Float, prefix: String) = listOf(
+            word("${prefix}1", 0.12f, 0, top = top + 0.03f),
+            word("${prefix}2", 0.52f, 0, top = top + 0.03f),
+            word("${prefix}3", 0.12f, 0, top = top + 0.13f),
+            word("${prefix}4", 0.52f, 0, top = top + 0.13f),
+        )
+        val result = OcrPageResult("p", listOf(OcrLine(cells(0.1f, "a") + cells(0.6f, "b"))), "en", "test", "1")
+
+        val tables = TableStructure.recognizeAll(result, ruling)
+
+        assertThat(tables).hasSize(2)
+        assertThat(tables.all { it.ruled }).isTrue()
+        assertThat(tables[0].grid()).isEqualTo(listOf(listOf("a1", "a2"), listOf("a3", "a4")))
+        assertThat(tables[1].grid()).isEqualTo(listOf(listOf("b1", "b2"), listOf("b3", "b4")))
+    }
+
+    @Test
     fun nothing_recognised_is_no_table() {
         assertThat(TableStructure.recognize(OcrPageResult("p", emptyList(), "en", "test", "1"))).isNull()
     }

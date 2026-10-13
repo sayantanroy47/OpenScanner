@@ -63,8 +63,8 @@ class DocumentTablesStage(
         if (!force && tablesOf(page)?.userEdited == true) return@withContext tablesOf(page)
         val text = ocr.readRecorded(page) ?: ocr.recognize(page).getOrNull() ?: return@withContext null
         val ruling = rulingOf(page)
-        val table = TableStructure.recognize(text, ruling)
-        val record = TableDocument(pageId = page.id.value, tables = listOfNotNull(table))
+        // Every table on the page, top to bottom (M1 1.22-01).
+        val record = TableDocument(pageId = page.id.value, tables = TableStructure.recognizeAll(text, ruling))
         save(page, record)
         record
     }

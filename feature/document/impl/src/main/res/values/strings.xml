@@ -182,6 +182,7 @@
     <!-- A page's table (1.22-02). -->
     <string name="os_feature_document_impl_table_open">View as a table</string>
     <string name="os_feature_document_impl_table_title">Table</string>
+    <string name="os_feature_document_impl_table_number">Table %1$d</string>
     <string name="os_feature_document_impl_table_ruled">The cells follow the lines drawn on the page</string>
     <string name="os_feature_document_impl_table_inferred">The cells follow how the words are laid out: check them</string>
     <string name="os_feature_document_impl_table_empty">No table could be found on this page.</string>

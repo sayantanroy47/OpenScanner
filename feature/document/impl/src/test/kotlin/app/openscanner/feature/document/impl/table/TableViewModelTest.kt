@@ -21,6 +21,8 @@ import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.TextRecognizer
+import app.openscanner.engine.ocr.table.Table
+import app.openscanner.engine.ocr.table.TableDocument
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,7 +91,7 @@ class TableViewModelTest {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
-    private suspend fun viewModel(): Pair<TableViewModel, PageId> {
+    private suspend fun viewModel(recorded: List<Table>? = null): Pair<TableViewModel, PageId> {
         val doc = repository.create(title = "Table", docType = DocumentType.TABLE, isDraft = false)
         val id = Ids.page()
         val file = temp.store.originalFile(doc.id, id).apply {
@@ -97,6 +99,7 @@ class TableViewModelTest {
             writeBytes(byteArrayOf(1))
         }
         repository.addPage(doc.id, file.absolutePath, "h", "capture", pageId = id, width = 10, height = 10)
+        recorded?.let { tables.save(repository.page(id)!!, TableDocument(pageId = id.value, tables = it)) }
         return TableViewModel(doc.id, id, repository, tables) to id
     }
 
@@ -109,6 +112,26 @@ class TableViewModelTest {
         assertThat(state.table!!.grid()).isEqualTo(listOf(listOf("Item", "Qty"), listOf("Cable", "3")))
         assertThat(state.selected).isEqualTo(CellRef(0, 0))
         assertThat(state.userEdited).isFalse()
+    }
+
+    @Test
+    fun a_page_with_two_tables_shows_either_and_an_edit_to_one_keeps_the_other() = runTest {
+        val first = Table.of(listOf(listOf("A", "B"), listOf("1", "2")))
+        val second = Table.of(listOf(listOf("C", "D"), listOf("3", "4")))
+        val (vm, id) = viewModel(recorded = listOf(first, second))
+        assertThat(vm.uiState.value.tables).hasSize(2)
+        assertThat(vm.uiState.value.table!!.grid()[0]).containsExactly("A", "B")
+
+        vm.onAction(TableAction.ShowTable(1))
+        vm.onAction(TableAction.Select(CellRef(1, 1)))
+        vm.onAction(TableAction.SetText("40"))
+
+        val record = tables.tablesOf(repository.page(id)!!)!!
+        assertThat(record.tables.map { it.grid() })
+            .containsExactly(first.grid(), listOf(listOf("C", "D"), listOf("3", "40")))
+            .inOrder()
+        vm.onAction(TableAction.ShowTable(5))
+        assertThat(vm.uiState.value.tableIndex).isEqualTo(1)
     }
 
     @Test

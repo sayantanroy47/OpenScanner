@@ -26,16 +26,98 @@ import kotlin.math.min
  *
  * A **ruled** cell that spans several columns or rows is found from the rule that is missing between them, and kept as one cell
  * with its span ([TableCell.rowSpan], [TableCell.columnSpan]). What it cannot do: spans in an **inferred** table (nothing marks
- * them there); text that wraps onto a second line inside a cell of an unruled table becomes a row of its own; a page with
- * more than one table is read as one. All three are recorded in `docs/DEFERRALS.md`.
+ * them there), and text that wraps onto a second line inside a cell of an unruled table is joined back only when its first
+ * column is empty ([joinWrapped]). Both are recorded in `docs/DEFERRALS.md`.
+ *
+ * **Several tables on a page** ([recognizeAll]): drawn grids are told apart by their lines - rules that cross or touch belong
+ * to one grid, and grids that share no rule are separate tables. The words outside every drawn grid, and a page with no grid,
+ * are cut into blocks where the rows stop for a gap much taller than the usual pitch, and each block is read as a table of its
+ * own when it reads as one (a heading or a paragraph between two tables does not).
  */
 object TableStructure {
-    /** The table on the page, or null when there is nothing that reads as one (one row or one column). */
-    fun recognize(result: OcrPageResult, ruling: Ruling? = null): Table? {
+    /** The first table on the page, or null when there is nothing that reads as one (one row or one column). */
+    fun recognize(result: OcrPageResult, ruling: Ruling? = null): Table? = recognizeAll(result, ruling).firstOrNull()
+
+    /** Every table on the page, top to bottom (then left to right); empty when nothing reads as one. */
+    fun recognizeAll(result: OcrPageResult, ruling: Ruling? = null): List<Table> {
         val words = result.words.filter { it.hasUsableBox && it.text.isNotBlank() }
-        if (words.isEmpty() && ruling == null) return null
-        if (ruling != null) ruled(words, ruling)?.let { return it }
-        return inferred(words)
+        // One grid, or rules that do not join up (a detector's rules stop short of the crossings), read as the page's grid.
+        val grids = ruling?.let(::grids)?.takeIf { it.size > 1 } ?: listOfNotNull(ruling)
+        val tables = ArrayList<Table>()
+        val claimed = HashSet<OcrWord>()
+        for (grid in grids) {
+            val inside = if (grids.size == 1) words else boxOf(grid).let { box -> words.filter { inBox(it, box) } }
+            val table = ruled(inside, grid) ?: continue
+            tables += table
+            claimed += inside
+        }
+        val rest = words.filter { it !in claimed }
+        if (rest.size >= 2) {
+            for (block in blocks(clusterRows(rest))) inferred(block.flatten())?.let { tables += it }
+        }
+        return tables.sortedWith(compareBy({ it.box.getOrElse(1) { 0f } }, { it.box.getOrElse(0) { 0f } }))
+    }
+
+    /**
+     * The drawn grids of a page: its rules gathered by what they touch. A horizontal and a vertical rule touch when each reaches
+     * the other's line; a grid needs two of each to have a cell.
+     */
+    private fun grids(ruling: Ruling): List<Ruling> {
+        val lines = ruling.horizontals.map { true to it } + ruling.verticals.map { false to it }
+        val parent = IntArray(lines.size) { it }
+        fun root(i: Int): Int {
+            var r = i
+            while (parent[r] != r) r = parent[r]
+            parent[i] = r
+            return r
+        }
+        for (i in lines.indices) {
+            for (j in i + 1 until lines.size) {
+                val (iHorizontal, a) = lines[i]
+                val (jHorizontal, b) = lines[j]
+                if (iHorizontal == jHorizontal) continue
+                if (a.at in b.from - TOUCH..b.to + TOUCH && b.at in a.from - TOUCH..a.to + TOUCH) {
+                    parent[root(i)] = root(j)
+                }
+            }
+        }
+        return lines.indices.groupBy(::root).values.mapNotNull { members ->
+            val horizontals = members.filter { lines[it].first }.map { lines[it].second }
+            val verticals = members.filter { !lines[it].first }.map { lines[it].second }
+            Ruling(horizontals, verticals).takeIf { horizontals.size >= 2 && verticals.size >= 2 }
+        }
+    }
+
+    private fun boxOf(grid: Ruling): List<Float> = listOf(
+        grid.verticals.minOf { it.at } - TOUCH,
+        grid.horizontals.minOf { it.at } - TOUCH,
+        grid.verticals.maxOf { it.at } + TOUCH,
+        grid.horizontals.maxOf { it.at } + TOUCH,
+    )
+
+    private fun inBox(word: OcrWord, box: List<Float>): Boolean {
+        val cx = centreX(word)
+        val cy = centreY(word)
+        return cx >= box[0] && cx <= box[2] && cy >= box[1] && cy <= box[3]
+    }
+
+    /** Rows cut into blocks wherever the gap to the next row is far taller than the usual pitch between rows. */
+    private fun blocks(rows: List<List<OcrWord>>): List<List<List<OcrWord>>> {
+        if (rows.size < 3) return listOf(rows)
+        val centres = rows.map { row -> row.map { centreY(it) }.average().toFloat() }
+        val gaps = centres.zipWithNext { a, b -> b - a }
+        val pitch = gaps.sorted()[gaps.size / 2]
+        val out = ArrayList<List<List<OcrWord>>>()
+        var current = ArrayList<List<OcrWord>>()
+        rows.forEachIndexed { r, row ->
+            if (r > 0 && gaps[r - 1] > pitch * BLOCK_GAP && current.isNotEmpty()) {
+                out += current
+                current = ArrayList()
+            }
+            current += row
+        }
+        if (current.isNotEmpty()) out += current
+        return out
     }
 
     // ---- ruled ---------------------------------------------------------------------------------------------------------
@@ -244,6 +326,12 @@ object TableStructure {
     private fun centreY(word: OcrWord): Float = word.bounds.let { (it[1] + it[3]) / 2f }
 
     private const val MERGE = 0.006f
+
+    /** How far, as a share of the page, a rule may stop short of another and still be part of the same grid. */
+    private const val TOUCH = 0.02f
+
+    /** A gap between rows taller than this many usual pitches ends one table and starts the next. */
+    private const val BLOCK_GAP = 3f
 
     /** A line closer than this share of the usual row pitch to the one above is that row's second line. */
     private const val WRAP_PITCH = 0.75f

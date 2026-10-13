@@ -36,7 +36,7 @@ class TableScreenshotTest(
             TableContent(
                 state = TableUiState(
                     loading = false,
-                    table = Table.of(grid).copy(ruled = true),
+                    tables = listOf(Table.of(grid).copy(ruled = true)),
                     selected = CellRef(1, 1),
                 ),
                 onAction = {},

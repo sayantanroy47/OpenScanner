@@ -137,6 +137,7 @@ internal fun TableContent(
 
                 else -> {
                     Column(Modifier.fillMaxSize()) {
+                        if (state.tables.size > 1) TablePicker(state, onAction)
                         Toolbar(onAction)
                         Grid(table, state, onAction, Modifier.weight(1f))
                     }
@@ -150,6 +151,26 @@ internal fun TableContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Which of the page's tables is shown, when it has several (M1 1.22-01). */
+@Composable
+private fun TablePicker(state: TableUiState, onAction: (TableAction) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        state.tables.indices.forEach { index ->
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_table_number, index + 1),
+                selected = index == state.tableIndex,
+                onClick = { onAction(TableAction.ShowTable(index)) },
+            )
         }
     }
 }
