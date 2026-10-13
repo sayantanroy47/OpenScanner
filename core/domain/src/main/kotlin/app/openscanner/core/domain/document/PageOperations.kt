@@ -4,6 +4,8 @@ package app.openscanner.core.domain.document
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.ops.BrushPaths
+import app.openscanner.core.domain.ops.InpaintOp
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
@@ -45,15 +47,35 @@ class PageOperations(
     private val repository: DocumentRepository,
     private val processing: ProcessingRequester = ProcessingRequester.None,
 ) {
-    /** Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. */
-    suspend fun rotate(pageId: PageId, degrees: Int): OsResult<UndoToken> =
-        changeRecipe(pageId, UndoToken.Operation.ROTATE) { recipe ->
+    /**
+     * Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. What the eraser rubbed out turns with it: the
+     * eraser works on the turned picture, so its strokes are turned too (M1 1.19-02).
+     */
+    suspend fun rotate(pageId: PageId, degrees: Int): OsResult<UndoToken> {
+        val page = repository.page(pageId)
+        val aspect = if (page != null && page.width > 0 && page.height > 0) page.width.toFloat() / page.height else 1f
+        return changeRecipe(pageId, UndoToken.Operation.ROTATE) { recipe ->
             recipe.copy(
                 rotation = ((recipe.rotation + degrees) % FULL_TURN + FULL_TURN) % FULL_TURN,
                 // A turn the user made is theirs: the orientation model must never turn the page back.
                 rotationSource = RotationSource.USER,
+                ops = recipe.ops.map { op ->
+                    if (op.op ==
+                        RecipeOpIds.INPAINT
+                    )
+                        turnedErase(op, degrees, aspect)
+                    else
+                        op
+                },
             )
         }
+    }
+
+    private fun turnedErase(op: RecipeOp, degrees: Int, aspect: Float): RecipeOp {
+        val paths = op.parameters[InpaintOp.PATHS] ?: return op
+        val turned = BrushPaths.turned(BrushPaths.decode(paths), degrees, aspect)
+        return op.copy(parameters = op.parameters + (InpaintOp.PATHS to BrushPaths.encode(turned)))
+    }
 
     /** Throws away every edit on the page, back to the original (FR-EDT-007). */
     suspend fun resetEdits(pageId: PageId): OsResult<UndoToken> =

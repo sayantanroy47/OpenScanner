@@ -50,4 +50,19 @@ class MagicWandTest {
         assertThat(text.length).isLessThan(BrushPaths.MAX_LENGTH)
         assertThat(BrushPaths.decode(text)).hasSize(strokes.size)
     }
+
+    @Test
+    fun strokes_turn_with_the_page_and_four_turns_bring_them_back() {
+        val stroke = BrushStroke(20, listOf(100 to 200, 300 to 400))
+
+        val quarter = BrushPaths.turned(listOf(stroke), 90, aspect = 0.5f).single()
+
+        // A mark near the top left lands near the top right once the page is turned clockwise.
+        assertThat(quarter.points).containsExactly(800 to 100, 600 to 300).inOrder()
+        // The picture was half as wide as tall; turned, the radius is measured against the old height.
+        assertThat(quarter.radius).isEqualTo(10)
+        val round = (1..4).fold(listOf(stroke)) { s, _ -> BrushPaths.turned(s, 90, aspect = 1f) }.single()
+        assertThat(round.points).isEqualTo(stroke.points)
+        assertThat(BrushPaths.turned(listOf(stroke), -90, 1f).single().points).containsExactly(200 to 900, 400 to 700)
+    }
 }

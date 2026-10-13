@@ -48,8 +48,30 @@ object BrushPaths {
         }
     }
 
+    /**
+     * The strokes as they land on the picture after it is turned [degrees] clockwise (a multiple of 90), so what was rubbed
+     * out stays rubbed out where it was on the page (M1 1.19-02). [aspect] is the picture's width over its height before the
+     * turn: a radius is measured against the width, which a quarter turn swaps for the height.
+     */
+    fun turned(strokes: List<BrushStroke>, degrees: Int, aspect: Float): List<BrushStroke> {
+        val quarters = ((degrees / QUARTER) % 4 + 4) % 4
+        if (quarters == 0) return strokes
+        val radiusScale = if (quarters % 2 == 1 && aspect > 0f) aspect else 1f
+        return strokes.map { stroke ->
+            val points = stroke.points.map { (x, y) ->
+                when (quarters) {
+                    1 -> THOUSAND - y to x
+                    2 -> THOUSAND - x to THOUSAND - y
+                    else -> y to THOUSAND - x
+                }
+            }
+            BrushStroke((stroke.radius * radiusScale).toInt().coerceIn(1, MAX_RADIUS), points)
+        }
+    }
+
     const val THOUSAND = 1000
     const val MAX_RADIUS = 200
+    private const val QUARTER = 90
 }
 
 /**
