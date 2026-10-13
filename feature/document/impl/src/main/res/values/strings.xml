@@ -244,4 +244,6 @@
         <item quantity="one">Split into %1$d document</item>
         <item quantity="other">Split into %1$d documents</item>
     </plurals>
+    <string name="os_feature_document_impl_cd_handle_start">Start of selection, drag to change</string>
+    <string name="os_feature_document_impl_cd_handle_end">End of selection, drag to change</string>
 </resources>

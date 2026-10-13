@@ -94,7 +94,11 @@ object OcrSelection {
 
     data class WordRef(val line: Int, val word: Int)
 
-    enum class Level { WORD, LINE, BLOCK, PAGE }
+    /** [RANGE] is a stretch set by dragging a handle; pressing inside it again widens it to the line, as from a word. */
+    enum class Level { WORD, LINE, BLOCK, PAGE, RANGE }
+
+    /** Which end of a selection a handle moves. */
+    enum class End { START, END }
 
     /** The word at ([x], [y]) in page fractions, allowing [slop] of the page's size around its box, or null. */
     fun wordAt(result: OcrPageResult, x: Float, y: Float, slop: Float = DEFAULT_SLOP): WordRef? {
@@ -127,7 +131,8 @@ object OcrSelection {
     /** The selection of [level] around [anchor]. */
     fun select(result: OcrPageResult, anchor: WordRef, level: Level): Selection {
         val words = when (level) {
-            Level.WORD -> {
+            // A range around one word is that word; a range is made by dragging, not by asking for one.
+            Level.WORD, Level.RANGE -> {
                 listOf(anchor)
             }
 
@@ -165,7 +170,31 @@ object OcrSelection {
         return out.toString()
     }
 
+    /**
+     * The selection with its [end] moved to the word nearest ([x], [y]) (M1 1.8-10): every word between the two ends in reading
+     * order. A handle dragged past the other end swaps them, so the selection never turns inside out. Null [now] stays null.
+     */
+    fun drag(result: OcrPageResult, now: Selection?, end: End, x: Float, y: Float): Selection? {
+        if (now == null || now.words.isEmpty()) return now
+        val order = refsOf(result) { _, _ -> true }
+        val target = wordAt(result, x, y, HANDLE_SLOP) ?: return now
+        val first = order.indexOf(now.words.minWith(READING))
+        val last = order.indexOf(now.words.maxWith(READING))
+        val moved = order.indexOf(target)
+        if (first < 0 || last < 0 || moved < 0) return now
+        val (from, to) = if (end == End.START) moved to last else first to moved
+        val range = order.subList(minOf(from, to), maxOf(from, to) + 1)
+        return Selection(Level.RANGE, range)
+    }
+
+    /** Reading order: lines in order, words within a line in order. */
+    private val READING = compareBy<WordRef>({ it.line }, { it.word })
+
+    /** A handle is let go a little away from the text; the nearest word within this share of the page counts. */
+    private const val HANDLE_SLOP = 0.06f
+
     private fun next(level: Level) = when (level) {
+        Level.RANGE -> Level.LINE
         Level.WORD -> Level.LINE
         Level.LINE -> Level.BLOCK
         Level.BLOCK, Level.PAGE -> Level.PAGE

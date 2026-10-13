@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
@@ -131,7 +135,8 @@ fun PageViewerScreen(
                 HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = !zoomed,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    // A zoomed page stays in its window: it must not draw over the header or the bar.
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                 ) { index ->
                     val page = state.pages.getOrNull(index)
                     if (page != null) {
@@ -145,6 +150,7 @@ fun PageViewerScreen(
                             onPress = { x, y -> viewModel.onAction(PageViewerAction.Press(x, y)) },
                             onTap = { x, y -> viewModel.onAction(PageViewerAction.Tap(x, y)) },
                             onZoomed = { zoomed = it },
+                            onHandle = { end, x, y -> viewModel.onAction(PageViewerAction.DragHandle(end, x, y)) },
                         )
                     }
                 }
@@ -197,6 +203,7 @@ private fun ViewerPage(
     onPress: (Float, Float) -> Unit,
     onTap: (Float, Float) -> Unit,
     onZoomed: (Boolean) -> Unit,
+    onHandle: (OcrSelection.End, Float, Float) -> Unit = { _, _, _ -> },
 ) {
     val path = page.renderPath ?: page.originalPath
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
@@ -329,9 +336,72 @@ private fun ViewerPage(
                     }
                 }
             }
+            if (result != null && selection != null && selection.words.isNotEmpty()) {
+                SelectionHandles(result, selection, onHandle)
+            }
         }
     }
 }
+
+/**
+ * The two handles of a selection (M1 1.8-10): one at the foot of its first word's left edge, one at its last word's right edge.
+ * Dragging one moves that end of the selection to the word under it, so a person can take a phrase that is not a whole word,
+ * line or block. The handle follows the finger while it moves; the selection follows the word.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
+    result: OcrPageResult,
+    selection: OcrSelection.Selection,
+    onHandle: (OcrSelection.End, Float, Float) -> Unit,
+) {
+    val words = selection.words.sortedWith(compareBy({ it.line }, { it.word }))
+    val first = result.lines.getOrNull(words.first().line)?.words?.getOrNull(words.first().word) ?: return
+    val last = result.lines.getOrNull(words.last().line)?.words?.getOrNull(words.last().word) ?: return
+    val color = OsTheme.colors.accent
+    val startLabel = stringResource(R.string.os_feature_document_impl_cd_handle_start)
+    val endLabel = stringResource(R.string.os_feature_document_impl_cd_handle_end)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        listOf(
+            Triple(OcrSelection.End.START, Offset(first.bounds[0], first.bounds[3]), startLabel),
+            Triple(OcrSelection.End.END, Offset(last.bounds[2], last.bounds[3]), endLabel),
+        ).forEach { (end, at, label) ->
+            var drag by remember(end, at) { mutableStateOf(Offset.Zero) }
+            val handle = with(androidx.compose.ui.platform.LocalDensity.current) { HANDLE_SIZE.dp.toPx() }
+            Box(
+                Modifier
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            (at.x * width + drag.x - handle / 2).toInt(),
+                            (at.y * height + drag.y).toInt(),
+                        )
+                    }
+                    .size(HANDLE_SIZE.dp)
+                    .semantics { contentDescription = label }
+                    .pointerInput(end, at) {
+                        detectDragGestures(
+                            onDragEnd = { drag = Offset.Zero },
+                            onDragCancel = { drag = Offset.Zero },
+                        ) { change, delta ->
+                            change.consume()
+                            drag += delta
+                            // The word sits above the handle's tip, so the point looked up is a little above the finger.
+                            val x = (at.x * width + drag.x) / width
+                            val y = (at.y * height + drag.y - handle) / height
+                            onHandle(end, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+                        }
+                    },
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawCircle(color = color, radius = size.minDimension / 2.6f, center = center)
+                }
+            }
+        }
+    }
+}
+
+private const val HANDLE_SIZE = 28
 
 /**
  * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is fitted into
@@ -393,38 +463,41 @@ private fun ViewerBar(
                 style = MaterialTheme.typography.bodySmall,
             )
 
-            else -> Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selectedText != null) {
-                    OsTextButton(
-                        text = stringResource(R.string.os_feature_document_impl_viewer_copy),
-                        onClick = { onCopy(selectedText) },
-                    )
-                    OsTextButton(
-                        text = stringResource(R.string.os_feature_document_impl_viewer_clear),
-                        onClick = onClear,
-                    )
-                } else {
+            else -> Column {
+                // The hint has a line of its own: beside the three actions it had a finger's width and broke into four lines.
+                if (selectedText == null) {
                     Text(
                         text = stringResource(R.string.os_feature_document_impl_viewer_hint),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
                     )
                 }
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_document_impl_viewer_select_all),
-                    onClick = onSelectAll,
-                )
-                pageText?.let {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectedText != null) {
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_document_impl_viewer_copy),
+                            onClick = { onCopy(selectedText) },
+                        )
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_document_impl_viewer_clear),
+                            onClick = onClear,
+                        )
+                    }
                     OsTextButton(
-                        text = stringResource(R.string.os_feature_document_impl_viewer_copy_all),
-                        onClick = { onCopy(it) },
+                        text = stringResource(R.string.os_feature_document_impl_viewer_select_all),
+                        onClick = onSelectAll,
                     )
+                    pageText?.let {
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_document_impl_viewer_copy_all),
+                            onClick = { onCopy(it) },
+                        )
+                    }
+                    OsTextButton(text = stringResource(R.string.os_feature_document_impl_viewer_edit), onClick = onEdit)
                 }
-                OsTextButton(text = stringResource(R.string.os_feature_document_impl_viewer_edit), onClick = onEdit)
             }
         }
         if (hasText && !reading) {

@@ -92,6 +92,9 @@ sealed interface PageViewerAction {
     /** A long press at a point, in fractions of the page. */
     data class Press(val x: Float, val y: Float) : PageViewerAction
 
+    /** A selection handle dragged to a point, in fractions of the page (M1 1.8-10). */
+    data class DragHandle(val end: OcrSelection.End, val x: Float, val y: Float) : PageViewerAction
+
     data object SelectAll : PageViewerAction
     data object ClearSelection : PageViewerAction
     data object OpenEditor : PageViewerAction
@@ -185,6 +188,14 @@ class PageViewerViewModel(
                 mutable.update { current ->
                     val result = current.result ?: return@update current
                     current.copy(selection = OcrSelection.press(result, current.selection, action.x, action.y))
+                }
+            }
+
+            is PageViewerAction.DragHandle -> {
+                mutable.update { current ->
+                    val result = current.result ?: return@update current
+                    val moved = OcrSelection.drag(result, current.selection, action.end, action.x, action.y)
+                    current.copy(selection = moved)
                 }
             }
 

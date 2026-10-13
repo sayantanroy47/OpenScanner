@@ -29,6 +29,26 @@ class OcrTextOpsTest {
     // ---- selection
 
     @Test
+    fun dragging_the_end_handle_takes_every_word_up_to_where_it_is_let_go() {
+        val word = OcrSelection.press(page, null, 0.27f, 0.11f)!!
+
+        val dragged = OcrSelection.drag(page, word, OcrSelection.End.END, 0.26f, 0.14f)!!
+
+        assertThat(dragged.level).isEqualTo(OcrSelection.Level.RANGE)
+        assertThat(OcrSelection.textOf(page, dragged)).isEqualTo("world\nsecond line")
+    }
+
+    @Test
+    fun dragging_the_start_past_the_end_swaps_them_and_nothing_near_keeps_the_selection() {
+        val word = OcrSelection.press(page, null, 0.15f, 0.14f)!!
+
+        val dragged = OcrSelection.drag(page, word, OcrSelection.End.START, 0.3f, 0.31f)!!
+
+        assertThat(OcrSelection.textOf(page, dragged)).isEqualTo("second line\n\nAnother block")
+        assertThat(OcrSelection.drag(page, word, OcrSelection.End.END, 0.9f, 0.9f)).isEqualTo(word)
+    }
+
+    @Test
     fun a_press_on_a_word_selects_that_word() {
         val selection = OcrSelection.press(page, null, 0.27f, 0.11f)!!
 
