@@ -47,6 +47,27 @@ class TableScreenshotTest(
         screenshot.capture("table_with_selected_cell")
     }
 
+    /** A page with two tables: the picker over the toolbar, the second one shown (M1 1.22-01). */
+    @Test
+    fun twoTables() {
+        val first = Table.of(listOf(listOf("Item", "Qty"), listOf("Cable", "3")))
+        val second = Table.of(listOf(listOf("Date", "Amount"), listOf("2 May", "40.00"), listOf("9 May", "12.50")))
+        screenshot.setContent {
+            TableContent(
+                state = TableUiState(
+                    loading = false,
+                    tables = listOf(first, second),
+                    tableIndex = 1,
+                    selected = CellRef(0, 0),
+                ),
+                onAction = {},
+                onBack = {},
+                onShare = {},
+            )
+        }
+        screenshot.capture("table_two_tables")
+    }
+
     @Test
     fun noTable() {
         screenshot.setContent {
