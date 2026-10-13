@@ -137,7 +137,8 @@ class ImportJob(
         }
 
         touched.forEach { requester.request(it) }
-        val summary = "${request.files.size} files, $imported pages into ${touched.size} documents, ${failed.size} failed"
+        val summary = "${request.files.size} files, $imported pages into ${touched.size} documents, " +
+            "${failed.size} failed"
         OsLog.i("Import", summary)
         return ImportOutcome(documents = touched.toList(), pagesImported = imported, failed = failed)
     }
