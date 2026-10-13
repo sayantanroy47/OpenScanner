@@ -528,6 +528,17 @@ private fun ResultStep(
                 onClick = { onShare(outcome.sheetPath) },
                 modifier = Modifier.fillMaxWidth(),
             )
+            // The sheet as a PDF of its true size, to the system's print dialog: copies print at the millimetres the rules give.
+            val sheet = state.sheet.sheet
+            if (sheet != null) {
+                val context = LocalContext.current
+                val name = stringResource(R.string.os_feature_idphoto_impl_print_name)
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_idphoto_impl_print_sheet),
+                    onClick = { SheetPrint.print(context, File(outcome.sheetPath), sheet, name) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         val saved = state.savedDocument
         if (saved == null) {
@@ -604,7 +615,9 @@ private fun backgroundLabel(option: BackgroundOption): Int = when (option) {
 private fun sheetLabel(option: SheetOption): Int = when (option) {
     SheetOption.NONE -> R.string.os_feature_idphoto_impl_sheet_none
     SheetOption.FOUR_BY_SIX -> R.string.os_feature_idphoto_impl_sheet_4x6
+    SheetOption.FIVE_BY_SEVEN -> R.string.os_feature_idphoto_impl_sheet_5x7
     SheetOption.A4 -> R.string.os_feature_idphoto_impl_sheet_a4
+    SheetOption.LETTER -> R.string.os_feature_idphoto_impl_sheet_letter
 }
 
 private fun messageText(message: IdPhotoMessage): Int = when (message) {

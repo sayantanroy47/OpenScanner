@@ -44,7 +44,9 @@ enum class BackgroundOption(val rgb: Int?) {
 enum class SheetOption(val sheet: PrintSheet.Sheet?) {
     NONE(null),
     FOUR_BY_SIX(PrintSheet.Sheet.FOUR_BY_SIX),
+    FIVE_BY_SEVEN(PrintSheet.Sheet.FIVE_BY_SEVEN),
     A4(PrintSheet.Sheet.A4),
+    LETTER(PrintSheet.Sheet.LETTER),
 }
 
 /** What a run made, as the screen shows it. */

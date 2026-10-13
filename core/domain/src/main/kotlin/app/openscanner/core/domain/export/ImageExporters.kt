@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.export
 
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Document
 import kotlinx.coroutines.withContext
@@ -267,7 +268,7 @@ class LongImageExporter(
                 val bitmap = decode(page.jpeg)
                 val pageHeight = heights[index]
                 val pageWidth = (bitmap.width * pageHeight.toDouble() / bitmap.height).toInt().coerceIn(1, width)
-                val scaled = android.graphics.Bitmap.createScaledBitmap(bitmap, pageWidth, pageHeight, true)
+                val scaled = bitmap.scale(pageWidth, pageHeight)
                 if (scaled !== bitmap) bitmap.recycle()
                 val band = IntArray(width * pageHeight) { WHITE }
                 val left = (width - pageWidth) / 2

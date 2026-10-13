@@ -17,7 +17,9 @@ import kotlin.math.roundToInt
 object PrintSheet {
     enum class Sheet(val widthMm: Float, val heightMm: Float) {
         FOUR_BY_SIX(101.6f, 152.4f),
+        FIVE_BY_SEVEN(127f, 177.8f),
         A4(210f, 297f),
+        LETTER(215.9f, 279.4f),
     }
 
     /** Where each copy goes, in pixels at the preset's resolution; [turned] is true when each is laid sideways. */

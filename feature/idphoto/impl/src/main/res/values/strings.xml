@@ -34,6 +34,10 @@
     <string name="os_feature_idphoto_impl_sheet_none">No sheet</string>
     <string name="os_feature_idphoto_impl_sheet_4x6">4 × 6 in</string>
     <string name="os_feature_idphoto_impl_sheet_a4">A4</string>
+    <string name="os_feature_idphoto_impl_sheet_5x7">5 × 7 in</string>
+    <string name="os_feature_idphoto_impl_sheet_letter">Letter</string>
+    <string name="os_feature_idphoto_impl_print_sheet">Print the sheet</string>
+    <string name="os_feature_idphoto_impl_print_name">ID photo sheet</string>
     <string name="os_feature_idphoto_impl_make">Make photo</string>
     <string name="os_feature_idphoto_impl_making">Making…</string>
 
