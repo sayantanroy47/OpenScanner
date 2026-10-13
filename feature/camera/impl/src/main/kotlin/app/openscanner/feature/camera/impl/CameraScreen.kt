@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -132,10 +133,10 @@ fun CameraScreen(
     modes: CaptureModeRegistry,
     facadeFactory: (android.content.Context) -> CameraFacade,
     onFinished: (String) -> Unit,
-    /** Opens the ID photo maker on a page, when the mode asks for it (M1 1.20-02); null goes to [onFinished] instead. */
-    onIdPhoto: ((documentId: String, pageId: String) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the ID photo maker on a page, when the mode asks for it (M1 1.20-02); null goes to [onFinished] instead. */
+    onIdPhoto: ((documentId: String, pageId: String) -> Unit)? = null,
     /** Puts an ID card's two sides on one sheet; null when this build has no composer (M1 1.7-03). */
     sheets: SheetComposer? = null,
     /** Reads codes for the barcode mode; null when this build has no reader (M1 1.7-08). */
@@ -445,6 +446,20 @@ fun CameraScreen(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(24.dp),
+                )
+            }
+
+            if (state.editingBookStart) {
+                val (first, _) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
+                BookStartSheet(
+                    startPage = first,
+                    glass = glass,
+                    onSet = { viewModel.onAction(CameraAction.SetBookStart(it)) },
+                    onCancel = { viewModel.onAction(CameraAction.EditBookStart(false)) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .imePadding(),
                 )
             }
 

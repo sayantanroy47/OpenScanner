@@ -294,6 +294,21 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun the_book_start_page_names_the_next_spread_whatever_was_taken_before() = runTest {
+        val rig = rig()
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.EditBookStart(true))
+        assertThat(rig.viewModel.uiState.value.editingBookStart).isTrue()
+        rig.viewModel.onAction(CameraAction.SetBookStart(34))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.editingBookStart).isFalse()
+        assertThat(BookCounter.nextSpread(state.bookStartPage, state.addedCount)).isEqualTo(34 to 35)
+    }
+
+    @Test
     fun a_mode_nobody_registered_is_ignored() = runTest {
         val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
 

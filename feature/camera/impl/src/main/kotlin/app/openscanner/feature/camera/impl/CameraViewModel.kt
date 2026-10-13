@@ -159,6 +159,10 @@ data class CameraUiState(
     val detectedQuads: List<Quad> = emptyList(),
     /** Hands-free: the book's pages are taken as they settle after each turn (1.17-02). */
     val handsFree: Boolean = false,
+    /** The page the first spread of a book starts on, for the "pp. 34-35" counter (M1 1.7-04). */
+    val bookStartPage: Int = 1,
+    /** True while the person is typing the start page. */
+    val editingBookStart: Boolean = false,
     /** Whether finishing cuts the session at separator sheets (1.16-04), from Settings. */
     val splitAtSeparators: Boolean = true,
     /** Whether finishing a two-sided stack drops the blank backs (1.16-02), from Settings. */
@@ -238,6 +242,11 @@ sealed interface CameraAction {
 
     /** Hands-free page turning in a book mode (1.17-02). */
     data object ToggleHandsFree : CameraAction
+
+    /** Opens or closes the sheet where the book's start page is typed (1.7-04). */
+    data class EditBookStart(val open: Boolean) : CameraAction
+
+    data class SetBookStart(val page: Int) : CameraAction
 
     /** Starts or stops taking a stack in two passes. */
     data object ToggleDuplex : CameraAction
@@ -756,6 +765,18 @@ class CameraViewModel(
             CameraAction.ToggleHandsFree -> {
                 state.update { it.copy(handsFree = !it.handsFree) }
                 pageTurn.reset()
+            }
+
+            is CameraAction.EditBookStart -> {
+                state.update { it.copy(editingBookStart = action.open) }
+            }
+
+            is CameraAction.SetBookStart -> {
+                // The counter counts from the next spread: the pages already taken are not renumbered.
+                val taken = state.value.addedCount
+                state.update {
+                    it.copy(bookStartPage = action.page - (taken / 2) * 2, editingBookStart = false)
+                }
             }
 
             CameraAction.ToggleContinuous -> {

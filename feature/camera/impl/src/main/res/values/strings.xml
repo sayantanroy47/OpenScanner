@@ -60,6 +60,9 @@
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
     <string name="os_feature_camera_impl_mode_photo">Photo</string>
     <string name="os_feature_camera_impl_mode_idphoto">ID photo</string>
+    <string name="os_feature_camera_impl_book_pages">pp. %1$d–%2$d</string>
+    <string name="os_feature_camera_impl_book_start_title">Which page does the next spread start on?</string>
+    <string name="os_feature_camera_impl_book_start_set">Set</string>
     <string name="os_feature_camera_impl_mode_table">Table</string>
     <string name="os_feature_camera_impl_mode_evidence">Evidence</string>
     <string name="os_feature_camera_impl_prompt_evidence">Hold still and keep the whole page in view. The pages are signed when you finish.</string>

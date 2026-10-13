@@ -353,6 +353,13 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
                     selected = state.handsFree,
                 )
             }
+            if (state.activeModeId == "book" || state.activeModeId == "book_rtl") {
+                val (first, last) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
+                OsChip(
+                    text = stringResource(R.string.os_feature_camera_impl_book_pages, first, last),
+                    onClick = { onAction(CameraAction.EditBookStart(true)) },
+                )
+            }
             if (state.duplexPhase != DuplexPhase.BACKS) {
                 OsChip(
                     text = stringResource(R.string.os_feature_camera_impl_two_sides),
