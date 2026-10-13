@@ -46,11 +46,21 @@ class PassportCaptureMode : ConfigOnlyCaptureMode(
         context.setFilter(context.lastPageId(), FilterIds.ID_CARD)
         context.setDocumentType(DocumentType.PASSPORT, confidence = null)
         context.setPageSize(PageSize(preset = PaperPreset.AUTO, fit = PageFit.CONTAIN, marginMm = 0f))
+        // The zone is what the app reads: when the shot does not show its lines, say so now, while the passport is still
+        // on the table, rather than after the recogniser has failed (M1 1.14). The shot is kept either way.
+        val look = context.lumaOf(context.lastPageId(), ZONE_LOOK_EDGE)
+        if (look != null && !ZoneCheck.seen(look)) context.note(NOTE_NO_ZONE)
         return true
     }
 
     companion object {
         const val MODE_ID = "passport"
+
+        /** The note when a shot does not show the machine-readable zone. */
+        const val NOTE_NO_ZONE = "passport_no_zone"
+
+        /** The zone's characters are small: the shot is looked at this big on its long side. */
+        private const val ZONE_LOOK_EDGE = 1600
 
         /** 125 x 88 mm. */
         const val PAGE_ASPECT = 125f / 88f

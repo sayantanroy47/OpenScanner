@@ -150,6 +150,13 @@ class FakeCaptureContext(
         typeConfidence = confidence
     }
 
+    /** What the mode told the person, in order. */
+    val notes = mutableListOf<String>()
+
+    override fun note(key: String) {
+        notes += key
+    }
+
     override suspend fun setCrop(pageId: PageId, quad: Quad) {
         crops[pageId] = quad
     }

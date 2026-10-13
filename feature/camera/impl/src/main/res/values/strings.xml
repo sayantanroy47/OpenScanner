@@ -63,6 +63,7 @@
     <string name="os_feature_camera_impl_book_pages">pp. %1$d–%2$d</string>
     <string name="os_feature_camera_impl_book_start_title">Which page does the next spread start on?</string>
     <string name="os_feature_camera_impl_book_start_set">Set</string>
+    <string name="os_feature_camera_impl_prompt_passport_no_zone">The two lines at the bottom of the page are not clear in that shot. Keep them in view and out of the glare, then take it again.</string>
     <string name="os_feature_camera_impl_glare_gone">Shots combined: %1$d%% of the glare is gone</string>
     <string name="os_feature_camera_impl_glare_left">Shots combined, but some glare is in the same place in every shot. Tilt the print the other way and take them again.</string>
     <string name="os_feature_camera_impl_glare_not_combined">The shots were kept as they are: they do not line up as one picture. Take each from the same spot, tilting the print a little.</string>

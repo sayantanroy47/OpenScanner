@@ -169,10 +169,13 @@ data class CameraUiState(
     val dropBlankBacks: Boolean = true,
     /** What finishing did beyond saving, for the message the screen shows as it leaves. */
     val finishNotice: FinishNotice? = null,
+    /** What the mode said about the last shot, shown instead of its prompt until the next one (M1 1.14). */
+    val modeNote: String? = null,
 ) {
     /** The one instruction the viewfinder gives next: a skipped duplicate, the pass of a two-sided stack, or the mode's. */
     val promptKey: String?
         get() = when {
+            modeNote != null -> modeNote
             duplicateSkipped -> "duplicate_skipped"
             handsFree && modes.firstOrNull { it.id == activeModeId }?.pageTurnCapture == true -> "handsfree_turn"
             duplexPhase == DuplexPhase.FRONTS -> "duplex_fronts"
@@ -455,6 +458,7 @@ class CameraViewModel(
         if (mode.id == state.value.activeModeId) return
         state.value = state.value.copy(
             activeModeId = mode.id,
+            modeNote = null,
             barcodeResult = null,
             detectedQuad = null,
             textGrab = TextGrabState.None,
@@ -855,7 +859,7 @@ class CameraViewModel(
         val session = current.session ?: return
         val mode = modes.byId(current.activeModeId)
         if (current.capturing) return
-        state.value = current.copy(capturing = true, lastErrorKey = null)
+        state.value = current.copy(capturing = true, lastErrorKey = null, modeNote = null)
 
         // The outline the user was looking at when they pressed, taken before the shutter's own latency.
         val quadAtShutter = latestQuad
@@ -1224,6 +1228,10 @@ class CameraViewModel(
             val host = evidence ?: return null
             val stamp = scanning?.get()?.evidenceStamp ?: false
             return host.begin(documentId, stamp)
+        }
+
+        override fun note(key: String) {
+            state.update { it.copy(modeNote = key) }
         }
 
         override suspend fun lumaOf(pageId: PageId, maxEdgePx: Int): LumaImage? {

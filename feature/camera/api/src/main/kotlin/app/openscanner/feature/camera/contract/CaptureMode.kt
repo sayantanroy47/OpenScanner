@@ -137,6 +137,12 @@ interface CaptureContext {
     suspend fun duplicatePage(pageId: PageId): PageId?
 
     /**
+     * Tells the person something about the shot just taken, as a key the camera maps to a string, shown in place of the
+     * mode's prompt until the next shot (a passport page whose zone is not in view, M1 1.14). A note never refuses a shot.
+     */
+    fun note(key: String) = Unit
+
+    /**
      * A small upright luminance picture of a page's original, no longer than [maxEdgePx] on its long side, for a mode
      * that has to look at what it captured (the book mode finds the gutter this way). Null when the original cannot be read.
      */
