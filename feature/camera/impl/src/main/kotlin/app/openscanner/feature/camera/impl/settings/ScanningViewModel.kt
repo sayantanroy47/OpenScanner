@@ -35,6 +35,7 @@ sealed interface ScanningAction {
     data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
     data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
     data class SetEvidenceStamp(val enabled: Boolean) : ScanningAction
+    data class SetBarcodeHistory(val enabled: Boolean) : ScanningAction
 }
 
 @ViewModelKey
@@ -87,6 +88,10 @@ class ScanningViewModel(
 
                     is ScanningAction.SetEvidenceStamp -> {
                         current.copy(evidenceStamp = action.enabled)
+                    }
+
+                    is ScanningAction.SetBarcodeHistory -> {
+                        current.copy(barcodeHistory = action.enabled)
                     }
 
                     is ScanningAction.SetRememberTorch -> {

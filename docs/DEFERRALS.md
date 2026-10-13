@@ -162,7 +162,6 @@ deletes it says so.
 | 1.7-04 | A draggable split line in review and the "pp. 34-35" counter | The crop handles move either half's edges; the finder places the cut |
 | 1.7-05/06 | Whiteboard/receipt detection tuned on eval sets, and a tall-receipt eval | No eval sets. The modes carry an aspect range and a glare tolerance (`DetectionHintsTest`) |
 | 1.7-08 | Reading small or distant codes | Live reading uses the 640 x 480 analysis stream; a higher-resolution stream for this mode is not built |
-| 1.7-09 | A screenshot of the history screen, and a setting to turn the history off | The log can be cleared and each entry deleted |
 | 1.7-07 | Vendored native libraries on the Licences screen | `licensee` reads Maven POMs; libjpeg-turbo, zxing-cpp and its libzueci and librscpp are not Maven components. NFR-LEGAL-001 needs a hand-written entry before release (task 1.26) |
 | 1.8-01 | The S3 spike: PP-OCRv6 tiny/small and Tesseract compared with PP-OCRv5 mobile | Only v5 mobile was measured. The rows for the others in `docs/models.md` stay candidates |
 | 1.8-02 | The per-line 0/180 orientation classifier | The page's own orientation is settled first (1.6-09); a page of upside-down lines on an upright sheet is rare |

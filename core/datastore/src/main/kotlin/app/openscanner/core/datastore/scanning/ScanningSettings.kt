@@ -91,6 +91,8 @@ data class ScanningSettings(
      * duplicate guard catches a page that did not change, so a short interval cannot fill a document with copies.
      */
     val handsFreeIntervalMillis: Int = DEFAULT_HANDS_FREE_MILLIS,
+    /** The barcode mode keeps a list of the codes it read (M1 1.7-09); off, nothing is written to it. */
+    val barcodeHistory: Boolean = true,
 ) {
     companion object {
         val Default = ScanningSettings()

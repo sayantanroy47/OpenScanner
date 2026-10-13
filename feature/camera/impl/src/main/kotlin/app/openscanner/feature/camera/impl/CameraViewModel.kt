@@ -134,6 +134,8 @@ data class CameraUiState(
     val textGrab: TextGrabState = TextGrabState.None,
     /** Continuous mode: the next page is taken at its sharpest, with no dwell, and a page seen again is skipped (1.16-01). */
     val continuous: Boolean = false,
+    /** Whether a code read is added to the barcode history (Settings, 1.7-09). */
+    val keepBarcodeHistory: Boolean = true,
     /** Hands-free: the longest wait for a page turn before a steady page is taken anyway (1.17-02). */
     val handsFreeIntervalMillis: Long = PageTurnPolicy.DEFAULT_INTERVAL_MILLIS,
     /** Which pass of a two-sided stack this is (1.16-02). */
@@ -354,6 +356,7 @@ class CameraViewModel(
                         splitAtSeparators = settings.splitAtSeparators,
                         dropBlankBacks = settings.dropBlankBacks,
                         handsFreeIntervalMillis = settings.handsFreeIntervalMillis.toLong(),
+                        keepBarcodeHistory = settings.barcodeHistory,
                         session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
                     )
                 }
@@ -626,7 +629,7 @@ class CameraViewModel(
                 barcodeUnavailable = false,
             )
         }
-        if (read != null) barcodeHistory?.record(read.text, read.symbology.name)
+        if (read != null && state.value.keepBarcodeHistory) barcodeHistory?.record(read.text, read.symbology.name)
     }
 
     /** Turns auto-capture on or off for this session (FR-CAP-003). */

@@ -157,6 +157,13 @@ class ScanningSection : SettingsSection {
                     onCheckedChange = { viewModel.onAction(ScanningAction.SetEvidenceStamp(it)) },
                 )
                 OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_barcode_history_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_barcode_history_subtitle),
+                    checked = state.barcodeHistory,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetBarcodeHistory(it)) },
+                )
+                OsDivider()
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 var sheetFailed by remember { mutableStateOf(false) }
