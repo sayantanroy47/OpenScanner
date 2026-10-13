@@ -819,7 +819,7 @@ private fun SizeEstimateCard(state: ShareUiState) {
     // Missed the ceiling. Computed with `bytes` already unwrapped, so the comparison is against a real length
     // rather than a nullable one — the earlier version of this line did not compile, which is the compiler
     // catching exactly the case where "how big is it" has no answer.
-    val overTarget = target != null && bytes != null && bytes > target
+    val overTarget = state.artifact?.missedCap == true
 
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -839,7 +839,14 @@ private fun SizeEstimateCard(state: ShareUiState) {
                 style = MaterialTheme.typography.titleLarge.tabular(),
             )
             Text(
-                text = stringResource(R.string.os_feature_sendto_impl_estimate_note),
+                text = state.artifact?.takeIf { it.parts > 1 && target != null }?.let { parted ->
+                    pluralStringResource(
+                        R.plurals.os_feature_sendto_impl_parts_note,
+                        parted.parts,
+                        parted.parts,
+                        android.text.format.Formatter.formatShortFileSize(context, target!!),
+                    )
+                } ?: stringResource(R.string.os_feature_sendto_impl_estimate_note),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodySmall,
             )

@@ -101,6 +101,36 @@ class ExportDocumentFitTest {
     }
 
     @Test
+    fun a_pdf_no_setting_can_fit_is_cut_into_the_fewest_parts_that_each_fit() = runTest {
+        // Four pages, a one-bit page is 300 bytes: the whole is 1,200, never under 700, but two pages (600) are.
+        val fourPages = document.copy(pageCount = 4)
+        val perPage = object : Exporter {
+            override val format = ExportFormat.PDF
+
+            override suspend fun export(
+                document: Document,
+                pages: List<ExportPage>,
+                spec: ExportSpec,
+                destination: String,
+            ): ExportArtifact {
+                val count = spec.pageRange.indices(4).size
+                val size = count * if (spec.oneBit) 300 else spec.quality * 100
+                File(destination).apply { parentFile?.mkdirs() }.writeBytes(ByteArray(size))
+                return ExportArtifact(destination, format, format.mimeType, size.toLong(), "c.pdf")
+            }
+        }
+        val pipeline = ExportDocument(ExporterRegistry(listOf(perPage)), temp.store, source, dispatchers)
+
+        val result = pipeline.export(fourPages, ExportSpec(ExportFormat.PDF, maxBytes = 700)).getOrNull()!!
+
+        assertThat(result.parts).isEqualTo(2)
+        assertThat(result.missedCap).isFalse()
+        val files = File(result.path).listFiles()!!.sortedBy { it.name }
+        assertThat(files.map { it.name }).containsExactly("Contract (1 of 2).pdf", "Contract (2 of 2).pdf").inOrder()
+        assertThat(files.all { it.length() <= 700 }).isTrue()
+    }
+
+    @Test
     fun a_cap_the_first_try_already_meets_exports_the_users_own_setting() = runTest {
         val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF, maxBytes = 50_000)).getOrNull()!!
 

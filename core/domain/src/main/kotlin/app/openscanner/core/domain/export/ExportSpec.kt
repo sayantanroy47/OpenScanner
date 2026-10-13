@@ -246,6 +246,8 @@ data class ExportArtifact(
     val displayName: String,
     /** The size cap this export was asked to fit under ("Fit under X"), or null when it had none. */
     val capBytes: Long? = null,
+    /** How many files the export is: more than one when a PDF was cut into parts to fit [capBytes] (M1 1.11-07). */
+    val parts: Int = 1,
 ) {
     /** The `FileProvider` URI path segment, relative to the export cache root. */
     val fileName: String get() = path.substringAfterLast('/')
@@ -254,7 +256,7 @@ data class ExportArtifact(
      * True when a cap was asked for and this is the smallest the search could make, which is still over it. The sheet
      * says so rather than offering the file as though it fitted (FR-PDF-005).
      */
-    val missedCap: Boolean get() = capBytes != null && sizeBytes > capBytes
+    val missedCap: Boolean get() = capBytes != null && parts == 1 && sizeBytes > capBytes
 }
 
 /** A failure an exporter reports instead of throwing. */

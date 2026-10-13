@@ -85,14 +85,15 @@ object ShareIntents {
 
     /** True when at least one app can receive this format (FR-SND-001). */
     fun hasReceiver(context: Context, artifact: ExportArtifact, filePaths: List<String>): Boolean {
+        val multipleType = if (artifact.format.isImage) "image/jpeg" else artifact.mimeType
         val probes = if (filePaths.size > 1) {
-            Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/jpeg")
+            Intent(Intent.ACTION_SEND_MULTIPLE).setType(multipleType)
         } else {
             Intent(Intent.ACTION_SEND).setType(artifact.mimeType)
         }
         val activity = if (filePaths.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND
         val share = if (filePaths.size > 1) {
-            Intent(activity).setType("image/jpeg")
+            Intent(activity).setType(multipleType)
         } else {
             Intent(activity).setType(artifact.mimeType)
         }

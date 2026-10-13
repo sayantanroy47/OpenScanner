@@ -46,7 +46,11 @@ object FolderSaver {
     }
 
     private fun mimeFor(artifact: ExportArtifact, file: File): String =
-        if (File(artifact.path).isDirectory) "image/jpeg" else artifact.mimeType.ifBlank { file.extension }
+        if (File(artifact.path).isDirectory && artifact.format.isImage) {
+            "image/jpeg"
+        } else {
+            artifact.mimeType.ifBlank { file.extension }
+        }
 }
 
 /** A folder the person picked through the system's folder picker, written to through the document provider. */

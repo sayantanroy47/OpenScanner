@@ -48,11 +48,75 @@ class ExportDocument(
             build(document, attempt, force = false).map { it.sizeBytes }
         }
         val chosen = when (outcome) {
-            is SizeOptimizer.FitOutcome.Fits -> outcome.spec
-            is SizeOptimizer.FitOutcome.ClosestAttempt -> outcome.spec
-            is SizeOptimizer.FitOutcome.Failed -> return OsResult.failure(OsError.Failed(outcome.reasonKey))
+            is SizeOptimizer.FitOutcome.Fits -> {
+                outcome.spec
+            }
+
+            is SizeOptimizer.FitOutcome.ClosestAttempt -> {
+                // No setting fits the whole document: a PDF is cut into parts that each do, as a form that takes three files
+                // under 2 MB wants it, rather than one file over the cap (M1 1.11-07).
+                if (spec.format == ExportFormat.PDF) inParts(document, base, cap)?.let { return OsResult.success(it) }
+                outcome.spec
+            }
+
+            is SizeOptimizer.FitOutcome.Failed -> {
+                return OsResult.failure(OsError.Failed(outcome.reasonKey))
+            }
         }
         return build(document, chosen, force = false).map { it.copy(capBytes = cap) }
+    }
+
+    /**
+     * The pages of [base] as the fewest consecutive parts that each fit under [cap], in a folder of PDFs named "… (1 of 3)", or
+     * null when even [MAX_PARTS] parts do not fit (a single page over the cap, say).
+     */
+    private suspend fun inParts(document: Document, base: ExportSpec, cap: Long): ExportArtifact? {
+        val pages = base.pageRange.indices(document.pageCount)
+        if (pages.size < 2) return null
+        for (count in 2..minOf(pages.size, MAX_PARTS)) {
+            val chunks = pages.chunked((pages.size + count - 1) / count)
+            val parts = ArrayList<ExportArtifact>()
+            for (chunk in chunks) {
+                val spec = base.copy(pageRange = PageRange.Span(chunk.first() + 1, chunk.last() + 1))
+                val fit = optimizer.fit(spec, cap) { attempt ->
+                    build(document, attempt, force = false).map { it.sizeBytes }
+                }
+                if (fit !is SizeOptimizer.FitOutcome.Fits) break
+                parts += build(document, fit.spec, force = false).getOrNull() ?: break
+            }
+            if (parts.size != chunks.size) continue
+            return withContext(dispatchers.io) {
+                val name =
+                    base.filename?.let { FilenameTemplate.sanitise(it) } ?: FilenameTemplate.sanitise(document.title)
+                val key = parts.joinToString("|") { it.path }.hashCode().toUInt().toString(PART_KEY_RADIX)
+                val folder = fileStore.exportFile("${document.id.value}_parts_$key", "d").apply {
+                    deleteRecursively()
+                    mkdirs()
+                }
+                parts.forEachIndexed { index, part ->
+                    java.io.File(part.path).copyTo(
+                        java.io.File(folder, FilenameTemplate.partName(name, index, parts.size, ExportFormat.PDF)),
+                        overwrite = true,
+                    )
+                }
+                ExportArtifact(
+                    path = folder.absolutePath,
+                    format = ExportFormat.PDF,
+                    mimeType = ExportFormat.PDF.mimeType,
+                    sizeBytes = parts.sumOf { it.sizeBytes },
+                    displayName = FilenameTemplate.withExtension(name, ExportFormat.PDF),
+                    capBytes = cap,
+                    parts = parts.size,
+                )
+            }
+        }
+        return null
+    }
+
+    private companion object {
+        /** More parts than this is not a document any form would take. */
+        const val MAX_PARTS = 10
+        const val PART_KEY_RADIX = 36
     }
 
     /** One export at exactly [spec]. */

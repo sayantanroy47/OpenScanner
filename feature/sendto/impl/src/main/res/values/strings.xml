@@ -64,4 +64,8 @@
     <string name="os_feature_sendto_impl_quality_label">Image quality</string>
     <string name="os_feature_sendto_impl_name_label">File name</string>
     <string name="os_feature_sendto_impl_name_hint">Used for every file you share or save. Leave empty for the title.</string>
+    <plurals name="os_feature_sendto_impl_parts_note">
+        <item quantity="one">%1$d file under %2$s</item>
+        <item quantity="other">In %1$d files, each under %2$s</item>
+    </plurals>
 </resources>
