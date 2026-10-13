@@ -70,7 +70,7 @@ class DocumentSeparatorSplitter(
                     bottom = points.maxOf { it.y },
                 )
             }
-            SeparatorReader.read(texts, patchT = cropped != null && PatchT.detect(cropped))
+            SeparatorReader.read(texts, patchT = PatchT.detect(cropped))
         }.getOrDefault(PageReading())
     }
 

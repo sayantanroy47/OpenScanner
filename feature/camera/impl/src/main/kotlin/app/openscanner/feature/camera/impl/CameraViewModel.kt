@@ -654,11 +654,6 @@ class CameraViewModel(
     /** The last few pages of the stack, by fingerprint, so a page shown again is not taken again. */
     private val duplicates = DuplicateGuard()
 
-    /**
-     * Reads the codes in one frame (M1 1.7-08): the first is outlined, and a code that has really been read - the same one
-     * in two frames running - opens the sheet and goes in the history. There is no page to find, no guidance and no
-     * shutter in this mode, so none of that runs.
-     */
     /** When the last viewfinder frame was handed to the recogniser, and whether it is still reading it. */
     private var liveTextAt = Long.MIN_VALUE / 2
 
@@ -690,6 +685,11 @@ class CameraViewModel(
         }
     }
 
+    /**
+     * Reads the codes in one frame (M1 1.7-08): the first is outlined, and a code that has really been read - the same one
+     * in two frames running - opens the sheet and goes in the history. There is no page to find, no guidance and no
+     * shutter in this mode, so none of that runs.
+     */
     private suspend fun analyseBarcodes(frame: LumaImage) {
         val reader = barcodes
         if (reader == null || !reader.isAvailable) {
