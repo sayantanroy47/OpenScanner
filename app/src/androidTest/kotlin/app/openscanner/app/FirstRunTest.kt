@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -13,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.datastore.onboarding.OnboardingSettings
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import app.openscanner.feature.camera.impl.R as CameraR
+import app.openscanner.feature.editor.impl.R as EditorR
 import app.openscanner.feature.library.impl.R as LibraryR
 import app.openscanner.feature.onboarding.impl.R as OnboardingR
 
@@ -101,6 +104,45 @@ class FirstRunTest {
     }
 
     @Test
+    fun theFirstScanIsTakenReviewedAndSavedToTheLibrary() {
+        val capture = context.getString(CameraR.string.os_feature_camera_impl_capture)
+        val done = context.getString(CameraR.string.os_feature_camera_impl_finish)
+        val save = context.resources.getQuantityString(EditorR.plurals.os_feature_editor_impl_save_pages, 1)
+        val before = runBlocking { container.documentRepository.observeRecent(LIMIT).first().size }
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText(privacyTitle)
+            compose.onNodeWithText(next).performClick()
+            waitForText(cameraTitle)
+            compose.onNodeWithText(next).performClick()
+            waitForText(scanTitle)
+            compose.onNodeWithText(scanNow).performClick()
+            waitForDescription(capture)
+
+            // The emulator's scene camera takes the page; the shutter is pressed until it has (the camera starts after the
+            // button is drawn).
+            val until = System.currentTimeMillis() + TIMEOUT
+            while (compose.onAllNodes(hasText(done)).fetchSemanticsNodes().isEmpty() &&
+                System.currentTimeMillis() < until
+            ) {
+                compose.onNodeWithContentDescription(capture).performClick()
+                compose.mainClock.advanceTimeBy(SHUTTER_RETRY_MS)
+                Thread.sleep(SHUTTER_RETRY_MS)
+            }
+            compose.onNodeWithText(done).performClick()
+            waitForText(save)
+            compose.onNodeWithText(save).performClick()
+
+            // Saved: the library holds one document more, with the page in it.
+            compose.waitUntil(TIMEOUT) {
+                runBlocking { container.documentRepository.observeRecent(LIMIT).first().size } == before + 1
+            }
+        }
+        val newest = runBlocking { container.documentRepository.observeRecent(LIMIT).first().first() }
+        assertEquals(1, newest.pageCount)
+    }
+
+    @Test
     fun skippingFromTheFirstScreenGoesToTheLibraryAndIsRemembered() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForText(privacyTitle)
@@ -115,5 +157,7 @@ class FirstRunTest {
     private companion object {
         const val TIMEOUT = 20_000L
         const val SETTLE_MILLIS = 1_500L
+        const val SHUTTER_RETRY_MS = 2_000L
+        const val LIMIT = 500
     }
 }
