@@ -19,24 +19,23 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class OnboardingEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-    ) : EntryInstaller {
-        override val order: Int = 5
+@Inject
+class OnboardingEntries(
+    private val navigator: AppNavigator,
+) : EntryInstaller {
+    override val order: Int = 5
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<OnboardingRoute> {
-                OnboardingScreen(
-                    onFinished = { scan ->
-                        if (scan) {
-                            navigator.replaceAll(LibraryRoute, CameraRoute())
-                        } else {
-                            navigator.replaceAll(LibraryRoute)
-                        }
-                    },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<OnboardingRoute> {
+            OnboardingScreen(
+                onFinished = { scan ->
+                    if (scan) {
+                        navigator.replaceAll(LibraryRoute, CameraRoute())
+                    } else {
+                        navigator.replaceAll(LibraryRoute)
+                    }
+                },
+            )
         }
     }
+}

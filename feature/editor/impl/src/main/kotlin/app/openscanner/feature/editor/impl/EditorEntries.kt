@@ -32,28 +32,27 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class EditorEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-        /** The filters the review screen's strip offers. */
-        private val filters: List<FilterSpec>,
-    ) : EntryInstaller {
-        override val order: Int = 80
+@Inject
+class EditorEntries(
+    private val navigator: AppNavigator,
+    /** The filters the review screen's strip offers. */
+    private val filters: List<FilterSpec>,
+) : EntryInstaller {
+    override val order: Int = 80
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<EditorRoute> { route ->
-                ReviewScreen(
-                    documentId = DocumentId(route.documentId),
-                    startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
-                    filters = filters,
-                    onDone = { navigator.replaceTop(DocumentRoute(route.documentId)) },
-                    onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
-                    onRetake = { pageId ->
-                        navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
-                    },
-                    onBack = { navigator.back() },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<EditorRoute> { route ->
+            ReviewScreen(
+                documentId = DocumentId(route.documentId),
+                startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
+                filters = filters,
+                onDone = { navigator.replaceTop(DocumentRoute(route.documentId)) },
+                onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                onRetake = { pageId ->
+                    navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
+                },
+                onBack = { navigator.back() },
+            )
         }
     }
+}

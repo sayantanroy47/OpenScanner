@@ -22,21 +22,20 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class IdPhotoEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-    ) : EntryInstaller {
-        override val order: Int = 170
+@Inject
+class IdPhotoEntries(
+    private val navigator: AppNavigator,
+) : EntryInstaller {
+    override val order: Int = 170
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<IdPhotoRoute> { route ->
-                IdPhotoScreen(
-                    documentId = DocumentId(route.documentId),
-                    pageId = PageId(route.pageId),
-                    onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
-                    onOpenSaved = { saved -> navigator.goTo(DocumentRoute(saved.value)) },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<IdPhotoRoute> { route ->
+            IdPhotoScreen(
+                documentId = DocumentId(route.documentId),
+                pageId = PageId(route.pageId),
+                onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
+                onOpenSaved = { saved -> navigator.goTo(DocumentRoute(saved.value)) },
+            )
         }
     }
+}

@@ -39,42 +39,41 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class SearchEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-        private val searchProvider: SearchProvider,
-        private val actions: DocumentActions,
-        private val repository: DocumentRepository,
-    ) : EntryInstaller {
-        override val order: Int = 40
+@Inject
+class SearchEntries(
+    private val navigator: AppNavigator,
+    private val searchProvider: SearchProvider,
+    private val actions: DocumentActions,
+    private val repository: DocumentRepository,
+) : EntryInstaller {
+    override val order: Int = 40
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<SearchRoute> {
-                // Built through the helper rather than as `SearchScreen(viewModel = SearchViewModel(...))`,
-                // and that is not cosmetic: **lint's `ViewModelConstructorInComposable` fails the build on a
-                // `ViewModel(...)` inside a composable**, because one built that way is recreated on every
-                // recomposition instead of surviving in the `ViewModelStore`. The helper hands it to
-                // `viewModel(factory =)`, which caches it. `CameraScreen` uses the same helper for the same
-                // reason.
-                val viewModel = osScreenViewModel(key = "search") {
-                    SearchViewModel(
-                        searchProvider = searchProvider,
-                        onDelete = { documentId -> actions.trash(documentId) },
-                        onOpen = { documentId, pageId, query ->
-                            navigator.goTo(PageViewerRoute(documentId, pageId, query))
-                        },
-                    )
-                }
-                SearchScreen(
-                    viewModel = viewModel,
-                    onBack = { navigator.back() },
-                    pageInfo = { pageId ->
-                        repository.page(PageId(pageId))?.let {
-                            PageInfo(thumbPath = it.thumbPath, number = it.index + 1)
-                        }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<SearchRoute> {
+            // Built through the helper rather than as `SearchScreen(viewModel = SearchViewModel(...))`,
+            // and that is not cosmetic: **lint's `ViewModelConstructorInComposable` fails the build on a
+            // `ViewModel(...)` inside a composable**, because one built that way is recreated on every
+            // recomposition instead of surviving in the `ViewModelStore`. The helper hands it to
+            // `viewModel(factory =)`, which caches it. `CameraScreen` uses the same helper for the same
+            // reason.
+            val viewModel = osScreenViewModel(key = "search") {
+                SearchViewModel(
+                    searchProvider = searchProvider,
+                    onDelete = { documentId -> actions.trash(documentId) },
+                    onOpen = { documentId, pageId, query ->
+                        navigator.goTo(PageViewerRoute(documentId, pageId, query))
                     },
                 )
             }
+            SearchScreen(
+                viewModel = viewModel,
+                onBack = { navigator.back() },
+                pageInfo = { pageId ->
+                    repository.page(PageId(pageId))?.let {
+                        PageInfo(thumbPath = it.thumbPath, number = it.index + 1)
+                    }
+                },
+            )
         }
     }
+}

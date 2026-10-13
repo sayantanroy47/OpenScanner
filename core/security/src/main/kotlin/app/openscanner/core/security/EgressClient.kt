@@ -120,10 +120,9 @@ class EgressClient(
     /**
      * True when this build can reach the network at all.
      *
-     * The `foss` flavour's manifest declares no `INTERNET` permission, so every request in it fails at
-     * the platform rather than in this class - which is a *stronger* guarantee than a flag, because
-     * there is no code path that could be wrong. This property reports which of the two situations the
-     * build is in, and the zero-egress test asserts on the manifest rather than on this.
+     * Every flavour declares `INTERNET`, for language-pack downloads the person asks for (1.9-01); without
+     * consent this class refuses before anything is opened. This property reports what the platform says
+     * the build holds, and the zero-egress tests assert on the manifests rather than on this.
      */
     val declaresInternetPermission: Boolean
         get() = EgressPermissions.isDeclared
@@ -289,10 +288,10 @@ class InMemoryEgressAuditLog : EgressAuditLog {
  * Whether this build can reach the network.
  *
  * It is a mutable global because it is set once by the application from the platform's own answer, and
- * read by the privacy screen. The *authority* is the manifest, not this flag: the `foss` flavour
- * declares no `INTERNET` permission, so a request in it fails in the platform. This exists so the
- * privacy screen can say which situation the user is in, and so a test can assert the flag is derived
- * rather than assumed.
+ * read by the privacy screen. The *authority* is the manifest, not this flag: every flavour declares
+ * `INTERNET` for consented pack downloads, and `EgressClient` refuses without consent. This exists so the
+ * privacy screen can say what the platform granted, and so a test can assert the flag is derived rather
+ * than assumed.
  */
 object EgressPermissions {
     @Volatile

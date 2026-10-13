@@ -51,56 +51,55 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class DocumentEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-    ) : EntryInstaller {
-        override val order: Int = 150
+@Inject
+class DocumentEntries(
+    private val navigator: AppNavigator,
+) : EntryInstaller {
+    override val order: Int = 150
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<DocumentRoute> { route ->
-                DocumentScreenHost(
-                    documentId = DocumentId(route.documentId),
-                    // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
-                    onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
-                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-                    // The page id is the *screen's* to supply — it is the one that knows which page the user is
-                    // looking at — so this lambda receives it rather than inventing one.
-                    onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
-                    onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
-                    onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
-                    onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
-                    onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
-                    onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
-                    onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
-                )
-            }
-            entry<VerifyRoute> { route ->
-                VerifyScreen(
-                    documentId = DocumentId(route.documentId),
-                    onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
-                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-                )
-            }
-            entry<TableRoute> { route ->
-                TableScreen(
-                    documentId = DocumentId(route.documentId),
-                    pageId = PageId(route.pageId),
-                    onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
-                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-                )
-            }
-            entry<PageViewerRoute> { route ->
-                PageViewerScreen(
-                    documentId = DocumentId(route.documentId),
-                    startPageId = PageId(route.pageId),
-                    query = route.query,
-                    onBack = { navigator.back() },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<DocumentRoute> { route ->
+            DocumentScreenHost(
+                documentId = DocumentId(route.documentId),
+                // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
+                onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                // The page id is the *screen's* to supply — it is the one that knows which page the user is
+                // looking at — so this lambda receives it rather than inventing one.
+                onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
+                onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
+                onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
+                onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
+                onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
+                onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
+                onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+            )
+        }
+        entry<VerifyRoute> { route ->
+            VerifyScreen(
+                documentId = DocumentId(route.documentId),
+                onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
+                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+            )
+        }
+        entry<TableRoute> { route ->
+            TableScreen(
+                documentId = DocumentId(route.documentId),
+                pageId = PageId(route.pageId),
+                onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
+                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+            )
+        }
+        entry<PageViewerRoute> { route ->
+            PageViewerScreen(
+                documentId = DocumentId(route.documentId),
+                startPageId = PageId(route.pageId),
+                query = route.query,
+                onBack = { navigator.back() },
+            )
         }
     }
+}
 
 /** A named composable for the entry, so the `entry {}` lambda stays a one-liner. */
 @Composable

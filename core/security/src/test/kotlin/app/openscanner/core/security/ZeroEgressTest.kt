@@ -16,9 +16,9 @@ import java.util.Locale
  * "The app does not talk to the network" is a claim that has to be *checkable*. Three things check it
  * here, and they are deliberately different in kind:
  *
- * 1. **the manifest**, read from disk: the `foss` flavour declares no `INTERNET` permission at all, so
- *    a request in it fails in the platform. That is stronger than any flag, because there is no code
- *    path that could be wrong.
+ * 1. **the manifest**, read from disk: the app asks for `INTERNET` only so a person can choose to download a
+ *    language pack (1.9-01), and for nothing else that touches the network. What the libraries merge in is
+ *    held by `MergedPermissionsTest` in the app module, which reads the merged manifest.
  * 2. **the client**, driven in a test: with consent absent, the work function is *never called*. Not
  *    called-and-discarded - never invoked - so there is no moment at which the bytes exist to be sent.
  * 3. **the ledger**, asserted on: a blocked request is still recorded, so a user can see that an app
@@ -67,11 +67,11 @@ class ZeroEgressTest {
     }
 
     @Test
-    fun `the app manifest declares no network state permission`() {
+    fun `the app manifest declares no network state permission of its own`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
-        // ACCESS_NETWORK_STATE is not the network, but an app that asks whether it is online has a reason to want to
-        // know, and there is no such reason here: a download that cannot connect says so by failing.
+        // The app does not ask whether it is online: a download that cannot connect says so by failing. WorkManager merges
+        // ACCESS_NETWORK_STATE in for the download's Wi-Fi-only constraint; `MergedPermissionsTest` lists it with its reason.
         assertThat(manifest).doesNotContain("ACCESS_NETWORK_STATE")
         assertThat(manifest).doesNotContain("ACCESS_WIFI_STATE")
     }
@@ -94,6 +94,22 @@ class ZeroEgressTest {
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
         )
+    }
+
+    @Test
+    fun `nothing writes into the shared media store`() {
+        val root = repositoryRoot()
+        // Scans stay out of the gallery and its backups (NFR-PRIV-002): no main source inserts into MediaStore or names one of
+        // its shared collections. Saving goes through a folder the person picked (the document provider), never MediaStore.
+        val writers = listOf("core", "engine", "feature", "capture", "app").flatMap { top ->
+            File(root, top).walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && "/src/main/" in it.invariantSeparatorsPath }
+                .filter { file -> MEDIA_STORE_WRITES.any { it.containsMatchIn(file.readText()) } }
+                .map { it.relativeTo(root).invariantSeparatorsPath }
+                .toList()
+        }
+
+        assertThat(writers).isEmpty()
     }
 
     @Test
@@ -328,3 +344,9 @@ class ZeroEgressTest {
         val NETWORK_IMPORTS = listOf("java.net.", "javax.net.", "okhttp3.", "retrofit2.")
     }
 }
+
+private val MEDIA_STORE_WRITES = listOf(
+    Regex("""MediaStore\.(Images|Video|Audio|Files|Downloads)\.Media\.(EXTERNAL_CONTENT_URI|getContentUri)"""),
+    Regex("""MediaStore\.Downloads\.(EXTERNAL_CONTENT_URI|getContentUri)"""),
+    Regex("""MediaStore\.Images\.Media\.insertImage"""),
+)

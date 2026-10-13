@@ -25,29 +25,28 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class SettingsEntries
-    @Inject
-    constructor(
-        private val sections: List<SettingsSection>,
-        private val navigator: AppNavigator,
-    ) : EntryInstaller {
-        override val order: Int = 200
+@Inject
+class SettingsEntries(
+    private val sections: List<SettingsSection>,
+    private val navigator: AppNavigator,
+) : EntryInstaller {
+    override val order: Int = 200
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<SettingsRoute> {
-                SettingsScreen(sections = sections)
-            }
-            entry<LicensesRoute> {
-                LicensesEntryScreen(onBack = { navigator.back() })
-            }
-            entry<DiagnosticsRoute> {
-                DiagnosticsScreen(
-                    onBack = { navigator.back() },
-                    onOpenCrashReport = { navigator.goTo(CrashReportRoute) },
-                )
-            }
-            entry<CrashReportRoute> {
-                CrashReportScreen(onBack = { navigator.back() })
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<SettingsRoute> {
+            SettingsScreen(sections = sections)
+        }
+        entry<LicensesRoute> {
+            LicensesEntryScreen(onBack = { navigator.back() })
+        }
+        entry<DiagnosticsRoute> {
+            DiagnosticsScreen(
+                onBack = { navigator.back() },
+                onOpenCrashReport = { navigator.goTo(CrashReportRoute) },
+            )
+        }
+        entry<CrashReportRoute> {
+            CrashReportScreen(onBack = { navigator.back() })
         }
     }
+}

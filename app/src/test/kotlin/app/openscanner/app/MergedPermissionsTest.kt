@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.app
+
+import android.content.pm.PackageManager
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The permissions the installed app holds, as the merged manifest gives them (M1 1.26-07, NFR-PRIV-001).
+ *
+ * `ZeroEgressTest` reads the app's own manifest, which is what the app asks for itself. The phone sees the **merged** one, with
+ * what the libraries add; this test reads that, through the package manager of the build under test, so a dependency that slips
+ * in a permission fails here rather than in an Exodus report after release.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class MergedPermissionsTest {
+    @Test
+    fun the_app_holds_exactly_the_permissions_it_explains() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val requested = info.requestedPermissions.orEmpty().toList()
+
+        assertThat(requested).containsExactly(
+            // The app's own (see its manifest): the camera, consented language-pack downloads, and Evidence mode's place.
+            "android.permission.CAMERA",
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_COARSE_LOCATION",
+            // WorkManager's: wake locks and reboot rescheduling for background work, the network state for the download's
+            // "Wi-Fi only" constraint, and its foreground service. None of them reaches the network on its own.
+            "android.permission.WAKE_LOCK",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            "android.permission.FOREGROUND_SERVICE",
+            // AndroidX's own signature permission guarding its non-exported dynamic receivers.
+            "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+        )
+    }
+}

@@ -57,9 +57,9 @@ import kotlinx.coroutines.launch
  * network is worth nothing if the user has to take it on faith, so this section shows three things a
  * person can check rather than a promise they have to believe:
  *
- * - **what the build can do** - whether this flavour holds the `INTERNET` permission at all, read from
- *   the platform rather than asserted. The `foss` flavour does not, which is a stronger statement than
- *   any setting, because there is no code path that could be wrong.
+ * - **what the build can do** - whether it holds the `INTERNET` permission, read from the platform rather
+ *   than asserted. Every flavour does, for language packs the person chooses to download, and nothing is
+ *   sent without that choice.
  * - **what it has done** - the ledger, every request with its outcome. A blocked request appears as a
  *   blocked request, so a user can see that something *tried*, not merely that nothing happened.
  * - **what is installed** - the language packs and their sizes, because a model file is the one thing

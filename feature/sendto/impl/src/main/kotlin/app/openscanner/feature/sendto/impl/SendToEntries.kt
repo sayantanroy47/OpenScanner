@@ -23,19 +23,18 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class SendToEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-    ) : EntryInstaller {
-        override val order: Int = 160
+@Inject
+class SendToEntries(
+    private val navigator: AppNavigator,
+) : EntryInstaller {
+    override val order: Int = 160
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<ShareRoute> { route ->
-                ShareScreen(
-                    documentId = app.openscanner.core.model.DocumentId(route.documentId),
-                    onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<ShareRoute> { route ->
+            ShareScreen(
+                documentId = app.openscanner.core.model.DocumentId(route.documentId),
+                onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
+            )
         }
     }
+}
