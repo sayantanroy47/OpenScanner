@@ -726,9 +726,14 @@ private fun PresetRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val context = LocalContext.current
             state.presetsForFormat.forEach { preset ->
+                // "Email · ~1.2 MB": what this preset is likely to come to for this document, before it is built (1.11-09).
+                val estimate = state.presetEstimates[preset.id]?.let { bytes ->
+                    " · ~" + android.text.format.Formatter.formatShortFileSize(context, bytes)
+                }.orEmpty()
                 OsChip(
-                    text = presetName(preset),
+                    text = presetName(preset) + estimate,
                     onClick = { onApply(preset.id) },
                     selected = preset.id == state.selectedPresetId,
                     tone = ChipTone.INK,

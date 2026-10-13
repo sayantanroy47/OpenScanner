@@ -16,6 +16,7 @@ import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.domain.export.PresetRepository
+import app.openscanner.core.domain.export.SizeModel
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -81,6 +82,8 @@ data class ShareUiState(
     val filenameTemplate: String? = null,
     /** The template used when the person has none of their own. */
     val defaultTemplate: String = FilenameTemplate.DEFAULT,
+    /** What each preset of this format is likely to come to for this document, by preset id (M1 1.11-09). */
+    val presetEstimates: Map<String, Long> = emptyMap(),
 ) {
     /** The shared file's name without its extension, as the template makes it for this document. */
     val fileBaseName: String?
@@ -372,7 +375,14 @@ class ShareViewModel(
         val spec = current.toSpec()
         val exported = exportDocument.export(document, spec)
         state.value = if (exported.isSuccess) {
-            state.value.copy(estimating = false, artifact = exported.getOrNull(), messageKey = null)
+            val artifact = exported.getOrNull()
+            // Measured once, the current file says how big this document is; each preset's size follows from it.
+            val estimates = if (artifact == null || artifact.parts > 1) {
+                emptyMap()
+            } else {
+                state.value.presetsForFormat.associate { it.id to SizeModel.predict(spec, artifact.sizeBytes, it) }
+            }
+            state.value.copy(estimating = false, artifact = artifact, messageKey = null, presetEstimates = estimates)
         } else {
             state.value.copy(
                 estimating = false,
