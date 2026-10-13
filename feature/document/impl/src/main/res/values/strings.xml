@@ -246,4 +246,6 @@
     </plurals>
     <string name="os_feature_document_impl_cd_handle_start">Start of selection, drag to change</string>
     <string name="os_feature_document_impl_cd_handle_end">End of selection, drag to change</string>
+    <string name="os_feature_document_impl_word_split_hint">Type a space to make it two words.</string>
+    <string name="os_feature_document_impl_word_join">Join with the next word</string>
 </resources>

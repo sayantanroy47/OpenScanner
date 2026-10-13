@@ -36,29 +36,62 @@ object OcrEdit {
     /**
      * [original] with one word's text replaced (M1 1.21-02): the word keeps its place and its box and becomes one a person is
      * sure of (confidence 1, no alternatives), and the page is marked as a person's own so a later pass does not undo it.
-     * A reference to no word, or an empty replacement, changes nothing.
+     * A replacement with spaces in it splits the word (a missed space): the words share the old word's box in proportion to
+     * their length. A reference to no word, or an empty replacement, changes nothing.
      */
     fun replaceWord(original: OcrPageResult, ref: OcrSelection.WordRef, text: String): OcrPageResult {
-        val replacement = text.trim()
-        if (replacement.isEmpty() || replacement.any { it.isWhitespace() }) return original
+        val pieces = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (pieces.isEmpty()) return original
         val line = original.lines.getOrNull(ref.line) ?: return original
         val word = line.words.getOrNull(ref.word) ?: return original
-        val fixed = word.copy(text = replacement, confidence = 1f, alternatives = emptyList())
+        val fixed = if (pieces.size == 1) {
+            listOf(word.copy(text = pieces.single(), confidence = 1f, alternatives = emptyList()))
+        } else {
+            layOut(pieces, word.bounds.takeIf { word.hasUsableBox }, word.lineIndex, word.blockIndex, word)
+        }
+        return withLine(original, ref.line) { words ->
+            words.subList(0, ref.word) + fixed + words.subList(ref.word + 1, words.size)
+        }
+    }
+
+    /**
+     * [original] with the word at [ref] and the one after it on its line made one word (an invented space): its text is the
+     * two run together and its box covers both. A word that is the last on its line has nothing to join, and nothing changes.
+     */
+    fun joinWithNext(original: OcrPageResult, ref: OcrSelection.WordRef): OcrPageResult {
+        val line = original.lines.getOrNull(ref.line) ?: return original
+        val first = line.words.getOrNull(ref.word) ?: return original
+        val second = line.words.getOrNull(ref.word + 1) ?: return original
+        val corners = if (first.hasUsableBox && second.hasUsableBox) {
+            val a = first.bounds
+            val b = second.bounds
+            val left = minOf(a[0], b[0])
+            val top = minOf(a[1], b[1])
+            val right = maxOf(a[2], b[2])
+            val bottom = maxOf(a[3], b[3])
+            listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom))
+        } else {
+            emptyList()
+        }
+        val joined = first.copy(
+            text = first.text + second.text,
+            corners = corners,
+            confidence = 1f,
+            alternatives = emptyList(),
+        )
+        return withLine(original, ref.line) { words ->
+            words.subList(0, ref.word) + joined + words.subList(ref.word + 2, words.size)
+        }
+    }
+
+    private fun withLine(original: OcrPageResult, index: Int, change: (List<OcrWord>) -> List<OcrWord>): OcrPageResult {
         val lines = original.lines.mapIndexed { l, current ->
-            if (l != ref.line) {
+            if (l ==
+                index
+            )
+                current.copy(words = change(current.words))
+            else
                 current
-            } else {
-                current.copy(
-                    words = current.words.mapIndexed { w, candidate ->
-                        if (w ==
-                            ref.word
-                        )
-                            fixed
-                        else
-                            candidate
-                    },
-                )
-            }
         }
         return original.copy(lines = lines, userEdited = true)
     }

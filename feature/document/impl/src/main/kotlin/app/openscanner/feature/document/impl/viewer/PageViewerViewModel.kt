@@ -119,6 +119,9 @@ sealed interface PageViewerAction {
 
     /** Replaces the open word with [text], re-indexes the page, and closes the word. */
     data class ApplyWord(val text: String) : PageViewerAction
+
+    /** Runs the open word and the next one together: the recogniser put a space where there is none (M1 1.21-02). */
+    data object JoinWithNext : PageViewerAction
 }
 
 /**
@@ -253,6 +256,10 @@ class PageViewerViewModel(
                 viewModelScope.launch { reRead() }
             }
 
+            PageViewerAction.JoinWithNext -> {
+                viewModelScope.launch { changeWord(OcrEdit::joinWithNext) }
+            }
+
             is PageViewerAction.ApplyWord -> {
                 viewModelScope.launch { applyWord(action.text) }
             }
@@ -306,12 +313,14 @@ class PageViewerViewModel(
         }
     }
 
-    private suspend fun applyWord(text: String) {
+    private suspend fun applyWord(text: String) = changeWord { result, ref -> OcrEdit.replaceWord(result, ref, text) }
+
+    private suspend fun changeWord(change: (OcrPageResult, OcrSelection.WordRef) -> OcrPageResult) {
         val current = mutable.value
         val page = current.page ?: return
         val result = current.result ?: return
         val ref = current.checking ?: return
-        val edited = OcrEdit.replaceWord(result, ref, text)
+        val edited = change(result, ref)
         if (edited == result) {
             mutable.update { it.copy(checking = null, candidates = emptyList()) }
             return

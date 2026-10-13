@@ -182,9 +182,23 @@ class OcrTextOpsTest {
     }
 
     @Test
-    fun an_empty_or_spaced_replacement_or_a_word_that_is_not_there_changes_nothing() {
+    fun a_replacement_with_a_space_splits_the_word_across_its_box_and_two_words_can_be_joined() {
+        val split = OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 0), "Hel lo")
+
+        assertThat(split.lines[0].words.map { it.text }).containsExactly("Hel", "lo", "world").inOrder()
+        assertThat(split.lines[0].words[0].bounds[0]).isWithin(1e-4f).of(0.1f)
+        assertThat(split.lines[0].words[1].bounds[2]).isWithin(1e-4f).of(0.2f)
+
+        val joined = OcrEdit.joinWithNext(split, OcrSelection.WordRef(0, 0))
+
+        assertThat(joined.lines[0].words.map { it.text }).containsExactly("Hello", "world").inOrder()
+        assertThat(joined.lines[0].words[0].bounds[2]).isWithin(1e-4f).of(0.2f)
+        assertThat(OcrEdit.joinWithNext(page, OcrSelection.WordRef(0, 1))).isEqualTo(page)
+    }
+
+    @Test
+    fun an_empty_replacement_or_a_word_that_is_not_there_changes_nothing() {
         assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 0), "  ")).isEqualTo(page)
-        assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 0), "two words")).isEqualTo(page)
         assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(9, 0), "x")).isEqualTo(page)
         assertThat(OcrEdit.replaceWord(page, OcrSelection.WordRef(0, 9), "x")).isEqualTo(page)
     }

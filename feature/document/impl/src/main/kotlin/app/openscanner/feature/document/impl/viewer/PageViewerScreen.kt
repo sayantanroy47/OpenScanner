@@ -175,6 +175,10 @@ fun PageViewerScreen(
                     candidates = state.candidates,
                     rereading = state.rereading,
                     onApply = { viewModel.onAction(PageViewerAction.ApplyWord(it)) },
+                    canJoin = state.checking?.let { ref ->
+                        state.result?.lines?.getOrNull(ref.line)?.words?.getOrNull(ref.word + 1)
+                    } != null,
+                    onJoin = { viewModel.onAction(PageViewerAction.JoinWithNext) },
                     onReRead = { viewModel.onAction(PageViewerAction.ReReadWord) },
                     onClose = { viewModel.onAction(PageViewerAction.CloseWord) },
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -548,6 +552,8 @@ private fun WordSheet(
     onReRead: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    canJoin: Boolean = false,
+    onJoin: () -> Unit = {},
 ) {
     val field = rememberTextFieldState(word.text)
     Column(
@@ -573,6 +579,15 @@ private fun WordSheet(
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedTextField(state = field, modifier = Modifier.fillMaxWidth())
+        // A space typed in the field splits the word; this joins it to the next one, for a space the recogniser invented.
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_word_split_hint),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (canJoin) {
+            OsTextButton(text = stringResource(R.string.os_feature_document_impl_word_join), onClick = onJoin)
+        }
         if (candidates.isNotEmpty()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
