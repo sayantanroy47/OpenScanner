@@ -21,43 +21,46 @@ class WidgetTest {
     private val size = DpSize(250.dp, 110.dp)
 
     @Test
-    fun the_quick_widget_offers_one_button_per_mode() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
-        setContext(ApplicationProvider.getApplicationContext())
-        setAppWidgetSize(size)
-        provideComposable { QuickScanContent("app.openscanner") }
+    fun the_quick_widget_offers_one_button_per_mode() =
+        runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
+            setContext(ApplicationProvider.getApplicationContext())
+            setAppWidgetSize(size)
+            provideComposable { QuickScanContent("app.openscanner") }
 
-        listOf("Scan", "Document", "ID card", "Receipt", "Code").forEach { label ->
-            onNode(hasText(label)).assertExists()
-        }
-    }
-
-    @Test
-    fun the_recent_widget_names_each_document_and_says_so_when_there_are_none() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
-        setContext(ApplicationProvider.getApplicationContext())
-        setAppWidgetSize(size)
-        provideComposable {
-            RecentContent(
-                "app.openscanner",
-                listOf(
-                    WidgetDocument("d1", "Lease", 3, createBitmap(4, 4)),
-                    WidgetDocument("d2", "Receipt", 1, null),
-                ),
-            )
+            listOf("Scan", "Document", "ID card", "Receipt", "Code").forEach { label ->
+                onNode(hasText(label)).assertExists()
+            }
         }
 
-        onNode(hasText("Recent scans")).assertExists()
-        onNode(hasText("Lease")).assertExists()
-        onNode(hasText("Receipt")).assertExists()
-    }
+    @Test
+    fun the_recent_widget_names_each_document_and_says_so_when_there_are_none() =
+        runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
+            setContext(ApplicationProvider.getApplicationContext())
+            setAppWidgetSize(size)
+            provideComposable {
+                RecentContent(
+                    "app.openscanner",
+                    listOf(
+                        WidgetDocument("d1", "Lease", 3, createBitmap(4, 4)),
+                        WidgetDocument("d2", "Receipt", 1, null),
+                    ),
+                )
+            }
+
+            onNode(hasText("Recent scans")).assertExists()
+            onNode(hasText("Lease")).assertExists()
+            onNode(hasText("Receipt")).assertExists()
+        }
 
     @Test
-    fun the_recent_widget_with_no_documents_says_nothing_has_been_scanned() = runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
-        setContext(ApplicationProvider.getApplicationContext())
-        setAppWidgetSize(size)
-        provideComposable { RecentContent("app.openscanner", emptyList()) }
+    fun the_recent_widget_with_no_documents_says_nothing_has_been_scanned() =
+        runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
+            setContext(ApplicationProvider.getApplicationContext())
+            setAppWidgetSize(size)
+            provideComposable { RecentContent("app.openscanner", emptyList()) }
 
-        onNode(hasText("Nothing scanned yet")).assertExists()
-    }
+            onNode(hasText("Nothing scanned yet")).assertExists()
+        }
 }
 
 /** Glance's default is 2 s, which a loaded machine (a build beside an emulator) runs past; the widgets are not slow. */
