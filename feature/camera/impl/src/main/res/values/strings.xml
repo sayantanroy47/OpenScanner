@@ -174,4 +174,6 @@
     <string name="os_feature_camera_impl_separator_sheet_failed">The sheet could not be made. Try again.</string>
     <string name="os_feature_camera_impl_separator_sheet_title">Separator sheet</string>
     <string name="os_feature_camera_impl_separator_sheet_hint">Put this page between two documents.\nThe page after it starts a new document.</string>
+    <string name="os_feature_camera_impl_asn_labels_row">ASN labels</string>
+    <string name="os_feature_camera_impl_asn_labels_subtitle">Print 40 numbered labels to stick on paper, starting at %1$s</string>
 </resources>

@@ -185,6 +185,31 @@ class ScanningSection : SettingsSection {
                         }
                     },
                 )
+                OsDivider()
+                var labelsFailed by remember { mutableStateOf(false) }
+                OsListRow(
+                    title = stringResource(R.string.os_feature_camera_impl_asn_labels_row),
+                    subtitle = if (labelsFailed) {
+                        stringResource(R.string.os_feature_camera_impl_separator_sheet_failed)
+                    } else {
+                        stringResource(
+                            R.string.os_feature_camera_impl_asn_labels_subtitle,
+                            app.openscanner.core.domain.stack.SeparatorReader.asnLabel(state.nextAsnLabel),
+                        )
+                    },
+                    onClick = {
+                        val first = state.nextAsnLabel
+                        scope.launch {
+                            val file = withContext(Dispatchers.Default) {
+                                runCatching { AsnLabelsPdf.write(context, first) }.getOrNull()
+                            }
+                            labelsFailed = file == null || !SeparatorSheetPdf.share(context, file)
+                            if (!labelsFailed) {
+                                viewModel.onAction(ScanningAction.AsnLabelsPrinted(AsnLabelsPdf.PER_SHEET))
+                            }
+                        }
+                    },
+                )
                 // The second launcher icon (M1 1.13-01): drawn only inside the shell, which is what can switch it.
                 val icon = app.openscanner.core.ui.LocalScanIconControl.current
                 if (icon != null) {

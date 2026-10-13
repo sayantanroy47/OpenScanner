@@ -93,6 +93,8 @@ data class ScanningSettings(
     val handsFreeIntervalMillis: Int = DEFAULT_HANDS_FREE_MILLIS,
     /** The barcode mode keeps a list of the codes it read (M1 1.7-09); off, nothing is written to it. */
     val barcodeHistory: Boolean = true,
+    /** The first number on the next sheet of ASN labels printed (M1 1.16-03), so no two labels share a number. */
+    val nextAsnLabel: Long = 1,
 ) {
     companion object {
         val Default = ScanningSettings()

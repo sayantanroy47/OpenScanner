@@ -36,6 +36,9 @@ sealed interface ScanningAction {
     data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
     data class SetEvidenceStamp(val enabled: Boolean) : ScanningAction
     data class SetBarcodeHistory(val enabled: Boolean) : ScanningAction
+
+    /** A sheet of [count] ASN labels was printed: the next one starts after it. */
+    data class AsnLabelsPrinted(val count: Int) : ScanningAction
 }
 
 @ViewModelKey
@@ -92,6 +95,10 @@ class ScanningViewModel(
 
                     is ScanningAction.SetBarcodeHistory -> {
                         current.copy(barcodeHistory = action.enabled)
+                    }
+
+                    is ScanningAction.AsnLabelsPrinted -> {
+                        current.copy(nextAsnLabel = current.nextAsnLabel + action.count)
                     }
 
                     is ScanningAction.SetRememberTorch -> {
