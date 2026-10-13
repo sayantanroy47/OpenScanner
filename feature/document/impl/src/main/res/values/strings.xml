@@ -250,4 +250,9 @@
     <string name="os_feature_document_impl_word_join">Join with the next word</string>
     <string name="os_feature_document_impl_backfill_charging_title">Only while charging</string>
     <string name="os_feature_document_impl_backfill_charging_subtitle">Older pages are read when the phone is on the charger</string>
+    <string name="os_feature_document_impl_verify_hardware">Key</string>
+    <string name="os_feature_document_impl_verify_hardware_google">In secure hardware, vouched for by Google</string>
+    <string name="os_feature_document_impl_verify_hardware_other">Not shown to be in secure hardware</string>
+    <string name="os_feature_document_impl_verify_hardware_none">No certificate chain kept</string>
+    <string name="os_feature_document_impl_verify_hardware_invalid">Its certificate chain does not hold</string>
 </resources>

@@ -36,6 +36,9 @@ data class VerifyUiState(
     val ofExport: Boolean = false,
     /** True when the record carries a counter-signature that holds (1.23-04). */
     val countersigned: Boolean = false,
+    /** Where the signing key lives, as its attestation chain says (1.23-01). */
+    val attestation: app.openscanner.core.evidence.AttestationCheck.Result =
+        app.openscanner.core.evidence.AttestationCheck.Result.NONE,
     /** Why the document cannot be counter-signed now (a message key), or null when it can. */
     val counterSignBlocker: String? = null,
     /** True when signing waits for the person to confirm their screen lock; the screen asks and then signs again. */
@@ -118,6 +121,7 @@ class VerifyViewModel(
                             signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
                             ofExport = true,
                             countersigned = verdict.countersigned,
+                            attestation = verdict.attestation,
                         )
                     }
                 }
@@ -139,6 +143,7 @@ class VerifyViewModel(
                     manifest = verdict.manifest,
                     signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
                     countersigned = verdict.countersigned,
+                    attestation = verdict.attestation,
                     counterSignBlocker = if (verdict.countersigned) null else evidence.counterSignBlocker(documentId),
                     messageKey = messageKey,
                 )

@@ -139,7 +139,7 @@ internal fun VerifyContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Verdict(state)
-                    state.manifest?.let { Details(it, state.signedByThisPhone) }
+                    state.manifest?.let { Details(it, state.signedByThisPhone, state.attestation) }
                     Countersignature(state, onCountersign)
                     OsPrimaryButton(
                         text = stringResource(R.string.os_feature_document_impl_verify_share),
@@ -299,7 +299,12 @@ private fun problemText(problem: EvidenceProblem): String = when (problem) {
 }
 
 @Composable
-private fun Details(manifest: EvidenceManifest, ownKey: Boolean?) {
+private fun Details(
+    manifest: EvidenceManifest,
+    ownKey: Boolean?,
+    attestation: app.openscanner.core.evidence.AttestationCheck.Result =
+        app.openscanner.core.evidence.AttestationCheck.Result.NONE,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Line(R.string.os_feature_document_impl_verify_signed_at, manifest.createdAt)
         Line(R.string.os_feature_document_impl_verify_pages, manifest.pages.size.toString())
@@ -330,6 +335,29 @@ private fun Details(manifest: EvidenceManifest, ownKey: Boolean?) {
                 ),
             )
         }
+        // Where the key lives, as its certificate chain says: Google's roots ship with the app (1.23-01).
+        Line(
+            R.string.os_feature_document_impl_verify_hardware,
+            stringResource(
+                when (attestation) {
+                    app.openscanner.core.evidence.AttestationCheck.Result.GOOGLE_ROOT -> {
+                        R.string.os_feature_document_impl_verify_hardware_google
+                    }
+
+                    app.openscanner.core.evidence.AttestationCheck.Result.OTHER_ROOT -> {
+                        R.string.os_feature_document_impl_verify_hardware_other
+                    }
+
+                    app.openscanner.core.evidence.AttestationCheck.Result.NONE -> {
+                        R.string.os_feature_document_impl_verify_hardware_none
+                    }
+
+                    app.openscanner.core.evidence.AttestationCheck.Result.INVALID -> {
+                        R.string.os_feature_document_impl_verify_hardware_invalid
+                    }
+                },
+            ),
+        )
     }
 }
 

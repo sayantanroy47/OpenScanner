@@ -135,6 +135,8 @@ class EvidenceVerdict(
     val keyFingerprint: String?,
     /** True when a counter-signature is there and holds: the person who unlocked the phone approved the record. */
     val countersigned: Boolean = false,
+    /** What the key's attestation chain says about where the key lives (1.23-01). */
+    val attestation: AttestationCheck.Result = AttestationCheck.Result.NONE,
 ) {
     val valid: Boolean get() = problems.isEmpty()
 }
@@ -188,7 +190,8 @@ object EvidenceVerifier {
         if ((counter != null || counterKey != null) && !countersigned) {
             problems += EvidenceProblem.CounterSignatureInvalid
         }
-        return EvidenceVerdict(problems, manifest, fingerprint, countersigned)
+        val attestation = AttestationCheck.check(bundle.attestationPem, bundle.publicKey)
+        return EvidenceVerdict(problems, manifest, fingerprint, countersigned, attestation)
     }
 
     private fun signatureHolds(bundle: EvidenceBundle): Boolean =
