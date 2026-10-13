@@ -175,6 +175,20 @@ class OfficeWritersTest {
     }
 
     @Test
+    fun merged_ranges_follow_the_sheet_data_and_name_their_corners() {
+        val sheet =
+            Sheet(
+                "T", listOf(listOf(Cell.Text("Price"), Cell.Text("")), listOf(Cell.Number(1.0), Cell.Number(2.0))),
+                merges = listOf(Merge(0, 0, 0, 1)),
+            )
+        val xml = entries(XlsxWriter.write(listOf(sheet))).getValue("xl/worksheets/sheet1.xml")
+
+        parse(xml)
+        assertThat(xml).contains("</sheetData><mergeCells count=\"1\">")
+        assertThat(xml).contains("<mergeCell ref=\"A1:B1\"/></mergeCells></worksheet>")
+    }
+
+    @Test
     fun a_workbook_with_no_sheet_is_refused() {
         val failure = runCatching { XlsxWriter.write(emptyList()) }.exceptionOrNull()
         assertThat(failure).isInstanceOf(IllegalArgumentException::class.java)

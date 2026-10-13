@@ -6,14 +6,25 @@ import kotlinx.serialization.json.Json
 
 /**
  * Changing a table by hand (M1 1.22-02): the result view's cell edits, and adding or taking out a row or a column when the
- * structure was read wrongly. Each returns a new table; a spanning cell is not kept across an insert or a delete (spans are
- * not recovered by [TableStructure], so a table made by it has none).
+ * structure was read wrongly. Each returns a new table. A spanning cell keeps its span when its text is edited, and is split back into
+ * single cells by an insert or a delete, which would otherwise have to decide whether the new row belongs inside the span.
  */
 object TableEdit {
     /** [table] with the cell at ([row], [column]) reading [text]. An empty text clears it. Out-of-range places change nothing. */
     fun setText(table: Table, row: Int, column: Int, text: String): Table {
         if (row !in 0 until table.rows || column !in 0 until table.columns) return table
-        return rebuild(table) { grid -> grid[row][column] = text }
+        // Editing inside a span edits the span: its text lives at its top-left.
+        val anchor = table.coveredBy(row, column)
+        val r = anchor?.row ?: row
+        val c = anchor?.column ?: column
+        val span = table.cellAt(r, c)?.takeIf { it.rowSpan > 1 || it.columnSpan > 1 } ?: anchor
+        val others = table.cells.filterNot { it.row == r && it.column == c }
+        val edited = if (text.isEmpty()) {
+            others
+        } else {
+            others + TableCell(r, c, text, span?.rowSpan ?: 1, span?.columnSpan ?: 1)
+        }
+        return table.copy(cells = edited.sortedWith(compareBy({ it.row }, { it.column })))
     }
 
     /** A new empty row at [at] (0 puts it first; [Table.rows] last). */
@@ -43,12 +54,6 @@ object TableEdit {
     fun deleteColumn(table: Table, at: Int): Table {
         if (at !in 0 until table.columns || table.columns == 1) return table
         val grid = table.grid().map { row -> row.toMutableList().also { it.removeAt(at) } }.toMutableList()
-        return reshape(table, grid)
-    }
-
-    private fun rebuild(table: Table, change: (MutableList<MutableList<String>>) -> Unit): Table {
-        val grid = table.grid().map { it.toMutableList() }.toMutableList()
-        change(grid)
         return reshape(table, grid)
     }
 

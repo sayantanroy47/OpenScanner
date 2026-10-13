@@ -42,6 +42,15 @@ data class Table(
         return out
     }
 
+    /** The cells that span more than one row or column, which a spreadsheet writes as merged ranges. */
+    val spans: List<TableCell> get() = cells.filter { it.rowSpan > 1 || it.columnSpan > 1 }
+
+    /** The spanning cell that covers ([row], [column]) without starting there, or null: that place shows the span's text. */
+    fun coveredBy(row: Int, column: Int): TableCell? = spans.firstOrNull {
+        row in it.row until it.row + it.rowSpan && column in it.column until it.column + it.columnSpan &&
+            !(row == it.row && column == it.column)
+    }
+
     /** The cell at ([row], [column]) or null when nothing is written there. */
     fun cellAt(row: Int, column: Int): TableCell? = cells.firstOrNull { it.row == row && it.column == column }
 

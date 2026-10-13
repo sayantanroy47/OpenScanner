@@ -33,8 +33,16 @@ sealed interface Cell {
     }
 }
 
-/** One sheet of a workbook: a name and its rows. */
-class Sheet(val name: String, val rows: List<List<Cell>>, val headerRow: Boolean = false)
+/** One sheet of a workbook: a name, its rows, and the ranges written as one merged cell (zero-based, inclusive). */
+class Sheet(
+    val name: String,
+    val rows: List<List<Cell>>,
+    val headerRow: Boolean = false,
+    val merges: List<Merge> = emptyList(),
+)
+
+/** A merged range from ([firstRow], [firstColumn]) to ([lastRow], [lastColumn]), inclusive; its value is its top-left cell's. */
+data class Merge(val firstRow: Int, val firstColumn: Int, val lastRow: Int, val lastColumn: Int)
 
 /**
  * Writing a workbook as an `.xlsx` file (M1 1.22-03): SpreadsheetML in a ZIP, pure Kotlin.
@@ -170,7 +178,17 @@ object XlsxWriter {
             }
             out.append("</cols>")
         }
-        out.append("<sheetData>").append(data).append("</sheetData></worksheet>")
+        out.append("<sheetData>").append(data).append("</sheetData>")
+        // After sheetData, as the schema orders it; a reader that meets it elsewhere rejects the file.
+        if (sheet.merges.isNotEmpty()) {
+            out.append("<mergeCells count=\"${sheet.merges.size}\">")
+            sheet.merges.forEach { m ->
+                val ref = reference(m.firstColumn, m.firstRow) + ":" + reference(m.lastColumn, m.lastRow)
+                out.append("<mergeCell ref=\"$ref\"/>")
+            }
+            out.append("</mergeCells>")
+        }
+        out.append("</worksheet>")
         return out.toString()
     }
 

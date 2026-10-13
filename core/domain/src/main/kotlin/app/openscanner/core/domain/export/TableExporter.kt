@@ -6,6 +6,7 @@ import app.openscanner.core.model.Document
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.office.Cell
 import app.openscanner.engine.office.CsvWriter
+import app.openscanner.engine.office.Merge
 import app.openscanner.engine.office.Sheet
 import app.openscanner.engine.office.XlsxWriter
 import kotlinx.coroutines.withContext
@@ -54,7 +55,16 @@ class TableExporter(
         target.parentFile?.mkdirs()
         if (format == ExportFormat.XLSX) {
             val sheets = tables.mapIndexed { i, table ->
-                Sheet("Table ${i + 1}", table.grid().map { row -> row.map(Cell::infer) })
+                Sheet(
+                    "Table ${i + 1}",
+                    table.grid().map { row -> row.map(Cell::infer) },
+                    merges = table.spans.map {
+                        Merge(
+                            it.row, it.column, it.row + it.rowSpan - 1,
+                            it.column + it.columnSpan - 1,
+                        )
+                    },
+                )
             }
             writeAtomically(target, XlsxWriter.write(sheets))
             artifact(target.absolutePath, target.length(), FilenameTemplate.withExtension(stem, format))

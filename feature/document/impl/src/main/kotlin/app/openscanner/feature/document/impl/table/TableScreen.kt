@@ -203,13 +203,31 @@ private fun Grid(table: Table, state: TableUiState, onAction: (TableAction) -> U
         grid.forEachIndexed { r, row ->
             Row {
                 row.forEachIndexed { c, text ->
-                    val selected = state.selected == CellRef(r, c)
+                    // A place inside a merged cell selects (and edits) the merged cell, and is tinted to show it belongs to it.
+                    val covered = table.coveredBy(r, c)
+                    val selected = state.selected == CellRef(r, c) ||
+                        (covered != null && state.selected == CellRef(covered.row, covered.column))
                     val description = stringResource(R.string.os_feature_document_impl_table_cell, r + 1, c + 1, text)
                     Box(
                         Modifier
                             .width(CELL_WIDTH)
                             .heightIn(min = CELL_HEIGHT)
-                            .background(if (selected) OsTheme.colors.accentSoft else OsTheme.colors.surface)
+                            .background(
+                                when {
+                                    selected -> {
+                                        OsTheme.colors.accentSoft
+                                    }
+
+                                    covered != null ||
+                                        table.cellAt(r, c)?.let { it.rowSpan > 1 || it.columnSpan > 1 } == true -> {
+                                        OsTheme.colors.field
+                                    }
+
+                                    else -> {
+                                        OsTheme.colors.surface
+                                    }
+                                },
+                            )
                             .border(
                                 BorderStroke(
                                     if (selected) 2.dp else 1.dp,
@@ -217,7 +235,9 @@ private fun Grid(table: Table, state: TableUiState, onAction: (TableAction) -> U
                                 ),
                             )
                             .semantics { contentDescription = description }
-                            .clickable { onAction(TableAction.Select(CellRef(r, c))) }
+                            .clickable {
+                                onAction(TableAction.Select(CellRef(covered?.row ?: r, covered?.column ?: c)))
+                            }
                             .padding(8.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {

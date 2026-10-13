@@ -24,8 +24,9 @@ import kotlin.math.min
  *   they do not make a gap; a column boundary is where words in every row stop and start together. Each word goes into the
  *   column it overlaps most.
  *
- * What it cannot do: a cell that spans several columns or rows is written as the cell of its first column and row (spans are
- * not recovered); text that wraps onto a second line inside a cell of an unruled table becomes a row of its own; a page with
+ * A **ruled** cell that spans several columns or rows is found from the rule that is missing between them, and kept as one cell
+ * with its span ([TableCell.rowSpan], [TableCell.columnSpan]). What it cannot do: spans in an **inferred** table (nothing marks
+ * them there); text that wraps onto a second line inside a cell of an unruled table becomes a row of its own; a page with
  * more than one table is read as one. All three are recorded in `docs/DEFERRALS.md`.
  */
 object TableStructure {
@@ -54,10 +55,26 @@ object TableStructure {
             val c = interval(xs, cx)
             if (r >= 0 && c >= 0) inCell[r][c].add(word)
         }
-        val grid = List(rows) { r -> List(columns) { c -> readInOrder(inCell[r][c]) } }
-        val trimmed = withoutEmpty(grid)
-        if (trimmed.size < 2 && (trimmed.maxOfOrNull { it.size } ?: 0) < 2) return null
-        return Table.of(trimmed, listOf(xs.first(), ys.first(), xs.last(), ys.last()), ruled = true)
+        val box = listOf(xs.first(), ys.first(), xs.last(), ys.last())
+        val regions = Spans.regions(rows, columns) { r, c, right ->
+            // Is the edge after cell (r, c) drawn? The right edge is the rule at xs[c + 1] across row r; the bottom edge the
+            // rule at ys[r + 1] across column c. An edge that is not drawn joins the two cells into one.
+            if (right) {
+                drawn(ruling.verticals, xs[c + 1], ys[r], ys[r + 1])
+            } else {
+                drawn(ruling.horizontals, ys[r + 1], xs[c], xs[c + 1])
+            }
+        }
+        val texts = regions.map { region -> readInOrder(region.cells().flatMap { (r, c) -> inCell[r][c] }) }
+        val table = Spans.trimmed(rows, columns, regions, texts, box) ?: return null
+        if (table.rows < 2 && table.columns < 2) return null
+        return table
+    }
+
+    /** True when one of [lines] lies at [at] and runs along most of the stretch from [from] to [to]. */
+    private fun drawn(lines: List<RuleLine>, at: Float, from: Float, to: Float): Boolean {
+        val inset = (to - from) * EDGE_INSET
+        return lines.any { abs(it.at - at) <= MERGE && it.from <= from + inset && it.to >= to - inset }
     }
 
     /** Positions closer than [MERGE] are one line (a rule drawn 2 pixels thick is found twice). */
@@ -204,6 +221,9 @@ object TableStructure {
     private fun centreY(word: OcrWord): Float = word.bounds.let { (it[1] + it[3]) / 2f }
 
     private const val MERGE = 0.006f
+
+    /** A rule counts as an edge when it covers the stretch but for this share at each end (rules stop short of a crossing). */
+    private const val EDGE_INSET = 0.25f
     private const val ROW_TOLERANCE = 0.6f
     private const val BINS = 1000
     private const val MIN_GAP_BINS = 6
