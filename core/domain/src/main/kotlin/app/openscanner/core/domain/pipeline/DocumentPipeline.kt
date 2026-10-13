@@ -15,6 +15,11 @@ import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.model.RotationSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Turns a document's recipes into files: render, then thumbnail (M1 decision D5, 1.5-03).
@@ -41,31 +46,25 @@ class DocumentPipeline(
     private val tables: DocumentTablesStage? = null,
     /** Signs the originals of an evidence document once it is finished (M1 1.23-02). */
     private val evidence: EvidenceService? = null,
+    /** How many pages are rendered and read at the same time; the device tier decides (M1 1.8-14). */
+    private val pagesAtOnce: Int = 1,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
         val pages = repository.pages(documentId)
         if (pages.isEmpty()) return OsResult.success(0)
         repository.setProcessingState(documentId, ProcessingState.PROCESSING)
-        var worked = 0
-        var failure: OsError? = null
-        pages.forEach { page ->
-            when (val outcome = processPage(page)) {
-                is PageOutcome.Worked -> worked++
-                PageOutcome.UpToDate -> Unit
-                is PageOutcome.Failed -> failure = failure ?: outcome.error
-            }
-            // The text comes after the render and the thumbnail, so the library shows the page before it is read, and a
-            // page whose text fails still has both. Every page is tried: one failure must not leave the rest unread.
-            val stage = text
-            if (stage != null) {
-                val fresh = repository.page(page.id)
-                if (fresh != null) {
-                    // Run it whatever happened before: `failure ?: run(...)` would skip the pages after the first failure.
-                    val error = stage.run(fresh).errorOrNull()
-                    if (failure == null) failure = error
-                }
-            }
+        // Every page is tried: one failure must not leave the rest unread. With room for more than one page at a time the
+        // pages are worked in parallel, at most [pagesAtOnce] in flight; the results are read back in page order.
+        val results = if (pagesAtOnce <= 1) {
+            pages.map { workPage(it) }
+        } else {
+            val permits = Semaphore(pagesAtOnce)
+            coroutineScope { pages.map { page -> async { permits.withPermit { workPage(page) } } }.awaitAll() }
+        }
+        val worked = results.count { it.first is PageOutcome.Worked }
+        val failure: OsError? = results.firstNotNullOfOrNull { (outcome, textError) ->
+            (outcome as? PageOutcome.Failed)?.error ?: textError
         }
         // A card or a passport is read once its pages have been: the fields come from the text just recorded (1.14).
         fields?.run(documentId)
@@ -75,6 +74,16 @@ class DocumentPipeline(
         val outcome = if (failure == null) "done" else "failed"
         OsLog.i("Pipeline", "processed ${pages.size} pages, $worked needed work, $outcome")
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
+    }
+
+    /** One page: its render and thumbnail, then its text. Returns how the render went and the text's error, if any. */
+    private suspend fun workPage(page: Page): Pair<PageOutcome, OsError?> {
+        val outcome = processPage(page)
+        // The text comes after the render and the thumbnail, so the library shows the page before it is read, and a page
+        // whose text fails still has both. It runs whatever happened to the render.
+        val stage = text ?: return outcome to null
+        val fresh = repository.page(page.id) ?: return outcome to null
+        return outcome to stage.run(fresh).errorOrNull()
     }
 
     private suspend fun processPage(original: Page): PageOutcome {

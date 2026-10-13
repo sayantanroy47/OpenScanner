@@ -167,7 +167,7 @@ deletes it says so.
 | 1.8-01 | The S3 spike: PP-OCRv6 tiny/small and Tesseract compared with PP-OCRv5 mobile | Only v5 mobile was measured. The rows for the others in `docs/models.md` stay candidates |
 | 1.8-02 | The per-line 0/180 orientation classifier | The page's own orientation is settled first (1.6-09); a page of upside-down lines on an upright sheet is rare |
 | 1.8-10 | Draggable selection handles | Long press widens the selection by word, line, block and page; Copy, Select all and Copy all are in the bar |
-| 1.8-14 | OCR worker concurrency by device tier | Pages are read one at a time, in order, which is the memory-safe default |
+| 1.8-14 | OCR concurrency measured on a flagship | A flagship works two pages of a document at a time (`TierPolicy.pagesAtOnce`); Lite and Standard stay at one, because each page in flight holds its picture and the recogniser's working memory and 1.24 is already over its memory budget. The speed-up on a real flagship is not measured |
 | 1.8-11 | Edited text keeps boxes only when the line count is unchanged | A larger edit keeps the text and the search, and loses the highlight boxes |
 | 1.9-03 | The `TrafficStats` zero-egress run on the emulator | Host tests prove `EgressClient` refuses without consent and records every call, and Konsist keeps `java.net` out of every module but `core:security`. The measured device run is not written |
 | 1.9-05 | A download progress notification | Progress is in the Languages section and in the work's progress data; a foreground notification is not built |

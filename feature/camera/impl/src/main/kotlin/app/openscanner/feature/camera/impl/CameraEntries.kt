@@ -40,64 +40,63 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class CameraEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-        private val persistence: CapturePersistence,
-        private val repository: DocumentRepository,
-        private val actions: DocumentActions,
-        private val modes: CaptureModeRegistry,
-        private val sheets: SheetComposer,
-        private val barcodes: BarcodeDecoder,
-        private val barcodeHistory: BarcodeHistory,
-        private val textGrabber: TextGrabber,
-        private val pageMoves: PageMoves,
-        private val evidence: EvidenceCapture,
-        private val tier: TierPolicy,
-        private val settings: SettingsStoreFactory,
-        /** The page detector (FR-CAP-002). */
-        private val detectors: DetectorRegistry,
-    ) : EntryInstaller {
-        override val order: Int = 120
+@Inject
+class CameraEntries(
+    private val navigator: AppNavigator,
+    private val persistence: CapturePersistence,
+    private val repository: DocumentRepository,
+    private val actions: DocumentActions,
+    private val modes: CaptureModeRegistry,
+    private val sheets: SheetComposer,
+    private val barcodes: BarcodeDecoder,
+    private val barcodeHistory: BarcodeHistory,
+    private val textGrabber: TextGrabber,
+    private val pageMoves: PageMoves,
+    private val evidence: EvidenceCapture,
+    private val tier: TierPolicy,
+    private val settings: SettingsStoreFactory,
+    /** The page detector (FR-CAP-002). */
+    private val detectors: DetectorRegistry,
+) : EntryInstaller {
+    override val order: Int = 120
 
-        private val scanningStore by lazy {
-            settings.create("scanning", ScanningSettings.serializer(), ScanningSettings.Default)
+    private val scanningStore by lazy {
+        settings.create("scanning", ScanningSettings.serializer(), ScanningSettings.Default)
+    }
+
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<CameraRoute> { route ->
+            CameraScreen(
+                requestedModeId = route.modeId,
+                resumeDocumentId = route.documentId?.let(::DocumentId),
+                retakePageId = route.retakePageId?.let(::PageId),
+                persistence = persistence,
+                repository = repository,
+                actions = actions,
+                modes = modes,
+                sheets = sheets,
+                barcodes = barcodes,
+                barcodeHistory = barcodeHistory,
+                textGrabber = textGrabber,
+                pageMoves = pageMoves,
+                evidence = evidence,
+                analysisIntervalMillis = tier.analysisIntervalMillis,
+                onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
+                facadeFactory = { context -> CameraXFacade(context) },
+                detectors = detectors,
+                scanning = scanningStore,
+                onFinished = { documentId ->
+                    // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
+                    navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
+                },
+                onDismiss = { navigator.goTo(LibraryRoute) },
+            )
         }
-
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<CameraRoute> { route ->
-                CameraScreen(
-                    requestedModeId = route.modeId,
-                    resumeDocumentId = route.documentId?.let(::DocumentId),
-                    retakePageId = route.retakePageId?.let(::PageId),
-                    persistence = persistence,
-                    repository = repository,
-                    actions = actions,
-                    modes = modes,
-                    sheets = sheets,
-                    barcodes = barcodes,
-                    barcodeHistory = barcodeHistory,
-                    textGrabber = textGrabber,
-                    pageMoves = pageMoves,
-                    evidence = evidence,
-                    analysisIntervalMillis = tier.analysisIntervalMillis,
-                    onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
-                    facadeFactory = { context -> CameraXFacade(context) },
-                    detectors = detectors,
-                    scanning = scanningStore,
-                    onFinished = { documentId ->
-                        // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
-                        navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
-                    },
-                    onDismiss = { navigator.goTo(LibraryRoute) },
-                )
-            }
-            entry<BarcodeHistoryRoute> {
-                BarcodeHistoryScreen(onBack = { navigator.back() })
-            }
+        entry<BarcodeHistoryRoute> {
+            BarcodeHistoryScreen(onBack = { navigator.back() })
         }
     }
+}
 
 /**
  * The camera's public contract (ADR-0014).

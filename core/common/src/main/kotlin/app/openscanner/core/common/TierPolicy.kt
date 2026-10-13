@@ -34,6 +34,11 @@ data class TierPolicy(
     val modelArena: Boolean,
     /** Whether the glass is held at its cheapest tier whatever the phone's Android version could draw. */
     val frostedGlassOnly: Boolean,
+    /**
+     * How many pages of one document are rendered and read at the same time (M1 1.8-14). Each page in flight holds its decoded
+     * picture and the recogniser's working memory, so only a phone with room for two does two.
+     */
+    val pagesAtOnce: Int = 1,
 ) {
     companion object {
         fun of(tier: DeviceTier): TierPolicy = when (tier) {
@@ -71,6 +76,7 @@ data class TierPolicy(
                 maxRenderPixels = 36_000_000L,
                 modelArena = true,
                 frostedGlassOnly = false,
+                pagesAtOnce = 2,
             )
         }
     }

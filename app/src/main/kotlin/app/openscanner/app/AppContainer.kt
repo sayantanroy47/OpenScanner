@@ -329,6 +329,7 @@ class AppContainer(
             fields = documentFieldsStage,
             tables = documentTablesStage,
             evidence = evidenceService,
+            pagesAtOnce = tierPolicy.pagesAtOnce,
         )
     }
 

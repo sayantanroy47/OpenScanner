@@ -55,12 +55,13 @@ class DocumentPipelineTest {
     private var textFailsFor = emptySet<PageId>()
     private var textStage: PageTextStage? = null
 
-    private fun pipeline(): DocumentPipeline {
+    private fun pipeline(pagesAtOnce: Int = 1): DocumentPipeline {
         val renderer = PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers)
         return DocumentPipeline(
             repository = repository,
             renderer = renderer,
             text = textStage,
+            pagesAtOnce = pagesAtOnce,
             thumbnails = ThumbnailWriter { page, _ ->
                 thumbnailsMade += page.id
                 val file = temp.store.thumbFile(page.documentId, page.id).apply {
@@ -107,6 +108,22 @@ class DocumentPipelineTest {
             assertThat(File(page.renderPath!!).isFile).isTrue()
             assertThat(page.thumbPath).isNotNull()
         }
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
+    }
+
+    @Test
+    fun pages_worked_two_at_a_time_all_get_their_render_thumbnail_and_text() = runTest {
+        val (id, pages) = documentWithPages(5)
+        textStage = PageTextStage { page ->
+            assertThat(page.thumbPath).isNotNull()
+            synchronized(textRead) { textRead += page.id }
+            OsResult.success(Unit)
+        }
+
+        val worked = pipeline(pagesAtOnce = 2).process(id).getOrNull()
+
+        assertThat(worked).isEqualTo(5)
+        assertThat(textRead).containsExactlyElementsIn(pages)
         assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
     }
 
