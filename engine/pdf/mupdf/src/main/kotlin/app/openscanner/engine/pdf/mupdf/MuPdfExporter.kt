@@ -2,6 +2,7 @@
 package app.openscanner.engine.pdf.mupdf
 
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.engine.pdf.PdfAttachment
 import app.openscanner.engine.pdf.PdfEngineVersion
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
@@ -38,6 +39,7 @@ class MuPdfExporter(
         title: String,
         pages: Sequence<PdfPageImage>,
         textFor: ((index: Int) -> List<PdfWord>)?,
+        attachments: List<PdfAttachment>,
     ): PdfWriteResult = withContext(dispatchers.io) {
         val target = File(destination)
         target.parentFile?.mkdirs()
@@ -79,6 +81,11 @@ class MuPdfExporter(
                 count++
             }
             if (count == 0) return@withContext PdfWriteResult.Failed("export_no_pages")
+            for (file in attachments.sortedBy { it.name }) {
+                digest.update(file.bytes)
+                val attached = NativePdf.attach(handle, file.name, file.mimeType, file.bytes)
+                check(attached == 0) { NativePdf.lastError(handle) }
+            }
 
             check(NativePdf.save(handle, temp.absolutePath, title, digest.digest().copyOf(ID_BYTES)) == 0) {
                 NativePdf.lastError(handle)

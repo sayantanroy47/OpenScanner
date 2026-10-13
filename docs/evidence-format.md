@@ -31,6 +31,11 @@ evidence/countersign.pub     optional: that key's public half
 pages/page-001.jpg ...       the page originals, named by position
 ```
 
+A PDF exported from a sealed evidence document carries the same record files as PDF attachments (the catalogue's
+`/Names /EmbeddedFiles` tree, by the file names above), so the PDF alone can be checked: extract them with any PDF tool
+(`qpdf --show-attachment=manifest.json`, `mutool extract`) and verify as below. The PDF's pages are the renders, not the
+originals, so the page hashes are checked against the ZIP export, not against the PDF's pictures.
+
 The images in `pages/` are the **originals** the camera produced, not the cropped and filtered renders: the renders can be
 made again from an original and the recipe, the original is what cannot.
 

@@ -304,6 +304,46 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_addPage(
     return result;
 }
 
+// Attaches a file to the document (M1 1.23-03): an embedded-file stream, its file specification, and an entry in the
+// catalogue's /Names /EmbeddedFiles tree, which is where every reader looks. Names must arrive in order, as a name tree's
+// leaves are sorted; the caller sorts them. No dates are written, so the same attachment is the same bytes.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_attach(
+    JNIEnv *env, jclass clazz, jlong handle, jstring name, jstring mime, jbyteArray data) {
+    (void)clazz;
+    PdfWriter *w = (PdfWriter *)(intptr_t)handle;
+    fz_context *ctx = w->ctx;
+    pdf_document *doc = w->doc;
+    const char *file_name = (*env)->GetStringUTFChars(env, name, NULL);
+    const char *mime_type = (*env)->GetStringUTFChars(env, mime, NULL);
+    fz_buffer *contents = NULL;
+    int result = 0;
+    fz_var(contents);
+    fz_try(ctx) {
+        if (file_name == NULL || mime_type == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        contents = buffer_of(ctx, env, data);
+        pdf_obj *spec = pdf_add_embedded_file(ctx, doc, file_name, mime_type, contents, -1, -1, 0);
+        pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
+        pdf_obj *names = pdf_dict_get(ctx, root, PDF_NAME(Names));
+        if (names == NULL) names = pdf_dict_put_dict(ctx, root, PDF_NAME(Names), 1);
+        pdf_obj *files = pdf_dict_get(ctx, names, PDF_NAME(EmbeddedFiles));
+        if (files == NULL) files = pdf_dict_put_dict(ctx, names, PDF_NAME(EmbeddedFiles), 1);
+        pdf_obj *list = pdf_dict_get(ctx, files, PDF_NAME(Names));
+        if (list == NULL) list = pdf_dict_put_array(ctx, files, PDF_NAME(Names), 2);
+        pdf_array_push_text_string(ctx, list, file_name);
+        pdf_array_push(ctx, list, spec);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, contents);
+    }
+    fz_catch(ctx) {
+        remember(w, ctx);
+        result = -1;
+    }
+    if (file_name != NULL) (*env)->ReleaseStringUTFChars(env, name, file_name);
+    if (mime_type != NULL) (*env)->ReleaseStringUTFChars(env, mime, mime_type);
+    return result;
+}
+
 // Writes the document. The /ID is the caller's (a hash of the content), so the same input is the same bytes; nothing in
 // the file is time-dependent.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_save(

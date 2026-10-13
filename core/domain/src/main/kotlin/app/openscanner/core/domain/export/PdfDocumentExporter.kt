@@ -28,6 +28,10 @@ class PdfDocumentExporter(
     private val dispatchers: AppDispatchers,
     /** A page's recorded text, or null when it has none; the source of the invisible text layer (FR-OCR-004). */
     private val textOf: suspend (document: Document, pageIndex: Int) -> OcrPageResult? = { _, _ -> null },
+    /** The files an exported PDF carries: an evidence document's signed record (M1 1.23-03); none for any other. */
+    private val attachmentsOf: suspend (document: Document) -> List<app.openscanner.engine.pdf.PdfAttachment> = {
+        emptyList()
+    },
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.PDF
 
@@ -57,7 +61,7 @@ class PdfDocumentExporter(
         val textFor: ((Int) -> List<PdfWord>)? = textLayers?.let { layers ->
             { index -> layers.getOrElse(index) { emptyList() } }
         }
-        when (val result = pdf.write(destination, title, enginePages, textFor)) {
+        when (val result = pdf.write(destination, title, enginePages, textFor, attachmentsOf(document))) {
             is PdfWriteResult.Written -> ExportArtifact(
                 path = result.path,
                 format = format,

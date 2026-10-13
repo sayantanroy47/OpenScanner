@@ -54,6 +54,9 @@ internal object NativePdf {
         usesFont: Boolean,
     ): Int
 
+    /** Attaches [data] as the file [name] of type [mime]; names must be given in sorted order (M1 1.23-03). */
+    @JvmStatic external fun attach(handle: Long, name: String, mime: String, data: ByteArray): Int
+
     /** Writes the document to [destination]; [id] is the bytes written as the file's `/ID` (sixteen of them). */
     @JvmStatic external fun save(handle: Long, destination: String, title: String, id: ByteArray): Int
 }

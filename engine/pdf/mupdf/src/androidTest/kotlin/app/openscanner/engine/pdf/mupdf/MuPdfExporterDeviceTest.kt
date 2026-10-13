@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.pdf.PdfAttachment
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
@@ -156,6 +157,33 @@ class MuPdfExporterDeviceTest {
         val bitmap = render(greyFile)
         assertTrue(Color.red(bitmap[bitmap.width / 2, bitmap.height / 2]) < 60)
         assertTrue(Color.red(bitmap[2, 2]) > 230)
+    }
+
+    @Test
+    fun attachedFilesAreListedInTheEmbeddedFilesTreeAndTheSameAttachmentIsTheSameBytes() = runTest {
+        val record = PdfAttachment(
+            "manifest.json",
+            "application/json",
+            """{"format":"openscanner-evidence"}""".toByteArray(),
+        )
+        val signature = PdfAttachment("manifest.sig", "text/plain", "c2lnbmF0dXJl".toByteArray())
+        suspend fun once(name: String): File {
+            val file = File(folder, name)
+            val result = exporter.write(
+                file.absolutePath, "Evidence", sequenceOf(jpegPage()), null, listOf(signature, record),
+            )
+            assertTrue(result is PdfWriteResult.Written, "write failed: $result")
+            return file
+        }
+
+        val first = once("attached-1.pdf")
+        val raw = first.readBytes().toString(Charsets.ISO_8859_1)
+
+        assertTrue("/EmbeddedFiles" in raw)
+        assertTrue("manifest.json" in raw && "manifest.sig" in raw)
+        // Sorted, as a name tree's leaves must be.
+        assertTrue(raw.indexOf("(manifest.json)") < raw.indexOf("(manifest.sig)"))
+        assertTrue(first.readBytes().contentEquals(once("attached-2.pdf").readBytes()))
     }
 
     @Test

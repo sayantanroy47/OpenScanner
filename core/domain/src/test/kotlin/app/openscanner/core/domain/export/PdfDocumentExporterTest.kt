@@ -35,6 +35,7 @@ class PdfDocumentExporterTest {
             title: String,
             pages: Sequence<PdfPageImage>,
             textFor: ((index: Int) -> List<PdfWord>)?,
+            attachments: List<app.openscanner.engine.pdf.PdfAttachment>,
         ): PdfWriteResult {
             wrote = true
             this.pages = pages.toList()
@@ -58,7 +59,7 @@ class PdfDocumentExporterTest {
     }
 
     private fun exporter(pdf: PdfExporter, results: Map<Int, OcrPageResult> = emptyMap()) =
-        PdfDocumentExporter(pdf, TestDispatchers(eager = true)) { _, index -> results[index] }
+        PdfDocumentExporter(pdf, TestDispatchers(eager = true), textOf = { _, index -> results[index] })
 
     @Test
     fun the_recorded_text_of_each_page_becomes_its_text_layer() = runTest {

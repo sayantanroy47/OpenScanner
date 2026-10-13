@@ -32,6 +32,8 @@ interface PdfExporter {
         title: String,
         pages: Sequence<PdfPageImage>,
         textFor: ((index: Int) -> List<PdfWord>)? = null,
+        /** Files carried inside the PDF, as an evidence document carries its signed record (M1 1.23-03). */
+        attachments: List<PdfAttachment> = emptyList(),
     ): PdfWriteResult
 
     /** The same, for pages already in hand; [textLayers] has one entry per page, or is null for no searchable text. */
@@ -50,6 +52,9 @@ interface PdfExporter {
     /** The engine's version, which is part of every render and export cache key (ARD 7.4). */
     val engineVersion: String
 }
+
+/** A file attached to a PDF: its name inside the document, its media type and its bytes. */
+class PdfAttachment(val name: String, val mimeType: String, val bytes: ByteArray)
 
 /**
  * One page as the writer sees it: its picture, in one of the two forms a scan is stored in, plus the geometry the page

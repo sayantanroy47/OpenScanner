@@ -399,9 +399,21 @@ class AppContainer(
     val exporters: ExporterRegistry by lazy {
         ExporterRegistry(
             listOf(
-                PdfDocumentExporter(pdfExporter, dispatchers) { document, index ->
-                    documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.readRecorded(it) }
-                },
+                PdfDocumentExporter(
+                    pdfExporter,
+                    dispatchers,
+                    textOf = { document, index ->
+                        documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.readRecorded(it) }
+                    },
+                    // A sealed evidence document's PDF carries its record, so the file alone can be checked (M1 1.23-03).
+                    attachmentsOf = { document ->
+                        evidenceService.bundleOf(document.id)?.files().orEmpty().map { (path, bytes) ->
+                            val name = path.substringAfterLast('/')
+                            val type = if (name.endsWith(".json")) "application/json" else "text/plain"
+                            app.openscanner.engine.pdf.PdfAttachment(name, type, bytes)
+                        }
+                    },
+                ),
                 JpegExporter(dispatchers),
                 ZipExporter(dispatchers),
                 // Stitched in bands by the native encoder, so a long document is not limited by one bitmap (M1 1.11-12).
