@@ -60,28 +60,44 @@ class TapCountTest {
 
         ActivityScenario.launch<MainActivity>(LaunchRoutes.scanIntent(context.packageName)).use {
             compose.waitUntilAtLeastOneExists(hasContentDescription(capture), TIMEOUT)
-            // The page: the shutter, standing in for auto-capture.
-            compose.onNodeWithContentDescription(capture).performClick()
+            // The page: the shutter, standing in for auto-capture. The shutter is drawn before the camera has started, so it is
+            // pressed until a page has been taken.
+            val until = System.currentTimeMillis() + TIMEOUT
+            while (compose.onAllNodes(hasText(done)).fetchSemanticsNodes().isEmpty() &&
+                System.currentTimeMillis() < until
+            ) {
+                compose.onNodeWithContentDescription(capture).performClick()
+                Thread.sleep(SHUTTER_RETRY_MS)
+            }
             compose.waitUntilAtLeastOneExists(hasText(done), TIMEOUT)
 
             var taps = 0
             compose.onNodeWithText(done).performClick()
             taps++
             compose.waitUntilAtLeastOneExists(hasContentDescription(share), TIMEOUT)
-            compose.onNodeWithContentDescription(share).performClick()
+            // The review loads its page before Share can save it; a person looks at the page first, too.
+            compose.mainClock.advanceTimeBy(SETTLE_MS)
+            compose.waitForIdle()
+            // A real touch at the button, as a finger makes it.
+            val bounds = compose.onNodeWithContentDescription(share).fetchSemanticsNode().boundsInWindow
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("input tap ${bounds.center.x.toInt()} ${bounds.center.y.toInt()}").close()
             taps++
 
             // The chooser is in front: the next tap is the app, the third.
-            val deadline = System.currentTimeMillis() + TIMEOUT
+            // The first export of the document is made before the chooser opens.
+            val deadline = System.currentTimeMillis() + CHOOSER_TIMEOUT
             var chooser = false
             while (!chooser && System.currentTimeMillis() < deadline) {
                 chooser = "ChooserActivity" in topActivity()
-                if (!chooser) Thread.sleep(POLL_MS)
+                // The test owns Compose's frame clock: it is moved on here, or the navigation never draws.
+                if (!chooser) compose.mainClock.advanceTimeBy(POLL_MS)
             }
-            assertTrue("the share chooser did not open after $taps taps", chooser)
+            assertTrue("the share chooser did not open after $taps taps; in front: ${topActivity()}", chooser)
             assertTrue(taps + 1 <= MAX_TAPS)
             // Leave the chooser so the next test starts clean.
-            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("input keyevent KEYCODE_BACK").close()
         }
     }
 
@@ -89,13 +105,16 @@ class TapCountTest {
         val out = InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("dumpsys activity activities")
         return android.os.ParcelFileDescriptor.AutoCloseInputStream(out).bufferedReader().use { reader ->
-            reader.lineSequence().firstOrNull { "topResumedActivity" in it || "mResumedActivity" in it }.orEmpty()
+            reader.lineSequence().filter { "topResumedActivity" in it }.joinToString(" ")
         }
     }
 
     private companion object {
         const val TIMEOUT = 30_000L
         const val POLL_MS = 250L
+        const val SETTLE_MS = 3_000L
+        const val CHOOSER_TIMEOUT = 60_000L
+        const val SHUTTER_RETRY_MS = 2_000L
         const val MAX_TAPS = 3
     }
 }

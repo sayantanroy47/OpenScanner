@@ -6,12 +6,12 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
-import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ShareRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject

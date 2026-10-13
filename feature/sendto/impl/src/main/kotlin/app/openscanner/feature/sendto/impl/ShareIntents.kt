@@ -73,15 +73,25 @@ object ShareIntents {
 
     /**
      * Every file a JPG export produced, in page order, or the single artifact for other formats.
+     *
+     * A single file is handed over as a copy named for the document ("Invoice March.pdf"): the cached export's own name is a
+     * key, and most receiving apps take the name from the shared address, so the person's contact would otherwise get
+     * `d01M4…_721e….pdf`. The copy sits in the export cache beside it, under a folder of its own, and is replaced each time.
      */
     fun filesOf(artifact: ExportArtifact): List<String> {
         val root = File(artifact.path)
         return if (root.isDirectory) {
             root.listFiles().orEmpty().sortedBy { it.name }.map { it.absolutePath }
         } else {
-            listOf(artifact.path)
+            listOf(namedCopy(root, artifact.displayName)?.absolutePath ?: artifact.path)
         }
     }
+
+    private fun namedCopy(file: File, displayName: String): File? = runCatching {
+        if (displayName.isBlank() || file.name == displayName) return@runCatching file
+        val folder = File(file.parentFile, "named").apply { mkdirs() }
+        File(folder, displayName.replace('/', '-')).also { copy -> file.copyTo(copy, overwrite = true) }
+    }.getOrNull()
 
     /** True when at least one app can receive this format (FR-SND-001). */
     fun hasReceiver(context: Context, artifact: ExportArtifact, filePaths: List<String>): Boolean {

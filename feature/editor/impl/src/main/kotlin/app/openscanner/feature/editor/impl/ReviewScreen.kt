@@ -143,36 +143,36 @@ fun ReviewScreen(
             onBack = onBack,
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    state.isCropping -> OsTextButton(
-                        text = stringResource(R.string.os_feature_editor_impl_done),
-                        color = OsTheme.colors.ink,
-                        onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
-                    )
+                    when {
+                        state.isCropping -> OsTextButton(
+                            text = stringResource(R.string.os_feature_editor_impl_done),
+                            color = OsTheme.colors.ink,
+                            onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
+                        )
 
-                    state.isErasing -> OsTextButton(
-                        text = stringResource(R.string.os_feature_editor_impl_done),
-                        color = OsTheme.colors.ink,
-                        enabled = state.eraserStrokes.isNotEmpty(),
-                        onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
-                    )
+                        state.isErasing -> OsTextButton(
+                            text = stringResource(R.string.os_feature_editor_impl_done),
+                            color = OsTheme.colors.ink,
+                            enabled = state.eraserStrokes.isNotEmpty(),
+                            onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
+                        )
 
-                    // The board's Reset: back to the look the page arrived with.
-                    !state.adjustments.isDefault || state.ops.isNotEmpty() -> OsTextButton(
-                        text = stringResource(R.string.os_feature_editor_impl_reset),
-                        onClick = {
-                            viewModel.onAction(ReviewAction.SetAdjustments(Adjustments()))
-                            state.ops.keys.forEach { viewModel.onAction(ReviewAction.SetOpParameters(it, null)) }
-                        },
-                    )
-                }
-                if (onShare != null && state.hasPages && !state.isCropping && !state.isErasing) {
-                    OsIconButton(
-                        icon = OsIcons.Share,
-                        contentDescription = stringResource(R.string.os_feature_editor_impl_share),
-                        onClick = { viewModel.commitAndExit(onShare) },
-                    )
-                }
+                        // The board's Reset: back to the look the page arrived with.
+                        !state.adjustments.isDefault || state.ops.isNotEmpty() -> OsTextButton(
+                            text = stringResource(R.string.os_feature_editor_impl_reset),
+                            onClick = {
+                                viewModel.onAction(ReviewAction.SetAdjustments(Adjustments()))
+                                state.ops.keys.forEach { viewModel.onAction(ReviewAction.SetOpParameters(it, null)) }
+                            },
+                        )
+                    }
+                    if (onShare != null && state.hasPages && !state.isCropping && !state.isErasing) {
+                        OsIconButton(
+                            icon = OsIcons.Share,
+                            contentDescription = stringResource(R.string.os_feature_editor_impl_share),
+                            onClick = { viewModel.commitAndExit(onShare) },
+                        )
+                    }
                 }
             },
         )
