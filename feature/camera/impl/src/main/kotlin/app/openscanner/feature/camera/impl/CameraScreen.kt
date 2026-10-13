@@ -158,6 +158,7 @@ fun CameraScreen(
     resumeDocumentId: DocumentId? = null,
     /** A page the next capture replaces (FR-CAP-009). */
     retakePageId: PageId? = null,
+    oneDocument: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -233,6 +234,7 @@ fun CameraScreen(
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
             retakePageId = retakePageId,
+            oneDocument = oneDocument,
             scanning = scanning,
             sessionTitle = sessionTitle,
             splitTitleTemplate = splitTitleTemplate,

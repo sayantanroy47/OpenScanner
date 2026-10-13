@@ -70,6 +70,7 @@ class CameraEntries(
                 requestedModeId = route.modeId,
                 resumeDocumentId = route.documentId?.let(::DocumentId),
                 retakePageId = route.retakePageId?.let(::PageId),
+                oneDocument = route.oneDocument,
                 persistence = persistence,
                 repository = repository,
                 actions = actions,

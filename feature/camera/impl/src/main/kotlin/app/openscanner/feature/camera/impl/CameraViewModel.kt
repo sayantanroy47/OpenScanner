@@ -151,6 +151,8 @@ data class CameraUiState(
      * its own when it is finished (M1 1.18-01) - four receipts on a table, one picture.
      */
     val multiDocument: Boolean = false,
+    /** False when the scan must end as one document (scan-for-result), so Several is not offered. */
+    val canSplit: Boolean = true,
     /** Every page the detector sees in the current frame, for the outlines the viewfinder draws in several-documents mode. */
     val detectedQuads: List<Quad> = emptyList(),
     /** Hands-free: the book's pages are taken as they settle after each turn (1.17-02). */
@@ -286,6 +288,11 @@ class CameraViewModel(
     private val resumeDocumentId: DocumentId? = null,
     /** A page to replace with the next capture (FR-CAP-009). */
     private val retakePageId: PageId? = null,
+    /**
+     * True when another app asked for the scan (M1 1.16): what it gets back is one document, so the stack is not cut at
+     * separator sheets or into a document per page, and the Several chip is not offered.
+     */
+    private val oneDocument: Boolean = false,
     /** The session title, already resolved from a string resource by the screen. */
     private val sessionTitle: String,
     /** Puts pages on one sheet for a mode that composes (an ID card's two sides); null when this build has none. */
@@ -309,6 +316,7 @@ class CameraViewModel(
         CameraUiState(
             modes = modes.all,
             activeModeId = modes.byId(requestedModeId).id,
+            canSplit = !oneDocument,
         ),
     )
 
@@ -968,7 +976,9 @@ class CameraViewModel(
             current = merged.first
             blanks = merged.second
         }
-        val split = if (state.value.multiDocument) {
+        val split = if (oneDocument) {
+            null
+        } else if (state.value.multiDocument) {
             splitEachPage(current)
         } else if (state.value.splitAtSeparators) {
             splitAtSeparators(current, mode)

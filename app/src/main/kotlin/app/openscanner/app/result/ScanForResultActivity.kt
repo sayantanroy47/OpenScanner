@@ -64,7 +64,7 @@ class ScanForResultActivity : ComponentActivity() {
             default = AppearanceSettings.Default,
         )
         setContent {
-            val backStack = rememberAppBackStack(CameraRoute(modeId = asked.mode))
+            val backStack = rememberAppBackStack(CameraRoute(modeId = asked.mode, oneDocument = true))
             val settings by appearance.flow.collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
             OpenScannerTheme(
                 themeMode = ThemeMode.fromId(settings.themeMode),

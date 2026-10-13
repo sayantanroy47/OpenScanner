@@ -203,6 +203,7 @@ class CameraViewModelTest {
         evidence: app.openscanner.feature.camera.contract.EvidenceCapture? = null,
         analysisIntervalMillis: Long = 0,
         loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
+        oneDocument: Boolean = false,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -224,6 +225,7 @@ class CameraViewModelTest {
             facade = facade,
             detectors = DetectorRegistry(listOf(detector), preferMl = true),
             requestedModeId = null,
+            oneDocument = oneDocument,
             resumeDocumentId = resume,
             retakePageId = retake,
             sessionTitle = "Test",
@@ -847,9 +849,14 @@ class CameraViewModelTest {
     /** The pictures a test files under each page's path; the camera is told to decode these instead of files. */
     private class Pictures(val byPath: MutableMap<String, LumaImage> = mutableMapOf())
 
-    private fun picturesRig(pictures: Pictures, barcodes: BarcodeDecoder? = null): Rig = rig(
+    private fun picturesRig(
+        pictures: Pictures,
+        barcodes: BarcodeDecoder? = null,
+        oneDocument: Boolean = false,
+    ): Rig = rig(
         barcodes = barcodes,
         loadLuma = { path, _ -> pictures.byPath[path] },
+        oneDocument = oneDocument,
     )
 
     private fun Rig.shootPicture(pictures: Pictures, picture: LumaImage): PageId {
@@ -905,6 +912,22 @@ class CameraViewModelTest {
 
         val documents = rig.repository.observeLive().first().sortedBy { it.createdAt }
         assertThat(documents.map { it.asn }).containsExactly(null, 42L).inOrder()
+    }
+
+    @Test
+    fun a_stack_another_app_asked_for_stays_one_document_with_its_separators_in_it() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures, oneDocument = true)
+        rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.canSplit).isFalse()
+        assertThat(state.finishNotice!!.documents).isEqualTo(1)
+        assertThat(rig.repository.pages(state.finishedDocumentId!!)).hasSize(3)
     }
 
     @Test

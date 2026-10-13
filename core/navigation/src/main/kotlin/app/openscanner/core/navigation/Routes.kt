@@ -35,6 +35,8 @@ data class CameraRoute(
     val documentId: String? = null,
     val modeId: String? = null,
     val retakePageId: String? = null,
+    /** True when another app asked for the scan: it gets one file back, so a stack is never cut into several (1.16). */
+    val oneDocument: Boolean = false,
 ) : NavKey
 
 @Serializable
