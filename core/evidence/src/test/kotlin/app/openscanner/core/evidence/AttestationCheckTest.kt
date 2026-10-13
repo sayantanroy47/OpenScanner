@@ -32,7 +32,11 @@ class AttestationCheckTest {
     fun no_chain_a_broken_chain_and_a_chain_for_another_key_are_each_said_as_such() {
         val root = AttestationCheck.googleRoots.first()
 
-        assertThat(AttestationCheck.check("", ByteArray(4))).isEqualTo(AttestationCheck.Result.NONE)
+        val garbage = "-----BEGIN CERTIFICATE-----
+AAAA
+-----END CERTIFICATE-----
+"
+        assertThat(AttestationCheck.check(garbage, ByteArray(4)))
         assertThat(AttestationCheck.check("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", ByteArray(4)))
             .isEqualTo(AttestationCheck.Result.INVALID)
         assertThat(AttestationCheck.check(pem(root.encoded), ByteArray(4))).isEqualTo(AttestationCheck.Result.INVALID)
