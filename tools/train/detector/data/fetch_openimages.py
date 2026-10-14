@@ -8,6 +8,7 @@ licence URL, because CC BY needs attribution per image and Google does not warra
 import argparse
 import csv
 import random
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -35,6 +36,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=12000)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
     raw = raw_dir("openimages_test")
     meta = download(META, raw / "test-images-with-rotation.csv")
@@ -57,27 +59,33 @@ def main():
     out = Writer("openimages_negatives")
     kept = failed = 0
     session = requests.Session()
-    for r in rows:
-        if kept >= args.count:
-            break
-        key = "oi_" + r["ImageID"]
-        if out.has(key):
-            kept += 1
-            continue
+    kept = sum(1 for r in rows if out.has("oi_" + r["ImageID"]))
+    todo = [r for r in rows if not out.has("oi_" + r["ImageID"])]
+
+    def fetch(r):
         try:
             resp = session.get(IMAGE.format(r["ImageID"]), timeout=30)
             resp.raise_for_status()
-            img = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_COLOR)
+            return r, resp.content
         except requests.RequestException:
-            img = None
-        if img is None:
-            failed += 1
-            continue
-        attribution = f"\"{r['Title']}\" by {r['Author']} ({r['OriginalLandingURL']}), {r['License']}, resized"
-        out.add(key, img, None, "CC-BY-2.0", attribution, r["OriginalLandingURL"])
-        kept += 1
-        if kept % 500 == 0:
-            print(f"openimages: {kept}", flush=True)
+            return r, None
+
+    with ThreadPoolExecutor(args.workers) as pool:
+        for start in range(0, len(todo), 256):
+            if kept >= args.count:
+                break
+            for r, data in pool.map(fetch, todo[start:start + 256]):
+                if kept >= args.count:
+                    break
+                img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+                if img is None:
+                    failed += 1
+                    continue
+                attribution = f"\"{r['Title']}\" by {r['Author']} ({r['OriginalLandingURL']}), {r['License']}, resized"
+                out.add("oi_" + r["ImageID"], img, None, "CC-BY-2.0", attribution, r["OriginalLandingURL"])
+                kept += 1
+                if kept % 500 == 0:
+                    print(f"openimages: {kept}", flush=True)
     out.close()
     print(f"openimages_negatives: kept {kept}, failed {failed}")
 

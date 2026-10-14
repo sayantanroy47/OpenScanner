@@ -92,8 +92,14 @@ class Writer:
         self.labels = self.dir / "labels.jsonl"
         self.done = set()
         if self.labels.exists():
+            good = []
             for line in self.labels.read_text(encoding="utf-8").splitlines():
-                self.done.add(json.loads(line)["file"])
+                try:
+                    self.done.add(json.loads(line)["file"])
+                    good.append(line)
+                except (json.JSONDecodeError, KeyError):  # a line cut off when a run was stopped
+                    pass
+            self.labels.write_text("".join(l + "\n" for l in good), encoding="utf-8")
         self.f = open(self.labels, "a", encoding="utf-8")
         self.source = source
 

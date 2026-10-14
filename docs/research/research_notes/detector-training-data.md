@@ -61,3 +61,21 @@ licence does not answer. CC BY 4.0 needs attribution per project, so the attribu
 | Inv3D | 3D invoices | Test split CC BY-NC-SA 4.0 | **No** |
 | DocUNet, DIR300, WarpDoc | Dewarping benchmarks | No licence found | **No** |
 | MIDV-2020 | ID-card video | No licence found | **No** |
+
+## Fetched (2026-10-14)
+
+Scripts in [`tools/train/detector/data/`](../../../tools/train/detector/data/); data under `D:/OpenScannerData/detector`
+(or `$OPENSCANNER_DETECTOR_DATA`), never in git. Each `sets/<source>/labels.jsonl` row carries the image's SHA-256,
+its corners in `synth.py`'s order, its licence and its attribution. Every set was checked by eye with `contact_sheet.py`.
+
+| Set | Rows | Kept | Notes |
+|---|---|---|---|
+| `smartdoc15_ch1` | 6,276 pages | every 4th frame, page fully in view | 30 pages on 5 desks: accurate but repetitive |
+| `mendeley_corners` | 1,078 pages | 16 dropped (no label file or corner outside) | The most varied: posters, cards, receipts, whiteboards, many surfaces |
+| `cord` | 279 receipts | 721 dropped: the receipt runs off the photo | |
+| `openimages_negatives` | 12,000 no-page photos | CC BY 2.0 only; 8,883 page-like images excluded by label | General photos, not "phone over an empty desk"; a drawing on a sheet can slip through |
+
+**UVDoc was not fetched.** The repository is MIT, but its finished images put DTD backgrounds (released "for research
+purposes") behind page textures that include images generated with DeepFloyd IF (released non-commercial, research
+only). Only UVDoc's own captured paper geometry, re-textured and re-backgrounded here, would be clean, and that means
+the 24.5 GB raw download.
