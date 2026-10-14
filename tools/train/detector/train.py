@@ -37,6 +37,20 @@ def check_memory(min_free_gb):
         raise SystemExit(f"only {free:.1f} GB of memory free, need {min_free_gb}; close something or pass --min-free-gb")
 
 
+def be_polite():
+    """Below-normal priority (inherited by the loader workers on Windows), so the machine stays usable."""
+    try:
+        import psutil
+        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if hasattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS") else 10)
+    except (ImportError, OSError):
+        pass
+
+
+def real_score(m):
+    """How a checkpoint is chosen when real photographs are in play: pages placed within 2 %, less false pages."""
+    return m["rate_2pct"] - m["false_positive_rate"]
+
+
 def real_data(root, split):
     key = (root, split)
     if key not in _real:  # built once per worker process
@@ -118,6 +132,8 @@ def main():
     ap.add_argument("--min-free-gb", type=float, default=4.0)
     a = ap.parse_args()
     check_memory(a.min_free_gb)
+    be_polite()
+    torch.manual_seed(a.seed_base)  # the starting weights, so a rerun is the same run
     if a.export_only:
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         net = CornerNet().to(dev)
@@ -138,6 +154,7 @@ def main():
     loader = DataLoader(data, batch_size=a.batch, num_workers=a.workers, shuffle=False, persistent_workers=True,
                         prefetch_factor=2, worker_init_fn=quiet_worker)
     t0 = time.time()
+    best = None
     for step, (x, c, p) in enumerate(loader):
         x, c, p = x.to(dev), c.to(dev), p.to(dev)
         co, pr, logits = net(x)
@@ -159,12 +176,20 @@ def main():
         if step % 200 == 0:
             print(f"step {step} loss {loss.item():.4f} l1 {l1.item():.4f} kl {kl.item():.3f} p {loss_p.item():.3f} "
                   f"t {time.time() - t0:.0f}s", flush=True)
-        if step % 1500 == 1499:
+        if step % 1500 == 1499 or step == a.steps - 1:
             torch.save(net.state_dict(), a.out + ".pt")
             print("eval", run_eval(net, dev, 600), flush=True)
             if a.real_frac > 0:
-                print("real eval", run_eval(net, dev, 1000, a.data_root), flush=True)
+                m = run_eval(net, dev, 2000, a.data_root)
+                print("real eval", m, flush=True)
+                if best is None or real_score(m) > best:
+                    best = real_score(m)
+                    torch.save(net.state_dict(), a.out + ".best.pt")
+                    print(f"best so far at step {step + 1}: {best:.4f}", flush=True)
     torch.save(net.state_dict(), a.out + ".pt")
+    if a.real_frac > 0:
+        net.load_state_dict(torch.load(a.out + ".best.pt"))
+        print("exporting the best checkpoint by the held-out real split")
     print("final eval", run_eval(net, dev, 4000))
     if a.real_frac > 0:
         print("final real eval", run_eval(net, dev, 4000, a.data_root))

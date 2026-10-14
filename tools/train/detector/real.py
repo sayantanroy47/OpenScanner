@@ -26,6 +26,9 @@ import numpy as np
 from synth import SIZE, _order
 
 DEFAULT_ROOT = Path("D:/OpenScannerData/detector")
+# data/pack.py's single-file copy of the sets on an SSD; used when present (the sets themselves sit on a
+# spinning disk, where a training run's random reads stall it).
+DEFAULT_CACHE = Path("B:/OpenScannerData/detector-cache")
 PAGE_SETS = ("smartdoc15_ch1", "mendeley_corners", "cord")
 NEGATIVE_SETS = ("openimages_negatives",)
 ASPECTS = [(4, 3), (3, 4), (16, 9), (9, 16), (1, 1), (3, 2), (2, 3)]
@@ -38,7 +41,17 @@ def held_out(row):
     return int(hashlib.sha1(row["file"].encode()).hexdigest()[:8], 16) % 100 < 8
 
 
-def load_rows(root, sets, split):
+def load_rows(root, sets, split, cache=DEFAULT_CACHE):
+    index = Path(cache) / "real.jsonl" if cache else None
+    if index is not None and index.exists():
+        pack = str(Path(cache) / "real.bin")
+        rows = []
+        for line in index.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if r["source"] in sets and held_out(r) == (split == "val"):
+                r["pack"] = pack
+                rows.append(r)
+        return rows
     rows = []
     for s in sets:
         f = Path(root) / "sets" / s / "labels.jsonl"
@@ -50,9 +63,18 @@ def load_rows(root, sets, split):
     return rows
 
 
-def _read_gray(path):
+_packs = {}
+
+
+def _read_gray(row):
+    if "pack" in row:  # already grayscale at WORK px
+        f = _packs.get(row["pack"])
+        if f is None:
+            f = _packs[row["pack"]] = open(row["pack"], "rb")
+        f.seek(row["offset"])
+        return cv2.imdecode(np.frombuffer(f.read(row["length"]), np.uint8), cv2.IMREAD_GRAYSCALE)
     # The prepared images are at most 1024 px, so decoding at half size lands on WORK without a resize.
-    g = cv2.imread(path, cv2.IMREAD_REDUCED_GRAYSCALE_2)
+    g = cv2.imread(row["path"], cv2.IMREAD_REDUCED_GRAYSCALE_2)
     h, w = g.shape
     s = WORK / max(h, w)
     if s < 1:
@@ -131,7 +153,7 @@ def _aspect_window(rng, w, h, must=None, min_frac=0.45):
 
 
 def page_sample(rng, row):
-    g = _read_gray(row["path"])
+    g = _read_gray(row)
     h, w = g.shape
     pts = np.array(row["corners"], np.float32).reshape(4, 2) * np.array([w, h], np.float32)
     g, pts = _turn(rng, g, pts)
@@ -160,7 +182,7 @@ def page_sample(rng, row):
 
 def empty_sample(rng, row):
     """A crop of a page photograph that does not touch the page, or None when there is no room."""
-    g = _read_gray(row["path"])
+    g = _read_gray(row)
     h, w = g.shape
     pts = np.array(row["corners"], np.float32).reshape(4, 2) * np.array([w, h], np.float32)
     bx0, by0, bx1, by1 = pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()
@@ -176,7 +198,7 @@ def empty_sample(rng, row):
 
 
 def negative_sample(rng, row):
-    g = _read_gray(row["path"])
+    g = _read_gray(row)
     g, _ = _turn(rng, g, None)
     h, w = g.shape
     x0, y0, x1, y1 = _aspect_window(rng, w, h, min_frac=0.5)
@@ -186,9 +208,9 @@ def negative_sample(rng, row):
 class RealData:
     """Draws one real sample from a seed: page 70 %, negative 18 %, empty 12 % (falls back to a negative)."""
 
-    def __init__(self, root=DEFAULT_ROOT, split="train"):
-        self.pages = load_rows(root, PAGE_SETS, split)
-        self.negatives = load_rows(root, NEGATIVE_SETS, split)
+    def __init__(self, root=DEFAULT_ROOT, split="train", cache=DEFAULT_CACHE):
+        self.pages = load_rows(root, PAGE_SETS, split, cache)
+        self.negatives = load_rows(root, NEGATIVE_SETS, split, cache)
         by_source = {}
         for r in self.pages:
             by_source.setdefault(r["source"], []).append(r)
