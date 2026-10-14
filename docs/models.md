@@ -43,7 +43,8 @@ each export is its own download with its own licence file.
 | `korean_PP-OCRv5_mobile_rec` | Korean recognition | Apache-2.0 | ~14 MB | **Pack** | PaddleOCR |
 | `PP-OCRv5_mobile_rec` | CJK + English recognition | Apache-2.0 | ~16 MB | **Pack** | PaddleOCR |
 | `PP-LCNet_x1_0_textline_ori` | Per-line orientation, higher tier | Apache-2.0 | ~6.7 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori) |
-| Page-corner detector | Document boundary (FR-CAP-002) | **TBD** | TBD | **Candidate** | Not yet chosen — see the gap below |
+| `page_corners_v1` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Bundled** (`d912cda9…bb9d`) | [Why it is trained here](#the-page-corner-detector-chosen-and-why-it-is-not-one-of-the-published-ones) |
+| DocQuadNet256 (MakeACopy) | Document boundary (FR-CAP-002) | Apache-2.0 (per its README; dataset terms not checked) | 13.4 MB (`.ort`, FP32) | **Excluded** | [Measured 2026-10-14](#docquadnet256-measured-against-page_corners_v1-2026-10-14) |
 | libjpeg-turbo 3.2.0 | JPEG encode/decode (`engine/imaging/codec`, 1.1-21) | **IJG + BSD-3-Clause** | ~1.1 MB source | **Bundled** | [GitHub](https://github.com/libjpeg-turbo/libjpeg-turbo) |
 | fastText `lid.176.ftz` | Language ID for FR-OCR-002 | **CC-BY-SA-3.0** | 917 KB | **Excluded** | See below |
 
@@ -83,6 +84,7 @@ exists for exactly that job is a handful of small corner networks (DocAligner, D
 | DocAligner (DocsaidLab) | Apache-2.0 | no separate licence stated | Weights not downloadable on their own; no ONNX spec; training data not stated |
 | DocCornerNet / scanic-ml | MIT | no licence stated | Trained on `DocCornerDataset`, which compiles MIDV-500/2019 and SmartDoc, **research use only**; a model trained on them is not clean to redistribute |
 | DocTr / DocTr++ | all rights reserved | non-commercial | Excluded outright (kept from the earlier register) |
+| DocQuadNet256 ([MakeACopy](https://github.com/egdels/makeacopy)) | Apache-2.0 | Apache-2.0 per its README | Shippable on paper and on F-Droid already, but measured no better on real photographs; see [its measurements](#docquadnet256-measured-against-page_corners_v1-2026-10-14) |
 
 So the weights are **trained here, from nothing but procedurally generated images**
 ([`synth.py`](../tools/train/detector/synth.py): backgrounds, paper, print, lighting, shadows, fingers, glare,
@@ -153,6 +155,41 @@ Training: 6,500 steps of 96 samples, AdamW with a one-cycle schedule, about 70 m
 **What would move the number.** The input is 192 px, so one pixel is 0.5 % of the frame and the 2 % criterion is four
 pixels; the model's median error is two. A 256 px input, a second refinement pass on a crop around each corner, or real
 photographs added to the generator's output (task 1.3-13) are the three levers, in that order of cost.
+
+## DocQuadNet256 measured against `page_corners_v1` (2026-10-14)
+
+The owner asked for a ready-made detector in place of the one trained here (Play-only allowed if it came to that). The
+research found nothing better to drop in:
+
+- **ML Kit Document Scanner** (Play services only) is a whole scanning screen. It returns finished pages, never corners,
+  and has no custom UI, so it cannot sit behind `DocumentDetector` and would replace the camera, its modes and auto-capture.
+- **Commercial SDKs** (Scanbot/Apryse, Genius Scan, Dynamsoft, Docutain) give live corners, but are closed, quoted per app
+  per year, and sit badly with AGPL.
+- **DocAligner** publishes no weights licence. **DocQuadNet256** from MakeACopy (Apache-2.0 app on F-Droid,
+  `docquadnet256_trained_opset17.ort` at `egdels/makeacopy@cdf0e66`, `f0f2f52d…e72a`) was the one real candidate, and was
+  measured.
+
+Its pre- and post-processing were ported from MakeACopy's `DocQuadDetector` and `DocQuadPostprocessor` (RGB letterboxed
+to 256 px, 5x5 quadratic peak refinement, corner/mask path choice; confidence = weakest corner peak x corner/mask IoU)
+and run on the same 6,652 `DocCornerDataset` test images as `page_corners_v1` (evaluation only). SmartDoc is left out
+of the totals because DocQuadNet256 was fine-tuned on it. Single pass, as in a live frame.
+
+| IoU ≥ 0.90 (corners within 2 %) | `page_corners_v1` | DocQuadNet256, RGB | DocQuadNet256, luma x3 |
+|---|---|---|---|
+| All 5,791 page photos | 32.8 % (16.5 %) | 34.0 % (23.1 %) | 30.9 % (20.4 %) |
+| Ordinary pages (2,585) | **44.8 %** (20.5 %) | 36.9 % (22.8 %) | 30.5 % (17.1 %) |
+| ID cards (2,699) | 21.6 % (14.2 %) | 30.7 % (23.0 %) | 30.8 % (23.1 %) |
+| Receipts (507) | 31.0 % (8.5 %) | 36.3 % (25.1 %) | 33.9 % (22.5 %) |
+| SmartDoc (75, trained on by DocQuad) | 96.0 % | 96.0 % | 96.0 % |
+| Usable pages at 5 % false pages on the 786 no-page photos | 26.4 % | 30.4 % | 27.6 % |
+| Size; host CPU per pass, one thread | 1.65 MB; ≈ 2 ms | 13.4 MB; ≈ 37 ms | same |
+
+**Excluded.** It is better on cards and receipts and places corners more tightly, but worse on ordinary pages (the main
+use), 8x larger, about 18x slower, and wants colour frames the analysis lane does not produce. Neither model separates
+no-page photos well by its own confidence. Requiring the two to agree (quad IoU ≥ 0.8) cut false pages to 0.4 % but kept
+only 28 % of real pages; the best of the two per photo, which no detector can pick, reaches 50 %. The lever is still
+real photographs and negatives in training (1.3-13); MakeACopy's sources (UVDoc, MIT; SmartDoc 2015, CC BY 4.0) are a
+lead for that, with every dataset's licence checked from its own licence file first.
 
 ## OCR measurements (`PP-OCRv5` mobile detector + Latin recogniser, M1 1.8)
 
