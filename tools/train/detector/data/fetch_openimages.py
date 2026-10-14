@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""No-page photographs from the Open Images test set (Google), each image under its own Flickr licence.
+
+Only images whose listed licence is CC BY 2.0 are taken, and images labelled with anything that looks
+like a page (paper, books, posters, screens, signs...) are left out. Each row keeps the author, title and
+licence URL, because CC BY needs attribution per image and Google does not warrant the listed licence.
+"""
+import argparse
+import csv
+import random
+
+import cv2
+import numpy as np
+import requests
+
+from common import Writer, download, raw_dir
+
+META = "https://storage.googleapis.com/openimages/2018_04/test/test-images-with-rotation.csv"
+LABELS = "https://storage.googleapis.com/openimages/v5/test-annotations-human-imagelabels.csv"
+CLASSES = "https://storage.googleapis.com/openimages/v6/oidv6-class-descriptions.csv"
+IMAGE = "https://s3.amazonaws.com/open-images-dataset/test/{}.jpg"
+OK_LICENCE = "https://creativecommons.org/licenses/by/2.0/"
+# Anything a page detector could reasonably call a page, or that holds one.
+PAGE_LIKE = {
+    "Book", "Paper", "Poster", "Whiteboard", "Blackboard", "Envelope", "Letter", "Document", "Menu",
+    "Newspaper", "Magazine", "Notebook", "Calendar", "Picture frame", "Billboard", "Signage", "Sign",
+    "Traffic sign", "Street sign", "Banner", "Laptop", "Computer monitor", "Television", "Tablet computer",
+    "Mobile phone", "Display device", "Computer keyboard", "Box", "Cardboard", "Paper towel", "Toilet paper",
+    "Ticket", "Label", "Receipt", "Text", "Handwriting", "Font", "Map", "Painting", "Photograph", "Card",
+    "Business card", "Playing card", "Window", "Door", "Tile", "Flag", "Screenshot", "Brochure",
+}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--count", type=int, default=12000)
+    ap.add_argument("--seed", type=int, default=7)
+    args = ap.parse_args()
+    raw = raw_dir("openimages_test")
+    meta = download(META, raw / "test-images-with-rotation.csv")
+    labels = download(LABELS, raw / "test-annotations-human-imagelabels.csv")
+    classes = download(CLASSES, raw / "oidv6-class-descriptions.csv")
+
+    names = {r[0]: r[1] for r in csv.reader(open(classes, encoding="utf-8"))}
+    bad_mids = {m for m, n in names.items() if n in PAGE_LIKE}
+    excluded = set()
+    with open(labels, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r["Confidence"] == "1" and r["LabelName"] in bad_mids:
+                excluded.add(r["ImageID"])
+    with open(meta, encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f)
+                if r["License"] == OK_LICENCE and r["ImageID"] not in excluded and r.get("Rotation") in ("", "0.0", "0")]
+    random.Random(args.seed).shuffle(rows)
+    print(f"openimages: {len(rows)} candidates after licence and page-like filters ({len(excluded)} excluded by label)")
+
+    out = Writer("openimages_negatives")
+    kept = failed = 0
+    session = requests.Session()
+    for r in rows:
+        if kept >= args.count:
+            break
+        key = "oi_" + r["ImageID"]
+        if out.has(key):
+            kept += 1
+            continue
+        try:
+            resp = session.get(IMAGE.format(r["ImageID"]), timeout=30)
+            resp.raise_for_status()
+            img = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_COLOR)
+        except requests.RequestException:
+            img = None
+        if img is None:
+            failed += 1
+            continue
+        attribution = f"\"{r['Title']}\" by {r['Author']} ({r['OriginalLandingURL']}), {r['License']}, resized"
+        out.add(key, img, None, "CC-BY-2.0", attribution, r["OriginalLandingURL"])
+        kept += 1
+        if kept % 500 == 0:
+            print(f"openimages: {kept}", flush=True)
+    out.close()
+    print(f"openimages_negatives: kept {kept}, failed {failed}")
+
+
+if __name__ == "__main__":
+    main()
