@@ -1,0 +1,63 @@
+# Training data for the page detector (2026-10-14)
+
+Goal: real photographs and no-page photos for retraining `page_corners_v1` (task 1.3-13), with a licence that
+allows shipping the trained weights in the `foss` and `play` builds. Licences below were read from each
+publisher's own page or licence file unless marked otherwise. See [`docs/models.md`](../../models.md) for why
+DocQuadNet256 was measured and excluded instead.
+
+## `DocCornerDataset` (mapo80, Hugging Face): a bundle, so it is decided part by part
+
+The card's licence field is `other`. It compiles MIDV, SmartDoc, COCO negatives and about 40 Roboflow Universe
+projects. Each part carries its own terms:
+
+| Part | Licence (as found) | Use for training a shipped model |
+|---|---|---|
+| MIDV-500, MIDV-2019 | "Research use" (card); no licence file found | **No** |
+| SmartDoc 2015 Challenge 1 | **CC BY 4.0** ([Zenodo](https://doi.org/10.5281/zenodo.1230217), [dataset repo](https://github.com/jchazalon/smartdoc15-ch1-dataset)); the card's "research use" is wrong | Yes, cite Burie et al. 2015 |
+| COCO negatives | Annotations CC BY 4.0; **images are Flickr, licensed per image**, some non-commercial | Only images whose licence id is not NC |
+| Roboflow parts | Per project, below | Per project |
+| The card's cleaned corner labels | No licence stated | Take labels from the original projects instead |
+
+Roboflow projects matched by slug on 2026-10-14 (read from each project page; test-split image counts):
+
+| Prefix | Project | Licence | Test images |
+|---|---|---|---|
+| `filtered_document_segmentation` | freddiews/filtered-document-segmentation | CC BY 4.0 | 285 |
+| `idcard_g2wbl` | jj-ks6fe/idcard-g2wbl | CC BY 4.0 | 259 |
+| `card_corner` | khanh-tran/card-corner | CC BY 4.0 | 256 |
+| `card_4_class` | khanh-tran/card-4-class | CC BY 4.0 | 253 |
+| `document_segmentation_tzzh7` | freddiews/document-segmentation-tzzh7 (5,091 images) | CC BY 4.0 | 227 |
+| `ktp_sim_passport_segmentation` | visual-intelligence-studio-2/ktp-sim-passport-segmentation | CC BY 4.0 | 203 |
+| `segrec` | myworkspace-cvgyw/segrec | CC0 1.0 | 155 |
+| `more2` | more-doc/more2 | CC BY 4.0 | 142 |
+| `doc_scanner` | doc-scan/doc-scanner | CC BY 4.0 | 136 |
+| `cs_invoice` | public-workspace-8btg0/cs-invoice-100 | CC BY 4.0 | 104 |
+| `receipt_detection` | jaymendoza/receipt-detection-ywndl (name match only) | CC BY 4.0 | 100 |
+| `document_segmentation_v2_gt86h` | lung-x8el1/document-segmentation-v2-gt86h | CC BY 4.0 | 88 |
+| `document_segmentation_v2` | greendata/document-segmentation-v2 | CC BY 4.0 | 85 |
+| `documents_segmentation` | greendata/documents-segmentation | MIT | 80 |
+| `idcard_hghx0` | text-message/idcard-hghx0 | CC BY 4.0 | 75 |
+| `receipt_segmentation_z4vqo` | occam/receipt-segmentation-z4vqo | MIT | 75 |
+| `test1_2kpgu` | indra-dt1vq/is-test1-w504r-2kpgu | CC0 1.0 | 72 |
+| `sdf_n0tlb`, `business_cards_n3hbf`, `bill_segmentation_image_project` | sc-8qaqk/…, labeling-e7pmr/… | No licence on the page | 279 |
+
+Not matched before Roboflow rate-limited the search (HTTP 429): `id_detections` (512), `idcard_final_polygon`
+(309), `idcard_jj` (308), `book_page_segmentation_tecgp` (149), `dccc_vn_instseg` (119),
+`receipt_detection_9exb2` (115) and about 20 smaller ones. Of the 5,866 test-split pages, **2,595 (44 %) are
+from projects confirmed CC BY 4.0, CC0 or MIT**; 75 more are SmartDoc.
+
+Caveats: many card projects hold photographs of real identity documents, which is a privacy question that a CC
+licence does not answer. CC BY 4.0 needs attribution per project, so the attributions belong on the Licences screen.
+
+## Other sources
+
+| Dataset | What it is | Licence | Notes |
+|---|---|---|---|
+| [Document Corner Localization](https://data.mendeley.com/datasets/x3nm4cxr83/3) (Mendeley, 2020) | 1,111 smartphone photos of documents, corners labelled | CC BY 4.0 | Small, real, varied; cite the MVIP 2020 paper |
+| [UVDoc](https://github.com/tanguymagne/UVDoc-Dataset) | 20 K pseudo-photorealistic warped pages, with masks | Repo MIT | Backgrounds come from DTD and textures from "various sources", so check their terms; the raw set plus its code can be rebuilt with our own backgrounds |
+| [CORD](https://github.com/clovaai/cord) | 1,000 Indonesian receipt photos | CC BY 4.0 | Receipt-region labels to be verified |
+| [Doc3D](https://huggingface.co/datasets/StonyBrook-CVLab/doc3D-dataset) | 100 K rendered warped documents | MIT (HF card) | Synthetic; textures from CC sources |
+| Open Images V7 | No-page photos | Images CC BY 2.0 per image (verify the per-image metadata), annotations CC BY 4.0 | Filter out classes that look like paper (book, poster, whiteboard…) |
+| Inv3D | 3D invoices | Test split CC BY-NC-SA 4.0 | **No** |
+| DocUNet, DIR300, WarpDoc | Dewarping benchmarks | No licence found | **No** |
+| MIDV-2020 | ID-card video | No licence found | **No** |
