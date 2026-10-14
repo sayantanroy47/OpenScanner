@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Trains the page-corner network on synthetic data (see synth.py) and exports ONNX (M1 1.3-13)."""
+"""Trains the page-corner network and exports ONNX (M1 1.3-13).
+
+Synthetic frames (synth.py) only by default. With --real-frac, that share of every batch is real photographs
+(real.py: pages, Open Images photos with no page, and crops of page photos that leave the page out), and
+each checkpoint is also measured on the held-out real split.
+"""
 import argparse
 import time
 
+import cv2
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -11,16 +17,49 @@ from torch.utils.data import DataLoader, Dataset
 from model import CornerNet
 from synth import SIZE, sample
 
+_real = {}
+
+
+def quiet_worker(_):
+    """One OpenCV thread per loader worker: eight workers each fanning out to every core freezes the PC."""
+    cv2.setNumThreads(1)
+    torch.set_num_threads(1)
+
+
+def check_memory(min_free_gb):
+    """Refuse to start when the machine is short of memory; a swapping run stalls, then takes Windows with it."""
+    try:
+        import psutil
+    except ImportError:
+        return
+    free = psutil.virtual_memory().available / 2**30
+    if free < min_free_gb:
+        raise SystemExit(f"only {free:.1f} GB of memory free, need {min_free_gb}; close something or pass --min-free-gb")
+
+
+def real_data(root, split):
+    key = (root, split)
+    if key not in _real:  # built once per worker process
+        from real import RealData
+        _real[key] = RealData(root, split)
+    return _real[key]
+
 
 class Synth(Dataset):
-    def __init__(self, base, n):
-        self.base, self.n = base, n
+    """Sample i is synthetic, or with probability real_frac a real photograph; both decided by the seed."""
+
+    def __init__(self, base, n, real_frac=0.0, root=None, split="train"):
+        self.base, self.n, self.real_frac, self.root, self.split = base, n, real_frac, root, split
 
     def __len__(self):
         return self.n
 
     def __getitem__(self, i):
-        g, c, p = sample(self.base + i)
+        seed = self.base + i
+        if self.real_frac > 0 and np.random.default_rng([seed, 1]).random() < self.real_frac:
+            g, c, p = real_data(self.root, self.split).sample(seed)
+        else:
+            g, c, p = sample(seed)
         return torch.from_numpy(g)[None].float() / 255.0 * 2 - 1, torch.from_numpy(c), torch.tensor(p)
 
 
@@ -35,10 +74,12 @@ def gaussian_target(coords, heat, sigma=1.6):
     return g / g.sum(dim=(2, 3), keepdim=True).clamp_min(1e-6)
 
 
-def run_eval(net, dev, n=2000):
+def run_eval(net, dev, n=2000, real_root=None):
+    """Synthetic frames by default; with real_root, the held-out real split (val) instead."""
     net.eval()
     errs, hits1, hits2, fp, pos, neg = [], 0, 0, 0, 0, 0
-    loader = DataLoader(Synth(10_000_000, n), batch_size=100, num_workers=2)
+    data = Synth(10_000_000, n, 1.0, real_root, "val") if real_root else Synth(10_000_000, n)
+    loader = DataLoader(data, batch_size=100, num_workers=1, worker_init_fn=quiet_worker)
     with torch.no_grad():
         for x, c, p in loader:
             co, pr, _ = net(x.to(dev))
@@ -71,12 +112,19 @@ def main():
     ap.add_argument("--seed-base", type=int, default=0)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--export-only", action="store_true", help="load --resume, evaluate, export; no training")
+    ap.add_argument("--real-frac", type=float, default=0.0, help="share of each batch drawn from real photographs")
+    ap.add_argument("--data-root", default="D:/OpenScannerData/detector", help="where data/fetch_*.py put the sets")
+    ap.add_argument("--workers", type=int, default=2, help="data-loader processes; each holds its own torch")
+    ap.add_argument("--min-free-gb", type=float, default=4.0)
     a = ap.parse_args()
+    check_memory(a.min_free_gb)
     if a.export_only:
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         net = CornerNet().to(dev)
         net.load_state_dict(torch.load(a.resume))
         print("final eval", run_eval(net, dev, 4000))
+        if a.real_frac > 0:
+            print("final real eval", run_eval(net, dev, 4000, a.data_root))
         export(net, a.out)
         return
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -86,8 +134,9 @@ def main():
     print("params", sum(p.numel() for p in net.parameters()))
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.08)
-    data = Synth(a.seed_base, a.steps * a.batch)
-    loader = DataLoader(data, batch_size=a.batch, num_workers=6, shuffle=False, persistent_workers=True, prefetch_factor=3)
+    data = Synth(a.seed_base, a.steps * a.batch, a.real_frac, a.data_root)
+    loader = DataLoader(data, batch_size=a.batch, num_workers=a.workers, shuffle=False, persistent_workers=True,
+                        prefetch_factor=2, worker_init_fn=quiet_worker)
     t0 = time.time()
     for step, (x, c, p) in enumerate(loader):
         x, c, p = x.to(dev), c.to(dev), p.to(dev)
@@ -113,8 +162,12 @@ def main():
         if step % 1500 == 1499:
             torch.save(net.state_dict(), a.out + ".pt")
             print("eval", run_eval(net, dev, 600), flush=True)
+            if a.real_frac > 0:
+                print("real eval", run_eval(net, dev, 1000, a.data_root), flush=True)
     torch.save(net.state_dict(), a.out + ".pt")
     print("final eval", run_eval(net, dev, 4000))
+    if a.real_frac > 0:
+        print("final real eval", run_eval(net, dev, 4000, a.data_root))
     export(net, a.out)
 
 
