@@ -91,23 +91,39 @@ class Synth(Dataset):
 
 
 class Pool:
-    """pregen.py's chunks: frames memory-mapped from disk, corners and presence held in memory."""
+    """pregen.py's chunks: frames read from disk as needed, corners and presence held in memory.
+
+    Frames are read with plain seeks and reads, not a memory map: on Windows every mapped page a run has
+    touched stays charged to the process, so one pass over a 9 GB pool left the machine without memory.
+    Read this way the bytes sit in the OS file cache, which gives them back whenever anything else asks.
+    """
 
     def __init__(self, folder):
-        self.x = [np.load(f.replace("_p.npy", "_x.npy"), mmap_mode="r")
-                  for f in sorted(glob.glob(folder + "/chunk_*_p.npy"))]
-        if not self.x:
-            raise SystemExit(f"no complete chunks in {folder}; run pregen.py first")
         files = sorted(glob.glob(folder + "/chunk_*_p.npy"))
+        if not files:
+            raise SystemExit(f"no complete chunks in {folder}; run pregen.py first")
+        self.files, self.offsets = [], []
+        for f in files:
+            xf = open(f.replace("_p.npy", "_x.npy"), "rb")
+            version = np.lib.format.read_magic(xf)
+            shape, _, dtype = np.lib.format._read_array_header(xf, version)
+            assert dtype == np.uint8 and shape[1:] == (SIZE, SIZE), (f, shape, dtype)
+            self.files.append(xf)
+            self.offsets.append(xf.tell())
         self.c = np.concatenate([np.load(f.replace("_p.npy", "_c.npy")) for f in files])
         self.p = np.concatenate([np.load(f) for f in files])
-        self.chunk = len(self.x[0])
+        self.chunk = shape[0]
 
     def __len__(self):
         return len(self.p)
 
+    def frame(self, i):
+        f = self.files[i // self.chunk]
+        f.seek(self.offsets[i // self.chunk] + (i % self.chunk) * SIZE * SIZE)
+        return np.frombuffer(f.read(SIZE * SIZE), np.uint8).reshape(SIZE, SIZE)
+
     def batch(self, idx):
-        x = np.stack([self.x[i // self.chunk][i % self.chunk] for i in idx])
+        x = np.stack([self.frame(int(i)) for i in idx])
         return (torch.from_numpy(x)[:, None].float() / 255.0 * 2 - 1, torch.from_numpy(self.c[idx]),
                 torch.from_numpy(self.p[idx]))
 
