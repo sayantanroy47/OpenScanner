@@ -37,6 +37,14 @@ def check_memory(min_free_gb):
         raise SystemExit(f"only {free:.1f} GB of memory free, need {min_free_gb}; close something or pass --min-free-gb")
 
 
+def memory_low(limit_gb=1.0):
+    try:
+        import psutil
+    except ImportError:
+        return False
+    return psutil.virtual_memory().available / 2**30 < limit_gb
+
+
 def be_polite():
     """Below-normal priority (inherited by the loader workers on Windows), so the machine stays usable."""
     try:
@@ -173,6 +181,9 @@ def main():
         torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
         opt.step()
         sched.step()
+        if step % 50 == 0 and memory_low():
+            torch.save(net.state_dict(), a.out + ".pt")
+            raise SystemExit(f"stopped at step {step}: under 1 GB of memory free; checkpoint saved to {a.out}.pt")
         if step % 200 == 0:
             print(f"step {step} loss {loss.item():.4f} l1 {l1.item():.4f} kl {kl.item():.3f} p {loss_p.item():.3f} "
                   f"t {time.time() - t0:.0f}s", flush=True)
