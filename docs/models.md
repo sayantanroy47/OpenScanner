@@ -265,8 +265,7 @@ Same network and recipe as v2b, with these changes (details in
 On the cluttered desk v2b said "no page" almost every time; v2c outlines the page in every frame. Looking at the
 frames, most of the IoU shortfall is the stack: each SmartDoc document there is several offset sheets and the label is
 the top one, while v2c often outlines the whole stack. About a quarter of the frames fall below IoU 0.70, and a few get a
-wild outline that reaches to the
-magazine or the desk edge (IoU 0.35-0.46). Not reached: the 95 % acceptance figure.
+wild outline that reaches to the magazine or the desk edge (IoU 0.35-0.46). Not reached: the 95 % acceptance figure.
 
 **Shipped:** as `page_corners_v3` (`ec8f21ca…d87b`) in `PageCornerModel`; credits regenerated (36 sets on the Licences
 screen, `page_corners_v3.credits.tsv` beside the model). Host tests and the on-device `MlDocumentDetectorDeviceTest` pass.
