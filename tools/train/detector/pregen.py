@@ -15,6 +15,7 @@ A chunk that already exists is skipped, so a stopped run can simply be started a
 """
 import argparse
 import os
+import time
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -31,6 +32,19 @@ def _polite():
         pass
     import cv2
     cv2.setNumThreads(1)
+
+
+FREE_GB = 2.5
+
+
+def wait_for_memory():
+    """Sit still while the machine is short of memory (a Gradle build, an emulator) instead of adding to it."""
+    try:
+        import psutil
+    except ImportError:
+        return
+    while psutil.virtual_memory().available / 2**30 < FREE_GB:
+        time.sleep(30)
 
 
 def draw(seed, real_frac, root, split):
@@ -53,6 +67,8 @@ def make_chunk(job):
     cs = np.empty((CHUNK, 8), np.float32)
     ps = np.empty((CHUNK,), np.float32)
     for j in range(CHUNK):
+        if j % 256 == 0:
+            wait_for_memory()
         g, c, p = draw(base + k * CHUNK + j, real_frac, root, split)
         xs[j], cs[j], ps[j] = g, c, p
     for name, arr in (("x", xs), ("c", cs), ("p", ps)):  # p last: its presence marks the chunk complete
