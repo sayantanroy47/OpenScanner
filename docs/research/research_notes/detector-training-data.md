@@ -79,3 +79,33 @@ its corners in `synth.py`'s order, its licence and its attribution. Every set wa
 purposes") behind page textures that include images generated with DeepFloyd IF (released non-commercial, research
 only). Only UVDoc's own captured paper geometry, re-textured and re-backgrounded here, would be clean, and that means
 the 24.5 GB raw download.
+
+## Roboflow Universe (fetched 2026-10-15)
+
+The Roboflow connector's export links pointed at files that never appeared (four formats, three projects, ten
+minutes of polling), so the zips were taken through the Universe page in the owner's signed-in Chrome (COCO
+Segmentation, or COCO for the keypoint sets). Each project's licence was read on its page right before the download
+and only CC BY 4.0, Public Domain and MIT were taken. ID-card and passport projects were skipped on purpose
+(photographs of real people's identity documents); the two `greendata` projects were downloaded and then excluded
+for the same reason (their versions are named after SNILS, passports and INN certificates). Not fetched: `more-doc/more2`
+(its export never finished zipping), `trial01/receipt-seg` (no downloadable version), `scribble-page-segmentation` (the
+download dialog never loaded).
+
+`data/convert_roboflow.py` turned 31 zips (about 43,000 images) into 29 sets with **3,429 photos**:
+
+| Dropped | Images | Why |
+|---|---|---|
+| Augmented copies | 21,653 | One copy per original file; Roboflow augments only the train split |
+| Page on the photo's edge | 2,616 | A page cut by the frame has no visible corner there (mostly long receipts) |
+| Copy of another project's photo | 2,828 | dHash within 10 bits **and** 32x32 thumbnail correlation >= 0.97 |
+| Copy of a DocCornerDataset test photo | 2,339 | Same test; the scoreboard's photos come from these projects |
+| Outline not four corners | 1,840 | Four-corner fit below IoU 0.92 (curled, torn, rough masks) |
+| Not exactly one page | 469 | The detector finds one page |
+
+The copy test was calibrated before use: true copies (stretched, re-encoded, brightened) scored >= 0.995 and were
+<= 7 bits apart; the hash alone matched 2.8 % of *distinct* Mendeley page photos at 6 bits, so it was not used alone.
+**Caveat for the scoreboard:** the model now trains on sister photos from the same projects as DocCornerDataset's test
+split (never the same photos), so that score is no longer fully out-of-distribution; Mendeley, CORD and SmartDoc
+background 5 (held out) are the cross-check.
+
+Each row carries its project URL and licence; CC BY 4.0 needs the per-project attribution on the Licences screen.
