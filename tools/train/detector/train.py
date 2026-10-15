@@ -4,7 +4,12 @@
 Synthetic frames (synth.py) only by default. With --real-frac, that share of every batch is real photographs
 (real.py: pages, Open Images photos with no page, and crops of page photos that leave the page out), and
 each checkpoint is also measured on the held-out real split.
+
+With --pool, frames come from pregen.py's chunk files instead of being drawn while training: no loader
+workers, so the run fits beside an emulator on a 16 GB machine. --val-synth and --val-real are pools made the
+same way from the evaluation seeds, so the numbers mean what the drawn evaluation means.
 """
+import glob
 import argparse
 import time
 
@@ -85,6 +90,38 @@ class Synth(Dataset):
         return torch.from_numpy(g)[None].float() / 255.0 * 2 - 1, torch.from_numpy(c), torch.tensor(p)
 
 
+class Pool:
+    """pregen.py's chunks: frames memory-mapped from disk, corners and presence held in memory."""
+
+    def __init__(self, folder):
+        self.x = [np.load(f.replace("_p.npy", "_x.npy"), mmap_mode="r")
+                  for f in sorted(glob.glob(folder + "/chunk_*_p.npy"))]
+        if not self.x:
+            raise SystemExit(f"no complete chunks in {folder}; run pregen.py first")
+        files = sorted(glob.glob(folder + "/chunk_*_p.npy"))
+        self.c = np.concatenate([np.load(f.replace("_p.npy", "_c.npy")) for f in files])
+        self.p = np.concatenate([np.load(f) for f in files])
+        self.chunk = len(self.x[0])
+
+    def __len__(self):
+        return len(self.p)
+
+    def batch(self, idx):
+        x = np.stack([self.x[i // self.chunk][i % self.chunk] for i in idx])
+        return (torch.from_numpy(x)[:, None].float() / 255.0 * 2 - 1, torch.from_numpy(self.c[idx]),
+                torch.from_numpy(self.p[idx]))
+
+    def batches(self, steps, size, seed):
+        """steps batches without replacement inside each pass over the pool, reshuffled every pass."""
+        rng = np.random.default_rng(seed)
+        order, at = rng.permutation(len(self)), 0
+        for _ in range(steps):
+            if at + size > len(order):
+                order, at = rng.permutation(len(self)), 0
+            yield self.batch(order[at:at + size])
+            at += size
+
+
 def gaussian_target(coords, heat, sigma=1.6):
     b = coords.shape[0]
     xs = (torch.arange(heat, device=coords.device, dtype=torch.float32) + 0.5) / heat
@@ -96,12 +133,17 @@ def gaussian_target(coords, heat, sigma=1.6):
     return g / g.sum(dim=(2, 3), keepdim=True).clamp_min(1e-6)
 
 
-def run_eval(net, dev, n=2000, real_root=None):
-    """Synthetic frames by default; with real_root, the held-out real split (val) instead."""
+def run_eval(net, dev, n=2000, real_root=None, pool=None):
+    """Synthetic frames by default; with real_root, the held-out real split (val) instead; with pool, the
+    first n frames of a pregen.py pool made from the same evaluation seeds."""
     net.eval()
     errs, hits1, hits2, fp, pos, neg = [], 0, 0, 0, 0, 0
-    data = Synth(10_000_000, n, 1.0, real_root, "val") if real_root else Synth(10_000_000, n)
-    loader = DataLoader(data, batch_size=100, num_workers=1, worker_init_fn=quiet_worker)
+    if pool is not None:
+        m = min(n, len(pool))
+        loader = (pool.batch(np.arange(i, min(i + 100, m))) for i in range(0, m, 100))
+    else:
+        data = Synth(10_000_000, n, 1.0, real_root, "val") if real_root else Synth(10_000_000, n)
+        loader = DataLoader(data, batch_size=100, num_workers=1, worker_init_fn=quiet_worker)
     with torch.no_grad():
         for x, c, p in loader:
             co, pr, _ = net(x.to(dev))
@@ -138,17 +180,30 @@ def main():
     ap.add_argument("--data-root", default="D:/OpenScannerData/detector", help="where data/fetch_*.py put the sets")
     ap.add_argument("--workers", type=int, default=2, help="data-loader processes; each holds its own torch")
     ap.add_argument("--min-free-gb", type=float, default=4.0)
+    ap.add_argument("--pool", default=None, help="pregen.py output to train from instead of drawing frames")
+    ap.add_argument("--val-synth", default=None, help="pregen.py pool of the synthetic evaluation seeds")
+    ap.add_argument("--val-real", default=None, help="pregen.py pool of the real evaluation seeds (split val)")
     a = ap.parse_args()
     check_memory(a.min_free_gb)
     be_polite()
     torch.manual_seed(a.seed_base)  # the starting weights, so a rerun is the same run
+    val_synth = Pool(a.val_synth) if a.val_synth else None
+    val_real = Pool(a.val_real) if a.val_real else None
+    has_real = a.real_frac > 0 or val_real is not None
+
+    def synth_eval(n):
+        return run_eval(net, dev, n, pool=val_synth)
+
+    def real_eval(n):
+        return run_eval(net, dev, n, a.data_root, pool=val_real)
+
     if a.export_only:
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         net = CornerNet().to(dev)
         net.load_state_dict(torch.load(a.resume))
-        print("final eval", run_eval(net, dev, 4000))
-        if a.real_frac > 0:
-            print("final real eval", run_eval(net, dev, 4000, a.data_root))
+        print("final eval", synth_eval(4000))
+        if has_real:
+            print("final real eval", real_eval(4000))
         export(net, a.out)
         return
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -158,9 +213,14 @@ def main():
     print("params", sum(p.numel() for p in net.parameters()))
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=a.steps, pct_start=0.08)
-    data = Synth(a.seed_base, a.steps * a.batch, a.real_frac, a.data_root)
-    loader = DataLoader(data, batch_size=a.batch, num_workers=a.workers, shuffle=False, persistent_workers=True,
-                        prefetch_factor=2, worker_init_fn=quiet_worker)
+    if a.pool:
+        pool = Pool(a.pool)
+        print(f"training from {len(pool)} pre-drawn frames ({a.steps * a.batch / len(pool):.1f} passes)")
+        loader = pool.batches(a.steps, a.batch, a.seed_base)
+    else:
+        data = Synth(a.seed_base, a.steps * a.batch, a.real_frac, a.data_root)
+        loader = DataLoader(data, batch_size=a.batch, num_workers=a.workers, shuffle=False, persistent_workers=True,
+                            prefetch_factor=2, worker_init_fn=quiet_worker)
     t0 = time.time()
     best = None
     for step, (x, c, p) in enumerate(loader):
@@ -189,21 +249,21 @@ def main():
                   f"t {time.time() - t0:.0f}s", flush=True)
         if step % 1500 == 1499 or step == a.steps - 1:
             torch.save(net.state_dict(), a.out + ".pt")
-            print("eval", run_eval(net, dev, 600), flush=True)
-            if a.real_frac > 0:
-                m = run_eval(net, dev, 2000, a.data_root)
+            print("eval", synth_eval(600), flush=True)
+            if has_real:
+                m = real_eval(2000)
                 print("real eval", m, flush=True)
                 if best is None or real_score(m) > best:
                     best = real_score(m)
                     torch.save(net.state_dict(), a.out + ".best.pt")
                     print(f"best so far at step {step + 1}: {best:.4f}", flush=True)
     torch.save(net.state_dict(), a.out + ".pt")
-    if a.real_frac > 0:
-        net.load_state_dict(torch.load(a.out + ".best.pt"))
+    if has_real:
+        net.load_state_dict(torch.load(a.out + ".best.pt", weights_only=True))
         print("exporting the best checkpoint by the held-out real split")
-    print("final eval", run_eval(net, dev, 4000))
-    if a.real_frac > 0:
-        print("final real eval", run_eval(net, dev, 4000, a.data_root))
+    print("final eval", synth_eval(4000))
+    if has_real:
+        print("final real eval", real_eval(4000))
     export(net, a.out)
 
 
