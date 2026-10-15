@@ -19,7 +19,7 @@ import cv2
 from common import ROOT
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from real import NEGATIVE_SETS, PAGE_SETS, WORK  # noqa: E402
+from real import NEGATIVE_SETS, WORK, page_sets  # noqa: E402
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     n = 0
     with open(out / "real.bin.part", "wb") as data, open(out / "real.jsonl.part", "w", encoding="utf-8") as index:
-        for s in PAGE_SETS + NEGATIVE_SETS:
+        for s in page_sets(ROOT) + NEGATIVE_SETS:
             for line in (ROOT / "sets" / s / "labels.jsonl").read_text(encoding="utf-8").splitlines():
                 row = json.loads(line)
                 g = cv2.imread(str(ROOT / "sets" / s / row["file"]), cv2.IMREAD_GRAYSCALE)

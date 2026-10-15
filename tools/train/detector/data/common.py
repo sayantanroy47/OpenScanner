@@ -106,8 +106,11 @@ class Writer:
     def has(self, name):
         return f"images/{name}.jpg" in self.done
 
-    def add(self, name, bgr, corners_px, licence, attribution, origin):
-        """corners_px: four (x, y) in bgr's pixels, or None for a photo with no page in it."""
+    def add(self, name, bgr, corners_px, licence, attribution, origin, **extra):
+        """corners_px: four (x, y) in bgr's pixels, or None for a photo with no page in it.
+
+        extra: more fields for the row, e.g. stretched=True for a photo a publisher already squashed square.
+        """
         h, w = bgr.shape[:2]
         s = min(1.0, MAX_SIDE / max(w, h))
         if s < 1.0:
@@ -127,6 +130,7 @@ class Writer:
             "licence": licence,
             "attribution": attribution,
             "origin": origin,
+            **extra,
         }
         self.f.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.f.flush()

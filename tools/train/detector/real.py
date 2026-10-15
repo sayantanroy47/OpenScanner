@@ -29,8 +29,23 @@ DEFAULT_ROOT = Path("D:/OpenScannerData/detector")
 # data/pack.py's single-file copy of the sets on an SSD; used when present (the sets themselves sit on a
 # spinning disk, where a training run's random reads stall it).
 DEFAULT_CACHE = Path("B:/OpenScannerData/detector-cache")
-PAGE_SETS = ("smartdoc15_ch1", "mendeley_corners", "cord")
 NEGATIVE_SETS = ("openimages_negatives",)
+# How much of the page draws each family of sets gets; a family is a set name or a prefix ending in "__".
+PAGE_FAMILIES = (("roboflow__", 0.60), ("mendeley_corners", 0.18), ("smartdoc15_ch1", 0.12), ("cord", 0.10))
+
+
+def page_sets(root=None):
+    """Every prepared set that is not a negative set (the Roboflow projects are one set each)."""
+    root = Path(root or DEFAULT_ROOT)
+    return tuple(sorted(p.name for p in (root / "sets").iterdir()
+                        if (p / "labels.jsonl").exists() and p.name not in NEGATIVE_SETS))
+
+
+def family_of(source):
+    for fam, _ in PAGE_FAMILIES:
+        if source == fam or (fam.endswith("__") and source.startswith(fam)):
+            return fam
+    return None
 ASPECTS = [(4, 3), (3, 4), (16, 9), (9, 16), (1, 1), (3, 2), (2, 3)]
 WORK = 512  # long edge the photo is decoded at before cropping; the output is SIZE
 
@@ -131,10 +146,10 @@ def _turn(rng, g, pts):
     return g, pts
 
 
-def _aspect_window(rng, w, h, must=None, min_frac=0.45):
+def _aspect_window(rng, w, h, must=None, min_frac=0.45, aspects=ASPECTS):
     """A crop of a random camera aspect; if must=(x0, y0, x1, y1) it has to contain that box."""
-    for i in rng.permutation(len(ASPECTS)):
-        aw, ah = ASPECTS[i]
+    for i in rng.permutation(len(aspects)):
+        aw, ah = aspects[i]
         max_w = min(w, h * aw / ah)  # the largest window of this aspect that fits
         need_w = 0.0
         if must is not None:
@@ -171,7 +186,10 @@ def page_sample(rng, row):
             g = cv2.warpPerspective(g, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
             pts = moved
     box = (max(0.0, pts[:, 0].min()), max(0.0, pts[:, 1].min()), min(w, pts[:, 0].max()), min(h, pts[:, 1].max()))
-    x0, y0, x1, y1 = _aspect_window(rng, w, h, must=box)
+    # A photo its publisher already squashed square keeps square crops: squashed again to SIZE x SIZE it then
+    # has the geometry the app gives a camera frame, instead of being squashed twice.
+    square = row.get("stretched", False)
+    x0, y0, x1, y1 = _aspect_window(rng, w, h, must=box, aspects=[(1, 1)] if square else ASPECTS)
     g = g[y0:y1, x0:x1]
     pts = pts - np.array([x0, y0], np.float32)
     ch, cw = g.shape
@@ -209,13 +227,18 @@ class RealData:
     """Draws one real sample from a seed: page 70 %, negative 18 %, empty 12 % (falls back to a negative)."""
 
     def __init__(self, root=DEFAULT_ROOT, split="train", cache=DEFAULT_CACHE):
-        self.pages = load_rows(root, PAGE_SETS, split, cache)
+        self.pages = load_rows(root, page_sets(root), split, cache)
         self.negatives = load_rows(root, NEGATIVE_SETS, split, cache)
         by_source = {}
         for r in self.pages:
             by_source.setdefault(r["source"], []).append(r)
         # Weight the sets so SmartDoc's 6,000 near-repeats do not drown Mendeley's variety.
-        self.page_mix = [(by_source[s], wgt) for s, wgt in (("mendeley_corners", 0.5), ("smartdoc15_ch1", 0.3), ("cord", 0.2)) if s in by_source]
+        by_family = {}
+        for src, rows in by_source.items():
+            fam = family_of(src)
+            if fam is not None:
+                by_family.setdefault(fam, []).extend(rows)
+        self.page_mix = [(by_family[f], wgt) for f, wgt in PAGE_FAMILIES if f in by_family]
         total = sum(wgt for _, wgt in self.page_mix)
         self.page_mix = [(rows, wgt / total) for rows, wgt in self.page_mix]
 
