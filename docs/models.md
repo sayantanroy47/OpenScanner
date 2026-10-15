@@ -43,7 +43,8 @@ each export is its own download with its own licence file.
 | `korean_PP-OCRv5_mobile_rec` | Korean recognition | Apache-2.0 | ~14 MB | **Pack** | PaddleOCR |
 | `PP-OCRv5_mobile_rec` | CJK + English recognition | Apache-2.0 | ~16 MB | **Pack** | PaddleOCR |
 | `PP-LCNet_x1_0_textline_ori` | Per-line orientation, higher tier | Apache-2.0 | ~6.7 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori) |
-| `page_corners_v2` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, credited | 1.65 MB | **Bundled** (`db9b99a6…4eeb`) | [v2a and v2b measured](#retrained-on-real-photographs-v2a-and-v2b-2026-10-15-v2b-shipped-as-page_corners_v2); credits in `page_corners_v2.credits.tsv` beside it |
+| `page_corners_v3` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, credited | 1.65 MB | **Bundled** (`ec8f21ca…d87b`) | [Run v2c measured](#run-v2c-all-photographs-audited-labels-clutter-2026-10-15-shipped-as-page_corners_v3); credits in `page_corners_v3.credits.tsv` beside it |
+| `page_corners_v2` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Superseded** 2026-10-15 (`db9b99a6…4eeb`, in git history) | [v2a and v2b measured](#retrained-on-real-photographs-v2a-and-v2b-2026-10-15-v2b-shipped-as-page_corners_v2) |
 | `page_corners_v1` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Superseded** 2026-10-15 (`d912cda9…bb9d`, in git history) | [Why it was trained here](#the-page-corner-detector-chosen-and-why-it-is-not-one-of-the-published-ones) |
 | DocQuadNet256 (MakeACopy) | Document boundary (FR-CAP-002) | Apache-2.0 (per its README; dataset terms not checked) | 13.4 MB (`.ort`, FP32) | **Excluded** | [Measured 2026-10-14](#docquadnet256-measured-against-page_corners_v1-2026-10-14) |
 | libjpeg-turbo 3.2.0 | JPEG encode/decode (`engine/imaging/codec`, 1.1-21) | **IJG + BSD-3-Clause** | ~1.1 MB source | **Bundled** | [GitHub](https://github.com/libjpeg-turbo/libjpeg-turbo) |
@@ -232,6 +233,43 @@ the model in the APK, which names each Open Images photograph's author and link 
 **Open:** SmartDoc's background05 is a cluttered desk with pens, fruit, a mouse and cables lying on the page. Every
 model fails it; v1 places a wrong outline, while v2a/v2b mostly answer "no page" (2-3 % found), which keeps
 auto-capture from firing but finds nothing. Occluded pages in clutter are the next gap.
+
+## Run v2c: all photographs, audited labels, clutter (2026-10-15; shipped as `page_corners_v3`)
+
+Same network and recipe as v2b, with these changes (details in
+[the research note](research/research_notes/detector-training-data.md#second-sweep-and-label-audit-2026-10-15-for-v2c)):
+
+- **Labels audited.** Outlines that are upright bounding boxes were rejected (435 photos v2b had trained on, including
+  every photo of one receipt project), plus 16 wrong outlines found by eye. 3 new Roboflow projects. 3,914 Roboflow photos.
+- **Desk-scene negatives.** 8,292 Open Images photos of desks, tables, floors and beds, each one v2 called a page
+  looked at by eye (104 with real paper in view removed).
+- **Clutter.** 35 % of real samples get one to three real-textured objects (mug, pen, phone, hand, cable) over the
+  page's corners and edges; no-page samples get them as often.
+- **Everything trains** except SmartDoc background05's `*005` documents (133 frames: the clutter check) and 3 % of the
+  no-page photos. 18,000 steps (v2b: 12,000) from a 393 K-frame pool; with no page split left to choose by, the
+  **last** checkpoint is exported (`train.py --export-last`).
+
+| | v2b | v2c |
+|---|---|---|
+| Scoreboard: IoU ≥ 0.90 and found, all but SmartDoc (5,791) | 57.0 % | **59.4 %** |
+| Ordinary pages / ID cards / receipts | 73.0 / 39.7 / 67.3 % | **74.2 / 43.7 / 67.5 %** |
+| All four corners within 2 % | 35.2 % | **36.9 %** |
+| False page on the scoreboard's 786 no-page photos | **6.6 %** | 7.1 % |
+| IoU ≥ 0.90 and found, floor set for 5 % false pages | 56.7 % | **59.2 %** |
+| Scoreboard SmartDoc rows (75) | **93.3 %** | 88.0 % |
+| Clutter check (133 frames, never trained on): page found | 3.8 % | **100 %** |
+| Clutter check: median IoU / IoU ≥ 0.80 / IoU ≥ 0.90 | — | 0.82 / 59 % / 9 % |
+| Held-out no-page photos (617, incl. desk scenes): false page | 10.5 % | 10.5 % |
+| Generated frames, corners within 2 % | 77.9 % | **80.1 %** |
+
+On the cluttered desk v2b said "no page" almost every time; v2c outlines the page in every frame. Looking at the
+frames, most of the IoU shortfall is the stack: each SmartDoc document there is several offset sheets and the label is
+the top one, while v2c often outlines the whole stack. About a quarter of the frames fall below IoU 0.70, and a few get a
+wild outline that reaches to the
+magazine or the desk edge (IoU 0.35-0.46). Not reached: the 95 % acceptance figure.
+
+**Shipped:** as `page_corners_v3` (`ec8f21ca…d87b`) in `PageCornerModel`; credits regenerated (36 sets on the Licences
+screen, `page_corners_v3.credits.tsv` beside the model). Host tests and the on-device `MlDocumentDetectorDeviceTest` pass.
 
 ## OCR measurements (`PP-OCRv5` mobile detector + Latin recogniser, M1 1.8)
 

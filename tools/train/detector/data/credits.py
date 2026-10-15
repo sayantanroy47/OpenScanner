@@ -29,7 +29,9 @@ SETS = {  # title and home of the sets that are not one-per-project Roboflow set
     "mendeley_corners": ("A New Image Dataset for Document Corner Localization (S. Dizaj, Mendeley Data)", "https://doi.org/10.17632/x3nm4cxr83.3"),
     "cord": ("CORD: A Consolidated Receipt Dataset (Park et al., NAVER Clova)", "https://github.com/clovaai/cord"),
     "openimages_negatives": ("Open Images (Google), photographs with no page in them", "https://storage.googleapis.com/openimages/web/index.html"),
+    "openimages_surfaces": ("Open Images (Google), desks, tables and floors with no page on them", "https://storage.googleapis.com/openimages/web/index.html"),
 }
+PER_PHOTO = ("openimages_negatives", "openimages_surfaces")  # each photograph under its own Flickr licence
 
 
 def main():
@@ -47,7 +49,7 @@ def main():
             _, workspace, project = d.name.split("__")
             title = f"{project} by {workspace} (Roboflow Universe)"
             home = rows[0]["origin"]
-        if d.name == "openimages_negatives":
+        if d.name in PER_PHOTO:
             for r in rows:
                 lines.append("\t".join([d.name, r["licence"], "1", r["attribution"], r["origin"]]))
         else:

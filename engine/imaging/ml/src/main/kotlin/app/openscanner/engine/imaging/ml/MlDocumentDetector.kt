@@ -167,11 +167,11 @@ class MlDocumentDetector(
 
 /** The model this detector ships with (docs/models.md). */
 object PageCornerModel {
-    const val ASSET_PATH = "models/detector/page_corners_v2.onnx"
+    const val ASSET_PATH = "models/detector/page_corners_v3.onnx"
 
     /** The hash of the shipped file; `PageCornerModelTest` fails if the asset and this value disagree. */
     val SPEC = ModelSpec(
-        id = "page_corners_v2",
-        sha256 = "db9b99a67fc936edb1c6cb7a37e3594b8bc1c3d5c7790c4229f793609a584eeb",
+        id = "page_corners_v3",
+        sha256 = "ec8f21cad7fb43d96487adaba7dac561f0782648c058739d7c6461262e57d87b",
     )
 }

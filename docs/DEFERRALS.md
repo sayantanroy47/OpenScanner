@@ -287,14 +287,15 @@ deletes it says so.
 | 1.26-10 | A signed release and Play internal testing | The owner's signing key does not exist and was not made. `B:OpenScanner-release-test` (outside the repository) holds APKs signed with a throwaway test key, for trying the build; they cannot update, or be updated by, a release |
 | 1.26-11 | Everything on the publishing checklist | Written, not started: the repository is private, no store listing exists, no key exists |
 
-### The page detector on real photographs (v2 shipped 2026-10-15)
+### The page detector on real photographs (v3 shipped 2026-10-15)
 
-`page_corners_v2` replaced v1: trained on half real photographs (SmartDoc, Mendeley, CORD, 29 Roboflow Universe
-projects, Open Images negatives; all CC BY / MIT / PD and credited), it outlines 57.0 % of the DocCornerDataset test
-photos at IoU >= 0.90 (v1: 32.8 %) and reports a page on 6.6 % of photos with none (v1: 94.4 %). Still open: pages
-with objects lying on them in clutter (SmartDoc background05: 0 % for every model; v2 answers "no page" there), ID
-cards (39.7 %), and the 95 % acceptance figure. Next levers: occluders in `synth.py`, the owner's own photos, and a
-final run on all photos including the held-out ones. See docs/models.md.
+`page_corners_v3` (run v2c) replaced v2: trained on every photograph (SmartDoc, Mendeley, CORD, 31 Roboflow Universe
+projects with bounding-box labels removed, Open Images general and desk-scene negatives; all CC BY / MIT / PD and
+credited) with clutter laid over the pages. It outlines 59.4 % of the DocCornerDataset test photos at IoU >= 0.90 (v2:
+57.0 %, v1: 32.8 %), reports a page on 7.1 % of photos with none (v2: 6.6 %), and on SmartDoc's cluttered desk now
+finds the page every time (v2: 3.8 %) at median IoU 0.82. Still open: ID cards (43.7 %), the occasional wild outline
+in clutter, and the 95 % acceptance figure. Next levers: the eight Roboflow projects not yet downloaded (Chrome blocked
+the downloads), occluders in `synth.py`, and the owner's own photos. See docs/models.md.
 
 #### Before (measured 2026-10-12)
 
