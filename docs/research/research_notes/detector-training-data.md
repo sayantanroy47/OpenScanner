@@ -115,7 +115,7 @@ Each row carries its project URL and licence; CC BY 4.0 needs the per-project at
 **More pages.** Three more Roboflow projects (CC BY 4.0): `dty-opi9m/blank-sheet-segmentation` (blank and printed
 sheets on many desks and floors), `yihengs-workspace/a4-paper` (one board and one blue sheet, many angles) and
 `askes/documents` (receipts and letters; its album covers left out). 104 askes photos were skipped: they are stored
-landscape while Roboflow lists them portrait, with no EXIF orientation to say which way they were turned. Seven more
+landscape while Roboflow lists them portrait, with no EXIF orientation to say which way they were turned. Eight more
 projects were found (`unochapeco/paper`, `personal-project-erdre/paper-segmentation`, `sd-ple9e/paper`,
 `my-workspace-juice/documents`, `ptit-ijqe2/documents`, `computer-vision-qxtak/documents`,
 `ram-sharma-jtvwo/document-detection-object`, `nexteons/invoice`) but not fetched: Chrome began blocking downloads
