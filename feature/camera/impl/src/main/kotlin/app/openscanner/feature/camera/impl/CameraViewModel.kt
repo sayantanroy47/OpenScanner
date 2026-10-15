@@ -709,7 +709,7 @@ class CameraViewModel(
      */
     private suspend fun analyseBarcodes(frame: LumaImage) {
         val reader = barcodes
-        if (reader == null || !reader.isAvailable) {
+        if (reader == null || !reader.isAvailable()) {
             state.update { it.copy(barcodeUnavailable = true, detectedQuad = null) }
             return
         }
@@ -1210,7 +1210,7 @@ class CameraViewModel(
     private suspend fun readPage(context: CaptureContext, pageId: PageId): PageReading = runCatching {
         // A page that cannot be read is an ordinary page: finishing must never be stopped by a picture that will not decode.
         val luma = context.lumaOf(pageId, SEPARATOR_EDGE) ?: return@runCatching PageReading()
-        val reader = barcodes?.takeIf { it.isAvailable }
+        val reader = barcodes?.takeIf { it.isAvailable() }
         val texts = reader?.decode(luma.luminance, luma.width, luma.height)?.map { it.text }.orEmpty()
         val page = pageLuma(context, pageId, SEPARATOR_EDGE)
         SeparatorReader.read(texts, patchT = page != null && PatchT.detect(page))

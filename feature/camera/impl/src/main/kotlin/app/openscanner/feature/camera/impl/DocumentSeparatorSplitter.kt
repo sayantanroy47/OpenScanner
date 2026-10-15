@@ -43,7 +43,7 @@ class DocumentSeparatorSplitter(
     private suspend fun read(page: Page): PageReading = withContext(Dispatchers.Default) {
         runCatching {
             val luma = decodeLuma(page.originalPath, EDGE) ?: return@runCatching PageReading()
-            val reader = barcodes.takeIf { it.isAvailable }
+            val reader = barcodes.takeIf { it.isAvailable() }
             val texts = reader?.decode(luma.luminance, luma.width, luma.height)?.map { it.text }.orEmpty()
             val points = page.recipe.quad?.points
             val cropped = if (points == null) {

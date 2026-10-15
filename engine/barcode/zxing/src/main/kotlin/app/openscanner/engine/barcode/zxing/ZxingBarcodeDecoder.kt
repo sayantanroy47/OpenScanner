@@ -19,11 +19,16 @@ class ZxingBarcodeDecoder(
     private val dispatchers: AppDispatchers,
     private val tryHarder: Boolean = false,
 ) : BarcodeDecoder {
-    /** False when the native library could not be loaded, which is a device or packaging fault worth saying out loud. */
-    override val isAvailable: Boolean = runCatching { NativeBarcodes.nativeRead(ByteArray(1), 1, 1, false) }.isSuccess
+    /**
+     * False when the native library could not be loaded, which is a device or packaging fault worth saying out loud.
+     *
+     * Making a reader loads nothing: the camera's entries build one while the app's first screen composes, and loading
+     * the library there held the main thread for seconds. The first question loads it on the IO lane instead.
+     */
+    override suspend fun isAvailable(): Boolean = NativeBarcodes.load(dispatchers.io)
 
     override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> {
-        if (!isAvailable) return emptyList()
+        if (!isAvailable()) return emptyList()
         return withContext(dispatchers.default) {
             val groups = NativeBarcodes.nativeRead(luma, width, height, tryHarder)
             buildList {
