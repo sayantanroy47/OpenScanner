@@ -1,30 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.impl
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import app.openscanner.core.designsystem.motion.DetectionPhase
-import app.openscanner.core.designsystem.motion.detectionLight
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.theme.HapticCue
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.model.Quad
+import kotlin.math.hypot
 
 /**
- * The outline of the page the camera found, drawn over the viewfinder (FR-CAP-002, M1 1.3-03).
+ * The outline of the page the camera found, drawn over the viewfinder (FR-CAP-002, M1 1.3-03), as a light-trace edge
+ * (idea board 17).
  *
- * The detector's quad is a fraction of the viewfinder's picture, and the preview is cropped by the same view
- * port as the analysis frames, so a fraction of the preview view is a fraction of the picture: the mapping is a
- * scale and nothing else. That is the property the shared `ViewPort` exists to give.
+ * - While the camera is still settling on the page, a short run of saffron light travels round its edge over a faint
+ *   outline: the camera is looking at *this* page.
+ * - When the page locks (the picture is steady and ready to take), the light closes round the whole edge with a brief
+ *   glow, the corners become white brackets, and the phone ticks.
+ *
+ * The detector's quad is a fraction of the viewfinder's picture, and the preview is cropped by the same view port as
+ * the analysis frames, so a fraction of the preview view is a fraction of the picture: the mapping is a scale and
+ * nothing else. That is the property the shared `ViewPort` exists to give.
+ *
+ * Under reduce motion nothing travels or pulses: the edge is drawn whole, with brackets once it locks.
  */
 @Composable
 fun QuadOverlay(
@@ -32,46 +52,125 @@ fun QuadOverlay(
     modifier: Modifier = Modifier,
     /** The other pages in the picture, outlined beside [quad] when the camera is taking several documents at once. */
     others: List<Quad> = emptyList(),
-    /** False while the viewfinder is not running, when there is nothing to search for. */
-    searching: Boolean = true,
+    /** Kept for callers; nothing is drawn without a page, since the guidance words already say the camera is looking. */
+    @Suppress("UNUSED_PARAMETER") searching: Boolean = true,
+    /** True when the page is steady and ready to take: the edge closes and the corners bracket. */
+    locked: Boolean = false,
 ) {
+    val accent = OsTheme.colors.accent
     val fill = OsTheme.colors.onGlass.copy(alpha = FILL_ALPHA)
-    val handle = OsTheme.colors.onGlass
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    val ink = OsTheme.colors.onGlass
+    val motion = OsTheme.motion.animationsEnabled
+    val haptics = rememberOsHaptics()
 
-    // The screen's one accent is the detection edge (Camera artboard): dashes travel while the detector looks,
-    // and the edge goes solid when a page is locked. The fill and the corner handles stay neutral.
-    val edge = when {
-        quad != null -> quad.toPixels(size.width.toFloat(), size.height.toFloat()).let { it + it.first() }
-        searching -> insetFrame(size.width.toFloat(), size.height.toFloat())
-        else -> emptyList()
+    // The glow that runs over the edge for a moment as it closes.
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(locked, quad != null) {
+        if (locked && quad != null) {
+            haptics.perform(HapticCue.SNAP)
+            if (motion) {
+                pulse.snapTo(1f)
+                pulse.animateTo(0f, tween(PULSE_MILLIS))
+            }
+        } else {
+            pulse.snapTo(0f)
+        }
     }
-    val phase = when {
-        quad != null -> DetectionPhase.LOCKED
-        searching && edge.isNotEmpty() -> DetectionPhase.SEARCHING
-        else -> DetectionPhase.IDLE
+    val phase = if (quad != null && !locked && motion) {
+        val transition = rememberInfiniteTransition(label = "lightTrace")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(TRACE_MILLIS, easing = LinearEasing), RepeatMode.Restart),
+            label = "lightTracePhase",
+        )
+        value
+    } else {
+        0f
     }
-    Box(
-        modifier
-            .fillMaxSize()
-            .onSizeChanged { size = it }
-            .detectionLight(phase, edge),
-    ) {
-        if (quad != null) {
-            Canvas(Modifier.fillMaxSize()) {
-                for (page in listOf(quad) + others) {
-                    val corners = page.toPixels(this.size.width, this.size.height)
-                    val path = Path().apply {
-                        moveTo(corners[0].x, corners[0].y)
-                        for (i in 1..3) lineTo(corners[i].x, corners[i].y)
-                        close()
-                    }
-                    drawPath(path, fill)
-                    corners.forEach { drawCircle(handle, radius = HANDLE_PX, center = it) }
+
+    Box(modifier.fillMaxSize()) {
+        if (quad == null) return@Box
+        Canvas(Modifier.fillMaxSize()) {
+            for (page in listOf(quad) + others) {
+                val corners = page.toPixels(size.width, size.height)
+                val path = Path().apply {
+                    moveTo(corners[0].x, corners[0].y)
+                    for (i in 1..3) lineTo(corners[i].x, corners[i].y)
+                    close()
+                }
+                drawPath(path, fill)
+                if (locked || !motion) {
+                    closedEdge(path, accent, glow = pulse.value)
+                } else {
+                    tracedEdge(path, accent, phase)
+                }
+                if (locked) {
+                    brackets(corners, ink)
+                } else {
+                    corners.forEach { drawCircle(ink, radius = HANDLE_DP.dp.toPx(), center = it) }
                 }
             }
         }
     }
+}
+
+/** The whole edge in saffron with a soft glow, brighter for a moment as it closes ([glow] 1 → 0). */
+private fun DrawScope.closedEdge(path: Path, accent: Color, glow: Float) {
+    val width = EDGE_DP.dp.toPx()
+    drawPath(
+        path,
+        accent.copy(alpha = 0.16f + 0.3f * glow),
+        style = Stroke(width = width * (4f + 3f * glow), join = StrokeJoin.Round),
+    )
+    drawPath(path, accent.copy(alpha = 0.3f + 0.3f * glow), style = Stroke(width = width * 2f, join = StrokeJoin.Round))
+    drawPath(path, accent, style = Stroke(width = width * (1f + 0.6f * glow), join = StrokeJoin.Round))
+}
+
+/** A faint outline with a short run of light travelling round it, [phase] of the way along. */
+private fun DrawScope.tracedEdge(path: Path, accent: Color, phase: Float) {
+    val width = EDGE_DP.dp.toPx()
+    drawPath(path, accent.copy(alpha = 0.35f), style = Stroke(width = width * 0.6f, join = StrokeJoin.Round))
+    val measure = PathMeasure().apply { setPath(path, forceClosed = true) }
+    val length = measure.length
+    if (length <= 0f) return
+    val run = length * TRACE_FRACTION
+    val start = phase * length
+    val segment = Path()
+    measure.getSegment(start, minOf(start + run, length), segment, startWithMoveTo = true)
+    if (start + run > length) measure.getSegment(0f, start + run - length, segment, startWithMoveTo = true)
+    val round = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(segment, accent.copy(alpha = 0.28f), style = Stroke(width = width * 4f, cap = StrokeCap.Round))
+    drawPath(segment, accent, style = round)
+}
+
+/** White corner brackets: two short strokes along the edges from each corner. */
+private fun DrawScope.brackets(corners: List<Offset>, ink: Color) {
+    val arm = BRACKET_DP.dp.toPx()
+    val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    for (i in corners.indices) {
+        val here = corners[i]
+        val next = corners[(i + 1) % corners.size]
+        val previous = corners[(i + corners.size - 1) % corners.size]
+        val bracket = Path().apply {
+            val a = toward(here, previous, arm)
+            val b = toward(here, next, arm)
+            moveTo(a.x, a.y)
+            lineTo(here.x, here.y)
+            lineTo(b.x, b.y)
+        }
+        drawPath(bracket, Color.Black.copy(alpha = 0.25f), style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(bracket, ink, style = stroke)
+    }
+}
+
+/** The point [distance] from [from] toward [to], or [to] itself when they are closer than that. */
+private fun toward(from: Offset, to: Offset, distance: Float): Offset {
+    val dx = to.x - from.x
+    val dy = to.y - from.y
+    val length = hypot(dx, dy)
+    if (length <= distance || length == 0f) return to
+    return Offset(from.x + dx / length * distance, from.y + dy / length * distance)
 }
 
 /** A rectangle inset from the viewfinder's edges, closed, for the search light to travel round. */
@@ -91,5 +190,16 @@ internal fun Quad.toPixels(width: Float, height: Float): List<Offset> =
     points.map { Offset(it.x * width, it.y * height) }
 
 private const val FILL_ALPHA = 0.14f
-private const val HANDLE_PX = 7f
+private const val HANDLE_DP = 3.5f
+private const val EDGE_DP = 2.5f
+private const val BRACKET_DP = 20f
 private const val SEARCH_INSET = 0.1f
+
+/** One lap of the light round the page. */
+private const val TRACE_MILLIS = 1100
+
+/** How much of the edge the travelling light covers. */
+private const val TRACE_FRACTION = 0.16f
+
+/** How long the closing glow takes to fade. */
+private const val PULSE_MILLIS = 650

@@ -28,6 +28,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.LanguagePack
 import app.openscanner.core.security.LanguagePackStatus
@@ -96,7 +97,10 @@ class RecognitionSection : SettingsSection {
         }
 
         Column(modifier.fillMaxWidth()) {
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_document_impl_recognition_title)) {
+            OsSettingsSectionFrame(
+                title = stringResource(R.string.os_feature_document_impl_recognition_title),
+                art = PaperCutArt.TEXT,
+            ) {
                 OsSwitchRow(
                     title = stringResource(R.string.os_feature_document_impl_recognition_enabled_title),
                     subtitle = stringResource(R.string.os_feature_document_impl_recognition_enabled_subtitle),

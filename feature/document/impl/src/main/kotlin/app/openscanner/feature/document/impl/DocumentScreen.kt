@@ -3,6 +3,11 @@ package app.openscanner.feature.document.impl
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,20 +32,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -91,6 +90,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.StatusBadge
 import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.glass.GlassState
@@ -98,8 +98,12 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.motion.SharedKeys
+import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.theme.AppType
+import app.openscanner.core.designsystem.theme.HapticCue
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.extract.DocumentFields
@@ -220,6 +224,26 @@ fun DocumentScreen(
     val gridState = rememberLazyGridState()
     var dragging by remember { mutableStateOf<PageId?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    // Pages with weight (idea board 23): where the held page would land if it were let go now, so the others can step
+    // aside before the drop rather than jump after it. -1 while nothing is held.
+    var dragTarget by remember { mutableIntStateOf(-1) }
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    val haptics = rememberOsHaptics()
+    // The order changes when the move lands; until then the stepped-aside pages keep their places.
+    LaunchedEffect(state.pages.map { it.id }) {
+        if (dragging == null) {
+            dragTarget = -1
+            dragFrom = -1
+        }
+    }
+    // The pages deal out from the cover when the document opens (idea board 25): one beat each, once.
+    val dealMotion = OsTheme.motion.animationsEnabled
+    val deal = remember { Animatable(if (dealMotion) 0f else 1f) }
+    LaunchedEffect(state.pages.isNotEmpty()) {
+        if (state.pages.isNotEmpty() && deal.value < 1f) {
+            deal.animateTo(1f, tween(DEAL_MILLIS + DEAL_STAGGER_MILLIS * minOf(state.pages.size, DEAL_MAX_STEPS)))
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(
@@ -305,6 +329,7 @@ fun DocumentScreen(
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                         OsEmptyState(
                             title = stringResource(R.string.os_feature_document_impl_empty_title),
+                            art = PaperCutArt.PAGE,
                             message = stringResource(R.string.os_feature_document_impl_empty_message),
                         )
                     }
@@ -315,6 +340,22 @@ fun DocumentScreen(
                     contentType = { _, _ -> "page" },
                 ) { index, page ->
                     val isDragged = dragging == page.id
+                    // The pages between the held one and where it would land shift one place toward its old slot.
+                    val stepTo = when {
+                        dragFrom < 0 || dragTarget < 0 || isDragged -> index
+                        index in (dragFrom + 1)..dragTarget -> index - 1
+                        index in dragTarget until dragFrom -> index + 1
+                        else -> index
+                    }
+                    val shift by animateOffsetAsState(
+                        targetValue = if (stepTo == index) {
+                            Offset.Zero
+                        } else {
+                            slotDelta(gridState, from = index + 1, to = stepTo + 1)
+                        },
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+                        label = "pageStep",
+                    )
                     PageCell(
                         page = page,
                         position = index,
@@ -323,8 +364,15 @@ fun DocumentScreen(
                         isSelected = page.id in state.selected,
                         retake = page.id in state.retake,
                         isDragged = isDragged,
-                        dragOffset = if (isDragged) dragOffset else Offset.Zero,
+                        dragOffset = if (isDragged) dragOffset else shift,
                         selectionMode = state.selectionMode,
+                        // The first page is the cover the library card grows into (idea board 25).
+                        coverKey = if (index == 0) state.document?.id?.value else null,
+                        deal = { dealFraction(deal.value, index) },
+                        dealFrom = { slotDelta(gridState, from = index + 1, to = 1) },
+                        modifier = Modifier
+                            .zIndex(if (isDragged) 2f else 0f)
+                            .animateItem(fadeInSpec = null, fadeOutSpec = null),
                         onOpen = {
                             // The first tap shows the page's text below; a second opens it for editing.
                             if (index == state.currentPageIndex) {
@@ -337,8 +385,20 @@ fun DocumentScreen(
                         onDragStart = {
                             dragging = page.id
                             dragOffset = Offset.Zero
+                            dragFrom = index
+                            dragTarget = index
+                            haptics.perform(HapticCue.SNAP)
                         },
-                        onDrag = { delta -> dragOffset += delta },
+                        onDrag = { delta ->
+                            dragOffset += delta
+                            val to =
+                                dropIndex(gridState, from = index + 1, offset = dragOffset, pages = state.pages.size) -
+                                    1
+                            if (to != dragTarget && to >= 0) {
+                                dragTarget = to
+                                haptics.perform(HapticCue.SNAP)
+                            }
+                        },
                         onDragEnd = { cancelled ->
                             // The grid's first item is the title, so a page's item index is its position plus one.
                             val from = index + 1
@@ -361,9 +421,17 @@ fun DocumentScreen(
                                     self.offset.y + self.size.height / 2f + dragOffset.y,
                                 )
                                 val to = PageReorder.target(cells, centre.x, centre.y, from)
-                                if (to != from) viewModel.onAction(DocumentAction.MovePage(page.id, to - from))
-                            } else if (!cancelled) {
-                                viewModel.onAction(DocumentAction.ToggleSelection(page.id))
+                                if (to != from) {
+                                    haptics.perform(HapticCue.DROP)
+                                    viewModel.onAction(DocumentAction.MovePage(page.id, to - from))
+                                } else {
+                                    dragTarget = -1
+                                    dragFrom = -1
+                                }
+                            } else {
+                                if (!cancelled) viewModel.onAction(DocumentAction.ToggleSelection(page.id))
+                                dragTarget = -1
+                                dragFrom = -1
                             }
                             dragging = null
                             dragOffset = Offset.Zero
@@ -690,6 +758,7 @@ private fun PageCell(
     isSelected: Boolean,
     isDragged: Boolean,
     dragOffset: Offset,
+    modifier: Modifier = Modifier,
     /** The page reads badly: a small warning mark on its corner, and said to a screen reader (1.21-01). */
     retake: Boolean = false,
     selectionMode: Boolean,
@@ -700,7 +769,19 @@ private fun PageCell(
     onDragEnd: (cancelled: Boolean) -> Unit,
     onMove: (Int) -> Unit,
     onRotate: () -> Unit,
+    /** The document's id on its first page, which is the cover that travels from the library; null on the others. */
+    coverKey: String? = null,
+    /** How far this page has dealt out from the cover, 0 to 1; read in the draw phase. */
+    deal: () -> Float = { 1f },
+    /** Where the cover's cell is from this one, for the deal to start from. */
+    dealFrom: () -> Offset = { Offset.Zero },
 ) {
+    val motion = OsTheme.motion.animationsEnabled
+    val lift by animateFloatAsState(
+        targetValue = if (isDragged && motion) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
+        label = "pageLift",
+    )
     val pageDescription = stringResource(R.string.os_feature_document_impl_cd_page, position + 1) +
         if (retake) ", " + stringResource(R.string.os_feature_document_impl_retake_suggested) else ""
     val rotateLabel = stringResource(R.string.os_feature_document_impl_cd_rotate)
@@ -708,10 +789,18 @@ private fun PageCell(
     val laterLabel = stringResource(R.string.os_feature_document_impl_move_right)
     val shape = RoundedCornerShape(4.dp)
     Column(
-        Modifier.graphicsLayer {
-            translationX = dragOffset.x
-            translationY = dragOffset.y
-            alpha = if (isDragged) DRAG_ALPHA else 1f
+        modifier.graphicsLayer {
+            // Dealing out: from the cover's place, small and turned, to its own.
+            val d = deal()
+            val from = if (d < 1f) dealFrom() else Offset.Zero
+            translationX = dragOffset.x + from.x * (1f - d)
+            translationY = dragOffset.y + from.y * (1f - d)
+            val dealScale = 0.7f + 0.3f * d
+            // Held: lifted toward the finger, a touch larger and turned, with a deeper shadow (see the tile below).
+            scaleX = dealScale * (1f + 0.08f * lift)
+            scaleY = dealScale * (1f + 0.08f * lift)
+            rotationZ = -8f * (1f - d) + 2.5f * lift
+            alpha = if (!motion && isDragged) DRAG_ALPHA else d.coerceIn(0f, 1f)
         },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -726,7 +815,8 @@ private fun PageCell(
                     shape = RoundedCornerShape(6.dp),
                 )
                 .padding(if (isSelected || isCurrent) 3.dp else 0.dp)
-                .shadow(6.dp, shape)
+                .then(if (coverKey != null) Modifier.osSharedElement(SharedKeys.cover(coverKey)) else Modifier)
+                .shadow((6f + 18f * lift).dp, shape)
                 .clip(shape)
                 .background(androidx.compose.ui.graphics.Color.White)
                 .pointerInput(page.id, selectionMode, isCurrent) {
@@ -805,6 +895,52 @@ private fun PageCell(
         )
     }
 }
+
+/** How far page [index] has dealt out when the whole deal is at [progress]: the cover first, the rest a beat apart. */
+private fun dealFraction(progress: Float, index: Int): Float {
+    if (index == 0) return 1f
+    val total = DEAL_MILLIS + DEAL_STAGGER_MILLIS * DEAL_MAX_STEPS
+    val start = DEAL_STAGGER_MILLIS * minOf(index, DEAL_MAX_STEPS).toFloat() / total
+    val span = DEAL_MILLIS.toFloat() / total
+    val t = ((progress - start) / span).coerceIn(0f, 1f)
+    return 1f - (1f - t) * (1f - t) * (1f - t)
+}
+
+/** The distance from grid item [from] to item [to] as they are laid out now; zero when either is off screen. */
+private fun slotDelta(state: LazyGridState, from: Int, to: Int): Offset {
+    val items = state.layoutInfo.visibleItemsInfo
+    val a = items.firstOrNull { it.index == from } ?: return Offset.Zero
+    val b = items.firstOrNull { it.index == to } ?: return Offset.Zero
+    return Offset((b.offset.x - a.offset.x).toFloat(), (b.offset.y - a.offset.y).toFloat())
+}
+
+/** The grid item a page held at item [from] and moved by [offset] would land on, as [PageReorder.target] decides. */
+private fun dropIndex(state: LazyGridState, from: Int, offset: Offset, pages: Int): Int {
+    val info = state.layoutInfo.visibleItemsInfo
+    val self = info.firstOrNull { it.index == from } ?: return from
+    val cells = info
+        .filter { it.index in 1..pages }
+        .map {
+            PageReorder.Cell(
+                it.index,
+                it.offset.x.toFloat(),
+                it.offset.y.toFloat(),
+                (it.offset.x + it.size.width).toFloat(),
+                (it.offset.y + it.size.height).toFloat(),
+            )
+        }
+    return PageReorder.target(
+        cells,
+        self.offset.x + self.size.width / 2f + offset.x,
+        self.offset.y + self.size.height / 2f + offset.y,
+        from,
+    )
+}
+
+/** One page's deal from the cover, the beat between two pages, and how many beats before the rest come together. */
+private const val DEAL_MILLIS = 420
+private const val DEAL_STAGGER_MILLIS = 55
+private const val DEAL_MAX_STEPS = 8
 
 /** The board's dashed "Add" tile at the end of the pages: more pages from the camera. */
 @Composable

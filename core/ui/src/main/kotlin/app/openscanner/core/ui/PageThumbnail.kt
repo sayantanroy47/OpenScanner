@@ -43,6 +43,8 @@ fun PageThumbnail(
      * (the review's live preview), so it does not blink to the background between frames.
      */
     keepPrevious: Boolean = false,
+    /** Called with [path] once its picture has loaded; the review's darkroom reveal waits for it before sweeping. */
+    onLoaded: ((String) -> Unit)? = null,
 ) {
     var loaded by remember { mutableStateOf<String?>(null) }
     Box(modifier.background(background)) {
@@ -63,7 +65,10 @@ fun PageThumbnail(
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alignment = alignment,
-                onSuccess = { if (keepPrevious) loaded = path },
+                onSuccess = {
+                    if (keepPrevious) loaded = path
+                    onLoaded?.invoke(path)
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }

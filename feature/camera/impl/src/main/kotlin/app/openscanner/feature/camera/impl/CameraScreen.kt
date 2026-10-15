@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,12 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +74,7 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.component.cameraChrome
 import app.openscanner.core.designsystem.glass.glassSource
@@ -329,6 +325,8 @@ fun CameraScreen(
     }
 
     var moreOpen by remember { mutableStateOf(false) }
+    // Where the tray's stack sits on the screen, for the page lift to land on.
+    var trayBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
     CameraTheme {
         val glass = rememberGlassState()
@@ -378,6 +376,8 @@ fun CameraScreen(
                 // No travelling frame while nothing is found: it ran under the controls, and the hint already says
                 // the camera is looking. The outline appears with the page.
                 searching = false,
+                // The light closes round the page and the corners bracket once it is steady (idea board 17).
+                locked = state.guidance.readyToCapture,
             )
 
             if (state.joinsPieces) {
@@ -401,6 +401,20 @@ fun CameraScreen(
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 64.dp),
+            )
+
+            // Calm guidance (idea board 20): the page detector's advice as one or two big words in the wide cut, and
+            // "Got it" in saffron the moment a page is taken.
+            GuidanceWords(
+                hint = if (state.readsBarcodes) Guidance.Hint.NONE else state.guidance.hint,
+                promptKey = if (state.readsBarcodes) "barcode_point" else state.promptKey,
+                capturedCount = state.pageCount,
+                capturing = state.capturing,
+                visible = state.camera is CameraState.Previewing && !state.readsTextLive,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 132.dp),
             )
 
             CaptureFlash(visible = state.capturing)
@@ -473,8 +487,17 @@ fun CameraScreen(
                 onAction = viewModel::onAction,
                 onOpenBarcodeHistory = onOpenBarcodeHistory,
                 moreOpen = moreOpen,
+                onTrayBounds = { trayBounds = it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter),
+            )
+
+            // The page lift (idea board 19): the new page rises flat off the viewfinder, then drops onto the tray.
+            PageLift(
+                pageCount = state.pageCount,
+                thumbnail = state.session?.pages?.lastOrNull()?.let { state.thumbnails[it.id] },
+                trayBounds = trayBounds,
+                capturing = state.capturing,
             )
 
             if (state.barcodeUnavailable && state.readsBarcodes) {
@@ -709,6 +732,7 @@ private fun CameraPermissionExplainer(
     ) {
         OsEmptyState(
             title = stringResource(R.string.os_feature_camera_impl_permission_title),
+            art = PaperCutArt.CAMERA,
             message = stringResource(R.string.os_feature_camera_impl_permission_message),
             action = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -785,8 +809,10 @@ private fun GuidanceChip(
 ) {
     // A real problem with the picture (blur, light, movement) is said first; otherwise the mode says what it needs
     // next - "flip the card" is more useful than "ready for the next page" at the moment the front has been taken.
+    // The detector's own short advice is said by GuidanceWords now; the chip keeps a mode's longer instruction, and
+    // gives way to the big words while the picture has a problem.
     val problem = hint in PROBLEM_HINTS
-    val text = if (problem) hintText(hint) else promptText(promptKey) ?: hintText(hint)
+    val text = if (problem) null else promptText(promptKey)
     if (!visible || text == null) return
     Text(
         text = text,
@@ -798,6 +824,110 @@ private fun GuidanceChip(
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
+
+/**
+ * Calm guidance (idea board 20): one or two big words in Mona Sans's widest cut over the viewfinder, easy to read at
+ * arm's length, changing with a soft rise. When a page is taken the words say "Got it" in saffron for a moment.
+ *
+ * A screen reader hears the same advice through the polite live region below, in the fuller sentence.
+ */
+@Composable
+private fun GuidanceWords(
+    hint: Guidance.Hint,
+    promptKey: String?,
+    capturedCount: Int,
+    capturing: Boolean,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var gotIt by remember { mutableStateOf(false) }
+    val last = remember { intArrayOf(capturedCount) }
+    // Only a page that follows a capture says "Got it"; a reopened document's pages loading do not.
+    val armed = remember { booleanArrayOf(false) }
+    if (capturing) armed[0] = true
+    LaunchedEffect(capturedCount) {
+        val added = capturedCount > last[0]
+        last[0] = capturedCount
+        if (added && armed[0]) {
+            armed[0] = false
+            gotIt = true
+            kotlinx.coroutines.delay(GOT_IT_MILLIS)
+            gotIt = false
+        }
+    }
+    // A mode with its own instruction keeps the chip; the big words then speak only for a problem with the picture.
+    val showHint = hint in PROBLEM_HINTS || promptText(promptKey) == null
+    val word = when {
+        !visible -> null
+        gotIt -> stringResource(R.string.os_feature_camera_impl_word_got_it)
+        showHint -> hintWord(hint)
+        else -> null
+    }
+    val sentence = if (gotIt || !showHint) null else hintText(hint)
+    val accent = OsTheme.colors.accent
+    val ink = CameraChrome.ink
+    val moving = OsTheme.motion.animationsEnabled
+    val style = OsTheme.type.hero.copy(
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
+        shadow = androidx.compose.ui.graphics.Shadow(
+            color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
+            blurRadius = 24f,
+        ),
+    )
+    androidx.compose.animation.AnimatedContent(
+        targetState = word to gotIt,
+        transitionSpec = {
+            if (moving) {
+                (
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260)) +
+                        androidx.compose.animation.slideInVertically { it / 4 }
+                ) togetherWith (
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) +
+                        androidx.compose.animation.slideOutVertically { -it / 4 }
+                )
+            } else {
+                androidx.compose.animation.EnterTransition.None togetherWith
+                    androidx.compose.animation.ExitTransition.None
+            }
+        },
+        contentAlignment = Alignment.Center,
+        label = "guidanceWords",
+        modifier = modifier.semantics {
+            if (sentence != null) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = sentence
+            }
+        },
+    ) { (text, captured) ->
+        if (text != null) {
+            Text(
+                text = text,
+                color = if (captured) accent else ink,
+                style = style,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+    }
+}
+
+/** The detector's advice in a word or two, for [GuidanceWords]. */
+@Composable
+private fun hintWord(hint: Guidance.Hint): String? = when (hint) {
+    Guidance.Hint.NONE -> null
+    Guidance.Hint.NO_PAGE -> stringResource(R.string.os_feature_camera_impl_word_no_page)
+    Guidance.Hint.CENTER_PAGE -> stringResource(R.string.os_feature_camera_impl_word_center_page)
+    Guidance.Hint.BLURRY -> stringResource(R.string.os_feature_camera_impl_word_hold_still)
+    Guidance.Hint.TOO_DARK -> stringResource(R.string.os_feature_camera_impl_word_too_dark)
+    Guidance.Hint.TOO_BRIGHT -> stringResource(R.string.os_feature_camera_impl_word_too_bright)
+    Guidance.Hint.MOVING -> stringResource(R.string.os_feature_camera_impl_word_hold_still)
+    Guidance.Hint.HOLD_STILL -> stringResource(R.string.os_feature_camera_impl_word_hold_still)
+    Guidance.Hint.NEXT_PAGE -> stringResource(R.string.os_feature_camera_impl_word_next_page)
+}
+
+/** How long "Got it" stays up after a page is taken. */
+private const val GOT_IT_MILLIS = 900L
 
 private val PROBLEM_HINTS = setOf(
     Guidance.Hint.BLURRY,

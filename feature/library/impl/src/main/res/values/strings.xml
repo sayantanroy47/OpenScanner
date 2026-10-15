@@ -91,4 +91,7 @@
         <item quantity="one">%1$d document moved to the trash</item>
         <item quantity="other">%1$d documents moved to the trash</item>
     </plurals>
+    <string name="os_feature_library_impl_continue_eyebrow">Just scanned</string>
+    <string name="os_feature_library_impl_continue_action">Continue</string>
+    <string name="os_feature_library_impl_add_pages_action">Add pages</string>
 </resources>

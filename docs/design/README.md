@@ -8,7 +8,8 @@
 - **Documents are the hero:** real page thumbnails; multi-page documents show as small stacks.
 - **Color: Saffron.** One amber accent (`#F2B13A` dark / `#955A09` light), used once per screen. Saffron-glass Scan orb.
 - **Type: Mona Sans.** Wide cut for titles, normal width for UI, tabular figures for numbers. Bundled, no downloadable fonts.
-- **Icons:** bare line icons, never boxed. No glowing outlines on ordinary controls.
+- **Icons:** the Fold family: bare line icons, never boxed, with one saffron detail when active. No glowing outlines on
+  ordinary controls.
 - **Navigation:** a trimmed floating glass dock (Library, Scan orb in a round cut-out, Settings). Search sits at the
   top of the library. No Tools drawer in v1.0.
 - **Review:** crop, filters and rotate share one screen with a page strip.
@@ -21,6 +22,36 @@
 |---|---|---|
 | `2026-10-ui-directions.html` | https://claude.ai/artifact/RcRNsepJ9FdFbYZdzffFdn | Four directions (Quiet glass, Darkroom, Archive, Liquid lens), signature moments, navigation options |
 | `2026-10-quiet-glass-studio.html` | https://claude.ai/artifact/Cnqf3bbvPm6dBTaLseM5ut | Live palette, typeface and theme mixer for Quiet glass |
+| `2026-10-ui-idea-board.html` | https://claude.ai/artifact/8aDeyWhPKeyk5FmsmugPy8 | 30 live UI ideas with Yes/Maybe picks; the 20 picked are listed below |
+
+## Signature details (idea board, picked 2026-10-15)
+
+Quiet glass stays the direction; these are the details layered on it. Numbers are the board's.
+
+| # | Idea | Where it lives |
+|---|---|---|
+| 01 | **Fold icon family**: own line icons, dog-eared pages, one saffron detail when active | `core:designsystem` `icon/OsIcons.kt` |
+| 02 | **Icons that move**: each icon's own tap moment (lid lifts, plane flies, check draws) | `icon/OsIcon.kt`, used by every icon button, chip and dock slot |
+| 04 | **Paper-cut spot icons** for onboarding, empty states and settings headings | `component/PaperCut.kt` |
+| 06 | **Empty states as small scenes** (library, search, trash) | `component/EmptyScene.kt` |
+| 07 | **Light that follows tilt** on the dock, the orb and every glass sheet | `glass/TiltLight.kt`, `GlassSurface`, `ScanOrb` |
+| 10 | **Hold the orb for modes**: Document, Receipt, ID card, Book, QR code fan out as glass beads | `component/OrbModes.kt`, the shell |
+| 11 | **Dock tucks into the orb** while a list scrolls down | the shell's nested-scroll watcher |
+| 12 | **Living stacks**: each document leans its own way, fans when held, wears its page count | `PaperStack` |
+| 13 | **Continue card** for the newest scan of the day | the library |
+| 15 | **Wide titles that collapse** into a glass bar; month headings with counts | `core:ui` `LargeTitle.kt`, the library |
+| 17 | **Light-trace edge**: light runs round the page, closes with a tick and corner brackets | the camera's `QuadOverlay` |
+| 18 | **The orb becomes the shutter**, as a shared element, while the library dissolves into the viewfinder | `motion/Shared.kt`, `core:navigation` `NavScoped.kt` |
+| 19 | **Page lift**: the new page rises flat, then drops onto the tray | the camera's `PageLift.kt` |
+| 20 | **Calm guidance**: big wide words, "Got it" in saffron | the camera's `GuidanceWords` |
+| 21 | **Darkroom reveal** when the filter changes | the review's `ResultImage` |
+| 22 | **Glass loupe** on crop, with a snap pulse | the editor's `CropEditorSurface` |
+| 23 | **Pages with weight**: a held page lifts, the others step aside before the drop | the document grid |
+| 25 | **The cover opens**: the library card's page becomes page 1, the rest deal out | `SharedKeys.cover`, the document grid |
+| 27 | **Desk lamp**: a faint warm light in the paper's top-left corner, never animated | `PaperTokens.lampAlpha`, `PaperSurface` |
+| 29 | **More theme families**: Lamplight, Ink, Linen beside Quiet glass, chosen in Settings, Appearance | `theme/ThemeFamilies.kt` |
+
+Every one of them is still under reduce motion and battery saver: each draws its resting state directly.
 
 ## Prototype
 

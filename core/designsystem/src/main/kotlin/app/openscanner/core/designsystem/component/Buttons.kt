@@ -24,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 
@@ -82,6 +85,7 @@ fun OsPrimaryButton(
 ) {
     val motion = OsTheme.motion
     val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
     val pressed by interaction.collectIsPressedAsState()
     val scale = if (!motion.animationsEnabled) {
         1f
@@ -118,14 +122,17 @@ fun OsPrimaryButton(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
             .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+            OsIcon(icon, contentDescription = null, tint = contentColor, play = taps, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(text = text, color = contentColor, style = MaterialTheme.typography.labelLarge)
@@ -142,6 +149,7 @@ fun OsSecondaryButton(
     icon: ImageVector? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 50.dp)
@@ -153,14 +161,23 @@ fun OsSecondaryButton(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(19.dp))
+            OsIcon(
+                icon,
+                contentDescription = null,
+                tint = OsTheme.colors.ink,
+                play = taps,
+                modifier = Modifier.size(19.dp),
+            )
             Spacer(Modifier.width(8.dp))
         }
         Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleSmall)
@@ -211,9 +228,13 @@ fun OsIconButton(
     selected: Boolean = false,
     size: Dp = 48.dp,
     tint: Color? = null,
+    /** Lights the icon's saffron detail (the Fold family's active state), e.g. the torch while it is on. */
+    active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val effective = tint ?: OsTheme.colors.ink
+    // Each tap plays the icon's own moment (idea board 02).
+    var taps by remember { mutableIntStateOf(0) }
     Box(
         modifier = modifier
             .size(size)
@@ -224,14 +245,19 @@ fun OsIconButton(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
+        OsIcon(
+            icon = icon,
             contentDescription = contentDescription,
             tint = if (enabled) effective else OsTheme.colors.inkFaint,
+            active = active && enabled,
+            play = taps,
             modifier = Modifier.size(size * 0.48f),
         )
     }
@@ -270,6 +296,7 @@ fun OsChip(
     tone: ChipTone = ChipTone.ACCENT,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
     // The board has one chip: a soft field fill, and an ink fill with paper text when chosen. [tone] is kept for
     // callers but no longer changes the look — saffron selection spent the screen's one accent on a filter.
     val background = if (selected) OsTheme.colors.ink else OsTheme.colors.field
@@ -296,13 +323,22 @@ fun OsChip(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
-            Icon(leading, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+            OsIcon(
+                leading,
+                contentDescription = null,
+                tint = contentColor,
+                play = taps,
+                modifier = Modifier.size(16.dp),
+            )
             Spacer(Modifier.width(6.dp))
         }
         Text(

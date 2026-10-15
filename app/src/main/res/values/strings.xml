@@ -9,6 +9,12 @@
 
     <!-- Accessibility -->
     <string name="cd_scan_orb">Scan a document</string>
+    <string name="cd_scan_orb_modes">Scan: %1$s</string>
+    <string name="orb_mode_document">Document</string>
+    <string name="orb_mode_receipt">Receipt</string>
+    <string name="orb_mode_idcard">ID card</string>
+    <string name="orb_mode_book">Book</string>
+    <string name="orb_mode_qr">QR code</string>
 
     <!-- Design gallery -->
     <string name="os_gallery_title">Design system</string>

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,18 +52,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.ButtonTone
+import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.component.stackTilt
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.motion.SharedKeys
+import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.motion.pressScale
 import app.openscanner.core.designsystem.motion.riseIn
 import app.openscanner.core.designsystem.theme.AppType
@@ -71,12 +77,16 @@ import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ProcessingState
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsCollapsedTitleBar
+import app.openscanner.core.ui.OsGroupHeading
+import app.openscanner.core.ui.OsLargeTitle
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.statusLabelRes
+import app.openscanner.core.ui.titleCollapse
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -136,120 +146,239 @@ fun LibraryScreen(
     val librarySize = remember(state.libraryBytes, context) {
         android.text.format.Formatter.formatShortFileSize(context, state.libraryBytes)
     }
-    OsScreen(
-        title = stringResource(R.string.os_feature_library_impl_library_title),
-        titleStyle = MaterialTheme.typography.displaySmall,
-        // "214 documents · 1.2 GB on this phone", the board's line under the title.
-        subtitle = if (state.loading || state.documents.isEmpty()) {
-            null
-        } else {
-            pluralStringResource(
-                R.plurals.os_feature_library_impl_count_line,
-                state.documents.size,
-                state.documents.size,
-                librarySize,
-            )
-        },
-        modifier = modifier,
-        trailing = {
-            // Bringing files in is the library's job (FR-LIB-001), so its door is here beside the trash's.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.trashCount > 0) {
-                    OsChip(
-                        text = stringResource(R.string.os_feature_library_impl_trash_action) +
-                            " " + state.trashCount,
-                        onClick = onOpenTrash,
-                    )
-                }
-                OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
-            }
-        },
-    ) { contentModifier ->
-        val groups = rememberGroups(state.documents)
-        val glass = rememberGlassState()
-        Box(contentModifier.fillMaxSize()) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize().glassSource(glass),
-                // Leave room for the floating dock.
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 148.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
-                    SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
-                }
-                state.recoverableDraft?.let { draft ->
-                    item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
-                        ResumeCard(
-                            draft = draft,
-                            onResume = { onResumeDraft(draft.id) },
-                            onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
-                            modifier = Modifier.riseIn(index = 1),
-                        )
-                    }
-                }
-                if (state.isEmpty) {
-                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        OsEmptyState(
-                            title = stringResource(R.string.os_feature_library_impl_empty_title),
-                            message = stringResource(R.string.os_feature_library_impl_empty_message),
-                            icon = OsIcons.Scan,
-                            modifier = Modifier.padding(top = 96.dp),
-                            action = {
-                                OsPrimaryButton(
-                                    text = stringResource(R.string.os_feature_library_impl_scan_action),
-                                    onClick = onScan,
-                                    // Ink: the orb docked below is this screen's one Saffron thing (1.2-06).
-                                    tone = ButtonTone.INK,
-                                )
-                            },
-                        )
-                    }
-                }
-                var position = 2
-                groups.forEach { group ->
-                    item(key = "header-${group.kind}", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            text = stringResource(group.kind.label),
-                            color = OsTheme.colors.inkFaint,
-                            style = AppType.sectionHeader,
-                            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-                        )
-                    }
-                    group.documents.forEach { document ->
-                        val index = position++
-                        item(key = document.id.value, contentType = "document") {
-                            val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
-                            DocumentCard(
-                                document = document,
-                                group = group.kind,
-                                selected = document.id in state.selected,
-                                // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
-                                onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
-                                onSelect = toggle,
-                                onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
-                                onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
-                                modifier = Modifier.riseIn(index = index),
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.selecting) {
-                SelectionBar(
-                    glass = glass,
-                    count = state.selected.size,
-                    onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
-                    onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
-                    onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
+    val title = stringResource(R.string.os_feature_library_impl_library_title)
+    // "214 documents · 1.2 GB on this phone", the board's line under the title.
+    val countLine = if (state.loading || state.documents.isEmpty()) {
+        null
+    } else {
+        pluralStringResource(
+            R.plurals.os_feature_library_impl_count_line,
+            state.documents.size,
+            state.documents.size,
+            librarySize,
+        )
+    }
+    // The newest scan of the day leads the library as the Continue card (idea board 13), and leaves the grid below.
+    val latest = remember(state.documents, state.selecting) {
+        if (state.selecting) null else state.documents.maxByOrNull { it.updatedAt }?.takeIf { it.isToday() }
+    }
+    val groups = rememberGroups(state.documents.filter { it.id != latest?.id })
+    val glass = rememberGlassState()
+    val gridState = rememberLazyGridState()
+    val collapse by gridState.titleCollapse()
+    Box(modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier.fillMaxSize().glassSource(glass),
+            // Leave room for the floating dock.
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 0.dp, bottom = 148.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // The big wide title scrolls away with the list and collapses into the glass bar (idea board 15).
+            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                OsLargeTitle(
+                    title = title,
+                    subtitle = countLine,
+                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport) },
                 )
             }
+            item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
+                SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
+            }
+            state.recoverableDraft?.let { draft ->
+                item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
+                    ResumeCard(
+                        draft = draft,
+                        onResume = { onResumeDraft(draft.id) },
+                        onDiscard = { viewModel.onAction(LibraryAction.DiscardDraft(draft.id)) },
+                        modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
+            latest?.let { document ->
+                item(key = "continue-${document.id.value}", span = { GridItemSpan(maxLineSpan) }) {
+                    ContinueCard(
+                        document = document,
+                        onContinue = { onOpenDocument(document.id) },
+                        onAddPages = { onResumeDraft(document.id) },
+                        modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
+            if (state.isEmpty) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_library_impl_empty_title),
+                        scene = EmptyScene.LIBRARY,
+                        message = stringResource(R.string.os_feature_library_impl_empty_message),
+                        modifier = Modifier.padding(top = 40.dp),
+                        action = {
+                            OsPrimaryButton(
+                                text = stringResource(R.string.os_feature_library_impl_scan_action),
+                                onClick = onScan,
+                                // Ink: the orb docked below is this screen's one Saffron thing (1.2-06).
+                                tone = ButtonTone.INK,
+                            )
+                        },
+                    )
+                }
+            }
+            var position = 2
+            groups.forEach { group ->
+                item(key = "header-${group.key}", span = { GridItemSpan(maxLineSpan) }) {
+                    OsGroupHeading(text = group.label(), count = group.documents.size)
+                }
+                group.documents.forEach { document ->
+                    val index = position++
+                    item(key = document.id.value, contentType = "document") {
+                        val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
+                        DocumentCard(
+                            document = document,
+                            group = group.kind,
+                            selected = document.id in state.selected,
+                            // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
+                            onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
+                            onSelect = toggle,
+                            onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                            onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
+                            modifier = Modifier.riseIn(index = index),
+                        )
+                    }
+                }
+            }
+        }
+        if (collapse > 0f) {
+            OsCollapsedTitleBar(
+                title = title,
+                collapse = { collapse },
+                glassState = glass,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+        if (state.selecting) {
+            SelectionBar(
+                glass = glass,
+                count = state.selected.size,
+                onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
+                onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
+                onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
+            )
         }
     }
+}
+
+/** Trash and Import beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here. */
+@Composable
+private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (trashCount > 0) {
+            OsChip(
+                text = stringResource(R.string.os_feature_library_impl_trash_action) + " " + trashCount,
+                onClick = onOpenTrash,
+            )
+        }
+        OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
+    }
+}
+
+/**
+ * The newest scan of the day as a large tilted sheet with Continue and Add pages (idea board 13), so the step after a
+ * scan is always one tap away. Continue opens the document; Add pages opens the camera on it.
+ */
+@Composable
+private fun ContinueCard(
+    document: Document,
+    onContinue: () -> Unit,
+    onAddPages: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val since = remember(document.updatedAt) {
+        DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+            .format(Instant.ofEpochMilli(document.updatedAt.toEpochMilliseconds()).atZone(ZoneId.systemDefault()))
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PaperStack(
+            pageCount = document.pageCount,
+            interaction = interaction,
+            tilt = -3.5f,
+            coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
+            modifier = Modifier
+                .padding(start = 6.dp, top = 12.dp, end = 12.dp, bottom = 6.dp)
+                .size(width = 128.dp, height = 166.dp)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onContinue,
+                ),
+        ) {
+            PageThumbnail(
+                path = document.coverThumbPath,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_continue_eyebrow),
+                color = OsTheme.colors.accent,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Text(
+                text = document.title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(
+                    R.string.os_feature_library_impl_size_and_pages,
+                    pluralStringResource(
+                        R.plurals.os_feature_library_impl_pages,
+                        document.pageCount,
+                        document.pageCount,
+                    ),
+                    since,
+                ),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+            )
+            Spacer(Modifier.height(6.dp))
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_library_impl_continue_action),
+                onClick = onContinue,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_library_impl_add_pages_action),
+                icon = OsIcons.Add,
+                onClick = onAddPages,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** True when this document changed today, in the phone's time zone. */
+private fun Document.isToday(): Boolean {
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()).atZone(zone).toLocalDate()
+    return day == LocalDate.now(zone)
 }
 
 /**
@@ -299,30 +428,43 @@ private fun SelectionBar(
     }
 }
 
-/** The board's three groups. A document belongs to the first one whose window contains its last change. */
+/** How a document's day is written on its card: a time today, a weekday this week, a date before that. */
 private enum class Group(@param:StringRes val label: Int) {
     TODAY(R.string.os_feature_library_impl_group_today),
     WEEK(R.string.os_feature_library_impl_group_week),
     EARLIER(R.string.os_feature_library_impl_group_earlier),
 }
 
-private data class DocumentGroup(val kind: Group, val documents: List<Document>)
+/**
+ * One heading's documents. Today and This week are one group each; older documents fall into one group per month
+ * ("September", or "September 2025" for another year), so a long library reads as a calendar (idea board 15).
+ */
+private data class DocumentGroup(val kind: Group, val month: YearMonth?, val documents: List<Document>) {
+    val key: String get() = month?.toString() ?: kind.name
+
+    @Composable
+    fun label(): String {
+        if (month == null) return stringResource(kind.label)
+        val pattern = if (month.year == LocalDate.now().year) "LLLL" else "LLLL yyyy"
+        return remember(month, pattern) { DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(month) }
+    }
+}
 
 @Composable
 private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = remember(documents) {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     documents
+        .sortedByDescending { it.updatedAt }
         .groupBy { document ->
             val day = Instant.ofEpochMilli(document.updatedAt.toEpochMilliseconds()).atZone(zone).toLocalDate()
             when {
-                day == today -> Group.TODAY
-                day.isAfter(today.minusDays(7)) -> Group.WEEK
-                else -> Group.EARLIER
+                day == today -> Group.TODAY to null
+                day.isAfter(today.minusDays(7)) -> Group.WEEK to null
+                else -> Group.EARLIER to YearMonth.from(day)
             }
         }
-        .toSortedMap()
-        .map { (kind, list) -> DocumentGroup(kind, list) }
+        .map { (key, list) -> DocumentGroup(key.first, key.second, list) }
 }
 
 /**
@@ -374,6 +516,10 @@ private fun DocumentCard(
         PaperStack(
             pageCount = document.pageCount,
             interaction = interaction,
+            // Living stacks (idea board 12): each leans its own way, fans when held, and wears its page count.
+            tilt = stackTilt(document.id.value),
+            count = document.pageCount,
+            coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, end = 8.dp)

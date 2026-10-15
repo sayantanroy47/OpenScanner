@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.R
 
+/** Mona Sans's widest instance: the top of its 75–125 `wdth` range. */
+private const val HERO_WIDTH_AXIS = 125f
+
 /** The weights the design uses. Each is a real instance on the variable font's `wght` axis. */
 private val designWeights = listOf(400, 500, 600, 700, 800)
 
@@ -74,6 +77,27 @@ data class TypeTokens(
 
     /** Titles: Mona Sans with the wide cut applied. */
     val titleFamily: FontFamily = monaSans(titleWidthAxis)
+
+    /** The widest cut the font has, for the big screen titles that collapse as you scroll (idea board 15). */
+    val heroFamily: FontFamily = monaSans(HERO_WIDTH_AXIS)
+
+    /** A top-level screen's big title: the widest cut, extra bold, tight. */
+    val hero: TextStyle = TextStyle(
+        fontFamily = heroFamily,
+        fontSize = 42.sp,
+        lineHeight = 46.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.03f).em,
+    )
+
+    /** A group heading in a list (Today, This week, September): the wide cut at a reading size. */
+    val group: TextStyle = TextStyle(
+        fontFamily = titleFamily,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = titleTrackingEm.em,
+    )
 
     /**
      * Material 3 typography on the board's scale (`docs/design/prototype/generator/gen.js`).
@@ -161,11 +185,19 @@ fun TextStyle.tabular(): TextStyle = copy(
  * board.
  */
 object AppType {
-    val pageCounter = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    /**
+     * Mona Sans for these steps too. A `TextStyle` with no family replaces the theme's style wholesale, so without it
+     * every section heading and metadata line fell back to the system face beside Mona Sans titles.
+     */
+    private val family: FontFamily = TypeTokens().fontFamily
+
+    val pageCounter = TextStyle(fontFamily = family, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 
     /** The board's group heading: 13px, 600, sentence case, faint ink — no capitals, no tracking. */
-    val sectionHeader = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-    val metadata = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
+    val sectionHeader =
+        TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    val metadata =
+        TextStyle(fontFamily = family, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
 
     /** Fixed-width text, for the diagnostics and crash reports: columns of numbers and stack frames line up (M1 1.25). */
     val mono = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace)

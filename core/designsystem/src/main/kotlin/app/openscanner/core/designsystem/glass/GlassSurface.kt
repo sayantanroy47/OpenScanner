@@ -102,6 +102,8 @@ fun GlassSurface(
         Modifier.background(resolved.tint.copy(alpha = resolved.tintAlpha))
     }
 
+    val tilt = LocalTiltLight.current
+    val dark = spec.dark
     val start = resolved.sheenStart
     val end = resolved.sheenEnd
     val sheen = if (start != null && end != null) {
@@ -127,10 +129,41 @@ fun GlassSurface(
                     end = Offset(size.width - inset, 1.dp.toPx()),
                     strokeWidth = 1.dp.toPx(),
                 )
+                // Light that follows tilt (idea board 07): a soft specular pool under the rim and a bright run of rim
+                // above it, both at the tilt light's position. Read here, in the draw phase, so tilting redraws the
+                // glass without recomposing what is on it.
+                val x = size.width * tilt.value
+                val reach = maxOf(size.width * 0.28f, 48.dp.toPx())
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) SPECULAR_DARK else SPECULAR_LIGHT),
+                            Color.Transparent,
+                        ),
+                        center = Offset(x, 0f),
+                        radius = reach,
+                    ),
+                )
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = if (dark) 0.75f else 1f),
+                        1f to Color.Transparent,
+                        startX = x - reach,
+                        endX = x + reach,
+                    ),
+                    start = Offset(maxOf(inset, x - reach), 1.dp.toPx()),
+                    end = Offset(minOf(size.width - inset, x + reach), 1.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
             },
         content = content,
     )
 }
+
+/** How bright the tilt light's pool is under the rim: faint on dark glass, a touch more on light. */
+private const val SPECULAR_DARK = 0.13f
+private const val SPECULAR_LIGHT = 0.4f
 
 /** The resolved tier, for a screen that must decide how many surfaces to draw (max 3–4). */
 @Composable

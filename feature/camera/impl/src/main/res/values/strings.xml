@@ -31,6 +31,13 @@
     <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
     <!-- Live guidance (FR-CAP-003): one instruction at a time, the worst problem only. -->
     <string name="os_feature_camera_impl_hint_no_page">Looking for a page</string>
+    <string name="os_feature_camera_impl_word_no_page">Find a page</string>
+    <string name="os_feature_camera_impl_word_center_page">Center it</string>
+    <string name="os_feature_camera_impl_word_hold_still">Hold still</string>
+    <string name="os_feature_camera_impl_word_too_dark">More light</string>
+    <string name="os_feature_camera_impl_word_too_bright">Less glare</string>
+    <string name="os_feature_camera_impl_word_next_page">Next page</string>
+    <string name="os_feature_camera_impl_word_got_it">Got it</string>
     <string name="os_feature_camera_impl_hint_center_page">Center the page</string>
     <string name="os_feature_camera_impl_hint_blurry">Too blurry. Hold still</string>
     <string name="os_feature_camera_impl_hint_too_dark">Too dark. Add light</string>

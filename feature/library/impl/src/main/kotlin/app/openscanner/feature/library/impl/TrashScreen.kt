@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -107,6 +106,7 @@ fun TrashScreen(
             if (state.documents.isEmpty()) {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_library_impl_trash_empty_title),
+                    scene = EmptyScene.TRASH,
                     message = stringResource(R.string.os_feature_library_impl_trash_empty_message),
                 )
             } else {

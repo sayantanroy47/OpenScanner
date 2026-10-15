@@ -2,6 +2,9 @@
 package app.openscanner.feature.editor.impl
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -24,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -31,6 +35,7 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -97,6 +102,16 @@ fun CropEditorSurface(
     var activeHandle by remember { mutableStateOf(CropHandle.NONE) }
     var dragPosition by remember { mutableStateOf(Offset.Zero) }
     var snappedTo by remember { mutableStateOf<Point?>(null) }
+    // A saffron ring that spreads from a corner the moment it snaps onto the detected edge (idea board 22).
+    val snapPulse = remember { Animatable(0f) }
+    val pulseMotion = OsTheme.motion.animationsEnabled
+    LaunchedEffect(snappedTo) {
+        if (snappedTo != null && pulseMotion) {
+            snapPulse.snapTo(0.001f)
+            snapPulse.animateTo(1f, tween(SNAP_PULSE_MILLIS))
+            snapPulse.snapTo(0f)
+        }
+    }
 
     val viewport = remember(boxSize, imageWidth, imageHeight) {
         CropViewport.fit(boxSize, imageWidth, imageHeight)
@@ -228,10 +243,22 @@ fun CropEditorSurface(
                 drawLine(Color.White, a, b, strokeWidth = borderWidthPx * 2.5f, cap = StrokeCap.Round)
             }
 
-            // The corner handles, drawn last so they sit over everything.
-            corners.forEach { corner ->
-                drawCircle(Color.White, radius = handleRadius, center = corner)
+            // The corner handles, drawn last so they sit over everything. The one under the finger fills with saffron.
+            val held = heldCorner(activeHandle)
+            corners.forEachIndexed { index, corner ->
+                drawCircle(if (index == held) accentColor else Color.White, radius = handleRadius, center = corner)
                 drawCircle(accentColor, radius = handleRadius, center = corner, style = Stroke(width = borderWidthPx))
+            }
+            val pulse = snapPulse.value
+            snappedTo?.let { point ->
+                if (pulse > 0f) {
+                    drawCircle(
+                        color = accentColor.copy(alpha = 1f - pulse),
+                        radius = handleRadius * (1f + 1.8f * pulse),
+                        center = viewport.toScreen(point),
+                        style = Stroke(width = borderWidthPx * (1.5f - pulse)),
+                    )
+                }
             }
         }
 
@@ -243,9 +270,19 @@ fun CropEditorSurface(
                 focus = focusOf(quad, activeHandle),
                 sizePx = loupeSizePx,
                 fingerPx = dragPosition,
+                snapped = snappedTo != null,
             )
         }
     }
+}
+
+/** Which corner (0 top left, clockwise) the finger holds, or -1 for an edge, the body or nothing. */
+private fun heldCorner(handle: CropHandle): Int = when (handle) {
+    CropHandle.TOP_LEFT -> 0
+    CropHandle.TOP_RIGHT -> 1
+    CropHandle.BOTTOM_RIGHT -> 2
+    CropHandle.BOTTOM_LEFT -> 3
+    else -> -1
 }
 
 /** The point of the image the active handle is on: the corner itself, or the middle of the edge. */
@@ -266,11 +303,13 @@ private fun mid(a: Point, b: Point) = Point((a.x + b.x) / 2f, (a.y + b.y) / 2f)
 private fun lerp(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 
 /**
- * The magnifier (M1 1.5-07).
+ * The magnifier (M1 1.5-07), as a glass lens (idea board 22).
  *
  * It sits opposite the finger: above and to the left, flipping below or to the right when that would leave the box, so
  * it is never under the thumb and never clipped. The picture inside is decoded from the file at full detail around
- * [focus], with a crosshair at its centre where the handle is.
+ * [focus], with a saffron crosshair at its centre where the handle is. It springs open when the drag starts, has a
+ * bright rim with a highlight along its top like a real lens, and its crosshair centre fills when the corner has
+ * snapped to the page's edge.
  */
 @Composable
 private fun CropLoupe(
@@ -280,7 +319,14 @@ private fun CropLoupe(
     focus: Point,
     sizePx: Float,
     fingerPx: Offset,
+    snapped: Boolean = false,
 ) {
+    val accent = OsTheme.colors.accent
+    val motion = OsTheme.motion.animationsEnabled
+    val open = remember { Animatable(if (motion) 0.55f else 1f) }
+    LaunchedEffect(Unit) {
+        if (motion) open.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 520f))
+    }
     val region by produceState<UprightRegion?>(initialValue = null, imagePath) {
         value = withContext(Dispatchers.IO) { UprightRegion.open(imagePath) }
     }
@@ -319,7 +365,14 @@ private fun CropLoupe(
                 )
             }
             .size(with(LocalDensity.current) { sizePx.toDp() })
-            .clip(CircleShape)
+            .graphicsLayer {
+                scaleX = open.value
+                scaleY = open.value
+                alpha = ((open.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                shadowElevation = 18.dp.toPx()
+                shape = CircleShape
+                clip = true
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -333,9 +386,40 @@ private fun CropLoupe(
         }
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(Color.White, radius = size.minDimension / 2f - 1f, style = Stroke(width = 3f))
-            drawLine(Color.White, Offset(c.x - CROSS, c.y), Offset(c.x + CROSS, c.y), strokeWidth = 2f)
-            drawLine(Color.White, Offset(c.x, c.y - CROSS), Offset(c.x, c.y + CROSS), strokeWidth = 2f)
+            val radius = size.minDimension / 2f
+            // The lens: darker towards its rim, as curved glass is.
+            drawCircle(
+                Brush.radialGradient(
+                    0.62f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.28f),
+                    center = c,
+                    radius = radius,
+                ),
+                radius = radius,
+            )
+            // The highlight along the top-left of the rim, where the light catches it.
+            drawArc(
+                brush = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0f)),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width * 0.7f, size.height * 0.7f),
+                ),
+                startAngle = 190f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(6f, 6f),
+                size = Size(size.width - 12f, size.height - 12f),
+                style = Stroke(width = 5f, cap = StrokeCap.Round),
+            )
+            drawCircle(Color.White, radius = radius - 1.5f, style = Stroke(width = 3f))
+            // The crosshair: a white keyline under saffron, so it reads on dark and light paper alike.
+            val cross = CROSS * 1.4f
+            listOf(Offset(cross, 0f), Offset(0f, cross)).forEach { arm ->
+                drawLine(Color.White, c - arm, c + arm, strokeWidth = 4.5f, cap = StrokeCap.Round)
+                drawLine(accent, c - arm, c + arm, strokeWidth = 2.2f, cap = StrokeCap.Round)
+            }
+            drawCircle(if (snapped) accent else Color.White, radius = 4.5f, center = c)
+            drawCircle(accent, radius = 4.5f, center = c, style = Stroke(width = 1.5f))
         }
     }
 }
@@ -347,6 +431,7 @@ private val SNAP_RADIUS = 12.dp
 private const val LOUPE_MAGNIFICATION = 2.5f
 private const val LOUPE_GAP = 0.25f
 private const val CROSS = 12f
+private const val SNAP_PULSE_MILLIS = 480
 private const val EDGE_HANDLE_HALF = 1.6f
 private const val HINT_SCALE = 0.5f
 private const val HINT_ALPHA = 0.55f

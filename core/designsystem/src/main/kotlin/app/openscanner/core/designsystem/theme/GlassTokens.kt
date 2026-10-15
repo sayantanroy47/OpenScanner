@@ -155,12 +155,45 @@ data class PaperTokens(
     val textureAlpha: Float = 1f,
     /** Warm cast applied over the tile, or null to use the tile's own tint. */
     val warmTint: Color? = null,
+    /**
+     * Red, green and blue multipliers for the tile, or null for the tile as it is.
+     *
+     * How a second family gets its own paper from the same two tiles (idea board 29): a multiply keeps the grain,
+     * where [warmTint]'s tint would flatten it to one colour.
+     */
+    val channelScale: FloatArray? = null,
+    /**
+     * The desk lamp (idea board 27): a very faint warm light falling from the top left, as if a lamp sat over the
+     * desk. It is drawn once with the paper and never moves. 0 turns it off.
+     */
+    val lampAlpha: Float = 0f,
+    /** The lamp's colour: a warm incandescent white. */
+    val lampColor: Color = Color(0xFFFFC27A),
 ) {
-    companion object {
-        /** The light variant: warm off-white stock. */
-        fun light() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_light)
+    // `channelScale` is an array, so equality has to look inside it or every recomposition would see a new theme.
+    override fun equals(other: Any?): Boolean = other is PaperTokens &&
+        textureRes == other.textureRes &&
+        textureAlpha == other.textureAlpha &&
+        warmTint == other.warmTint &&
+        channelScale.contentEquals(other.channelScale) &&
+        lampAlpha == other.lampAlpha &&
+        lampColor == other.lampColor
 
-        /** The dark variant: warm graphite. */
-        fun dark() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_dark)
+    override fun hashCode(): Int {
+        var result = textureRes ?: 0
+        result = 31 * result + textureAlpha.hashCode()
+        result = 31 * result + (warmTint?.hashCode() ?: 0)
+        result = 31 * result + (channelScale?.contentHashCode() ?: 0)
+        result = 31 * result + lampAlpha.hashCode()
+        result = 31 * result + lampColor.hashCode()
+        return result
+    }
+
+    companion object {
+        /** The light variant: warm off-white stock, with the lamp a shade stronger to read on a light page. */
+        fun light() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_light, lampAlpha = 0.09f)
+
+        /** The dark variant: warm graphite under a faint lamp. */
+        fun dark() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_dark, lampAlpha = 0.085f)
     }
 }

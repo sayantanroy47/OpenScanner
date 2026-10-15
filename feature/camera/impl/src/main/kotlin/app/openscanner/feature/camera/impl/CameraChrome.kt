@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.CameraChrome
+import app.openscanner.core.designsystem.component.OrbShutter
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.PaperStack
@@ -59,6 +62,8 @@ import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.AutoCaptureRing
+import app.openscanner.core.designsystem.motion.SharedKeys
+import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -178,6 +183,8 @@ internal fun CameraBottomSheet(
     onOpenBarcodeHistory: () -> Unit,
     modifier: Modifier = Modifier,
     moreOpen: Boolean = false,
+    /** Where the tray's stack is on the screen, for the page lift to land on (idea board 19). */
+    onTrayBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
 ) {
     var trayOpen by remember { mutableStateOf(false) }
     val pages = state.session?.pages.orEmpty()
@@ -231,6 +238,7 @@ internal fun CameraBottomSheet(
                         pages = pages,
                         thumbnail = pages.lastOrNull()?.let { thumbnails[it.id] },
                         onClick = { trayOpen = !trayOpen },
+                        modifier = Modifier.onGloballyPositioned { onTrayBounds(it.boundsInWindow()) },
                     )
                 }
                 ShutterButton(state = state, onClick = { onAction(CameraAction.Shutter) })
@@ -404,8 +412,10 @@ private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> 
 }
 
 /**
- * The shutter: a white ring around a white disc, as the artboard draws it, with the auto-capture countdown closing
- * around it. Under reduce motion there is no ring and the shutter still fires when the window ends.
+ * The shutter is the Scan orb itself in a white ring (idea board 18): the orb tapped on the library travels down into
+ * the viewfinder as a shared element and becomes the button that takes the picture. The auto-capture countdown closes
+ * around it in saffron. Under reduce motion there is no ring animation and the shutter still fires when the window
+ * ends.
  */
 @Composable
 private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
@@ -417,15 +427,13 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
     val label = stringResource(R.string.os_feature_camera_impl_capture)
     Box(contentAlignment = Alignment.Center) {
         AutoCaptureRing(progress = countdown, size = SHUTTER_RING)
-        Box(
-            Modifier
-                .size(SHUTTER_OUTER)
-                .border(BorderStroke(3.dp, CameraChrome.ink), CircleShape)
-                .padding(5.dp)
-                .clip(CircleShape)
-                .background(CameraChrome.ink.copy(alpha = if (state.capturing) BUSY_ALPHA else 1f))
-                .clickable(role = Role.Button, onClickLabel = label) { onClick() }
-                .semantics { contentDescription = label },
+        OrbShutter(
+            onClick = onClick,
+            contentDescription = label,
+            size = SHUTTER_ORB,
+            busy = state.capturing,
+            ringColor = CameraChrome.ink,
+            modifier = Modifier.osSharedElement(SharedKeys.SCAN_ORB),
         )
     }
 }
@@ -456,14 +464,19 @@ private fun DoneButton(onClick: () -> Unit) {
  * count at its corner. A tap opens the tray.
  */
 @Composable
-private fun PageStack(pages: List<CapturedPage>, thumbnail: String?, onClick: () -> Unit) {
+private fun PageStack(
+    pages: List<CapturedPage>,
+    thumbnail: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (pages.isEmpty()) {
-        Spacer(Modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT))
+        Spacer(modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT))
         return
     }
     val label = pluralStringResource(R.plurals.os_feature_camera_impl_page_counter, pages.size, pages.size)
     Box(
-        Modifier
+        modifier
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(top = 10.dp, end = 10.dp),
@@ -598,11 +611,11 @@ private fun TrayThumbnail(
 }
 
 private val SHEET_RADIUS = 28.dp
-private val SHUTTER_OUTER = 72.dp
+/** The orb inside the shutter's ring; with the ring it is the artboard's 72dp shutter plus a little. */
+private val SHUTTER_ORB = 58.dp
 private val SHUTTER_RING = 88.dp
 private val STACK_WIDTH = 48.dp
 private val STACK_HEIGHT = 62.dp
-private const val BUSY_ALPHA = 0.6f
 
 /**
  * The title of a capture mode (FR-CAP-013..).

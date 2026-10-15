@@ -27,6 +27,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
@@ -210,6 +211,7 @@ private fun PrivacyContent(
     }
     OsSettingsSectionFrame(
         title = stringResource(R.string.os_feature_settings_impl_privacy_title),
+        art = PaperCutArt.PRIVACY,
         subtitle = headline,
         modifier = modifier,
     ) {

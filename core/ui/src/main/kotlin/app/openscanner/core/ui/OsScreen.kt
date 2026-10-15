@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +21,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.designsystem.component.PaperCutIcon
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
@@ -81,15 +85,26 @@ fun OsSettingsSectionFrame(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** A small paper-cut picture beside the heading (idea board 04); a section's sub-groups leave it out. */
+    art: PaperCutArt? = null,
     content: @Composable () -> Unit,
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        Text(
-            text = title,
-            color = OsTheme.colors.inkFaint,
-            style = AppType.sectionHeader,
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 8.dp),
-        )
+        Row(
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (art != null) {
+                PaperCutIcon(art, size = 34.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = title,
+                color = if (art != null) OsTheme.colors.ink else OsTheme.colors.inkFaint,
+                style = if (art != null) MaterialTheme.typography.titleMedium else AppType.sectionHeader,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
         if (subtitle != null) {
             Text(
                 text = subtitle,

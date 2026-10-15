@@ -13,13 +13,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +46,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.openscanner.core.designsystem.glass.LocalTiltLight
+import app.openscanner.core.designsystem.glass.TILT_LIGHT_REST
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import kotlin.math.cos
@@ -81,6 +89,7 @@ fun ScanOrb(
     )
     val look = OrbLook.of(OsTheme.spec.dark)
     val shape = RoundedCornerShape(percent = 50)
+    val tilt = LocalTiltLight.current
 
     Box(
         modifier = modifier
@@ -92,7 +101,7 @@ fun ScanOrb(
             // The board's warm glow under the orb (`0 10px 26px var(--orbglow)`).
             .shadow(elevation = 14.dp, shape = shape, ambientColor = look.glow, spotColor = look.glow)
             .clip(shape)
-            .orbFill(look = look, morph = morph)
+            .orbFill(look = look, morph = morph, tilt = tilt)
             .border(width = 1.dp, color = look.rim, shape = shape)
             .clickable(
                 interactionSource = interaction,
@@ -113,6 +122,37 @@ fun ScanOrb(
                 modifier = Modifier.size(size * 0.4f),
             )
         }
+    }
+}
+
+/**
+ * The camera's shutter is the Scan orb itself, ringed in white (idea board 18): the orb the person tapped on the
+ * library travels down into the viewfinder and becomes the button that takes the picture.
+ *
+ * [modifier] goes on the orb, so a shared-element modifier makes the orb (not the ring) the thing that travels.
+ */
+@Composable
+fun OrbShutter(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 66.dp,
+    busy: Boolean = false,
+    ringColor: Color = Color.White.copy(alpha = 0.92f),
+) {
+    Box(
+        Modifier
+            .size(size + 16.dp)
+            .border(3.dp, ringColor, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        ScanOrb(
+            onClick = onClick,
+            contentDescription = contentDescription,
+            size = size,
+            busy = busy,
+            modifier = modifier,
+        )
     }
 }
 
@@ -144,7 +184,7 @@ private data class OrbLook(
     }
 }
 
-private fun Modifier.orbFill(look: OrbLook, morph: Float): Modifier = drawWithCache {
+private fun Modifier.orbFill(look: OrbLook, morph: Float, tilt: State<Float>): Modifier = drawWithCache {
     // `radial-gradient(120% 120% at 30% 18%, …)`: the light source sits up and to the left; a press moves it in.
     val center = Offset(
         x = this.size.width * (0.30f + 0.10f * morph),
@@ -155,18 +195,21 @@ private fun Modifier.orbFill(look: OrbLook, morph: Float): Modifier = drawWithCa
         center = center,
         radius = this.size.minDimension * 1.2f,
     )
-    // The specular highlight: a soft white ellipse near the top-left, tilted -20 degrees.
-    val highlight = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0f)),
-        center = Offset(this.size.width * 0.38f, this.size.height * 0.21f),
-        radius = this.size.minDimension * 0.24f,
-    )
     onDrawBehind {
         drawRect(brush)
-        rotate(-20f, pivot = Offset(this.size.width * 0.38f, this.size.height * 0.21f)) {
+        // The specular highlight: a soft white ellipse near the top-left, tilted -20 degrees. It slides with the tilt
+        // light (idea board 07), read here so a tilt redraws the orb without recomposing it.
+        val shift = (tilt.value - TILT_LIGHT_REST) * ORB_TILT_TRAVEL * this.size.width
+        val spot = Offset(this.size.width * 0.38f + shift, this.size.height * 0.21f)
+        val highlight = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0f)),
+            center = spot,
+            radius = this.size.minDimension * 0.24f,
+        )
+        rotate(-20f, pivot = spot) {
             drawOval(
                 brush = highlight,
-                topLeft = Offset(this.size.width * 0.17f, this.size.height * 0.12f),
+                topLeft = Offset(spot.x - this.size.width * 0.21f, this.size.height * 0.12f),
                 size = Size(this.size.width * 0.42f, this.size.height * 0.2f),
             )
         }
@@ -187,6 +230,13 @@ fun OsDockSlot(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkFaint
+    // The icon plays its moment when the slot becomes the current one, whether by a tap here or by navigation.
+    var arrivals by remember { mutableIntStateOf(0) }
+    var wasSelected by remember { mutableStateOf(selected) }
+    if (selected != wasSelected) {
+        wasSelected = selected
+        if (selected) arrivals++
+    }
     Column(
         modifier = modifier
             .size(width = 64.dp, height = 60.dp)
@@ -201,7 +251,15 @@ fun OsDockSlot(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(23.dp))
+            // The current stop shows the Fold family's one saffron detail (idea board 01).
+            OsIcon(
+                icon,
+                contentDescription = null,
+                tint = color,
+                active = selected,
+                play = arrivals,
+                modifier = Modifier.size(23.dp),
+            )
         }
         Text(text = label, color = color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp))
         Box(
@@ -212,6 +270,9 @@ fun OsDockSlot(
         )
     }
 }
+
+/** How far across the orb its highlight travels for the tilt light's whole range. */
+private const val ORB_TILT_TRAVEL = 0.55f
 
 /** The auto-capture countdown ring (FR-CAP-003). */
 @Composable

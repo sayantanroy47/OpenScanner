@@ -19,6 +19,7 @@ import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.ui.LocalUndoHost
@@ -77,23 +78,28 @@ class LibraryEntries
 
         override fun EntryProviderScope<NavKey>.install() {
             entry<LibraryRoute> {
-                Box(Modifier.fillMaxSize()) {
-                    LibraryScreen(
-                        onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
-                        onOpenTrash = { navigator.goTo(TrashRoute) },
-                        onScan = { navigator.goTo(CameraRoute()) },
-                        onResumeDraft = { documentId -> navigator.goTo(CameraRoute(documentId = documentId.value)) },
-                        onSearch = { navigator.goTo(SearchRoute) },
-                        onImport = { navigator.goTo(ImportRoute()) },
-                        undoHost = LocalUndoHost.current,
-                    )
-                    // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
-                    ReviewPromptHost(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = REVIEW_ABOVE_DOCK),
-                    )
+                // Scoped so a card's cover can travel into the document screen (idea board 25).
+                NavScoped {
+                    Box(Modifier.fillMaxSize()) {
+                        LibraryScreen(
+                            onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
+                            onOpenTrash = { navigator.goTo(TrashRoute) },
+                            onScan = { navigator.goTo(CameraRoute()) },
+                            onResumeDraft = { documentId ->
+                                navigator.goTo(CameraRoute(documentId = documentId.value))
+                            },
+                            onSearch = { navigator.goTo(SearchRoute) },
+                            onImport = { navigator.goTo(ImportRoute()) },
+                            undoHost = LocalUndoHost.current,
+                        )
+                        // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
+                        ReviewPromptHost(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = REVIEW_ABOVE_DOCK),
+                        )
+                    }
                 }
             }
             entry<ImportRoute> { route ->

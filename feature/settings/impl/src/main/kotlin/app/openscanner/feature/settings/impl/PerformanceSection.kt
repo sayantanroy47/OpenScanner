@@ -20,6 +20,7 @@ import app.openscanner.core.common.DeviceTierDetector
 import app.openscanner.core.common.TierChoice
 import app.openscanner.core.common.TierOverride
 import app.openscanner.core.designsystem.component.OsSegmentedControl
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
@@ -51,6 +52,7 @@ class PerformanceSection : SettingsSection {
         Column(modifier.fillMaxWidth()) {
             OsSettingsSectionFrame(
                 title = stringResource(R.string.os_feature_settings_impl_performance_label),
+                art = PaperCutArt.SPEED,
                 subtitle = stringResource(
                     R.string.os_feature_settings_impl_performance_detected,
                     stringResource(automatic.labelRes()),

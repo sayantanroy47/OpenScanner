@@ -24,6 +24,9 @@ object CameraChrome {
     /** The chrome's fill: dark and mostly opaque, so a control reads over any picture. */
     val fill = Color(0xBD1C1916)
 
+    /** [fill] without its transparency, for a sheet that must hide what is under it (the book's start-page sheet). */
+    val sheet = Color(0xFF1C1916)
+
     /** The chrome's faint rim. */
     val rim = Color.White.copy(alpha = 0.1f)
 }

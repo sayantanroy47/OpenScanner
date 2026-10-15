@@ -17,8 +17,10 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.BarcodeHistoryRoute
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.CameraTransitions
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.NavScoped
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.camera.contract.CameraLauncher
@@ -65,38 +67,44 @@ class CameraEntries(
     }
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<CameraRoute> { route ->
-            CameraScreen(
-                requestedModeId = route.modeId,
-                resumeDocumentId = route.documentId?.let(::DocumentId),
-                retakePageId = route.retakePageId?.let(::PageId),
-                oneDocument = route.oneDocument,
-                persistence = persistence,
-                repository = repository,
-                actions = actions,
-                modes = modes,
-                sheets = sheets,
-                barcodes = barcodes,
-                barcodeHistory = barcodeHistory,
-                textGrabber = textGrabber,
-                pageMoves = pageMoves,
-                evidence = evidence,
-                analysisIntervalMillis = tier.analysisIntervalMillis,
-                onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
-                facadeFactory = { context -> CameraXFacade(context) },
-                detectors = detectors,
-                scanning = scanningStore,
-                onFinished = { documentId ->
-                    // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
-                    navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
-                },
-                onDismiss = { navigator.goTo(LibraryRoute) },
-                onIdPhoto = { documentId, pageId ->
-                    // The picture's document sits under the maker, so leaving the maker shows what was kept.
-                    navigator.replaceTop(app.openscanner.core.navigation.DocumentRoute(documentId))
-                    navigator.goTo(app.openscanner.core.navigation.IdPhotoRoute(documentId, pageId))
-                },
-            )
+        // The camera opens by dissolving around the orb, which travels into it as the shutter (idea board 18).
+        entry<CameraRoute>(metadata = CameraTransitions) { route ->
+            NavScoped {
+                CameraScreen(
+                    requestedModeId = route.modeId,
+                    resumeDocumentId = route.documentId?.let(::DocumentId),
+                    retakePageId = route.retakePageId?.let(::PageId),
+                    oneDocument = route.oneDocument,
+                    persistence = persistence,
+                    repository = repository,
+                    actions = actions,
+                    modes = modes,
+                    sheets = sheets,
+                    barcodes = barcodes,
+                    barcodeHistory = barcodeHistory,
+                    textGrabber = textGrabber,
+                    pageMoves = pageMoves,
+                    evidence = evidence,
+                    analysisIntervalMillis = tier.analysisIntervalMillis,
+                    onOpenBarcodeHistory = { navigator.goTo(BarcodeHistoryRoute) },
+                    facadeFactory = { context -> CameraXFacade(context) },
+                    detectors = detectors,
+                    scanning = scanningStore,
+                    onFinished = { documentId ->
+                        // A scan is reviewed before it is filed away: straighten, check, then Save (FR-CAP-004).
+                        navigator.replaceTop(app.openscanner.core.navigation.EditorRoute(documentId, pageId = ""))
+                    },
+                    // Back to whatever opened the camera (the library, or the document it was adding pages to); a camera
+                    // that is the whole stack, from a shortcut, closes onto the library. Pushing the library here used to
+                    // leave the camera underneath it, so Back from the library reopened the viewfinder.
+                    onDismiss = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                    onIdPhoto = { documentId, pageId ->
+                        // The picture's document sits under the maker, so leaving the maker shows what was kept.
+                        navigator.replaceTop(app.openscanner.core.navigation.DocumentRoute(documentId))
+                        navigator.goTo(app.openscanner.core.navigation.IdPhotoRoute(documentId, pageId))
+                    },
+                )
+            }
         }
         entry<BarcodeHistoryRoute> {
             BarcodeHistoryScreen(onBack = { navigator.back() })

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -31,15 +36,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +71,7 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
@@ -73,6 +86,8 @@ import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The review screen (FR-CAP-004, FR-EDT-001..008), as the Review artboard draws it.
@@ -214,7 +229,11 @@ fun ReviewScreen(
                 }
 
                 else -> {
-                    ResultImage(path = state.resultPath ?: state.originalPath, modifier = Modifier.fillMaxSize())
+                    ResultImage(
+                        path = state.resultPath ?: state.originalPath,
+                        filterKey = state.filter.id,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
             if (state.rendering) {
@@ -416,18 +435,99 @@ private fun brush(onAction: (ReviewAction) -> Unit, radius: Int) {
     onAction(ReviewAction.SetBrushRadius(radius))
 }
 
-/** The page as it will be saved, on the desk: fitted, never cropped by the box, with the paper's own shadow. */
+/**
+ * The page as it will be saved, on the desk: fitted, never cropped by the box, with the paper's own shadow.
+ *
+ * ## The darkroom reveal (idea board 21)
+ *
+ * Choosing another filter develops the page: the new look is uncovered by a diagonal sweep with a faint band of light
+ * at its edge, over the old one, like a print coming up in the tray. It waits for the new render to load, so the
+ * sweep never uncovers an empty page, and it plays only for a change of filter: the sliders' live preview changes the
+ * picture several times a second and simply keeps the last frame until the next one is ready.
+ *
+ * Under reduce motion the new look replaces the old one in place.
+ */
 @Composable
-private fun ResultImage(path: String?, modifier: Modifier = Modifier) {
+private fun ResultImage(path: String?, filterKey: String, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.os_feature_editor_impl_cd_result)
+    val motion = OsTheme.motion.animationsEnabled
+    val scope = rememberCoroutineScope()
+    // The look before the filter changed, kept underneath while the new one is uncovered.
+    var under by remember { mutableStateOf<String?>(null) }
+    var lastLoaded by remember { mutableStateOf<String?>(null) }
+    var armed by remember { mutableStateOf(false) }
+    val sweep = remember { Animatable(1f) }
+    val firstKey = remember { arrayOf(filterKey) }
+
+    fun develop() {
+        armed = false
+        scope.launch {
+            sweep.animateTo(1f, tween(REVEAL_MILLIS, easing = FastOutSlowInEasing))
+            under = null
+        }
+    }
+
+    LaunchedEffect(filterKey) {
+        if (filterKey == firstKey[0] || !motion || lastLoaded == null) {
+            firstKey[0] = filterKey
+            return@LaunchedEffect
+        }
+        firstKey[0] = filterKey
+        under = lastLoaded
+        sweep.snapTo(0f)
+        armed = true
+        // A filter that renders to the very same file, or a render that never arrives, must not leave the new look hidden.
+        delay(REVEAL_TIMEOUT_MILLIS)
+        if (armed) develop()
+    }
+
     Box(modifier.padding(horizontal = 28.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+        under?.let { old ->
+            PageThumbnail(
+                path = old,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                background = Color.Transparent,
+            )
+        }
         PageThumbnail(
             path = path,
             contentDescription = label,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val t = sweep.value
+                    if (under == null || t >= 1f) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+                    // The developed area: everything left of a diagonal that crosses the page from left to right.
+                    val top = size.width * (REVEAL_OVERSHOOT * t)
+                    val bottom = top - size.width * (REVEAL_OVERSHOOT - 1f)
+                    val developed = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(top, 0f)
+                        lineTo(bottom, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    clipPath(developed) { this@drawWithContent.drawContent() }
+                    if (t > 0f) {
+                        val a = Offset(top, 0f)
+                        val b = Offset(bottom, size.height)
+                        drawLine(Color.White.copy(alpha = 0.10f), a, b, strokeWidth = 34.dp.toPx())
+                        drawLine(Color.White.copy(alpha = 0.18f), a, b, strokeWidth = 14.dp.toPx())
+                        drawLine(Color.White.copy(alpha = 0.55f), a, b, strokeWidth = 2.dp.toPx())
+                    }
+                },
             contentScale = ContentScale.Fit,
             background = Color.Transparent,
             keepPrevious = true,
+            onLoaded = { loaded ->
+                lastLoaded = loaded
+                if (armed && loaded != under) develop()
+            },
         )
     }
 }
@@ -523,30 +623,38 @@ private fun ReviewBar(
                 .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReviewTool(
-                icon = OsIcons.Rotate,
-                label = stringResource(R.string.os_feature_editor_impl_cd_rotate),
-                onClick = { onAction(ReviewAction.RotateClockwise) },
-            )
-            ReviewTool(
-                icon = OsIcons.Crop,
-                label = stringResource(R.string.os_feature_editor_impl_crop),
-                enabled = state.currentPage != null,
-                onClick = { onAction(ReviewAction.EnterCrop) },
-            )
-            ReviewTool(
-                icon = OsIcons.Camera,
-                label = stringResource(R.string.os_feature_editor_impl_cd_retake),
-                enabled = state.currentPage != null,
-                onClick = { state.currentPage?.let { onRetake(it.id) } },
-            )
-            ReviewTool(
-                icon = OsIcons.Settings,
-                label = stringResource(R.string.os_feature_editor_impl_more),
-                selected = moreOpen,
-                onClick = onToggleMore,
-            )
-            Spacer(Modifier.weight(1f))
+            // The tools share what the Save button leaves: on a narrow screen or with large text they narrow, and the
+            // button keeps its words on one line instead of breaking "Save page" letter by letter.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                ReviewTool(
+                    modifier = Modifier.weight(1f),
+                    icon = OsIcons.Rotate,
+                    label = stringResource(R.string.os_feature_editor_impl_cd_rotate),
+                    onClick = { onAction(ReviewAction.RotateClockwise) },
+                )
+                ReviewTool(
+                    modifier = Modifier.weight(1f),
+                    icon = OsIcons.Crop,
+                    label = stringResource(R.string.os_feature_editor_impl_crop),
+                    enabled = state.currentPage != null,
+                    onClick = { onAction(ReviewAction.EnterCrop) },
+                )
+                ReviewTool(
+                    modifier = Modifier.weight(1f),
+                    icon = OsIcons.Camera,
+                    label = stringResource(R.string.os_feature_editor_impl_cd_retake),
+                    enabled = state.currentPage != null,
+                    onClick = { state.currentPage?.let { onRetake(it.id) } },
+                )
+                ReviewTool(
+                    modifier = Modifier.weight(1f),
+                    icon = OsIcons.Settings,
+                    label = stringResource(R.string.os_feature_editor_impl_more),
+                    selected = moreOpen,
+                    onClick = onToggleMore,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             OsPrimaryButton(
                 text = pluralStringResource(
                     R.plurals.os_feature_editor_impl_save_pages,
@@ -566,6 +674,7 @@ private fun ReviewTool(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
 ) {
@@ -574,17 +683,35 @@ private fun ReviewTool(
         selected -> OsTheme.colors.ink
         else -> OsTheme.colors.inkMuted
     }
+    var taps by remember { mutableIntStateOf(0) }
     Column(
-        Modifier
-            .size(width = 54.dp, height = 52.dp)
+        modifier
+            .widthIn(max = 58.dp)
+            .height(52.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) OsTheme.colors.field else Color.Transparent)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button) {
+                taps++
+                onClick()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-        Text(text = label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        OsIcon(
+            icon,
+            contentDescription = null,
+            tint = color,
+            active = selected,
+            play = taps,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -809,6 +936,15 @@ private fun reviewExtras(documentId: DocumentId, startPageId: PageId?): Creation
         set(ReviewViewModel.DOCUMENT_ID, documentId)
         if (startPageId != null) set(ReviewViewModel.START_PAGE_ID, startPageId)
     }
+
+/** How long the darkroom sweep takes to cross the page. */
+private const val REVEAL_MILLIS = 640
+
+/** The longest the sweep waits for a new render before uncovering whatever is there. */
+private const val REVEAL_TIMEOUT_MILLIS = 1600L
+
+/** How far past the page the sweep's top runs, so its slanted edge clears the bottom corner too. */
+private const val REVEAL_OVERSHOOT = 1.3f
 
 /** The most of the screen's height the filters, sliders and More panel may take; they scroll inside it. */
 private const val TOOLS_SHARE = 0.4f

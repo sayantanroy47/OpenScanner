@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,7 +57,7 @@ internal fun BookStartSheet(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(SHEET_FILL)
+            .background(CameraChrome.sheet)
             .border(1.dp, CameraChrome.rim, shape)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -89,6 +88,4 @@ internal fun BookStartSheet(
     }
 }
 
-/** The chrome's colour without its transparency: a sheet must hide what is under it. */
-private val SHEET_FILL = Color(0xFF1C1916)
 private val SHEET_RADIUS = 24.dp

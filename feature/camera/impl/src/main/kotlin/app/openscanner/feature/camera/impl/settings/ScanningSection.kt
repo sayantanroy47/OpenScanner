@@ -28,6 +28,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
@@ -82,7 +83,10 @@ class ScanningSection : SettingsSection {
         // report is what showed the difference. That is the check doing its job, so the fix is to follow the
         // board rather than to argue for the tidier grouping.
         Column(modifier.fillMaxWidth()) {
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_camera_impl_scanning_title)) {
+            OsSettingsSectionFrame(
+                title = stringResource(R.string.os_feature_camera_impl_scanning_title),
+                art = PaperCutArt.CAMERA,
+            ) {
                 OsSwitchRow(
                     title = stringResource(R.string.os_feature_camera_impl_auto_capture_title),
                     subtitle = stringResource(R.string.os_feature_camera_impl_auto_capture_subtitle),

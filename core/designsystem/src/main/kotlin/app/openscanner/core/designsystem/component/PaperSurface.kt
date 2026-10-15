@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.imageResource
@@ -60,7 +63,8 @@ fun PaperSurface(
         modifier = modifier
             .fillMaxSize()
             .background(OsTheme.colors.background)
-            .then(if (tile == null) Modifier else Modifier.grain(paper, tile)),
+            .then(if (tile == null) Modifier else Modifier.grain(paper, tile))
+            .then(if (paper.lampAlpha > 0f) Modifier.lamp(paper) else Modifier),
     ) {
         content()
     }
@@ -73,7 +77,18 @@ private fun Modifier.grain(paper: PaperTokens, tile: ImageBitmap): Modifier = dr
     val tileHeight = tile.height.toFloat()
     // The tiles carry their own warm tint, so this is normally null and the draw is the identity. It stays
     // because a theme may want to cast the paper, and a `ColorFilter` is the only per-draw way to do that.
-    val filter = paper.warmTint?.let { tint -> ColorFilter.tint(tint) }
+    val filter = paper.channelScale?.let { (r, g, b) ->
+        ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    r, 0f, 0f, 0f, 0f,
+                    0f, g, 0f, 0f, 0f,
+                    0f, 0f, b, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            ),
+        )
+    } ?: paper.warmTint?.let { tint -> ColorFilter.tint(tint) }
     val srcSize = IntSize(tile.width, tile.height)
     // One column and one row past the edge: the last tile is clipped by the surface, and `ceil` is what
     // stops a 1-pixel uncovered strip when the size is not a multiple of 256.
@@ -98,6 +113,27 @@ private fun Modifier.grain(paper: PaperTokens, tile: ImageBitmap): Modifier = dr
         }
     }
 }
+
+/**
+ * The desk lamp (idea board 27): warm light pooled in the top-left corner and falling off across the page. Drawn once
+ * per size like the grain, and never animated: it is a property of the paper, not an effect.
+ */
+private fun Modifier.lamp(paper: PaperTokens): Modifier = drawWithCache {
+    val radius = maxOf(size.width, size.height) * LAMP_REACH
+    val light = Brush.radialGradient(
+        colorStops = arrayOf(
+            0f to paper.lampColor.copy(alpha = paper.lampAlpha),
+            0.45f to paper.lampColor.copy(alpha = paper.lampAlpha * 0.38f),
+            1f to paper.lampColor.copy(alpha = 0f),
+        ),
+        center = Offset(size.width * -0.08f, size.height * -0.06f),
+        radius = radius,
+    )
+    onDrawBehind { drawRect(light) }
+}
+
+/** How far the lamp's light reaches, as a fraction of the screen's longer side. */
+private const val LAMP_REACH = 0.95f
 
 /**
  * The tile, or null when the theme ships flat paper.

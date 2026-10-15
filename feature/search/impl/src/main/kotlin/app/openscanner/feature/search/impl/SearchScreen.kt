@@ -55,9 +55,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
@@ -163,6 +165,7 @@ fun SearchScreen(
             state.isEmptyResult -> {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_search_impl_no_results),
+                    scene = EmptyScene.SEARCH,
                     message = stringResource(
                         R.string.os_feature_search_impl_no_results_subtitle,
                         state.query.trim(),
@@ -173,6 +176,7 @@ fun SearchScreen(
             state.isIndexEmpty -> {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_search_impl_empty_index),
+                    art = PaperCutArt.LIBRARY,
                     message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
                 )
             }
@@ -180,6 +184,7 @@ fun SearchScreen(
             state.results.isEmpty() -> {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_search_impl_prompt),
+                    art = PaperCutArt.TEXT,
                     message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
                 )
             }

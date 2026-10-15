@@ -23,13 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -302,7 +295,7 @@ private fun NudgeRow(onAction: (IdPhotoAction) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OsIconButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            icon = OsIcons.NudgeLeft,
             contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_left),
             onClick = { onAction(IdPhotoAction.Move(-NUDGE, 0f)) },
         )
@@ -317,7 +310,7 @@ private fun NudgeRow(onAction: (IdPhotoAction) -> Unit) {
             onClick = { onAction(IdPhotoAction.Move(0f, NUDGE)) },
         )
         OsIconButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            icon = OsIcons.NudgeRight,
             contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_right),
             onClick = { onAction(IdPhotoAction.Move(NUDGE, 0f)) },
         )

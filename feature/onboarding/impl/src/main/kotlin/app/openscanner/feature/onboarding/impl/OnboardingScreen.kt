@@ -41,6 +41,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.designsystem.component.PaperCutIcon
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.osViewModel
 import kotlinx.coroutines.launch
@@ -114,7 +116,8 @@ internal fun OnboardingContent(
             verticalArrangement = Arrangement.Center,
         ) {
             val page = Page.of(state.page)
-            OnboardingGlyph(page.glyph)
+            // A paper-cut picture that drifts slightly (idea board 04); still under reduce motion.
+            PaperCutIcon(page.art, size = 168.dp, float = true)
             Spacer(Modifier.height(32.dp))
             Text(
                 text = stringResource(page.title),
@@ -225,23 +228,23 @@ private fun Dots(current: Int) {
 
 private const val CAMERA_PAGE = 1
 
-private data class Page(val glyph: Glyph, val title: Int, val body: Int) {
+private data class Page(val art: PaperCutArt, val title: Int, val body: Int) {
     companion object {
         fun of(index: Int): Page = when (index) {
             0 -> Page(
-                Glyph.PRIVACY,
+                PaperCutArt.PRIVACY,
                 R.string.os_feature_onboarding_impl_privacy_title,
                 R.string.os_feature_onboarding_impl_privacy_body,
             )
 
             1 -> Page(
-                Glyph.CAMERA,
+                PaperCutArt.CAMERA,
                 R.string.os_feature_onboarding_impl_camera_title,
                 R.string.os_feature_onboarding_impl_camera_body,
             )
 
             else -> Page(
-                Glyph.PAGE,
+                PaperCutArt.PAGE,
                 R.string.os_feature_onboarding_impl_scan_title,
                 R.string.os_feature_onboarding_impl_scan_body,
             )

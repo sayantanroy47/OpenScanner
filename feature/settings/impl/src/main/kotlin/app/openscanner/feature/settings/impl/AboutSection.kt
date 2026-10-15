@@ -5,11 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
@@ -54,7 +50,7 @@ class AboutSection(
         val version = rememberVersionName(context)
 
         // The board's rows carry no icons; a chevron marks the ones that go somewhere.
-        OsSettingsSectionFrame(title = title(), modifier = modifier) {
+        OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.ABOUT) {
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_version_title),
                 trailing = { Text(version, style = MaterialTheme.typography.bodyMedium) },
