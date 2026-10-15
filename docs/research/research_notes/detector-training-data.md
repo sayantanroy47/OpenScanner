@@ -109,3 +109,40 @@ split (never the same photos), so that score is no longer fully out-of-distribut
 background 5 (held out) are the cross-check.
 
 Each row carries its project URL and licence; CC BY 4.0 needs the per-project attribution on the Licences screen.
+
+## Second sweep and label audit (2026-10-15, for v2c)
+
+**More pages.** Three more Roboflow projects (CC BY 4.0): `dty-opi9m/blank-sheet-segmentation` (blank and printed
+sheets on many desks and floors), `yihengs-workspace/a4-paper` (one board and one blue sheet, many angles) and
+`askes/documents` (receipts and letters; its album covers left out). 104 askes photos were skipped: they are stored
+landscape while Roboflow lists them portrait, with no EXIF orientation to say which way they were turned. Seven more
+projects were found (`unochapeco/paper`, `personal-project-erdre/paper-segmentation`, `sd-ple9e/paper`,
+`my-workspace-juice/documents`, `ptit-ijqe2/documents`, `computer-vision-qxtak/documents`,
+`ram-sharma-jtvwo/document-detection-object`, `nexteons/invoice`) but not fetched: Chrome began blocking downloads
+from universe.roboflow.com after the first three.
+
+**Label audit.** Contact sheets of every set showed that some publishers drew a bounding box, not the page: an
+upright rectangle loose around a tilted page. `convert_roboflow.py` now rejects every outline that is exactly an
+upright rectangle (435 photos): all 95 of `yeni-chqwj/receipt-3-segmente`, 74 of `receipt-segmentation/receipt-detection`,
+78 of the blank-sheet set and a few elsewhere. **page_corners_v2 trained on these.** Looking at all of blank-sheet and
+askes found 16 more wrong outlines (a monitor screen, a fanned magazine, a photo of two people, outlines off the page,
+pages the publisher pixelated); they are listed in `data/roboflow_bad_labels.txt` and skipped. Result: **3,914 photos**
+in 31 sets.
+
+**Desk-scene negatives.** `fetch_openimages.py --theme surfaces` takes Open Images test photos labelled with a surface
+a page is put down on (desk, table, floor, bed, worktop) or what sits around it (mug, pen), not already in
+`openimages_negatives`: 8,396. page_corners_v2 called a page in 1,131 of them (13.5 %, against 6.6 % on the
+scoreboard's no-page photos), so they are the hard cases. All 1,131 were looked at: 104 do show paper their labels
+do not mention (prints, notepads, menus, name cards, a sheet in a typewriter, one ID card). They are listed in
+`data/openimages_paper_in_view.txt`, which the fetcher skips; **8,292** kept as `openimages_surfaces`. The 12,000
+general negatives were not audited this way (no detector was free of having trained on them).
+
+**Clutter.** SmartDoc's background 5 (objects and cables across the page, a second page-like magazine beside it) was
+0 % for every model so far. `real.py` can now lay one to three real objects over a sample (`OPENSCANNER_CLUTTER`):
+cut from a no-page photo, shaped like a mug, pen, phone, hand or cable, soft-edged, sometimes shadowed, placed over a
+corner, across an edge or on the page, never covering more than 40 % of it; the label keeps the true corners. No-page
+samples get them as often.
+
+**Split for v2c** (`OPENSCANNER_HOLDOUT=final`): every page photo trains except background 5's `*005` documents
+(133 frames, one document of each of the six types), kept as the clutter check; 3 % of the no-page photos stay out to
+watch false pages. Nothing else is held out, so the run exports its last checkpoint (`train.py --export-last`).

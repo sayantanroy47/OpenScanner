@@ -199,6 +199,9 @@ def main():
     ap.add_argument("--pool", default=None, help="pregen.py output to train from instead of drawing frames")
     ap.add_argument("--val-synth", default=None, help="pregen.py pool of the synthetic evaluation seeds")
     ap.add_argument("--val-real", default=None, help="pregen.py pool of the real evaluation seeds (split val)")
+    ap.add_argument("--export-last", action="store_true",
+                    help="export the last checkpoint, not the best by the real split: for a run whose held-out split "
+                         "is too small to choose by (real.py HOLDOUT=final), where the end of the schedule is the choice")
     a = ap.parse_args()
     check_memory(a.min_free_gb)
     be_polite()
@@ -274,7 +277,9 @@ def main():
                     torch.save(net.state_dict(), a.out + ".best.pt")
                     print(f"best so far at step {step + 1}: {best:.4f}", flush=True)
     torch.save(net.state_dict(), a.out + ".pt")
-    if has_real:
+    if a.export_last:
+        print("exporting the last checkpoint")
+    elif has_real:
         net.load_state_dict(torch.load(a.out + ".best.pt", weights_only=True))
         print("exporting the best checkpoint by the held-out real split")
     print("final eval", synth_eval(4000))

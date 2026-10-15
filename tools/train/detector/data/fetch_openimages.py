@@ -4,17 +4,23 @@
 Only images whose listed licence is CC BY 2.0 are taken, and images labelled with anything that looks
 like a page (paper, books, posters, screens, signs...) are left out. Each row keeps the author, title and
 licence URL, because CC BY needs attribution per image and Google does not warrant the listed licence.
+
+--theme surfaces writes a second set, openimages_surfaces: only images labelled with a surface a page is put down
+on (desks, tables, floors, beds, worktops) or the things around it (mugs, pens), and none of the photos already in
+openimages_negatives. These are the scenes the detector most often calls a page when there is none.
 """
 import argparse
 import csv
+import json
 import random
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import cv2
 import numpy as np
 import requests
 
-from common import Writer, download, raw_dir
+from common import ROOT, Writer, download, raw_dir
 
 META = "https://storage.googleapis.com/openimages/2018_04/test/test-images-with-rotation.csv"
 LABELS = "https://storage.googleapis.com/openimages/v5/test-annotations-human-imagelabels.csv"
@@ -30,6 +36,13 @@ PAGE_LIKE = {
     "Ticket", "Label", "Receipt", "Text", "Handwriting", "Font", "Map", "Painting", "Photograph", "Card",
     "Business card", "Playing card", "Window", "Door", "Tile", "Flag", "Screenshot", "Brochure",
 }
+SURFACES = {
+    "Desk", "Table", "Countertop", "Kitchen", "Coffee table", "Tablecloth", "Office supplies", "Wood", "Hardwood",
+    "Floor", "Flooring", "Laminate flooring", "Wood stain", "Plywood", "Kitchen & dining room table", "Furniture",
+    "Cutting board", "Bed", "Couch", "Carpet", "Textile", "Linens", "Room", "Interior design", "Pen", "Mug",
+    "Coffee cup", "Tableware", "Plate", "Office chair", "Nightstand", "End table", "Shelf", "Drawer",
+    "Chest of drawers", "Bench", "Glass", "Lamp", "Concrete", "Granite",
+}
 
 
 def main():
@@ -37,6 +50,7 @@ def main():
     ap.add_argument("--count", type=int, default=12000)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--theme", choices=("any", "surfaces"), default="any")
     args = ap.parse_args()
     raw = raw_dir("openimages_test")
     meta = download(META, raw / "test-images-with-rotation.csv")
@@ -45,18 +59,30 @@ def main():
 
     names = {r[0]: r[1] for r in csv.reader(open(classes, encoding="utf-8"))}
     bad_mids = {m for m, n in names.items() if n in PAGE_LIKE}
-    excluded = set()
+    surface_mids = {m for m, n in names.items() if n in SURFACES}
+    excluded, surfaces = set(), set()
     with open(labels, encoding="utf-8") as f:
         for r in csv.DictReader(f):
             if r["Confidence"] == "1" and r["LabelName"] in bad_mids:
                 excluded.add(r["ImageID"])
+            if r["Confidence"] == "1" and r["LabelName"] in surface_mids:
+                surfaces.add(r["ImageID"])
+    # Photographs found by eye to show paper their labels do not mention (see the file's header).
+    paper = Path(__file__).with_name("openimages_paper_in_view.txt").read_text(encoding="utf-8").splitlines()
+    excluded |= {line for line in paper if line and not line.startswith("#")}
+    if args.theme == "surfaces":
+        taken = ROOT / "sets" / "openimages_negatives" / "labels.jsonl"  # rows' files are images/oi_<ImageID>.jpg
+        excluded |= {json.loads(line)["file"][len("images/oi_"):-len(".jpg")]
+                     for line in taken.read_text(encoding="utf-8").splitlines()}
     with open(meta, encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f)
-                if r["License"] == OK_LICENCE and r["ImageID"] not in excluded and r.get("Rotation") in ("", "0.0", "0")]
+                if r["License"] == OK_LICENCE and r["ImageID"] not in excluded and r.get("Rotation") in ("", "0.0", "0")
+                and (args.theme == "any" or r["ImageID"] in surfaces)]
     random.Random(args.seed).shuffle(rows)
     print(f"openimages: {len(rows)} candidates after licence and page-like filters ({len(excluded)} excluded by label)")
 
-    out = Writer("openimages_negatives")
+    name = "openimages_negatives" if args.theme == "any" else "openimages_surfaces"
+    out = Writer(name)
     kept = failed = 0
     session = requests.Session()
     kept = sum(1 for r in rows if out.has("oi_" + r["ImageID"]))
@@ -87,7 +113,7 @@ def main():
                 if kept % 500 == 0:
                     print(f"openimages: {kept}", flush=True)
     out.close()
-    print(f"openimages_negatives: kept {kept}, failed {failed}")
+    print(f"{name}: kept {kept}, failed {failed}")
 
 
 if __name__ == "__main__":

@@ -13,11 +13,18 @@ Three kinds of sample come out:
             what the app sees between pages and where page_corners_v1 reports pages that are not there
 
 The split is fixed by file, never by frame: SmartDoc's background05 videos and a hash-chosen 8 % of every
-other set are held out, so near-identical neighbouring frames cannot sit on both sides.
+other set are held out, so near-identical neighbouring frames cannot sit on both sides (see HOLDOUT).
+
+With OPENSCANNER_CLUTTER=<probability> every kind of sample may also get one to three real objects laid over it
+(_clutter): cut from a no-page photograph, shaped like a mug, a pen, a phone, a hand or a cable, with a soft edge and
+sometimes a shadow. On a page they go over its corners and edges and onto it, and the label keeps the true
+corners, so the model learns to finish a page's outline under whatever lies on it. Negatives get them as often,
+so a pasted object is never a sign of a page.
 """
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 import cv2
@@ -29,7 +36,7 @@ DEFAULT_ROOT = Path("D:/OpenScannerData/detector")
 # data/pack.py's single-file copy of the sets on an SSD; used when present (the sets themselves sit on a
 # spinning disk, where a training run's random reads stall it).
 DEFAULT_CACHE = Path("B:/OpenScannerData/detector-cache")
-NEGATIVE_SETS = ("openimages_negatives",)
+NEGATIVE_SETS = ("openimages_negatives", "openimages_surfaces")
 # How much of the page draws each family of sets gets; a family is a set name or a prefix ending in "__".
 PAGE_FAMILIES = (("roboflow__", 0.60), ("mendeley_corners", 0.18), ("smartdoc15_ch1", 0.12), ("cord", 0.10))
 
@@ -50,10 +57,26 @@ ASPECTS = [(4, 3), (3, 4), (16, 9), (9, 16), (1, 1), (3, 2), (2, 3)]
 WORK = 512  # long edge the photo is decoded at before cropping; the output is SIZE
 
 
+# Which photographs are kept out of training. "v2b" (the default, so page_corners_v2 stays reproducible): SmartDoc's
+# background05 and a hash-chosen 8 % of every other set. "final": every page photograph is trained on except
+# background05's *005 documents (one per document type, 6 of its 30) - a clutter check on documents the model never
+# saw - and a hash-chosen 3 % of the no-page sets stays out so the false-page rate can still be watched.
+HOLDOUT = os.environ.get("OPENSCANNER_HOLDOUT", "v2b")
+CLUTTER = float(os.environ.get("OPENSCANNER_CLUTTER", "0"))
+
+
+def _hash_pct(row):
+    return int(hashlib.sha1(row["file"].encode()).hexdigest()[:8], 16) % 100
+
+
 def held_out(row):
+    if HOLDOUT == "final":
+        if not row["present"]:
+            return _hash_pct(row) < 3
+        return row["source"] == "smartdoc15_ch1" and "background05" in row["file"] and "005_frame" in row["file"]
     if row["source"] == "smartdoc15_ch1":
         return "background05" in row["file"]
-    return int(hashlib.sha1(row["file"].encode()).hexdigest()[:8], 16) % 100 < 8
+    return _hash_pct(row) < 8
 
 
 def load_rows(root, sets, split, cache=DEFAULT_CACHE):
@@ -167,7 +190,89 @@ def _aspect_window(rng, w, h, must=None, min_frac=0.45, aspects=ASPECTS):
     return 0, 0, w, h
 
 
-def page_sample(rng, row):
+def _object_mask(rng, h, w, cx, cy, size):
+    """A filled outline about `size` px across centred near (cx, cy), as float 0..1 with a soft edge."""
+    m = np.zeros((h, w), np.uint8)
+    kind = rng.integers(0, 5)
+    ang = float(rng.uniform(0, 180))
+    if kind == 4:  # a cable: a thin smooth curve through (cx, cy) running a long way across the frame
+        d = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+        knots = np.array([cx, cy]) + np.outer(np.linspace(-1, 1, 5), d) * max(h, w) * rng.uniform(0.4, 1.0)
+        knots += rng.normal(0, size * 0.6, knots.shape)
+        t = np.linspace(0, 1, 64)
+        curve = sum(math.comb(4, i) * np.outer(t ** i * (1 - t) ** (4 - i), knots[i]) for i in range(5))  # Bezier
+        cv2.polylines(m, [np.int32(curve)], False, 255, max(2, int(min(h, w) * rng.uniform(0.006, 0.015))))
+    elif kind == 0:  # a disc: mug, cup seen from above, roll of tape
+        axes = (max(2, int(size / 2)), max(2, int(size / 2 * rng.uniform(0.6, 1.0))))
+        cv2.ellipse(m, (int(cx), int(cy)), axes, ang, 0, 360, 255, -1)
+    elif kind == 1:  # a long bar: pen, pencil, ruler
+        rect = ((float(cx), float(cy)), (size * rng.uniform(1.5, 3.0), max(3.0, size * rng.uniform(0.06, 0.15))), ang)
+        cv2.fillPoly(m, [np.int32(cv2.boxPoints(rect))], 255)
+    elif kind == 2:  # a slab: phone, wallet, stapler
+        rect = ((float(cx), float(cy)), (size, size * rng.uniform(0.4, 0.7)), ang)
+        cv2.fillPoly(m, [np.int32(cv2.boxPoints(rect))], 255)
+    else:  # a blob: hand, cloth, bag
+        n = int(rng.integers(8, 15))
+        a = np.sort(rng.uniform(0, 2 * math.pi, n))
+        r = size / 2 * rng.uniform(0.5, 1.0, n)
+        cv2.fillPoly(m, [np.int32(np.stack([cx + r * np.cos(a), cy + r * np.sin(a)], 1))], 255)
+    return cv2.GaussianBlur(m, (0, 0), float(rng.uniform(0.6, 2.0))).astype(np.float32) / 255.0
+
+
+def _texture(rng, src, h, w):
+    """An h x w stretch of a no-page photograph, or a plain, lightly shaded surface, to colour an object with."""
+    if rng.random() < 0.25:
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        return rng.uniform(20, 235) + rng.uniform(-25, 25) * (xx / w) + rng.uniform(-25, 25) * (yy / h)
+    sh, sw = src.shape
+    k = max(h / sh, w / sw) * rng.uniform(1.0, 2.0)  # enlarged so the window fits, and to vary the grain
+    if k > 1:
+        src = cv2.resize(src, (int(math.ceil(sw * k)), int(math.ceil(sh * k))), interpolation=cv2.INTER_LINEAR)
+        sh, sw = src.shape
+    y0, x0 = int(rng.integers(0, sh - h + 1)), int(rng.integers(0, sw - w + 1))
+    return src[y0:y0 + h, x0:x0 + w].astype(np.float32) * rng.uniform(0.6, 1.3) + rng.uniform(-30, 30)
+
+
+def _clutter(rng, g, pts, src):
+    """Lays one to three objects over g (see the module notes); pts, the page corners in g's pixels, stay as they are.
+
+    On a page an object goes over a corner (half the time), across an edge or onto the page, and no more are added
+    once they would cover 40 % of the page, so there is always a page left to find.
+    """
+    h, w = g.shape
+    out = g.astype(np.float32)
+    if pts is not None:
+        page = np.zeros((h, w), np.float32)
+        cv2.fillPoly(page, [np.int32(np.round(pts))], 1.0)
+        page_area = max(1.0, float(page.sum()))
+    covered = np.zeros((h, w), np.float32)
+    for _ in range(int(rng.integers(1, 4))):
+        size = rng.uniform(0.08, 0.45) * min(h, w)
+        if pts is None:
+            cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+        else:
+            u = rng.random()
+            if u < 0.5:  # over a corner
+                cx, cy = pts[rng.integers(0, 4)] + rng.normal(0, size / 4, 2)
+            elif u < 0.8:  # across an edge
+                i = int(rng.integers(0, 4))
+                cx, cy = pts[i] + rng.uniform(0.15, 0.85) * (pts[(i + 1) % 4] - pts[i]) + rng.normal(0, size / 4, 2)
+            else:  # lying on the page
+                cx, cy = rng.dirichlet(np.ones(4)) @ pts
+        m = _object_mask(rng, h, w, cx, cy, size)
+        if pts is not None and (np.maximum(covered, m) * page).sum() > 0.4 * page_area:
+            break
+        if rng.random() < 0.5:  # a soft shadow beside it
+            dx, dy = rng.normal(0, size * 0.08, 2)
+            shadow = cv2.warpAffine(m, np.float32([[1, 0, dx], [0, 1, dy]]), (w, h))
+            shadow = cv2.GaussianBlur(shadow, (0, 0), float(size * rng.uniform(0.04, 0.12)) + 0.5)
+            out *= 1 - rng.uniform(0.15, 0.45) * shadow
+        out = out * (1 - m) + _texture(rng, src, h, w) * m
+        covered = np.maximum(covered, m)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def page_sample(rng, row, clutter_src=None):
     g = _read_gray(row)
     h, w = g.shape
     pts = np.array(row["corners"], np.float32).reshape(4, 2) * np.array([w, h], np.float32)
@@ -193,12 +298,14 @@ def page_sample(rng, row):
     g = g[y0:y1, x0:x1]
     pts = pts - np.array([x0, y0], np.float32)
     ch, cw = g.shape
+    if clutter_src is not None:
+        g = _clutter(rng, g, pts, clutter_src)
     g = _finish(rng, _degrade(rng, g))
     corners = np.clip(_order(pts / np.array([cw, ch], np.float32)).reshape(-1), 0.0, 1.0).astype(np.float32)
     return g, corners, np.float32(1.0)
 
 
-def empty_sample(rng, row):
+def empty_sample(rng, row, clutter_src=None):
     """A crop of a page photograph that does not touch the page, or None when there is no room."""
     g = _read_gray(row)
     h, w = g.shape
@@ -211,22 +318,29 @@ def empty_sample(rng, row):
             crop = g[y0:y1, x0:x1]
             if min(crop.shape) >= 64:
                 crop, _ = _turn(rng, crop, None)
+                if clutter_src is not None:
+                    crop = _clutter(rng, crop, None, clutter_src)
                 return _finish(rng, _degrade(rng, crop)), np.zeros(8, np.float32), np.float32(0.0)
     return None
 
 
-def negative_sample(rng, row):
+def negative_sample(rng, row, clutter_src=None):
     g = _read_gray(row)
     g, _ = _turn(rng, g, None)
     h, w = g.shape
     x0, y0, x1, y1 = _aspect_window(rng, w, h, min_frac=0.5)
-    return _finish(rng, _degrade(rng, g[y0:y1, x0:x1])), np.zeros(8, np.float32), np.float32(0.0)
+    g = g[y0:y1, x0:x1]
+    if clutter_src is not None:
+        g = _clutter(rng, g, None, clutter_src)
+    return _finish(rng, _degrade(rng, g)), np.zeros(8, np.float32), np.float32(0.0)
 
 
 class RealData:
-    """Draws one real sample from a seed: page 70 %, negative 18 %, empty 12 % (falls back to a negative)."""
+    """Draws one real sample from a seed: page 70 %, negative 18 %, empty 12 % (falls back to a negative), each
+    with clutter laid over it at the rate `clutter` (default OPENSCANNER_CLUTTER, off)."""
 
-    def __init__(self, root=DEFAULT_ROOT, split="train", cache=DEFAULT_CACHE):
+    def __init__(self, root=DEFAULT_ROOT, split="train", cache=DEFAULT_CACHE, clutter=None):
+        self.clutter = CLUTTER if clutter is None else clutter
         self.pages = load_rows(root, page_sets(root), split, cache)
         self.negatives = load_rows(root, NEGATIVE_SETS, split, cache)
         by_source = {}
@@ -253,13 +367,19 @@ class RealData:
     def sample(self, seed):
         rng = np.random.default_rng(seed)
         u = rng.random()
+        # Whether to add clutter, and what to cut it from, come from a generator of their own, so with clutter off
+        # every sample is exactly what it was before clutter existed.
+        crng = np.random.default_rng([seed, 2])
+        src = None
+        if self.clutter > 0 and crng.random() < self.clutter:
+            src = _read_gray(self.negatives[crng.integers(0, len(self.negatives))])
         if u < 0.70:
-            return page_sample(rng, self._page_row(rng))
+            return page_sample(rng, self._page_row(rng), src)
         if u < 0.82:
-            s = empty_sample(rng, self._page_row(rng))
+            s = empty_sample(rng, self._page_row(rng), src)
             if s is not None:
                 return s
-        return negative_sample(rng, self.negatives[rng.integers(0, len(self.negatives))])
+        return negative_sample(rng, self.negatives[rng.integers(0, len(self.negatives))], src)
 
 
 if __name__ == "__main__":

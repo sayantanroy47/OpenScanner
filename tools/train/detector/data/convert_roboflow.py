@@ -19,8 +19,10 @@ Usage: python convert_roboflow.py <DocCornerDataset dir with test-data-*.parquet
 import glob
 import json
 import re
+import shutil
 import sys
 import zipfile
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -62,6 +64,10 @@ PROJECTS = {
     "yeni-chqwj__receipt-3-segmente__v1": ("CC-BY-4.0", {"Receipt"}),
     "yolo-qhd9p__page-ukxrn__v3": ("PD", {"page"}),
     "yolov8-paper__paper-corner-detection-axcjx__v2": ("PD", {"corners"}),
+    # Found in a second sweep (2026-10-15)
+    "dty-opi9m__blank-sheet-segmentation-rvorv__v1": ("CC-BY-4.0", {"paper"}),
+    "yihengs-workspace-ettog__a4-paper-eji08__v3": ("CC-BY-4.0", {"a4-paper"}),
+    "askes__documents-p1pbb__v6": ("CC-BY-4.0", {"documents", "receipts"}),  # not its album covers
 }
 # Listed in PROJECTS for the record; downloaded but not used: real people's identity documents (Russian SNILS, passports, INN certificates, per the
 # projects' own version names), which the owner chose not to train on (2026-10-15), like the ID-card projects.
@@ -156,6 +162,17 @@ def on_edge(pts, w, h, tol=1.5):
     return bool((p[:, 0] <= tol).any() or (p[:, 1] <= tol).any() or (p[:, 0] >= w - 1 - tol).any() or (p[:, 1] >= h - 1 - tol).any())
 
 
+def box_label(quad):
+    """True for an outline that is exactly an upright rectangle: a bounding box drawn around the page, not its
+    corners. Contact sheets showed these loose around tilted pages and receipts in every set that has them."""
+    xs, ys = np.sort(quad[:, 0]), np.sort(quad[:, 1])
+    return bool(xs[1] - xs[0] < 1.5 and xs[3] - xs[2] < 1.5 and ys[1] - ys[0] < 1.5 and ys[3] - ys[2] < 1.5)
+
+
+# Photos whose label was found wrong by eye on contact sheets: "<project> <original file name>" per line.
+BAD_LABELS = Path(__file__).with_name("roboflow_bad_labels.txt")
+
+
 def original_name(file_name):
     return re.sub(r"\.rf\.[0-9a-f]+\.\w+$", "", file_name)
 
@@ -171,6 +188,8 @@ def main():
             n_test += 1
     print(f"scoreboard photos hashed: {n_test}", flush=True)
 
+    bad_labels = {tuple(line.split(" ", 1)) for line in BAD_LABELS.read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.startswith("#")}
     kept_index = HashIndex()
     report = {}
     for stem, (licence, allowed) in PROJECTS.items():
@@ -180,7 +199,8 @@ def main():
         workspace, project, version = stem.split("__")
         url = f"https://universe.roboflow.com/{workspace}/{project}/dataset/{version[1:]}"
         out = Writer("roboflow__" + workspace + "__" + project)
-        why = {"kept": 0, "augmented copy": 0, "not one page": 0, "not four corners": 0, "on edge": 0,
+        why = {"kept": 0, "augmented copy": 0, "not one page": 0, "not four corners": 0, "box label": 0,
+               "wrong label": 0, "on edge": 0,
                "in scoreboard": 0, "duplicate": 0, "unreadable": 0}
         with zipfile.ZipFile(zpath) as z:
             # one copy per original photo: valid/test first (not augmented), then train
@@ -219,6 +239,12 @@ def main():
                 if quad is None:
                     why["not four corners"] += 1
                     continue
+                if box_label(quad):
+                    why["box label"] += 1
+                    continue
+                if (stem, orig) in bad_labels:
+                    why["wrong label"] += 1
+                    continue
                 if on_edge(outline, w, h):
                     why["on edge"] += 1
                     continue
@@ -240,10 +266,12 @@ def main():
                     why["kept"] += 1
                     continue
                 out.add(key, bgr, quad, licence, f"{project} by {workspace} (Roboflow Universe, {url}), {licence}",
-                        url, stretched=(w == h == 640), dhash=f"{hsh:016x}")
+                        url, stretched=(w == h == 640), dhash=f"{hsh:016x}", original=orig)
                 kept_index.add(hsh, key, tmb)
                 why["kept"] += 1
         out.close()
+        if why["kept"] == 0:  # nothing usable (e.g. every label a box): leave no empty set behind for training to find
+            shutil.rmtree(out.dir)
         report[stem] = why
         print(f"{stem}: {why}", flush=True)
     (ROOT / "raw" / "roboflow" / "convert_report.json").write_text(json.dumps(report, indent=1))
