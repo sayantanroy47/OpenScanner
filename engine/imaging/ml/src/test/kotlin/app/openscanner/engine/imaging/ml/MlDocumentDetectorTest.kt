@@ -130,7 +130,7 @@ class MlDocumentDetectorTest {
         val broken = MlDocumentDetector(
             runtime,
             { ByteArray(1024) { 7 } },
-            spec = ModelSpec("page_corners_v1", PageCornerModel.SPEC.sha256),
+            spec = ModelSpec(PageCornerModel.SPEC.id, PageCornerModel.SPEC.sha256),
             onUnavailable = { reasons += it },
         )
         val frame = LumaImage(64, 48, ByteArray(64 * 48))

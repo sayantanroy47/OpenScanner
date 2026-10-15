@@ -31,5 +31,467 @@
         "url": "https://github.com/github/mona-sans/blob/v2.0.27/OFL.txt"
       }
     ]
+  },
+  {
+    "group": "training-data",
+    "name": "cord",
+    "version": "page_corners_v2",
+    "title": "CORD: A Consolidated Receipt Dataset (Park et al., NAVER Clova), 279 photographs used to train the page detector",
+    "scm": "https://github.com/clovaai/cord",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "mendeley_corners",
+    "version": "page_corners_v2",
+    "title": "A New Image Dataset for Document Corner Localization (S. Dizaj, Mendeley Data), 1078 photographs used to train the page detector",
+    "scm": "https://doi.org/10.17632/x3nm4cxr83.3",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "openimages_negatives",
+    "version": "page_corners_v2",
+    "title": "Open Images (Google), photographs with no page in them, 12000 photographs used to train the page detector",
+    "scm": "https://storage.googleapis.com/openimages/web/index.html",
+    "licences": [
+      {
+        "id": "CC-BY-2.0",
+        "name": "Creative Commons Attribution 2.0 Generic",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__brilliantflux__document-corners",
+    "version": "page_corners_v2",
+    "title": "document-corners by brilliantflux (Roboflow Universe), 815 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/brilliantflux/document-corners/dataset/3",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__c-nguyn-s-workspace-s22b7__receipt-segmentation-yrfug",
+    "version": "page_corners_v2",
+    "title": "receipt-segmentation-yrfug by c-nguyn-s-workspace-s22b7 (Roboflow Universe), 52 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/c-nguyn-s-workspace-s22b7/receipt-segmentation-yrfug/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__cloudstar08-yandex-ru__document-segmentation-33gd3",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-33gd3 by cloudstar08-yandex-ru (Roboflow Universe), 520 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/cloudstar08-yandex-ru/document-segmentation-33gd3/dataset/8",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__freddiews__document-segmentation-tzzh7",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-tzzh7 by freddiews (Roboflow Universe), 143 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/freddiews/document-segmentation-tzzh7/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__freddiews__filtered-document-segmentation",
+    "version": "page_corners_v2",
+    "title": "filtered-document-segmentation by freddiews (Roboflow Universe), 307 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/freddiews/filtered-document-segmentation/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__indra-dt1vq__is-test1-w504r-2kpgu",
+    "version": "page_corners_v2",
+    "title": "is-test1-w504r-2kpgu by indra-dt1vq (Roboflow Universe), 113 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/indra-dt1vq/is-test1-w504r-2kpgu/dataset/1",
+    "licences": [
+      {
+        "id": null,
+        "name": "Public Domain (as published on Roboflow Universe)",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__jasonlin-2wq8t__document-y3nmn",
+    "version": "page_corners_v2",
+    "title": "document-y3nmn by jasonlin-2wq8t (Roboflow Universe), 72 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/jasonlin-2wq8t/document-y3nmn/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__jd-nbphc__document-segmentation-d355j",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-d355j by jd-nbphc (Roboflow Universe), 3 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/jd-nbphc/document-segmentation-d355j/dataset/10",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__john-smith-qvuef__receipt-detection-vuxg1",
+    "version": "page_corners_v2",
+    "title": "receipt-detection-vuxg1 by john-smith-qvuef (Roboflow Universe), 8 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/john-smith-qvuef/receipt-detection-vuxg1/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__karthikeyan-b7jxu__receipt-k3btl",
+    "version": "page_corners_v2",
+    "title": "receipt-k3btl by karthikeyan-b7jxu (Roboflow Universe), 37 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/karthikeyan-b7jxu/receipt-k3btl/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__lung-x8el1__document-segmentation-v2-gt86h",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-v2-gt86h by lung-x8el1 (Roboflow Universe), 26 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/lung-x8el1/document-segmentation-v2-gt86h/dataset/2",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__myworkspace-cvgyw__segrec",
+    "version": "page_corners_v2",
+    "title": "segrec by myworkspace-cvgyw (Roboflow Universe), 428 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/myworkspace-cvgyw/segrec/dataset/3",
+    "licences": [
+      {
+        "id": null,
+        "name": "Public Domain (as published on Roboflow Universe)",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__occam__receipt-segmentation-z4vqo",
+    "version": "page_corners_v2",
+    "title": "receipt-segmentation-z4vqo by occam (Roboflow Universe), 63 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/occam/receipt-segmentation-z4vqo/dataset/1",
+    "licences": [
+      {
+        "id": "MIT",
+        "name": "MIT License",
+        "url": "https://opensource.org/license/mit"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__oliver-verity-ky3zx__receipt-739sw",
+    "version": "page_corners_v2",
+    "title": "receipt-739sw by oliver-verity-ky3zx (Roboflow Universe), 19 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/oliver-verity-ky3zx/receipt-739sw/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__public-gbyxq__document-clip",
+    "version": "page_corners_v2",
+    "title": "document-clip by public-gbyxq (Roboflow Universe), 13 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/public-gbyxq/document-clip/dataset/2",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__receipt-segmentation__receipt-detection-ynudn",
+    "version": "page_corners_v2",
+    "title": "receipt-detection-ynudn by receipt-segmentation (Roboflow Universe), 82 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/receipt-segmentation/receipt-detection-ynudn/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__receipt-segmentation__receipt-segmentation-jzoro",
+    "version": "page_corners_v2",
+    "title": "receipt-segmentation-jzoro by receipt-segmentation (Roboflow Universe), 15 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/receipt-segmentation/receipt-segmentation-jzoro/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__receipts-nvxn4__receipt-segmentation-xdr0e",
+    "version": "page_corners_v2",
+    "title": "receipt-segmentation-xdr0e by receipts-nvxn4 (Roboflow Universe), 9 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/receipts-nvxn4/receipt-segmentation-xdr0e/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__receiptsegmentation__receipt-instance-segmentation",
+    "version": "page_corners_v2",
+    "title": "receipt-instance-segmentation by receiptsegmentation (Roboflow Universe), 82 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/receiptsegmentation/receipt-instance-segmentation/dataset/2",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__s-workspace-rpnb2__document-detector-jrbug",
+    "version": "page_corners_v2",
+    "title": "document-detector-jrbug by s-workspace-rpnb2 (Roboflow Universe), 5 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/s-workspace-rpnb2/document-detector-jrbug/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__test-hdicn__document-segmentation-h7g6p",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-h7g6p by test-hdicn (Roboflow Universe), 176 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/test-hdicn/document-segmentation-h7g6p/dataset/6",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__text-detection-i5yiz__full-page-segmentation",
+    "version": "page_corners_v2",
+    "title": "full-page-segmentation by text-detection-i5yiz (Roboflow Universe), 86 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/text-detection-i5yiz/full-page-segmentation/dataset/12",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__text-detection-i5yiz__page-segmentation",
+    "version": "page_corners_v2",
+    "title": "page-segmentation by text-detection-i5yiz (Roboflow Universe), 5 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/text-detection-i5yiz/page-segmentation/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__thirumal-chikka__document-crop",
+    "version": "page_corners_v2",
+    "title": "document-crop by thirumal-chikka (Roboflow Universe), 37 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/thirumal-chikka/document-crop/dataset/5",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__tirs-workspace__document-segmentation-ys3ma",
+    "version": "page_corners_v2",
+    "title": "document-segmentation-ys3ma by tirs-workspace (Roboflow Universe), 116 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/tirs-workspace/document-segmentation-ys3ma/dataset/6",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__vision-3xicc__document-detector-bnnbs",
+    "version": "page_corners_v2",
+    "title": "document-detector-bnnbs by vision-3xicc (Roboflow Universe), 53 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/vision-3xicc/document-detector-bnnbs/dataset/3",
+    "licences": [
+      {
+        "id": "MIT",
+        "name": "MIT License",
+        "url": "https://opensource.org/license/mit"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__yeni-chqwj__receipt-3-segmente",
+    "version": "page_corners_v2",
+    "title": "receipt-3-segmente by yeni-chqwj (Roboflow Universe), 95 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/yeni-chqwj/receipt-3-segmente/dataset/1",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__yolo-qhd9p__page-ukxrn",
+    "version": "page_corners_v2",
+    "title": "page-ukxrn by yolo-qhd9p (Roboflow Universe), 5 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/yolo-qhd9p/page-ukxrn/dataset/3",
+    "licences": [
+      {
+        "id": null,
+        "name": "Public Domain (as published on Roboflow Universe)",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "roboflow__yolov8-paper__paper-corner-detection-axcjx",
+    "version": "page_corners_v2",
+    "title": "paper-corner-detection-axcjx by yolov8-paper (Roboflow Universe), 44 photographs used to train the page detector",
+    "scm": "https://universe.roboflow.com/yolov8-paper/paper-corner-detection-axcjx/dataset/2",
+    "licences": [
+      {
+        "id": null,
+        "name": "Public Domain (as published on Roboflow Universe)",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    ]
+  },
+  {
+    "group": "training-data",
+    "name": "smartdoc15_ch1",
+    "version": "page_corners_v2",
+    "title": "SmartDoc 2015 Challenge 1 (Burie, Chazalon, Coustaty et al., ICDAR 2015), 6276 photographs used to train the page detector",
+    "scm": "https://doi.org/10.5281/zenodo.1230217",
+    "licences": [
+      {
+        "id": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
   }
 ]

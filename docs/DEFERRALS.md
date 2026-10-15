@@ -287,7 +287,16 @@ deletes it says so.
 | 1.26-10 | A signed release and Play internal testing | The owner's signing key does not exist and was not made. `B:OpenScanner-release-test` (outside the repository) holds APKs signed with a throwaway test key, for trying the build; they cannot update, or be updated by, a release |
 | 1.26-11 | Everything on the publishing checklist | Written, not started: the repository is private, no store listing exists, no key exists |
 
-### The page detector on real photographs (measured 2026-10-12)
+### The page detector on real photographs (v2 shipped 2026-10-15)
+
+`page_corners_v2` replaced v1: trained on half real photographs (SmartDoc, Mendeley, CORD, 29 Roboflow Universe
+projects, Open Images negatives; all CC BY / MIT / PD and credited), it outlines 57.0 % of the DocCornerDataset test
+photos at IoU >= 0.90 (v1: 32.8 %) and reports a page on 6.6 % of photos with none (v1: 94.4 %). Still open: pages
+with objects lying on them in clutter (SmartDoc background05: 0 % for every model; v2 answers "no page" there), ID
+cards (39.7 %), and the 95 % acceptance figure. Next levers: occluders in `synth.py`, the owner's own photos, and a
+final run on all photos including the held-out ones. See docs/models.md.
+
+#### Before (measured 2026-10-12)
 
 `page_corners_v1` was trained only on generated images. Measured on 6,652 real test images
 (`mapo80/DocCornerDataset`, evaluation only): all four corners within 2% of the long edge on 17.5% (synthetic:
