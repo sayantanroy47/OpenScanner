@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.proactive
+
+import app.openscanner.core.domain.extract.DateParser
+import java.time.LocalDate
+import java.util.Locale
+
+/** What a thing in the text is (FR-OCR-018). */
+enum class EntityKind { PHONE, EMAIL, URL, ADDRESS, DATE, AMOUNT }
+
+/**
+ * A phone number, e-mail address, web address, postal address, date or amount found in a page's recognised text (FR-OCR-018).
+ *
+ * [text] is the thing as written; [value] is what an action uses: the digits of a number with its `+`, a lower-case address, a
+ * web address with its scheme, an ISO date, the amount as written. The text is read here and nothing is stored: it is found again
+ * from the page each time it is shown.
+ */
+data class FoundEntity(
+    val kind: EntityKind,
+    val text: String,
+    val value: String,
+    val pageIndex: Int,
+)
+
+/**
+ * Finds the things a person can act on in a page's text (FR-OCR-018).
+ *
+ * The rules are plain patterns, checked by tests. Where two patterns find the same characters, the one taken first wins, in the
+ * order e-mail, web address, date, amount, phone number, street address: an address inside an e-mail is that e-mail, a date with
+ * dots is a date and not a phone number, a sum with a currency is an amount. A phone number needs seven to fifteen digits, so a reference number is not one. Dates come from [DateParser], so
+ * they follow the same rules as the naming stage.
+ */
+object EntityFinder {
+    /** Every entity in [text] (a page's recognised text), in reading order, none overlapping another. */
+    fun find(text: String, pageIndex: Int, locale: Locale, today: LocalDate): List<FoundEntity> {
+        val hits = ArrayList<Hit>()
+        fun take(hit: Hit) {
+            if (hits.none { hit.start < it.end && it.start < hit.end }) hits += hit
+        }
+        EMAIL.findAll(text).forEach { match ->
+            take(Hit(EntityKind.EMAIL, match.range.first, match.range.last + 1, match.value, match.value.lowercase(Locale.ROOT)))
+        }
+        URL.findAll(text).forEach { match ->
+            val raw = match.value.trimEnd('.', ')', ']', ':')
+            take(Hit(EntityKind.URL, match.range.first, match.range.first + raw.length, raw, webAddress(raw)))
+        }
+        DateParser.find(text, locale, today).forEach { found ->
+            take(Hit(EntityKind.DATE, found.start, found.end, found.literal, found.date.toString()))
+        }
+        AMOUNT.findAll(text).forEach { match ->
+            val shown = match.value.trim()
+            take(Hit(EntityKind.AMOUNT, match.range.first, match.range.first + shown.length, shown, shown))
+        }
+        PHONE.findAll(text).forEach { match ->
+            val shown = match.value.trim()
+            val digits = shown.count { it.isDigit() }
+            if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS) {
+                take(Hit(EntityKind.PHONE, match.range.first, match.range.first + shown.length, shown, phoneNumber(shown)))
+            }
+        }
+        STREET.findAll(text).forEach { match ->
+            val shown = match.value.trimEnd()
+            take(Hit(EntityKind.ADDRESS, match.range.first, match.range.first + shown.length, shown, shown))
+        }
+        return hits.sortedBy { it.start }.map { FoundEntity(it.kind, it.text, it.value, pageIndex) }
+    }
+
+    private class Hit(val kind: EntityKind, val start: Int, val end: Int, val text: String, val value: String)
+
+    /** The digits of a number, with its leading `+` kept: the form a dialer takes. */
+    fun phoneNumber(shown: String): String {
+        val digits = shown.filter { it.isDigit() }
+        return if (shown.trimStart().startsWith("+")) "+$digits" else digits
+    }
+
+    /** A web address with a scheme: a link without one is opened as `https`. */
+    fun webAddress(raw: String): String = when {
+        raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+        else -> "https://$raw"
+    }
+
+    private const val MIN_PHONE_DIGITS = 7
+    private const val MAX_PHONE_DIGITS = 15
+
+    private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}""")
+
+    private val URL = Regex(
+        """(?i)\b(?:https?://|www\.)[^\s<>"',;]+|""" +
+            """\b[a-z0-9][a-z0-9\-]*(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|co|in|uk|de|fr|info|biz|app|dev|ai|us|ca|au|eu|me|edu|gov)""" +
+            """(?:/[^\s<>"',;]*)?\b""",
+    )
+
+    /** A sum with a currency, before or after it: `€ 1.250,00`, `$12.50`, `1 250,00 EUR`, `CHF 99`. */
+    private val AMOUNT = Regex(
+        """(?i)(?<![\p{L}\d])(?:(?:€|£|[$]|¥|₹|CHF|EUR|USD|GBP|INR|AUD|CAD|JPY)\s?\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?|""" +
+            """\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?\s?(?:€|£|EUR|USD|GBP|INR|CHF|AUD|CAD|kr|zł|Kč)(?!\p{L}))(?!\d)""",
+    )
+
+    /** A number someone could call: an optional `+` and country code, then digit groups with spaces, dots, dashes or brackets. */
+    private val PHONE = Regex(
+        """(?<![\p{L}\d@+])(?:\+\d{7,15}|\+?\d{1,4}[\s.\-]?\(?\d{1,4}\)?(?:[\s.\-]\d{2,5}){1,4})(?![\p{L}\d@])""",
+    )
+
+    /** A street address: a house number and a street word, or a German street and its number. */
+    private val STREET = Regex(
+        """(?i)\b\d{1,5}[a-z]?,?\s+(?:[\p{L}'.\-]+\s+){0,3}?""" +
+            """(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|place|square|close|terrace|""" +
+            """straße|strasse|str|weg|platz|gasse|allee|rue|calle|via|viale|corso|laan|plein)\b\.?|""" +
+            """\b[\p{L}\-]*(?:straße|strasse|gasse|weg|platz|allee)\s+\d{1,5}[a-z]?\b""",
+    )
+}

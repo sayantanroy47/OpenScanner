@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.proactive
+
+import android.content.Context
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import app.openscanner.core.domain.work.WorkerResolver
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+
+/**
+ * The explicit user event that allows a reminder to be set or taken back (NFR-AI-003, FR-AI-011).
+ *
+ * The only way to make one is [fromTap], and the only code that calls it is the handler of a button the person pressed. Every
+ * scheduling call takes one, so a reminder cannot be set by a pipeline, a suggestion, a rule or a worker: none of them can produce
+ * the value the call needs. A test checks that the scheduler refuses anything but a tap.
+ */
+class UserConfirmation private constructor(val source: Source) {
+    enum class Source { TAP }
+
+    companion object {
+        /** The person pressed the control that sets or takes back a reminder. */
+        fun fromTap(): UserConfirmation = UserConfirmation(Source.TAP)
+    }
+}
+
+/** When a reminder fires (FR-AI-011): at nine in the morning the day before the date, or on the day if that has passed. */
+object ReminderPlan {
+    /** The hour of the day a reminder fires, in the phone's own time zone. */
+    const val HOUR: Int = 9
+
+    /** The time a reminder for [date] fires, as epoch milliseconds, or null when neither of its times is still ahead of [now]. */
+    fun fireAt(date: LocalDate, zone: ZoneId, now: Long): Long? {
+        val dayBefore = date.minusDays(1).atTime(HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        if (dayBefore > now) return dayBefore
+        val onDay = date.atTime(HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+        return onDay.takeIf { it > now }
+    }
+}
+
+/** What a reminder's notification needs, carried on the work so the worker needs nothing else. */
+data class ReminderData(
+    val id: Long,
+    /** `DueKind.name`. */
+    val kind: String,
+    /** The date, as an ISO local date. */
+    val date: String,
+    /** The text the date was read from. */
+    val literal: String,
+)
+
+/** Puts reminder work on the queue and takes it off. The app's is WorkManager; a test records calls. */
+interface ReminderQueue {
+    fun enqueue(name: String, delayMillis: Long, data: ReminderData)
+
+    fun cancel(name: String)
+}
+
+/** Sets and takes back reminders for due dates (FR-AI-011). Each needs a [UserConfirmation]. */
+class ReminderScheduler(
+    private val store: ProactiveStore,
+    private val queue: ReminderQueue,
+) {
+    /**
+     * Sets a reminder for [due] at [fireAt]. False, and nothing changes, when [fireAt] is not after [now]. The due date is marked
+     * [DueState.REMINDER_SET] with its time, so the document shows it and a second tap does not set another.
+     */
+    suspend fun schedule(confirmation: UserConfirmation, due: DueRecord, fireAt: Long, now: Long): Boolean {
+        require(confirmation.source == UserConfirmation.Source.TAP) { "a reminder needs the person's tap" }
+        if (fireAt <= now) return false
+        queue.enqueue(
+            name = workName(due.id),
+            delayMillis = fireAt - now,
+            data = ReminderData(
+                id = due.id,
+                kind = due.kind.name,
+                date = due.date.toString(),
+                literal = due.literal,
+            ),
+        )
+        store.setDueState(due.id, DueState.REMINDER_SET, fireAt, now)
+        return true
+    }
+
+    /** Takes back a reminder: its work is cancelled and the date is a suggestion again. */
+    suspend fun cancel(confirmation: UserConfirmation, due: DueRecord, now: Long) {
+        require(confirmation.source == UserConfirmation.Source.TAP) { "a reminder is taken back by the person's tap" }
+        queue.cancel(workName(due.id))
+        store.setDueState(due.id, DueState.SUGGESTED, null, now)
+    }
+
+    companion object {
+        /** The unique work name of a due date's reminder, so setting one again replaces it rather than adding a second. */
+        fun workName(dueId: Long): String = "due-reminder-$dueId"
+    }
+}
+
+/** Shows a reminder's notification. The app's wording lives there, so this module needs no strings. */
+fun interface DueReminderNotifier {
+    fun show(data: ReminderData)
+}
+
+/** Fires one reminder: shows its notification (FR-AI-011). It runs when its delay has passed, without the app being open. */
+class DueReminderWorker(
+    context: Context,
+    params: WorkerParameters,
+    private val notifier: DueReminderNotifier,
+) : Worker(context, params) {
+    override fun doWork(): Result {
+        val id = inputData.getLong(KEY_ID, NO_ID)
+        if (id == NO_ID) return Result.failure()
+        notifier.show(
+            ReminderData(
+                id = id,
+                kind = inputData.getString(KEY_KIND).orEmpty(),
+                date = inputData.getString(KEY_DATE).orEmpty(),
+                literal = inputData.getString(KEY_LITERAL).orEmpty(),
+            ),
+        )
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_ID = "due_id"
+        const val KEY_KIND = "due_kind"
+        const val KEY_DATE = "due_date"
+        const val KEY_LITERAL = "due_literal"
+        private const val NO_ID = -1L
+
+        /** Joins the worker registry beside the other workers, with the notifier the app supplies. */
+        fun resolver(notifier: () -> DueReminderNotifier?): WorkerResolver = WorkerResolver { context, params ->
+            notifier()?.let { DueReminderWorker(context, params, it) }
+        }
+    }
+}
+
+/** The WorkManager queue for reminders: one unique job per due date, delayed until its time. */
+class WorkManagerReminderQueue(private val context: Context) : ReminderQueue {
+    override fun enqueue(name: String, delayMillis: Long, data: ReminderData) {
+        val request = OneTimeWorkRequestBuilder<DueReminderWorker>()
+            .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+            .setInputData(
+                Data.Builder()
+                    .putLong(DueReminderWorker.KEY_ID, data.id)
+                    .putString(DueReminderWorker.KEY_KIND, data.kind)
+                    .putString(DueReminderWorker.KEY_DATE, data.date)
+                    .putString(DueReminderWorker.KEY_LITERAL, data.literal)
+                    .build(),
+            )
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    override fun cancel(name: String) {
+        WorkManager.getInstance(context).cancelUniqueWork(name)
+    }
+}
