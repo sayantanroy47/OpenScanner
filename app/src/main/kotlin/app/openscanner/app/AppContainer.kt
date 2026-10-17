@@ -57,6 +57,7 @@ import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -300,6 +301,16 @@ class AppContainer(
     /** The storage manager's numbers and clean-up (M2 6.6, FR-LIB-013). */
     val storageRepository: StorageRepository by lazy {
         StorageRepository(fileStore = fileStore, documents = documentRepository, dispatchers = dispatchers)
+    }
+
+    /** The expiry a person's document may be suggested, from its own text and dates (M2 6.6, FR-LIB-015). Never sets one. */
+    val expiryReader: ExpiryReader by lazy {
+        ExpiryReader(
+            documents = documentRepository,
+            fileStore = fileStore,
+            extracted = extractedFieldRepository,
+            dispatchers = dispatchers,
+        )
     }
 
     /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */

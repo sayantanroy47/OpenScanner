@@ -2,6 +2,7 @@
 package app.openscanner.feature.shelves.impl
 
 import app.openscanner.core.model.ExpiryState
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -12,6 +13,11 @@ internal fun formatDay(instant: Instant): String = DateTimeFormatter
     .ofLocalizedDate(FormatStyle.MEDIUM)
     .withZone(ZoneId.systemDefault())
     .format(java.time.Instant.ofEpochMilli(instant.toEpochMilliseconds()))
+
+/** A calendar day as the person's locale writes it, with no time or zone: the day a suggestion reads from the text. */
+internal fun formatLocalDay(day: LocalDate): String = DateTimeFormatter
+    .ofLocalizedDate(FormatStyle.MEDIUM)
+    .format(day)
 
 /**
  * The line an assignment's expiry reads as, or null when it has no date. The words are chosen by [state], which [ExpiryState.of] judged

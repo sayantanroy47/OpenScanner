@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.people.PersonRepository
+import app.openscanner.core.domain.extract.ExpiryReader
+import app.openscanner.core.domain.extract.ExpirySuggester
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpiryState
@@ -28,6 +30,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -46,6 +51,11 @@ data class PersonUiState(
     val now: Instant = Instant.fromEpochMilliseconds(0),
     val deleted: Boolean = false,
     val failed: Boolean = false,
+    /**
+     * The expiry the text of each assigned document without a date suggests (FR-LIB-015). A suggestion is offered, never applied: the
+     * person accepts it with one tap, or does not.
+     */
+    val suggestions: Map<DocumentId, ExpirySuggester.Suggestion> = emptyMap(),
 ) {
     /** The soonest expiry state on the page, for the page's one reminder line. */
     val reminder: ExpiryState
@@ -71,6 +81,9 @@ sealed interface PersonAction {
     /** Sets the expiry of one assignment, or clears it with null. */
     data class SetExpiry(val document: DocumentId, val expiresAt: Instant?) : PersonAction
 
+    /** Accepts the suggested expiry of one assignment: the person's tap, which is what sets it. */
+    data class AcceptSuggestion(val document: DocumentId) : PersonAction
+
     data class Rename(val name: String) : PersonAction
 
     /** Removes the entity. Its documents stay in the library. The screen asks first. */
@@ -94,6 +107,7 @@ class PersonViewModel(
     private val people: PersonRepository,
     private val documents: DocumentRepository,
     private val tiles: HomeTileRepository,
+    private val expiry: ExpiryReader,
 ) : ViewModel() {
     /** The extras key the entity's id travels under. */
     @AssistedFactory
@@ -108,14 +122,18 @@ class PersonViewModel(
 
     private val failed = MutableStateFlow(false)
     private val deleted = MutableStateFlow(false)
+    private val suggestions = MutableStateFlow<Map<DocumentId, ExpirySuggester.Suggestion>>(emptyMap())
+
+    /** The flags and suggestions the screen's own work sets, combined into one flow so the state keeps a small arity. */
+    private val own = combine(failed, suggestions) { broken, offered -> broken to offered }
 
     val state: StateFlow<PersonUiState> = combine(
         people.observeAll(),
         people.observeDocuments(personId),
         documents.observeLive(),
         tiles.observeTiles(),
-        failed,
-    ) { all, assigned, live, pins, broken ->
+        own,
+    ) { all, assigned, live, pins, flags ->
         val person = all.firstOrNull { it.id == personId }
         val assignedIds = assigned.map { it.document.id }.toSet()
         PersonUiState(
@@ -126,7 +144,8 @@ class PersonViewModel(
             pinned = pins.any { it.kind == HomeTileKind.PERSON && it.targetId == personId.value },
             now = Clock.System.now(),
             deleted = deleted.value,
-            failed = broken,
+            failed = flags.first,
+            suggestions = flags.second,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -134,12 +153,36 @@ class PersonViewModel(
         initialValue = PersonUiState(),
     )
 
+    init {
+        // Each assigned document without an expiry is read again when the assignments change, so a suggestion follows the document.
+        viewModelScope.launch {
+            people.observeDocuments(personId).collect { assigned ->
+                suggestions.value = offersFor(assigned)
+            }
+        }
+    }
+
+    /** What each assigned document without a date suggests, judged against today. */
+    private suspend fun offersFor(assigned: List<PersonDocument>): Map<DocumentId, ExpirySuggester.Suggestion> {
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val locale = Locale.getDefault()
+        return assigned
+            .filter { it.expiresAt == null }
+            .mapNotNull { row -> expiry.suggestFor(row.document.id, locale, today)?.let { row.document.id to it } }
+            .toMap()
+    }
+
     fun onAction(action: PersonAction) {
         viewModelScope.launch {
             val result = when (action) {
                 is PersonAction.Assign -> people.assign(action.documents, personId)
                 is PersonAction.Unassign -> people.unassign(action.document, personId)
                 is PersonAction.SetExpiry -> people.setExpiry(action.document, personId, action.expiresAt)
+                is PersonAction.AcceptSuggestion -> {
+                    val offered = state.value.suggestions[action.document] ?: return@launch
+                    val day = offered.date.atStartOfDay(ZoneId.systemDefault()).toInstant()
+                    people.setExpiry(action.document, personId, Instant.fromEpochMilliseconds(day.toEpochMilli()))
+                }
                 is PersonAction.Rename -> people.rename(personId, action.name)
                 PersonAction.Delete -> people.delete(personId).also { if (it.isSuccess) deleted.value = true }
                 PersonAction.TogglePinned -> if (state.value.pinned) {

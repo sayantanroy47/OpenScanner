@@ -33,6 +33,7 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.extract.ExpirySuggester
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpiryState
 import app.openscanner.core.model.PersonDocument
@@ -123,9 +124,11 @@ fun PersonScreen(
                 AssignedRow(
                     assigned = assigned,
                     now = state.now,
+                    suggestion = state.suggestions[assigned.document.id],
                     onOpen = { onOpenDocument(assigned.document.id) },
                     onExpiry = { expiryFor = assigned },
                     onRemove = { viewModel.onAction(PersonAction.Unassign(assigned.document.id)) },
+                    onAcceptSuggestion = { viewModel.onAction(PersonAction.AcceptSuggestion(assigned.document.id)) },
                 )
             }
             item {
@@ -197,16 +200,20 @@ private fun ReminderLine(reminder: ExpiryState) {
 private fun AssignedRow(
     assigned: PersonDocument,
     now: Instant,
+    suggestion: ExpirySuggester.Suggestion?,
     onOpen: () -> Unit,
     onExpiry: () -> Unit,
     onRemove: () -> Unit,
+    onAcceptSuggestion: () -> Unit,
 ) {
     val state = ExpiryState.of(assigned.expiresAt, now)
     val line = expiryText(state, assigned.expiresAt)
-    val subtitle = if (line == null) {
-        stringResource(R.string.os_feature_shelves_impl_expiry_none)
-    } else {
-        when (line.kind) {
+    // A suggestion is offered only for a row with no date; a dated row shows its date, and the suggestion is not shown beside it.
+    val offered = suggestion?.takeIf { assigned.expiresAt == null }
+    val subtitle = when {
+        offered != null -> stringResource(R.string.os_feature_shelves_impl_expiry_suggested, formatLocalDay(offered.date))
+        line == null -> stringResource(R.string.os_feature_shelves_impl_expiry_none)
+        else -> when (line.kind) {
             ExpiryLine.Kind.OK -> stringResource(R.string.os_feature_shelves_impl_expiry_ok, line.day)
             ExpiryLine.Kind.SOON -> stringResource(R.string.os_feature_shelves_impl_expiry_soon, line.day)
             ExpiryLine.Kind.EXPIRED -> stringResource(R.string.os_feature_shelves_impl_expiry_expired, line.day)
@@ -218,6 +225,13 @@ private fun AssignedRow(
         leading = OsIcons.Page,
         trailing = {
             Row {
+                if (offered != null) {
+                    OsIconButton(
+                        icon = OsIcons.Check,
+                        contentDescription = stringResource(R.string.os_feature_shelves_impl_expiry_accept),
+                        onClick = onAcceptSuggestion,
+                    )
+                }
                 OsIconButton(
                     icon = OsIcons.Edit,
                     contentDescription = stringResource(R.string.os_feature_shelves_impl_expiry_set),

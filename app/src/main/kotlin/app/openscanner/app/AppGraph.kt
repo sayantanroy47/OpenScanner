@@ -42,6 +42,7 @@ import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -346,6 +347,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun storageRepository(container: AppContainer): StorageRepository = container.storageRepository
+
+    /** The expiry suggestions a person's documents may be offered (M2 6.6, FR-LIB-015). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun expiryReader(container: AppContainer): ExpiryReader = container.expiryReader
 
     @Provides
     @SingleIn(AppScope::class)

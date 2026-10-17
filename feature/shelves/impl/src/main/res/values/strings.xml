@@ -70,6 +70,8 @@
     <string name="os_feature_shelves_impl_expiry_soon">Expires %1$s, soon</string>
     <string name="os_feature_shelves_impl_expiry_expired">Expired %1$s</string>
     <string name="os_feature_shelves_impl_expiry_set">Set expiry date</string>
+    <string name="os_feature_shelves_impl_expiry_suggested">Suggested from the text: %1$s. Tap the check to use it.</string>
+    <string name="os_feature_shelves_impl_expiry_accept">Use the suggested expiry date</string>
     <string name="os_feature_shelves_impl_expiry_save">Save</string>
     <string name="os_feature_shelves_impl_expiry_clear">No expiry date</string>
 
