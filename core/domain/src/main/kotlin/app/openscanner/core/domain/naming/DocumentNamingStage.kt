@@ -2,9 +2,18 @@
 package app.openscanner.core.domain.naming
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.extract.Extraction
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.MetadataExtractor
+import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.suggest.ChangeSource
+import app.openscanner.core.domain.suggest.Evidence
+import app.openscanner.core.domain.suggest.Proposal
+import app.openscanner.core.domain.suggest.Reason
+import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionPolicy
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.DocumentId
 import java.time.LocalDate
 import java.util.Locale
@@ -23,6 +32,11 @@ data class NamingPolicy(
  * also one-way in the right direction: a document the person has renamed is locked (see [DocumentRepository.rename]), and the
  * write itself refuses a locked row, so a rename made while this runs is never overwritten.
  *
+ * M6 6.1: a name is applied on its own only when every value it is built from was read at or above
+ * [SuggestionPolicy.AUTO_APPLY]. When a less certain value changes the name, the name waits in the inbox as a `NAME` suggestion
+ * with the value it was read from, and the document keeps its title until the person accepts it (FR-AI-002). An automatic rename is
+ * recorded in the history with the title it replaced, so it can be undone (NFR-AI-003).
+ *
  * A draft is not named: its name is taken when it is saved, and a capture still in progress has no text to name it from.
  */
 class DocumentNamingStage(
@@ -32,6 +46,8 @@ class DocumentNamingStage(
     private val policy: suspend () -> NamingPolicy,
     private val locale: () -> Locale = { Locale.getDefault() },
     private val today: () -> LocalDate = { LocalDate.now() },
+    /** The inbox and the history; null in a test that is not about them, which then names without recording. */
+    private val suggestions: SuggestionRepository? = null,
 ) {
     /** Reads [documentId]'s values, keeps them, and names the document. True when its title changed. */
     suspend fun run(documentId: DocumentId): Boolean {
@@ -43,20 +59,67 @@ class DocumentNamingStage(
         val extraction = MetadataExtractor.extract(pages, locale(), today())
         fields.replace(documentId, extraction.fields.values)
         val chosen = policy()
-        if (!chosen.enabled || document.titleLocked) return false
-        val facts = NamingFacts(
-            date = extraction.date,
-            issuer = extraction.issuer,
-            title = extraction.title,
-            firstLine = extraction.firstLine,
-        )
+        if (!chosen.enabled || document.titleLocked) {
+            clearNameSuggestion(documentId)
+            return false
+        }
+        val takenTitles = documents.liveTitlesExcept(documentId)
         val name = NamingTemplate.render(
             template = chosen.template,
-            facts = facts,
+            facts = factsOf(extraction, confidentOnly = false),
             locale = locale(),
-            takenTitles = documents.liveTitlesExcept(documentId),
-        ) ?: return false
-        if (name == document.title) return false
-        return documents.nameAutomatically(documentId, name)
+            takenTitles = takenTitles,
+        )
+        if (name == null || name == document.title) {
+            clearNameSuggestion(documentId)
+            return false
+        }
+        val confidentName = NamingTemplate.render(
+            template = chosen.template,
+            facts = factsOf(extraction, confidentOnly = true),
+            locale = locale(),
+            takenTitles = takenTitles,
+        )
+        if (name != confidentName) {
+            proposeName(documentId, name, extraction)
+            return false
+        }
+        clearNameSuggestion(documentId)
+        val changed = documents.nameAutomatically(documentId, name)
+        if (changed) {
+            suggestions?.recordChange(documentId, SuggestionKinds.NAME, ChangeSource.AUTO, document.title, name, suggestionId = null)
+        }
+        return changed
+    }
+
+    /** The facts a name is built from. When [confidentOnly], a value below the auto-apply threshold is left out, as if it were not read. */
+    private fun factsOf(extraction: Extraction, confidentOnly: Boolean): NamingFacts {
+        fun kept(field: MetadataField) = extraction.fields[field]?.takeIf { !confidentOnly || it.confidence >= SuggestionPolicy.AUTO_APPLY }
+        return NamingFacts(
+            date = kept(MetadataField.DATE)?.let { LocalDate.parse(it.value) },
+            issuer = kept(MetadataField.ISSUER)?.value,
+            title = kept(MetadataField.TITLE)?.value,
+            firstLine = extraction.firstLine,
+        )
+    }
+
+    /** Puts the proposed name in the inbox, replacing the one that was there. The weakest value read is the one it is shown by. */
+    private suspend fun proposeName(documentId: DocumentId, name: String, extraction: Extraction) {
+        val store = suggestions ?: return
+        val weakest = extraction.fields.values
+            .filter { it.confidence < SuggestionPolicy.AUTO_APPLY }
+            .minByOrNull { it.confidence }
+        val proposal = Proposal(
+            kind = SuggestionKinds.NAME,
+            value = name,
+            confidence = weakest?.confidence ?: 0f,
+            reason = Reason(Reason.NAME_FROM_TEXT, weakest?.literal.orEmpty()),
+            evidence = weakest?.let { Evidence(it.pageId, it.pageIndex, it.box) },
+        )
+        store.replacePending(documentId, SuggestionKinds.NAME, listOf(store.pendingFrom(documentId, proposal)))
+    }
+
+    private suspend fun clearNameSuggestion(documentId: DocumentId) {
+        suggestions?.replacePending(documentId, SuggestionKinds.NAME, emptyList())
     }
 }

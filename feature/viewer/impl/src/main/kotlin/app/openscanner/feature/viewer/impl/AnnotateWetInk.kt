@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.view.SurfaceView
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.graphics.lowlatency.CanvasFrontBufferedRenderer
+import app.openscanner.engine.pdf.annot.PdfColor
+
+/** One piece of a stroke on the front buffer: the line from ([fromX], [fromY]) to ([toX], [toY]), in screen pixels. */
+internal data class WetSegment(
+    val fromX: Float,
+    val fromY: Float,
+    val toX: Float,
+    val toY: Float,
+    /** The colour and opacity, as an ARGB value. */
+    val argb: Int,
+    /** The width, in screen pixels. */
+    val width: Float,
+)
+
+/**
+ * The wet ink of a stroke being drawn (M3 3.3, FR-ANN-002): each piece of the stroke goes straight to the display's front buffer as
+ * the pen moves, so the ink does not wait for the page to be composed again. The committed stroke is drawn by the annotation
+ * overlay until the page shows it from the file.
+ *
+ * Where the device cannot give a front buffer, [attach] reports it and [active] stays false: the overlay then draws the stroke itself,
+ * as it did before (the Compose path), so the stroke is drawn either way.
+ */
+internal class WetInkLayer {
+    private var renderer: CanvasFrontBufferedRenderer<WetSegment>? = null
+
+    /** True when the front buffer is ready to take a stroke. Otherwise the overlay draws the stroke instead. */
+    val active: Boolean get() = renderer?.isValid() == true
+
+    /** Takes the surface for the front buffer. False when the device gives none; the layer then stays inactive. */
+    fun attach(surface: SurfaceView): Boolean {
+        release()
+        return try {
+            renderer = CanvasFrontBufferedRenderer(surface, callback)
+            true
+        } catch (unsupported: RuntimeException) {
+            renderer = null
+            false
+        }
+    }
+
+    /** Adds one piece of the stroke to the front buffer. Nothing happens while the layer is inactive. */
+    fun draw(segment: WetSegment) {
+        val current = renderer ?: return
+        if (current.isValid()) current.renderFrontBufferedLayer(segment)
+    }
+
+    /** Removes the wet stroke from the front buffer, once the stroke has been committed or cancelled. */
+    fun clear() {
+        renderer?.clear()
+    }
+
+    /** Gives the surface back. The layer is inactive afterwards, and can be attached again. */
+    fun release() {
+        renderer?.release(true)
+        renderer = null
+    }
+
+    private val callback = object : CanvasFrontBufferedRenderer.Callback<WetSegment> {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onDrawFrontBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, param: WetSegment) {
+            paint.color = param.argb
+            paint.strokeWidth = param.width
+            canvas.drawLine(param.fromX, param.fromY, param.toX, param.toY, paint)
+        }
+
+        /** The committed layer is drawn by the page and the overlay, not by this surface: there is nothing to draw here. */
+        override fun onDrawMultiBufferedLayer(
+            canvas: Canvas,
+            bufferWidth: Int,
+            bufferHeight: Int,
+            params: Collection<out WetSegment>,
+        ) = Unit
+    }
+}
+
+/**
+ * The surface the wet ink is drawn on. It sits over the pages and under the annotation overlay, and is transparent except where a
+ * stroke is, so the page and the chrome show through it.
+ */
+@Composable
+internal fun WetInkSurface(layer: WetInkLayer, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context: Context ->
+            SurfaceView(context).apply {
+                setZOrderMediaOverlay(true)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
+                layer.attach(this)
+            }
+        },
+        onRelease = { layer.release() },
+    )
+}
+
+/** A colour and an opacity as the ARGB value the front buffer draws with. */
+internal fun argbOf(color: PdfColor, opacity: Float): Int {
+    fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val alpha = channel(opacity.coerceIn(0f, 1f))
+    return (alpha shl 24) or (channel(color.red) shl 16) or (channel(color.green) shl 8) or channel(color.blue)
+}

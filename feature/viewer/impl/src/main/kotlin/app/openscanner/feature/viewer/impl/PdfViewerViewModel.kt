@@ -9,6 +9,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -115,6 +116,9 @@ class PdfViewerViewModel(
 
     private var document: PdfDocument? = null
     private var renderer: TileRenderer<Bitmap>? = null
+
+    /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
+    private var annotations: AnnotateSession? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -127,6 +131,8 @@ class PdfViewerViewModel(
     private var searchJob: Job? = null
     private var trimJob: Job? = null
     private var saveJob: Job? = null
+    /** Copies the annotate session's state into the screen's state; cancelled when the session is dropped. */
+    private var annotateJob: Job? = null
     private var chromeAccumulator = 0f
 
     /** The place a library document was left at, waiting until every page is sized so it can be put back exactly. */
@@ -165,6 +171,7 @@ class PdfViewerViewModel(
             is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
             is PdfViewerAction.TrimMargins -> trimMargins(action.on)
             PdfViewerAction.DocumentChanged -> reopen()
+            is PdfViewerAction.Annotate -> annotations?.onAction(action.action)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -228,10 +235,14 @@ class PdfViewerViewModel(
         renderer?.close()
         renderer = null
         val closing = document
+        val session = annotations
+        annotations = null
         document = null
-        // The place is saved and the document released after the scope is cancelled, so both run in a non-cancellable coroutine.
+        // The place is saved, unsaved annotations are written, and the document released after the scope is cancelled, so all of
+        // them run in a non-cancellable coroutine.
         val place = placeNow()
         viewModelScope.launch(NonCancellable) {
+            session?.finish()
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
@@ -249,6 +260,12 @@ class PdfViewerViewModel(
             document = null
             renderer?.close()
             renderer = null
+            // The annotation session is dropped without saving: its document's path now names the replaced file, and a save
+            // from the old document would append to it. Unsaved annotations are lost with the old copy.
+            annotateJob?.cancel()
+            annotateJob = null
+            annotations = null
+            mutable.update { it.copy(annotate = AnnotateUi()) }
             links.clear()
             labels.clear()
             texts.clear()
@@ -294,6 +311,8 @@ class PdfViewerViewModel(
             PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
             PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
             PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+            // The parser stopped on this file in its own process (FR-SEC-013): the file is not opened, and the app is untouched.
+            PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
         }
     }
 
@@ -362,6 +381,23 @@ class PdfViewerViewModel(
             )
         }
         if (trim) computeTrimBoxes()
+        // Annotate mode is offered only for a document that can be written back into its own file (M3 3.3).
+        if (opened is PdfAnnotationDocument && source is ViewerSource.Library) {
+            val session = AnnotateSession(
+                document = opened,
+                scope = viewModelScope,
+                pageCount = opened.pageCount,
+                styles = library.annotationStyles(),
+                onStylesChanged = { styles -> viewModelScope.launch { library.saveAnnotationStyles(styles) } },
+                onPageWritten = { page ->
+                    renderer?.forgetPage(page)
+                    refreshTiles()
+                },
+            )
+            annotations = session
+            annotateJob?.cancel()
+            annotateJob = viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(annotate = ui) } } }
+        }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.
         viewModelScope.launch { readSizes(opened) }
@@ -401,6 +437,7 @@ class PdfViewerViewModel(
                 PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
                 PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
                 PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+                PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
             }
         }
     }
@@ -516,7 +553,7 @@ class PdfViewerViewModel(
         val layout = ViewerLayout.build(
             mode = s.viewMode,
             pageCount = s.pageCount,
-            sizeOf = { s.sizes[it] },
+            sizeOf = { s.layoutSize(it) },
             viewportWidth = s.viewportWidth,
             viewportHeight = s.viewportHeight,
             zoom = zoom,
@@ -740,8 +777,10 @@ class PdfViewerViewModel(
         val contentX = x + s.scroll.x
         val contentY = y + s.scroll.y
         val frame = layout.frameAt(contentX, contentY) ?: return null
-        val pointX = (contentX - frame.left) / layout.pixelsPerPoint
-        val pointY = (contentY - frame.top) / layout.pixelsPerPoint
+        // Text is in the page's own points; a trimmed page is laid out from its crop's corner, so the crop is added back.
+        val crop = s.cropOf(frame.page)
+        val pointX = (contentX - frame.left) / layout.pixelsPerPoint + (crop?.left ?: 0f)
+        val pointY = (contentY - frame.top) / layout.pixelsPerPoint + (crop?.top ?: 0f)
         return Triple(frame.page, pointX, pointY)
     }
 
@@ -763,8 +802,9 @@ class PdfViewerViewModel(
         val text = textOf(current.page) ?: return
         val contentX = x + s.scroll.x
         val contentY = y + s.scroll.y
-        val pointX = (contentX - frame.left) / layout.pixelsPerPoint
-        val pointY = (contentY - frame.top) / layout.pixelsPerPoint
+        val crop = s.cropOf(current.page)
+        val pointX = (contentX - frame.left) / layout.pixelsPerPoint + (crop?.left ?: 0f)
+        val pointY = (contentY - frame.top) / layout.pixelsPerPoint + (crop?.top ?: 0f)
         val index = PdfTextSelection.nearest(text, pointX, pointY) ?: return
         val range = when (handle) {
             SelectionHandle.START -> {

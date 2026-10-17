@@ -23,6 +23,9 @@ enum class ViewerFailure {
 
     /** The file reads as a PDF and has no pages. */
     NO_PAGES,
+
+    /** The parser stopped on the file, so it could not be opened safely (FR-SEC-013). The app itself is unaffected. */
+    UNSAFE,
 }
 
 /** The search panel: what was typed, its two options, the hits found so far, and which one is shown. */
@@ -116,6 +119,8 @@ data class PdfViewerState(
     val trimMargins: Boolean = false,
     /** The content box of each page, found while trim margins are on. A page not in here is laid out whole. */
     val trimBoxes: Map<Int, PdfRect> = emptyMap(),
+    /** Annotate mode (M3 3.3): off by default, and it reads as the viewer does when it is off. */
+    val annotate: AnnotateUi = AnnotateUi(),
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -205,6 +210,9 @@ sealed interface PdfViewerAction {
 
     /** The document's file was replaced under the viewer by an edit to its embedded files (FR-VWR-014): open it again. */
     data object DocumentChanged : PdfViewerAction
+
+    /** Annotate mode's own actions (M3 3.3): the tool, the gestures, the text and the undo. */
+    data class Annotate(val action: AnnotateAction) : PdfViewerAction
 
     /** A long press at ([x], [y]) on screen: selects the word under it. */
     data class SelectAt(val x: Float, val y: Float) : PdfViewerAction

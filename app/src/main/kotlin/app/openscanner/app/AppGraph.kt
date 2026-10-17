@@ -7,8 +7,15 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.note.LinkRepository
+import app.openscanner.core.data.note.NoteRepository
+import app.openscanner.core.data.people.PersonRepository
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.security.EgressHttp
@@ -22,11 +29,15 @@ import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
+import app.openscanner.core.domain.convert.ArchivalImages
+import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
@@ -39,6 +50,7 @@ import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -48,7 +60,12 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
@@ -75,9 +92,11 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
@@ -222,10 +241,21 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
-    /** The PDF reader the viewer opens documents with (M3 3.1). */
+    /**
+     * The PDF reader the viewer opens documents with (M3 3.1). It routes by source: a library document is read in process, and a
+     * document from outside the app is read in the isolated parser process (phase 4.5, FR-SEC-013) through [isolatedPdfEngine].
+     */
     @Provides
     @SingleIn(AppScope::class)
     fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /**
+     * The PDF reader for files from outside the app, in the isolated parser process (phase 4.5, FR-SEC-013). [pdfEngine] sends external
+     * sources here; a caller that holds a descriptor may also read through it directly. Library documents do not use it.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun isolatedPdfEngine(container: AppContainer): IsolatedPdfEngine = container.isolatedPdfEngine
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     @Provides
@@ -293,6 +323,18 @@ interface AppGraph : ViewModelGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun archivalImages(container: AppContainer): ArchivalImages = container.archivalImages
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun comicToPdf(container: AppContainer): ComicToPdf = container.comicToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun flowToPdf(container: AppContainer): FlowToPdf = container.flowToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun conversionWorkspace(container: AppContainer): ConversionWorkspace = container.conversionWorkspace
 
     /** The Tools hub's recent list and its library, for the hub's ViewModel (FR-LIB-009). */
@@ -336,6 +378,44 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun tagRepository(container: AppContainer): TagRepository = container.tagRepository
 
+    /** The shelves milestone (M2 6.6): notes, links, people, the cards shelf, kits, Home tiles, storage and the kit export. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun noteRepository(container: AppContainer): NoteRepository = container.noteRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun linkRepository(container: AppContainer): LinkRepository = container.linkRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun personRepository(container: AppContainer): PersonRepository = container.personRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun cardRepository(container: AppContainer): CardRepository = container.cardRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun kitRepository(container: AppContainer): KitRepository = container.kitRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun kitExporter(container: AppContainer): KitExporter = container.kitExporter
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun homeTileRepository(container: AppContainer): HomeTileRepository = container.homeTileRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun storageRepository(container: AppContainer): StorageRepository = container.storageRepository
+
+    /** The expiry suggestions a person's documents may be offered (M2 6.6, FR-LIB-015). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun expiryReader(container: AppContainer): ExpiryReader = container.expiryReader
+
     @Provides
     @SingleIn(AppScope::class)
     fun organizeActions(container: AppContainer): OrganizeActions = container.organizeActions
@@ -346,6 +426,12 @@ interface AppGraph : ViewModelGraph {
     fun libraryViewSettings(container: AppContainer): TypedSettingsStore<LibraryViewSettings> =
         container.libraryViewSettings
 
+    /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun annotationStyleSettings(container: AppContainer): TypedSettingsStore<AnnotationStyleSettings> =
+        container.annotationStyleSettings
+
     @Provides
     @SingleIn(AppScope::class)
     fun documentFieldsStage(container: AppContainer): DocumentFieldsStage = container.documentFieldsStage
@@ -354,6 +440,23 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun extractedFieldRepository(container: AppContainer): ExtractedFieldRepository = container.extractedFieldRepository
+
+    /** The review inbox's and the document screen's suggestion layer (M6 6.1): each a container accessor, made injectable. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun suggestionRepository(container: AppContainer): SuggestionRepository = container.suggestionRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun suggestionActions(container: AppContainer): SuggestionActions = container.suggestionActions
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun correspondentRepository(container: AppContainer): CorrespondentRepository = container.correspondentRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun customFieldRepository(container: AppContainer): CustomFieldRepository = container.customFieldRepository
 
     /** The automation rules and their log (M6 6.5, FR-WFL-001): the store the engine and the Rules screens share. */
     @Provides
@@ -527,6 +630,15 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun appLockController(container: AppContainer): AppLockController = container.appLockController
+
+    /**
+     * The app lock as the rest of the app sees it (FR-SEC-004). A feature that guards an item behind the lock, such as a sensitive card
+     * (M2 6.6), takes this interface, so it can ask whether a lock is set up and lock the app; it never reaches the controller itself.
+     * It is the same instance as [appLockController], so there is still one copy of the lock state.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun appLock(controller: AppLockController): AppLock = controller
 
     /** The clock the lock reads. A value with no state, so it is the device's own clock every time. */
     @Provides

@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.SettingsRoute
 import app.openscanner.core.navigation.SettingsSectionRoute
+import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.navigation.listPaneMetadata
 import app.openscanner.core.navigation.openDetail
@@ -63,6 +64,9 @@ class SettingsEntries(
         }
         entry<CrashReportRoute> {
             CrashReportScreen(onBack = { navigator.back() })
+        }
+        entry<StorageRoute> {
+            StorageScreen(onBack = { navigator.back() })
         }
     }
 }

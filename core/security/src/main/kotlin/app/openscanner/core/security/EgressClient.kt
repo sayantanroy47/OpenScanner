@@ -61,12 +61,14 @@ class EgressClient(
     suspend fun <T> request(
         purpose: EgressPurpose,
         url: String,
+        personApproved: Boolean = false,
         perform: suspend (EgressMeter) -> T,
     ): EgressResult<T> = withContext(dispatchers.io) {
         val current = consent()
         val host = hostOf(url)
 
-        if (!current.allows(purpose)) {
+        val approvedNow = personApproved && purpose.personApproved
+        if (!current.allows(purpose) && !approvedNow) {
             note(
                 EgressEntry(
                     purpose = purpose,
@@ -163,7 +165,14 @@ class EgressMeter {
 }
 
 /** What a request was for (ARD 14's table). */
-enum class EgressPurpose {
+enum class EgressPurpose(
+    /**
+     * True for a request the person starts one at a time and approves on the spot, such as importing a web page they typed the address
+     * of. Such a request is made only when the caller says the person approved it for this request ([EgressClient.request]); the
+     * standing consent does not cover it, and a background job can never pass that approval.
+     */
+    val personApproved: Boolean = false,
+) {
     /** Fetching a language pack's model files from the project's own release host. */
     LANGUAGE_PACK_DOWNLOAD,
 
@@ -181,6 +190,12 @@ enum class EgressPurpose {
 
     /** Signing in to, or refreshing the sign-in of, a destination the person set up (FR-SND-006). */
     DESTINATION_AUTH,
+
+    /**
+     * Fetching a web page the person asked to import as a PDF, and the pictures it names (FR-CNV-011). Each request is one the person
+     * started and approved at the moment it is made, so it is allowed by that approval alone and by no standing consent.
+     */
+    WEB_PAGE_IMPORT(personApproved = true),
 }
 
 /** How much of the network the user has allowed. */
@@ -224,7 +239,9 @@ enum class EgressConsent {
         }
 
         DownloadsAndReports -> {
-            true
+            // Every standing consent covers the purposes the person starts; a purpose that needs approval for each request does not
+            // inherit it.
+            !purpose.personApproved
         }
     }
 }
