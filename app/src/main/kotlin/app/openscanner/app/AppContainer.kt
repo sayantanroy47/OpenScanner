@@ -59,10 +59,14 @@ import app.openscanner.core.domain.recipe.RecipeBatchWorker
 import app.openscanner.core.domain.recipe.RecipeEngine
 import app.openscanner.core.domain.recipe.RecipeFilesOnDisk
 import app.openscanner.core.domain.recipe.RecipeLibrary
+import app.openscanner.core.domain.recipe.RecipeRunHistory
 import app.openscanner.core.domain.recipe.RecipeStepRegistry
 import app.openscanner.core.domain.recipe.RoomRecipeRunStore
 import app.openscanner.core.domain.recipe.RecipeStepExecutor
 import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
+import app.openscanner.core.domain.recipe.steps.MakeSearchableStepExecutor
+import app.openscanner.core.domain.recipe.steps.PageNumbersStepExecutor
+import app.openscanner.core.domain.recipe.steps.WatermarkStepExecutor
 import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
 import app.openscanner.core.data.versions.DocumentVersions
@@ -99,6 +103,7 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.designsystem.theme.bundledBodyTypeface
+import app.openscanner.core.designsystem.theme.monaSansFontBytes
 import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
@@ -636,11 +641,21 @@ class AppContainer(
 
     /** The recipe steps the app builds in (phase 5.5, FR-WFL-003). Features contribute theirs through the graph's registry. */
     val builtinRecipeSteps: List<RecipeStepExecutor> by lazy {
-        listOf(CompressStepExecutor(pdfEditor), RenameStepExecutor(), ProtectStepExecutor(pdfEditor))
+        listOf(
+            CompressStepExecutor(pdfEditor),
+            RenameStepExecutor(),
+            ProtectStepExecutor(pdfEditor),
+            MakeSearchableStepExecutor(pdfStructureActions),
+            PageNumbersStepExecutor(pdfEditor) { monaSansFontBytes(application) },
+            WatermarkStepExecutor(pdfEditor) { monaSansFontBytes(application) },
+        )
     }
 
     /** Saved recipes: the list, the editor's save, delete, and JSON import and export (phase 5.5). */
     fun newRecipeLibrary(registry: RecipeStepRegistry): RecipeLibrary = RecipeLibrary(database.recipeDao(), registry, dispatchers)
+
+    /** The runs as the recipe list and the run screen show them, read from the run tables (phase 5.5). */
+    fun newRecipeRunHistory(registry: RecipeStepRegistry): RecipeRunHistory = RecipeRunHistory(database.recipeDao(), registry)
 
     /** Runs recipes over batches of PDFs, with each run's progress kept in the database so a killed run resumes (phase 5.5). */
     fun newRecipeEngine(registry: RecipeStepRegistry): RecipeEngine = RecipeEngine(

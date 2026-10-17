@@ -118,6 +118,11 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(ArchivalImagesRoute::class)
         subclass(FlowToPdfRoute::class)
         subclass(SmartFolderRoute::class)
+        subclass(DocumentHistoryRoute::class)
+        subclass(RecipesRoute::class)
+        subclass(RecipeEditRoute::class)
+        subclass(RecipeRunSetupRoute::class)
+        subclass(RecipeRunRoute::class)
     }
 }
 

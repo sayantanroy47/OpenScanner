@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.recipe
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 /**
@@ -15,6 +16,12 @@ interface RecipeStepExecutor {
     /** The name a recipe file uses for this step (`"type"`). Unique across the registry. */
     val type: String
 
+    /**
+     * The settings this step takes, in the order the editor shows them. The editor draws one field per entry, so a new step needs no
+     * editor change. Empty for a step with no settings.
+     */
+    val parameters: List<RecipeParameter> get() = emptyList()
+
     /** Null when [params] are usable; otherwise the reason they are not, in words a person can act on. */
     fun validate(params: JsonObject): String?
 
@@ -27,6 +34,35 @@ interface RecipeStepExecutor {
     /** Runs the step on the working file of the document in [context], with [params] already validated. */
     suspend fun run(context: StepContext, params: JsonObject): StepOutcome
 }
+
+/** The kind of value a [RecipeParameter] holds, which decides the field the editor draws. */
+enum class RecipeParameterKind {
+    /** A whole number, between [RecipeParameter.min] and [RecipeParameter.max] when those are set. */
+    NUMBER,
+
+    /** true or false. */
+    FLAG,
+
+    /** Free text. */
+    TEXT,
+
+    /** One of [RecipeParameter.options], by its name. */
+    CHOICE,
+}
+
+/**
+ * One setting of a step: its [key] in the step's JSON, what kind of value it is, and its [default] when it has one. [required] settings
+ * have no default; the editor says so and the executor's `validate` refuses a recipe that leaves them out.
+ */
+data class RecipeParameter(
+    val key: String,
+    val kind: RecipeParameterKind,
+    val required: Boolean = false,
+    val default: JsonPrimitive? = null,
+    val min: Int? = null,
+    val max: Int? = null,
+    val options: List<String> = emptyList(),
+)
 
 /**
  * What a step is given: the document it runs for, its title so far, and the working file it changes.
@@ -60,6 +96,9 @@ class RecipeStepRegistry(executors: Collection<RecipeStepExecutor>) {
     }
 
     fun executorOrNull(type: String): RecipeStepExecutor? = byType[type]
+
+    /** Every step, in the order they were contributed: the editor's "add a step" list. */
+    val executors: List<RecipeStepExecutor> get() = byType.values.toList()
 
     val types: Set<String> get() = byType.keys
 }

@@ -10,6 +10,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.domain.work.WorkerResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Runs a recipe batch in the background (FR-WFL-003, phase 5.5). The run is in the database before the worker starts, so the worker
@@ -67,5 +69,30 @@ class RecipeBatchWorker(
         }
 
         fun uniqueName(runId: String): String = "openscanner-recipe-$runId"
+    }
+}
+
+/**
+ * The app's [RecipeRunHost] (phase 5.5): a run is recorded through the engine, a run with no password is queued to [RecipeBatchWorker],
+ * and a run with a password is continued in the app's own scope, because the password is never stored for the worker to read.
+ */
+class WorkRecipeRunHost(
+    private val context: Context,
+    private val engine: RecipeEngine,
+    private val scope: CoroutineScope,
+) : RecipeRunHost {
+    override suspend fun create(runId: String, recipe: PdfRecipe, documents: List<RecipeDocument>) {
+        engine.create(runId, recipe, documents)
+    }
+
+    override fun queue(runId: String) {
+        RecipeBatchWorker.enqueue(context, runId)
+    }
+
+    override fun runWithSecret(runId: String, secret: String) {
+        scope.launch {
+            runCatching { engine.resume(runId, secret) }
+                .onFailure { OsLog.w("Recipes", "recipe run stopped: ${it.javaClass.simpleName}") }
+        }
     }
 }

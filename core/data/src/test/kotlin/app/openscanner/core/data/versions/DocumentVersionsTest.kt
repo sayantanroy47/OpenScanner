@@ -200,6 +200,8 @@ class DocumentVersionsTest {
         override suspend fun delete(versionId: String) {
             rows.remove(versionId)
         }
+
+        override suspend fun documentIds(): List<String> = rows.values.map { it.record.documentId }.distinct()
     }
 
     /** Files on a real temporary directory, and page lists held in memory. */

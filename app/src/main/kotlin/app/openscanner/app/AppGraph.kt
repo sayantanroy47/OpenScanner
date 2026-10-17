@@ -2,10 +2,16 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.domain.recipe.RecipeEngine
+import app.openscanner.core.domain.recipe.RecipeRunHistory
+import app.openscanner.core.domain.recipe.RecipeRunHost
 import app.openscanner.core.domain.recipe.RecipeLibrary
 import app.openscanner.core.domain.recipe.RecipeStepExecutor
 import app.openscanner.core.domain.recipe.RecipeStepRegistry
+import app.openscanner.core.domain.recipe.WorkRecipeRunHost
+import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.app.shell.settingsSectionsOf
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.TierPolicy
@@ -789,6 +795,33 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun recipeLibrary(container: AppContainer, registry: RecipeStepRegistry): RecipeLibrary = container.newRecipeLibrary(registry)
+
+    /** The runs as the recipe list and the run screen read them (phase 5.5). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recipeRunHistory(container: AppContainer, registry: RecipeStepRegistry): RecipeRunHistory =
+        container.newRecipeRunHistory(registry)
+
+    /** How the recipe screens start a batch: recorded, queued to the worker, or continued with a password (phase 5.5). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recipeRunHost(container: AppContainer, engine: RecipeEngine): RecipeRunHost =
+        WorkRecipeRunHost(container.androidContext, engine, container.applicationScope)
+
+    /** The one versioning service: the History screen lists, restores and deletes versions through it (phase 5.5, FR-LIB-012). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentVersions(container: AppContainer): DocumentVersions = container.documentVersions
+
+    /** The PDF editor: a restore reads a version's page count through it, and the recipe previews read pages (phase 5.5). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfEditor(container: AppContainer): PdfEditor = container.pdfEditor
+
+    /** The page renderer the History preview draws a version's first page with (phase 5.5, FR-LIB-012). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentRasterizer(container: AppContainer): DocumentRasterizer = container.documentRasterizer
 
     /** Starts auto-export, from the application's start-up (phase 2.4, FR-SND-003). */
     val autoExportAccessor: AutoExportCoordinator
