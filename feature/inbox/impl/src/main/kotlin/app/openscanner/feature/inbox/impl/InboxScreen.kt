@@ -352,10 +352,10 @@ private fun HistoryList(history: List<AiChange>, onAction: (InboxAction) -> Unit
                 )
                 Text(
                     text = stringResource(
-                        if (change.source == ChangeSource.AUTO) {
-                            R.string.os_feature_inbox_impl_history_auto
-                        } else {
-                            R.string.os_feature_inbox_impl_history_accepted
+                        when (change.source) {
+                            ChangeSource.AUTO -> R.string.os_feature_inbox_impl_history_auto
+                            ChangeSource.ACCEPTED -> R.string.os_feature_inbox_impl_history_accepted
+                            ChangeSource.PERSON -> R.string.os_feature_inbox_impl_history_person
                         },
                     ),
                     color = OsTheme.colors.inkFaint,

@@ -58,6 +58,7 @@
     <string name="os_feature_inbox_impl_history_empty_message">Names, dates and filings the app applies, and the ones you accept, are listed here with undo.</string>
     <string name="os_feature_inbox_impl_history_auto">Applied by the app</string>
     <string name="os_feature_inbox_impl_history_accepted">You accepted this</string>
+    <string name="os_feature_inbox_impl_history_person">You changed this</string>
     <string name="os_feature_inbox_impl_history_undone">Undone</string>
     <string name="os_feature_inbox_impl_history_change">From “%1$s” to “%2$s”</string>
     <string name="os_feature_inbox_impl_history_change_empty">Nothing before this change</string>

@@ -14,8 +14,11 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.time.Clock
 
-/** Where an AI change came from: the app on its own, or the person's accept of a suggestion (NFR-AI-003). */
-enum class ChangeSource { AUTO, ACCEPTED }
+/**
+ * Where a change came from: the app on its own (`AUTO`), the person's accept of a suggestion (`ACCEPTED`), or the person's own edit of a
+ * value (`PERSON`, a custom field typed on the document screen). All three are in the history and all three can be undone.
+ */
+enum class ChangeSource { AUTO, ACCEPTED, PERSON }
 
 /**
  * One entry of the history of AI changes (M6 6.1-02). [oldValue] is what the document had before the change, which is what an undo

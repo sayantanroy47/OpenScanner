@@ -44,6 +44,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldValue
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -488,6 +490,10 @@ fun DocumentScreen(
             DetailsSheet(
                 document = document,
                 extracted = state.extractedFields,
+                customFields = state.customFields,
+                customValues = state.customValues,
+                onSaveField = { fieldId, value -> viewModel.onAction(DocumentAction.SaveField(fieldId, value)) },
+                onClearField = { fieldId -> viewModel.onAction(DocumentAction.ClearField(fieldId)) },
                 onOpenPage = { index ->
                     viewModel.onAction(DocumentAction.DismissDetails)
                     viewModel.onAction(DocumentAction.GoToPage(index))
@@ -1147,6 +1153,10 @@ private fun DetailsSheet(
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
     onColor: (DocumentColor?) -> Unit,
+    customFields: List<CustomFieldDef> = emptyList(),
+    customValues: Map<String, CustomFieldValue> = emptyMap(),
+    onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
+    onClearField: (fieldId: String) -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1164,6 +1174,10 @@ private fun DetailsSheet(
             onColor = onColor,
             extracted = extracted,
             onOpenPage = onOpenPage,
+            customFields = customFields,
+            customValues = customValues,
+            onSaveField = onSaveField,
+            onClearField = onClearField,
         )
     }
 }
@@ -1185,6 +1199,11 @@ internal fun DetailsContent(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    /** The custom fields of this document's type, and the values it holds for them (M6 6.1-05). */
+    customFields: List<CustomFieldDef> = emptyList(),
+    customValues: Map<String, CustomFieldValue> = emptyMap(),
+    onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
+    onClearField: (fieldId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1254,6 +1273,12 @@ internal fun DetailsContent(
             )
         }
         ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        CustomFieldsSection(
+            fields = customFields,
+            values = customValues,
+            onSave = onSaveField,
+            onClear = onClearField,
+        )
         OsTextButton(
             text = stringResource(R.string.os_feature_document_impl_action_insert_file),
             onClick = onInsertFile,
@@ -1449,6 +1474,10 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
     MoveNotice.Kind.COLORED -> {
         resources.getString(R.string.os_feature_document_impl_notice_colored)
     }
+
+    MoveNotice.Kind.FIELD_SAVED -> resources.getString(R.string.os_feature_document_impl_notice_field_saved)
+    MoveNotice.Kind.FIELD_CLEARED -> resources.getString(R.string.os_feature_document_impl_notice_field_cleared)
+    MoveNotice.Kind.FIELD_REFUSED -> resources.getString(R.string.os_feature_document_impl_notice_field_refused)
 }
 
 /** How many shots of one print can be combined: two to four (M1 1.20-01). */

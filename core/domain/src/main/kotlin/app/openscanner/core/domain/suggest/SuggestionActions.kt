@@ -51,6 +51,27 @@ class SuggestionActions(
     suspend fun customValueIds(documentId: DocumentId): Set<String> = fields.valuesOf(documentId).keys
 
     /**
+     * The person typed [value] into a custom field of [documentId] (M6 6.1-05). The value is checked against the field's kind and written
+     * in its canonical form; a value that does not parse is refused and nothing changes. An edit that leaves the value as it was records
+     * nothing. Success carries the change's id, or null when nothing changed. The change is undone by [undo] like any other.
+     */
+    suspend fun setFieldByPerson(documentId: DocumentId, fieldId: String, value: String): OsResult<String?> {
+        val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
+        if (!fields.setValue(documentId, fieldId, value, ValueSource.PERSON)) return refused()
+        val after = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
+        if (after == before) return OsResult.success(null)
+        return OsResult.success(store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, after, suggestionId = null))
+    }
+
+    /** The person cleared a custom field. Recorded like an edit, so undo puts the value back. Success carries the change's id, or null when it was empty. */
+    suspend fun clearFieldByPerson(documentId: DocumentId, fieldId: String): OsResult<String?> {
+        val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
+        fields.clearValue(documentId, fieldId)
+        if (before.isEmpty()) return OsResult.success(null)
+        return OsResult.success(store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, "", suggestionId = null))
+    }
+
+    /**
      * The learned alternatives to a folder, tag or type suggestion: the [limit] labels the classifier ranks next after the one it
      * proposed, most probable first (M6 6.1-03). Empty for any other kind, and when the document has no words to rank on.
      */
