@@ -101,6 +101,8 @@
     <string name="os_feature_viewer_impl_annotate_kind_polyline">Polyline</string>
     <string name="os_feature_viewer_impl_annotate_kind_polygon">Polygon</string>
     <string name="os_feature_viewer_impl_annotate_kind_picture">Picture</string>
+    <string name="os_feature_viewer_impl_annotate_kind_link">Link</string>
+    <string name="os_feature_viewer_impl_annotate_kind_voice">Voice comment</string>
     <string name="os_feature_viewer_impl_annotate_opacity">%1$d percent</string>
     <string name="os_feature_viewer_impl_annotate_no_fill">No fill</string>
     <string name="os_feature_viewer_impl_annotate_save_favourite">Keep this pen as a favourite</string>

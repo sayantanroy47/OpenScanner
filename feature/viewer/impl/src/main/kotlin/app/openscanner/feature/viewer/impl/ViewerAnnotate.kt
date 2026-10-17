@@ -793,6 +793,8 @@ private fun kindLabel(annotation: PdfAnnotation): String = stringResource(
         AnnotationKind.POLYGON -> ViewerR.string.os_feature_viewer_impl_annotate_kind_polygon
         AnnotationKind.POLYLINE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_polyline
         AnnotationKind.STAMP -> ViewerR.string.os_feature_viewer_impl_annotate_kind_picture
+        AnnotationKind.LINK -> ViewerR.string.os_feature_viewer_impl_annotate_kind_link
+        AnnotationKind.FILE_ATTACHMENT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_voice
     },
 )
 
