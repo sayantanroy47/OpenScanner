@@ -104,6 +104,7 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(KitRoute::class)
         subclass(NotesRoute::class)
         subclass(StorageRoute::class)
+        subclass(InboxRoute::class)
         subclass(PdfOrganizeRoute::class)
         subclass(PdfMergeRoute::class)
         subclass(PdfSplitRoute::class)

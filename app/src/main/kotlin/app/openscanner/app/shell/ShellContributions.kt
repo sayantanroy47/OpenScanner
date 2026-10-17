@@ -20,6 +20,8 @@ import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.InboxRoute
+import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
@@ -129,6 +131,11 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     ScanningSection(),
     RecognitionSection(),
     NamingSection(),
+    // The review inbox's row (M6 6.1): the count of suggestions waiting, and the way into the inbox.
+    InboxSettingsSection(
+        pendingCount = container.suggestionRepository.observePendingCount(),
+        onOpen = { container.navigator.goTo(InboxRoute) },
+    ),
     RulesSection(),
     DestinationsSection(),
     PrivacySection(),

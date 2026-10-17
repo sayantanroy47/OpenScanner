@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.inbox.impl
+
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.item
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsDivider
+import app.openscanner.core.designsystem.component.OsEmptyState
+import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.extract.PageBox
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.FieldKind
+import app.openscanner.core.domain.suggest.AiChange
+import app.openscanner.core.domain.suggest.ChangeSource
+import app.openscanner.core.domain.suggest.Evidence
+import app.openscanner.core.domain.suggest.Choice
+import app.openscanner.core.domain.suggest.Reason
+import app.openscanner.core.domain.suggest.SuggestionPicker
+import app.openscanner.core.domain.suggest.Suggestion
+import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.ui.OsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** A page's picture on disk: the file to crop from, and the size the recognised boxes are fractions of. */
+data class PageImage(
+    val path: String,
+    val width: Int,
+    val height: Int,
+)
+
+/**
+ * The review inbox (M6 6.1). [pageImage] finds the file a page's source crop is cut from; the screen itself is stateless over
+ * [InboxState] so the screenshot lane can draw any state.
+ */
+@Composable
+fun InboxScreen(
+    viewModel: InboxViewModel,
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    pageImage: suspend (String) -> PageImage?,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    OsScreen(
+        title = title,
+        subtitle = subtitle,
+        modifier = modifier,
+        trailing = null,
+    ) { contentModifier ->
+        InboxContent(
+            state = state,
+            onAction = viewModel::onAction,
+            pageImage = pageImage,
+            modifier = contentModifier,
+        )
+    }
+}
+
+/** The inbox as drawn, over one [InboxState]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InboxContent(
+    state: InboxState,
+    onAction: (InboxAction) -> Unit,
+    pageImage: suspend (String) -> PageImage?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) {
+            InboxTab.entries.forEach { tab ->
+                OsChip(
+                    text = stringResource(tabLabel(tab)),
+                    selected = state.tab == tab,
+                    onClick = { onAction(InboxAction.SelectTab(tab)) },
+                )
+            }
+        }
+        state.notice?.let { notice ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(noticeText(notice)),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth(fraction = 0.8f),
+                )
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_inbox_impl_notice_dismiss),
+                    onClick = { onAction(InboxAction.DismissNotice) },
+                )
+            }
+        }
+        when (state.tab) {
+            InboxTab.REVIEW -> ReviewList(state, onAction, pageImage)
+            InboxTab.HISTORY -> HistoryList(state.history, onAction)
+            InboxTab.PEOPLE -> PeopleList(state, onAction)
+            InboxTab.FIELDS -> FieldsEditor(state, onAction)
+        }
+    }
+}
+
+@Composable
+private fun ReviewList(
+    state: InboxState,
+    onAction: (InboxAction) -> Unit,
+    pageImage: suspend (String) -> PageImage?,
+) {
+    if (state.pending.isEmpty()) {
+        OsEmptyState(
+            title = stringResource(app.openscanner.feature.inbox.impl.R.string.os_feature_inbox_impl_review_empty_title),
+            message = stringResource(app.openscanner.feature.inbox.impl.R.string.os_feature_inbox_impl_review_empty_message),
+        )
+        return
+    }
+    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        items(state.pending, key = { it.id }) { suggestion ->
+            SuggestionCard(
+                suggestion = suggestion,
+                editing = state.editing?.id == suggestion.id,
+                alternatives = state.alternatives[suggestion.id].orEmpty(),
+                pickerOpen = state.pickerFor == suggestion.id,
+                pickerOptions = state.pickerOptions,
+                onAction = onAction,
+                pageImage = pageImage,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun SuggestionCard(
+    suggestion: Suggestion,
+    editing: Boolean,
+    alternatives: List<Choice>,
+    pickerOpen: Boolean,
+    pickerOptions: List<Choice>,
+    onAction: (InboxAction) -> Unit,
+    pageImage: suspend (String) -> PageImage?,
+) {
+    var draft by remember(suggestion.id) { mutableStateOf(suggestion.value) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = stringResource(kindLabel(suggestion.kind)),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(
+            text = suggestion.value,
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            text = stringResource(R.string.os_feature_inbox_impl_confidence, (suggestion.confidence * 100).roundToInt()),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Text(
+            text = reasonText(suggestion.reason),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        suggestion.evidence?.let { evidence -> SourceCrop(evidence, pageImage) }
+        if (editing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.os_feature_inbox_impl_edit_value)) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_inbox_impl_action_save),
+                    onClick = { onAction(InboxAction.AcceptEdited(suggestion.id, draft)) },
+                )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_inbox_impl_action_cancel),
+                    onClick = { onAction(InboxAction.StartEdit(null)) },
+                )
+            }
+        } else {
+            // A rule match is applied or dismissed, not accepted or rejected: its actions run in the rules engine.
+            val isRule = suggestion.kind == SuggestionKinds.RULE
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OsPrimaryButton(
+                    text = stringResource(
+                        if (isRule) R.string.os_feature_inbox_impl_action_apply else R.string.os_feature_inbox_impl_action_accept,
+                    ),
+                    onClick = { onAction(InboxAction.Accept(suggestion.id)) },
+                )
+                if (InboxRules.editable(suggestion.kind)) {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_inbox_impl_action_edit),
+                        onClick = { onAction(InboxAction.StartEdit(suggestion.id)) },
+                    )
+                }
+                OsTextButton(
+                    text = stringResource(
+                        if (isRule) R.string.os_feature_inbox_impl_action_dismiss else R.string.os_feature_inbox_impl_action_reject,
+                    ),
+                    onClick = { onAction(InboxAction.Reject(suggestion.id)) },
+                )
+            }
+            if (suggestion.kind in SuggestionPicker.KINDS) {
+                PickerRow(suggestion, alternatives, pickerOpen, pickerOptions, onAction)
+            }
+        }
+        OsDivider()
+    }
+}
+
+/**
+ * The learned alternatives to a folder, tag or type suggestion, each a chip that files the document under it, and "choose another",
+ * which lists every folder, tag or type in the library.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickerRow(
+    suggestion: Suggestion,
+    alternatives: List<Choice>,
+    pickerOpen: Boolean,
+    pickerOptions: List<Choice>,
+    onAction: (InboxAction) -> Unit,
+) {
+    if (!pickerOpen) {
+        if (alternatives.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.os_feature_inbox_impl_alternatives),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                alternatives.forEach { choice ->
+                    OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+                }
+            }
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_inbox_impl_choose_another),
+            onClick = { onAction(InboxAction.OpenPicker(suggestion.id, suggestion.kind)) },
+        )
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pickerOptions.forEach { choice ->
+                OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+            }
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_inbox_impl_action_cancel),
+            onClick = { onAction(InboxAction.ClosePicker) },
+        )
+    }
+}
+
+/** The part of the page the value was read from, cut from the page's picture. Nothing is drawn while it loads or when it cannot be cut. */
+@Composable
+private fun SourceCrop(evidence: Evidence, pageImage: suspend (String) -> PageImage?) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, evidence) {
+        value = pageImage(evidence.pageId)?.let { page -> cropPage(page, evidence.box) }
+    }
+    bitmap?.let { image ->
+        Image(
+            bitmap = image,
+            contentDescription = stringResource(R.string.os_feature_inbox_impl_crop_description),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 8.dp),
+        )
+    }
+}
+
+/** Decodes only the region [box] covers, so a large page is never loaded whole for one line of it. */
+private suspend fun cropPage(page: PageImage, box: PageBox): ImageBitmap? = withContext(Dispatchers.IO) {
+    if (page.width <= 0 || page.height <= 0) return@withContext null
+    runCatching {
+        val decoder = BitmapRegionDecoder.newInstance(page.path) ?: return@runCatching null
+        try {
+            val left = (box.left * page.width).toInt().coerceIn(0, page.width - 1)
+            val top = (box.top * page.height).toInt().coerceIn(0, page.height - 1)
+            val right = (box.right * page.width).toInt().coerceIn(left + 1, page.width)
+            val bottom = (box.bottom * page.height).toInt().coerceIn(top + 1, page.height)
+            decoder.decodeRegion(Rect(left, top, right, bottom), BitmapFactory.Options())?.asImageBitmap()
+        } finally {
+            decoder.recycle()
+        }
+    }.getOrNull()
+}
+
+@Composable
+private fun HistoryList(history: List<AiChange>, onAction: (InboxAction) -> Unit) {
+    if (history.isEmpty()) {
+        OsEmptyState(
+            title = stringResource(R.string.os_feature_inbox_impl_history_empty_title),
+            message = stringResource(R.string.os_feature_inbox_impl_history_empty_message),
+        )
+        return
+    }
+    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        items(history, key = { it.id }) { change ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text(
+                    text = stringResource(kindLabel(change.kind)),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    text = if (change.oldValue.isEmpty()) {
+                        stringResource(R.string.os_feature_inbox_impl_history_change_empty)
+                    } else {
+                        stringResource(R.string.os_feature_inbox_impl_history_change, change.oldValue, change.newValue)
+                    },
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(
+                        when (change.source) {
+                            ChangeSource.AUTO -> R.string.os_feature_inbox_impl_history_auto
+                            ChangeSource.ACCEPTED -> R.string.os_feature_inbox_impl_history_accepted
+                            ChangeSource.PERSON -> R.string.os_feature_inbox_impl_history_person
+                        },
+                    ),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                if (change.isUndone) {
+                    Text(
+                        text = stringResource(R.string.os_feature_inbox_impl_history_undone),
+                        color = OsTheme.colors.inkFaint,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                } else {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_inbox_impl_action_undo),
+                        onClick = { onAction(InboxAction.Undo(change.id)) },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            OsDivider()
+        }
+    }
+}
+
+@Composable
+private fun PeopleList(state: InboxState, onAction: (InboxAction) -> Unit) {
+    if (state.correspondents.isEmpty()) {
+        OsEmptyState(
+            title = stringResource(R.string.os_feature_inbox_impl_people_empty_title),
+            message = stringResource(R.string.os_feature_inbox_impl_people_empty_message),
+        )
+        return
+    }
+    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        items(state.correspondents, key = { it.id }) { person ->
+            val open = state.openCorrespondent == person.id
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text(text = person.name, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = stringResource(R.string.os_feature_inbox_impl_people_count, person.documentCount),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                OsTextButton(
+                    text = stringResource(
+                        if (open) R.string.os_feature_inbox_impl_people_hide else R.string.os_feature_inbox_impl_people_show,
+                    ),
+                    onClick = { onAction(InboxAction.OpenCorrespondent(person.id)) },
+                )
+                if (open) {
+                    if (state.openDocuments.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.os_feature_inbox_impl_people_no_documents),
+                            color = OsTheme.colors.inkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    state.openDocuments.forEach { document ->
+                        Text(
+                            text = document.title,
+                            color = OsTheme.colors.ink,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+                        )
+                    }
+                }
+            }
+            OsDivider()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
+    var name by remember(state.docType) { mutableStateOf("") }
+    var kind by remember(state.docType) { mutableStateOf(FieldKind.TEXT) }
+    var choices by remember(state.docType) { mutableStateOf("") }
+    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        item {
+            Text(
+                text = stringResource(R.string.os_feature_inbox_impl_fields_type),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DocumentType.entries.filter { it != DocumentType.UNKNOWN }.forEach { type ->
+                    OsChip(
+                        text = type.id.replace('_', ' '),
+                        selected = state.docType == type,
+                        onClick = { onAction(InboxAction.SelectDocType(type)) },
+                    )
+                }
+            }
+        }
+        if (state.fieldDefs.isEmpty()) {
+            item {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_inbox_impl_fields_empty_title),
+                    message = stringResource(R.string.os_feature_inbox_impl_fields_empty_message),
+                )
+            }
+        }
+        items(state.fieldDefs, key = { it.id }) { def ->
+            FieldRow(def, onAction)
+        }
+        item {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.os_feature_inbox_impl_fields_name)) },
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            )
+            Text(
+                text = stringResource(R.string.os_feature_inbox_impl_fields_kind),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldKind.entries.forEach { option ->
+                    OsChip(
+                        text = stringResource(fieldKindLabel(option)),
+                        selected = kind == option,
+                        onClick = { kind = option },
+                    )
+                }
+            }
+            if (kind == FieldKind.CHOICE) {
+                OutlinedTextField(
+                    value = choices,
+                    onValueChange = { choices = it },
+                    label = { Text(stringResource(R.string.os_feature_inbox_impl_fields_choices)) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_inbox_impl_fields_add),
+                onClick = {
+                    onAction(InboxAction.AddField(name, kind, choices.split('\n')))
+                    name = ""
+                },
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FieldRow(def: CustomFieldDef, onAction: (InboxAction) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(text = def.name, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(fieldKindLabel(def.kind)),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_inbox_impl_fields_remove),
+            onClick = { onAction(InboxAction.RemoveField(def.id)) },
+        )
+    }
+}
+
+@Composable
+private fun reasonText(reason: Reason): String = when (reason.code) {
+    Reason.DATE_UNLABELLED -> stringResource(R.string.os_feature_inbox_impl_why_date_unlabelled, reason.detail)
+    Reason.TITLE_LINE -> stringResource(R.string.os_feature_inbox_impl_why_title_line, reason.detail)
+    Reason.NAME_FROM_TEXT -> stringResource(R.string.os_feature_inbox_impl_why_name_from_text, reason.detail)
+    Reason.IDENTIFIER_IBAN -> stringResource(R.string.os_feature_inbox_impl_why_identifier_iban, reason.detail)
+    Reason.IDENTIFIER_TAX_ID -> stringResource(R.string.os_feature_inbox_impl_why_identifier_tax, reason.detail)
+    Reason.LETTERHEAD_CORRESPONDENT -> stringResource(R.string.os_feature_inbox_impl_why_letterhead, reason.detail)
+    Reason.REPEATED_ISSUER -> stringResource(R.string.os_feature_inbox_impl_why_repeated_issuer, reason.detail)
+    Reason.LEARNED_LABEL -> stringResource(R.string.os_feature_inbox_impl_why_learned)
+    Reason.LOGO_MATCH -> stringResource(R.string.os_feature_inbox_impl_why_logo, reason.detail)
+    Reason.RULE_HELD -> stringResource(R.string.os_feature_inbox_impl_why_rule_held, reason.detail)
+    Reason.CUSTOM_LABELLED -> stringResource(R.string.os_feature_inbox_impl_why_custom_labelled, reason.detail)
+    Reason.CUSTOM_FROM_DATE -> stringResource(R.string.os_feature_inbox_impl_why_custom_from_date, reason.detail)
+    else -> stringResource(R.string.os_feature_inbox_impl_why_generic)
+}
+
+private fun tabLabel(tab: InboxTab): Int = when (tab) {
+    InboxTab.REVIEW -> R.string.os_feature_inbox_impl_tab_review
+    InboxTab.HISTORY -> R.string.os_feature_inbox_impl_tab_history
+    InboxTab.PEOPLE -> R.string.os_feature_inbox_impl_tab_people
+    InboxTab.FIELDS -> R.string.os_feature_inbox_impl_tab_fields
+}
+
+private fun kindLabel(kind: String): Int = when {
+    SuggestionKinds.fieldIdOf(kind) != null -> R.string.os_feature_inbox_impl_kind_field
+    kind == SuggestionKinds.RULE -> R.string.os_feature_inbox_impl_kind_rule
+    kind == SuggestionKinds.NAME -> R.string.os_feature_inbox_impl_kind_name
+    kind == SuggestionKinds.DATE -> R.string.os_feature_inbox_impl_kind_date
+    kind == SuggestionKinds.TITLE -> R.string.os_feature_inbox_impl_kind_title
+    kind == SuggestionKinds.CORRESPONDENT -> R.string.os_feature_inbox_impl_kind_correspondent
+    kind == SuggestionKinds.FOLDER -> R.string.os_feature_inbox_impl_kind_folder
+    kind == SuggestionKinds.TAG -> R.string.os_feature_inbox_impl_kind_tag
+    kind == SuggestionKinds.TYPE -> R.string.os_feature_inbox_impl_kind_type
+    else -> R.string.os_feature_inbox_impl_kind_other
+}
+
+private fun fieldKindLabel(kind: FieldKind): Int = when (kind) {
+    FieldKind.TEXT -> R.string.os_feature_inbox_impl_kind_text
+    FieldKind.NUMBER -> R.string.os_feature_inbox_impl_kind_number
+    FieldKind.DATE -> R.string.os_feature_inbox_impl_kind_date_field
+    FieldKind.MONEY -> R.string.os_feature_inbox_impl_kind_money
+    FieldKind.CHOICE -> R.string.os_feature_inbox_impl_kind_choice
+}
+
+private fun noticeText(notice: InboxNotice): Int = when (notice) {
+    InboxNotice.ACCEPTED -> R.string.os_feature_inbox_impl_notice_accepted
+    InboxNotice.REJECTED -> R.string.os_feature_inbox_impl_notice_rejected
+    InboxNotice.UNDONE -> R.string.os_feature_inbox_impl_notice_undone
+    InboxNotice.REFUSED -> R.string.os_feature_inbox_impl_notice_refused
+}

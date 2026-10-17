@@ -44,6 +44,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldValue
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -531,6 +533,10 @@ fun DocumentScreen(
             DetailsSheet(
                 document = document,
                 extracted = state.extractedFields,
+                customFields = state.customFields,
+                customValues = state.customValues,
+                onSaveField = { fieldId, value -> viewModel.onAction(DocumentAction.SaveField(fieldId, value)) },
+                onClearField = { fieldId -> viewModel.onAction(DocumentAction.ClearField(fieldId)) },
                 onOpenPage = { index ->
                     viewModel.onAction(DocumentAction.DismissDetails)
                     viewModel.onAction(DocumentAction.GoToPage(index))
@@ -1204,6 +1210,10 @@ private fun DetailsSheet(
     onColor: (DocumentColor?) -> Unit,
     onOpenNotes: () -> Unit = {},
     storage: StorageBreakdown? = null,
+    customFields: List<CustomFieldDef> = emptyList(),
+    customValues: Map<String, CustomFieldValue> = emptyMap(),
+    onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
+    onClearField: (fieldId: String) -> Unit = {},
     /** The proactive section: due dates, the text's actions, page checks, duplicates, related and linked documents (M6 6.3). */
     proactive: @Composable () -> Unit = {},
 ) {
@@ -1225,6 +1235,10 @@ private fun DetailsSheet(
             onOpenPage = onOpenPage,
             onOpenNotes = onOpenNotes,
             storage = storage,
+            customFields = customFields,
+            customValues = customValues,
+            onSaveField = onSaveField,
+            onClearField = onClearField,
             proactiveSection = proactive,
         )
     }
@@ -1251,6 +1265,11 @@ internal fun DetailsContent(
     onOpenNotes: () -> Unit = {},
     /** The document's files by kind, or null while they are being read (M2 6.6, FR-LIB-013). */
     storage: StorageBreakdown? = null,
+    /** The custom fields of this document's type, and the values it holds for them (M6 6.1-05). */
+    customFields: List<CustomFieldDef> = emptyList(),
+    customValues: Map<String, CustomFieldValue> = emptyMap(),
+    onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
+    onClearField: (fieldId: String) -> Unit = {},
     /** The proactive section, placed after the values read from the text (M6 6.3). Empty when a screenshot draws the bare content. */
     proactiveSection: @Composable () -> Unit = {},
 ) {
@@ -1353,6 +1372,12 @@ internal fun DetailsContent(
             text = stringResource(R.string.os_feature_document_impl_action_notes),
             onClick = onOpenNotes,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        CustomFieldsSection(
+            fields = customFields,
+            values = customValues,
+            onSave = onSaveField,
+            onClear = onClearField,
         )
         proactiveSection()
         OsTextButton(
@@ -1550,6 +1575,10 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
     MoveNotice.Kind.COLORED -> {
         resources.getString(R.string.os_feature_document_impl_notice_colored)
     }
+
+    MoveNotice.Kind.FIELD_SAVED -> resources.getString(R.string.os_feature_document_impl_notice_field_saved)
+    MoveNotice.Kind.FIELD_CLEARED -> resources.getString(R.string.os_feature_document_impl_notice_field_cleared)
+    MoveNotice.Kind.FIELD_REFUSED -> resources.getString(R.string.os_feature_document_impl_notice_field_refused)
 }
 
 /** How many shots of one print can be combined: two to four (M1 1.20-01). */

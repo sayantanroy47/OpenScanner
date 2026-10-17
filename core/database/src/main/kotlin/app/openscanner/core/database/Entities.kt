@@ -22,6 +22,8 @@ import androidx.room3.PrimaryKey
         Index(value = ["processingState"]),
         // The library lists one folder at a time (schema 11).
         Index(value = ["folderId"]),
+        // The "all documents from this correspondent" view (schema 18).
+        Index(value = ["correspondentId"]),
     ],
 )
 data class DocumentEntity(
@@ -74,6 +76,11 @@ data class DocumentEntity(
      * The card redraw uses it, so a code is drawn in the format it was printed in.
      */
     @ColumnInfo(name = "barcodeFormat", defaultValue = "NULL") val barcodeFormat: String? = null,
+    /**
+     * The correspondent the document comes from, or null (schema 18, FR-AI-006). Like [folderId] it is not a foreign key: the
+     * correspondent repository clears it in the same transaction that removes a correspondent.
+     */
+    @ColumnInfo(name = "correspondentId", defaultValue = "NULL") val correspondentId: String? = null,
 )
 
 /**

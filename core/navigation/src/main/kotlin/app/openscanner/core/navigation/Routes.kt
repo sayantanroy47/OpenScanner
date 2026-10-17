@@ -216,6 +216,13 @@ data class NotesRoute(val documentId: String) : NavKey
 @Serializable
 data object StorageRoute : NavKey
 
+/**
+ * The review inbox: the suggestions waiting for a tap, the history of AI changes with undo, the correspondents, and the custom
+ * fields per document type (M6 6.1, FR-AI-002, FR-AI-006, FR-AI-007).
+ */
+@Serializable
+data object InboxRoute : NavKey
+
 /** Reordering, rotating and deleting the pages of one PDF document, saved as an incremental update (FR-PDF-001). */
 @Serializable
 data class PdfOrganizeRoute(val documentId: String) : NavKey
@@ -251,7 +258,7 @@ data object ImagesToPdfRoute : NavKey
 /** PDF to pictures: pick a PDF and save its pages as JPG, PNG or WebP, one file per page or in a ZIP (FR-CNV-002). */
 @Serializable
 data object PdfToImagesRoute : NavKey
-
+>
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
