@@ -26,6 +26,8 @@ object PaymentCodes {
             text.startsWith("upi://", ignoreCase = true) -> upi(text)
             text.startsWith("BCD\n") || text.startsWith("BCD\r\n") -> epc(text)
             text.startsWith("SPC\n") || text.startsWith("SPC\r\n") -> swissQrBill(text)
+            // A signed JWS token is the QR of an Indian GST e-invoice (M2 6.2-06). Its signature is not checked; see GstInvoiceQr.
+            text.startsWith("eyJ") -> GstInvoiceQr.read(text)
             else -> null
         }
     }

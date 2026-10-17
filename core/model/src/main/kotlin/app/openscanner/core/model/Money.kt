@@ -94,7 +94,16 @@ data class Warranty(
 
 /** Where a financial read's values came from. The embedded sources are ground truth and override what the text said (FR-AI-009). */
 @Serializable
-enum class FinancialSource { OCR, UPI, EPC, SWISS_QR, E_INVOICE }
+enum class FinancialSource {
+    OCR,
+    UPI,
+    EPC,
+    SWISS_QR,
+    E_INVOICE,
+
+    /** The signed QR of an Indian GST e-invoice. Its signature is not checked by this build (see [FinancialRead.signatureNotChecked]). */
+    GST_QR,
+}
 
 /** A rectangle on a page, as fractions of the page: left, top, right and bottom. Stored with a read so a value can be shown on the page. */
 @Serializable
@@ -156,6 +165,9 @@ enum class CheckRule {
 
     /** A value the profile requires is present. */
     REQUIRED_FIELD,
+
+    /** An identifier has the shape its standard gives it: a GSTIN, an IRN, an IBAN. A shape check, not a validity check. */
+    IDENTIFIER_FORMAT,
 }
 
 /** One check and whether it passed. A failed check flags the read; nothing is corrected to make it pass. */
@@ -183,6 +195,12 @@ data class FinancialRead(
     val buyer: ReadText? = null,
     /** An IBAN or a UPI address: where the money is to be paid. */
     val payeeAccount: ReadText? = null,
+    /** The seller's tax registration number: a GSTIN for Indian invoices, a VAT number elsewhere. */
+    val sellerTaxId: ReadText? = null,
+    /** The buyer's tax registration number, when the document names one. */
+    val buyerTaxId: ReadText? = null,
+    /** The Invoice Reference Number of an Indian GST e-invoice: 64 hexadecimal characters. */
+    val irn: ReadText? = null,
     /** ISO `yyyy-MM-dd`. */
     val date: ReadText? = null,
     val dueDate: ReadText? = null,
@@ -196,6 +214,11 @@ data class FinancialRead(
     val checks: List<ReadCheck> = emptyList(),
     /** Candidates that failed grounding and were dropped (NFR-AI-001). */
     val ungrounded: Int = 0,
+    /**
+     * True when the read comes from a signed payload this build has not verified (a GST e-invoice's QR). The read still shows its values, and
+     * the screen says the signature was not checked. Signature verification against the IRP certificate is not delivered.
+     */
+    val signatureNotChecked: Boolean = false,
 ) {
     /** True when a check failed: the read is shown as flagged, and nothing is filed on the strength of it. */
     val flagged: Boolean get() = checks.any { !it.passed }
