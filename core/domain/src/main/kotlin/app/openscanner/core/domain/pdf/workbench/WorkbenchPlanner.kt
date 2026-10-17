@@ -10,6 +10,7 @@ import app.openscanner.engine.pdf.PdfCompositionSource
 import app.openscanner.engine.pdf.PdfCropRegion
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfPageInfo
+import app.openscanner.engine.pdf.PdfPlacement
 import app.openscanner.engine.pdf.PdfPiece
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
@@ -67,7 +68,24 @@ data class StampLine(
     val anchor: StampAnchor,
     val fontSize: Float = 9f,
     val marginPt: Float = 36f,
+    val font: StampFont = StampFont.HELVETICA,
 )
+
+/**
+ * A margin around every output page (FR-PDF-015: crop). Each non-blank page keeps what is left inside these insets, measured in the
+ * page as it shows, so the same margins crop a portrait scan and a landscape one alike. An inset that leaves no area is refused.
+ */
+data class CropInsets(val leftPt: Float, val bottomPt: Float, val rightPt: Float, val topPt: Float) {
+    init {
+        require(leftPt >= 0f && bottomPt >= 0f && rightPt >= 0f && topPt >= 0f) { "a crop margin is not negative" }
+    }
+
+    /** [page] with the margins taken off, or null when nothing is left. */
+    fun apply(page: Box): Box? {
+        val inset = Box(page.x0 + leftPt, page.y0 + bottomPt, page.x1 - rightPt, page.y1 - topPt)
+        return if (inset.isUsable) inset else null
+    }
+}
 
 /** An image watermark: a JPEG drawn [widthPt] wide, which keeps its aspect ratio. */
 class ImageMark(val jpeg: PdfPiece.Jpeg, val widthPt: Float) {
@@ -88,6 +106,7 @@ data class WatermarkMark(
     val opacity: Float = 0.25f,
     val overContent: Boolean = false,
     val tiled: Boolean = false,
+    val font: StampFont = StampFont.HELVETICA,
 ) {
     init {
         require((text == null) != (image == null)) { "a watermark is text or an image" }
@@ -115,6 +134,8 @@ data class WorkbenchJob(
     val layout: WorkbenchLayout = WorkbenchLayout.Pages,
     val stamps: StampPlan = StampPlan(),
     val overlay: OverlaySpec? = null,
+    /** Margins taken off every non-blank page (FR-PDF-015), or null to keep each page whole. */
+    val cropInsets: CropInsets? = null,
 )
 
 /** What a job becomes: an assembly that copies pages (kept annotations and bookmarks), or a composition that draws them. */
@@ -151,6 +172,13 @@ object WorkbenchPlanner {
             if (page.pageIndex !in 0 until source.info.pageCount) return WorkbenchPlan.Failed(REASON_OUTSIDE)
         }
         if (job.pages.all { it.documentId == null }) return WorkbenchPlan.Failed(REASON_NO_SOURCE)
+        // A margin that leaves a page with no area is refused for the whole job, before anything is drawn.
+        for (page in job.pages) {
+            val source = page.documentId?.let { byId.getValue(it) } ?: continue
+            val shown = page.rotation ?: source.info.pages[page.pageIndex].rotation
+            val frame = frameOf(source.info.pages[page.pageIndex], shown)
+            if (regionOf(page, frame, job.cropInsets) == null) return WorkbenchPlan.Failed(REASON_CROP)
+        }
         val overlay = job.overlay
         if (overlay != null) {
             if (job.layout != WorkbenchLayout.Pages) return WorkbenchPlan.Failed(REASON_OVERLAY_LAYOUT)
@@ -190,7 +218,8 @@ object WorkbenchPlanner {
             }
             val shown = page.rotation ?: source.info.pages[page.pageIndex].rotation
             val frame = frameOf(source.info.pages[page.pageIndex], shown)
-            val crop = page.part?.let { cell -> cell.boxIn(frame).toCropRegion() }
+            val region = regionOf(page, frame, job.cropInsets) ?: return WorkbenchPlan.Failed(REASON_CROP)
+            val crop = if (region == frame) null else region.toCropRegion()
             current += PdfSourcePage(index = page.pageIndex, rotation = shown, crop = crop)
         }
         flush()
@@ -264,6 +293,10 @@ object WorkbenchPlanner {
                 pieces = used.toList(),
                 // The watermark draws at opacity index 0, so the page names that one opacity when it has a watermark.
                 alphas = listOfNotNull(watermark?.opacity),
+                // Every source page placed on the sheet, with the matrix it is placed by, so its annotations follow it (FR-PDF-015).
+                placements = sheet.draws.filter { isSourcePage(pieces[it.piece]) }.map { draw ->
+                    PdfPlacement(draw.piece, draw.matrix.a, draw.matrix.b, draw.matrix.c, draw.matrix.d, draw.matrix.e, draw.matrix.f)
+                },
             )
         }
         return WorkbenchPlan.Composition(compositionSources, pieces, composed)
@@ -281,7 +314,7 @@ object WorkbenchPlanner {
             ?: return Sheet(BLANK_PAGE_WIDTH_PT, BLANK_PAGE_HEIGHT_PT, emptyList())
         val shown = page.rotation ?: source.info.pages[page.pageIndex].rotation
         val frame = frameOf(source.info.pages[page.pageIndex], shown)
-        val region = page.part?.boxIn(frame) ?: frame
+        val region = regionOf(page, frame, job.cropInsets) ?: frame
         val turned = turnOf(source.info.pages[page.pageIndex], shown)
         val base = Draw(pieceOf(source, page.pageIndex), turned.then(Affine.translate(-region.x0, -region.y0)))
         val width = region.width
@@ -321,7 +354,7 @@ object WorkbenchPlanner {
                 val left = layout.marginPt + column * (cellW + layout.gutterPt)
                 val top = sheetH - layout.marginPt - row * (cellH + layout.gutterPt)
                 val cell = Box(left, top - cellH, left + cellW, top)
-                draws += placed(source, page, pieceOf(source, page.pageIndex), cell)
+                draws += placed(source, page, pieceOf(source, page.pageIndex), cell, job.cropInsets)
             }
             Sheet(sheetW, sheetH, draws)
         }
@@ -347,7 +380,7 @@ object WorkbenchPlanner {
                 if (index == null) continue
                 val page = job.pages[index]
                 val source = page.documentId?.let { byId.getValue(it) } ?: continue
-                draws += placed(source, page, pieceOf(source, page.pageIndex), half)
+                draws += placed(source, page, pieceOf(source, page.pageIndex), half, job.cropInsets)
             }
             return Sheet(faceW, pageH, draws)
         }
@@ -358,11 +391,11 @@ object WorkbenchPlanner {
     }
 
     /** A page drawn into [cell], turned as it shows and fitted into the cell. */
-    private fun placed(source: WorkbenchSource, page: WorkbenchPage, piece: Int, cell: Box): Draw {
+    private fun placed(source: WorkbenchSource, page: WorkbenchPage, piece: Int, cell: Box, insets: CropInsets?): Draw {
         val info = source.info.pages[page.pageIndex]
         val shown = page.rotation ?: info.rotation
         val frame = frameOf(info, shown)
-        val region = page.part?.boxIn(frame) ?: frame
+        val region = regionOf(page, frame, insets) ?: frame
         return Draw(piece, turnOf(info, shown).then(PageGeometry.fit(region, cell, FitMode.FIT)))
     }
 
@@ -376,7 +409,7 @@ object WorkbenchPlanner {
         val text = mark.text
         if (text != null) {
             for ((cx, cy) in centres) {
-                content.text(text, mark.fontSize, WatermarkLayout.about(cx, cy, mark.rotationDegrees, TextMetrics.width(text, mark.fontSize), mark.fontSize), alpha = 0)
+                content.text(text, mark.fontSize, WatermarkLayout.about(cx, cy, mark.rotationDegrees, TextMetrics.width(text, mark.fontSize, mark.font), mark.fontSize), alpha = 0, font = mark.font)
             }
         } else if (imagePiece != null && mark.image != null) {
             val (w, h) = markSize(mark)
@@ -394,7 +427,7 @@ object WorkbenchPlanner {
     /** The width and height of a watermark mark, in points. */
     private fun markSize(mark: WatermarkMark): Pair<Float, Float> {
         val text = mark.text
-        if (text != null) return Pair(TextMetrics.width(text, mark.fontSize), mark.fontSize)
+        if (text != null) return Pair(TextMetrics.width(text, mark.fontSize, mark.font), mark.fontSize)
         val image = mark.image ?: error("a watermark is text or an image")
         val (wPx, hPx) = Pair(image.jpeg.widthPx.toFloat(), image.jpeg.heightPx.toFloat())
         return Pair(image.widthPt, image.widthPt * hPx / wPx)
@@ -415,9 +448,9 @@ object WorkbenchPlanner {
         for (line in job.stamps.lines) {
             val text = StampTokens.expand(line.template, values)
             if (text.isEmpty()) continue
-            val width = TextMetrics.width(text, line.fontSize)
+            val width = TextMetrics.width(text, line.fontSize, line.font)
             val (x, y) = StampLayout.origin(line.anchor, sheet.width, sheet.height, line.marginPt, width, line.fontSize)
-            content.text(text, line.fontSize, Affine.translate(x, y))
+            content.text(text, line.fontSize, Affine.translate(x, y), font = line.font)
         }
     }
 
@@ -435,6 +468,17 @@ object WorkbenchPlanner {
 
     private fun Box.toCropRegion(): PdfCropRegion = PdfCropRegion(x0, y0, x1, y1)
 
+    private fun isSourcePage(piece: PdfPiece): Boolean = piece is PdfPiece.SourcePage
+
+    /**
+     * The part of a page an output keeps: its part (a half or a cell), or the whole displayed frame, then the job's margins taken off.
+     * Null when the margins leave nothing.
+     */
+    fun regionOf(page: WorkbenchPage, frame: Box, insets: CropInsets?): Box? {
+        val part = page.part?.boxIn(frame) ?: frame
+        return if (insets == null) part else insets.apply(part)
+    }
+
     /** The run key of a blank page, which no document id can equal, so consecutive blank pages form one run. */
     private val BLANK_KEY = Any()
 
@@ -444,4 +488,5 @@ object WorkbenchPlanner {
     const val REASON_NO_SOURCE = "pdf_no_source"
     const val REASON_OVERLAY_LAYOUT = "pdf_overlay_pages_only"
     const val REASON_TEXT = "pdf_stamp_text_unsupported"
+    const val REASON_CROP = "pdf_crop_invalid"
 }

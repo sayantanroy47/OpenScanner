@@ -30,11 +30,17 @@ class ContentStream {
      * Draws [text] in Helvetica at [fontSize] with its baseline origin at the origin of [transform], at opacity [alpha] when given
      * (0 to 1). The text is not measured here; the caller places it with [TextMetrics].
      */
-    fun text(text: String, fontSize: Float, transform: Affine, alpha: Int? = null): ContentStream = apply {
+    fun text(
+        text: String,
+        fontSize: Float,
+        transform: Affine,
+        alpha: Int? = null,
+        font: StampFont = StampFont.HELVETICA,
+    ): ContentStream = apply {
         require(isEncodable(text)) { "a stamp can only use Windows-1252 characters" }
         out.append("q ").append(transform.toCm()).append(" cm\n")
         if (alpha != null) out.append("/").append(graphicsState(alpha)).append(" gs\n")
-        out.append("BT /").append(FONT_NAME).append(' ').append(Numbers.format(fontSize)).append(" Tf 0 0 Td (")
+        out.append("BT /").append(font.resourceName).append(' ').append(Numbers.format(fontSize)).append(" Tf 0 0 Td (")
         out.append(escape(text)).append(") Tj ET Q\n")
     }
 

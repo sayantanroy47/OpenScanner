@@ -58,6 +58,23 @@ class MuPdfComposer(
                     NativePdfEdit.lastError(session)
                 }
                 draw(session, output, pageIndex, page, handles)
+                // The annotations of each source page the page draws come with it, through the matrix it was drawn by (phase 5.1).
+                for (placement in page.placements) {
+                    val piece = composition.pieces[placement.piece] as? PdfPiece.SourcePage ?: continue
+                    NativePdfEdit.carryPlacedAnnotations(
+                        session,
+                        output,
+                        pageIndex,
+                        documents[piece.source],
+                        piece.page,
+                        placement.a,
+                        placement.b,
+                        placement.c,
+                        placement.d,
+                        placement.e,
+                        placement.f,
+                    )
+                }
             }
 
             val protection = PdfEncryption.NONE
@@ -129,6 +146,44 @@ class MuPdfComposer(
         }
     }
 
+    override suspend fun removeImages(
+        path: String,
+        password: String?,
+        pages: List<Int>,
+        destination: String,
+        title: String,
+    ): PdfWriteResult = withContext(dispatchers.io) {
+        val target = File(destination)
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        val session = NativePdfEdit.begin()
+        if (session == 0L) return@withContext PdfWriteResult.Failed(REASON_ENGINE)
+        try {
+            val document = NativePdfEdit.open(session, path, password.orEmpty())
+            if (document < 0) return@withContext PdfWriteResult.Failed(openReason(document))
+            if (NativePdfEdit.encrypted(session, document)) return@withContext PdfWriteResult.Failed(REASON_ENCRYPTED)
+            for (page in pages) {
+                val listed = NativePdfEdit.listImages(session, document, page)
+                if (listed < 0) return@withContext PdfWriteResult.Failed(REASON_UNREADABLE)
+                // An image inside a form has no name on the page to remove by, so only the page's own images are named here.
+                val names = (0 until listed).map { NativePdfEdit.imageName(session, it) }.filter { it.isNotEmpty() }
+                if (names.isEmpty()) continue
+                check(NativePdfEdit.removeImages(session, document, page, names.toTypedArray()) == 0) {
+                    NativePdfEdit.lastError(session)
+                }
+            }
+            check(NativePdfEdit.saveDocument(session, document, temp.absolutePath) == 0) { NativePdfEdit.lastError(session) }
+            RandomAccessFile(temp, "rw").use { it.fd.sync() }
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            PdfWriteResult.Written(target.absolutePath, target.length())
+        } catch (throwable: Throwable) {
+            temp.delete()
+            PdfWriteResult.Failed(REASON_WRITE, throwable)
+        } finally {
+            NativePdfEdit.end(session)
+        }
+    }
+
     private fun register(session: Long, output: Int, documents: IntArray, piece: PdfPiece): Int = when (piece) {
         is PdfPiece.SourcePage -> NativePdfEdit.registerPage(session, output, documents[piece.source], piece.page)
         is PdfPiece.Jpeg -> NativePdfEdit.registerJpeg(
@@ -184,5 +239,6 @@ class MuPdfComposer(
         const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
         const val REASON_NO_PAGES = "pdf_no_pages"
         const val REASON_WRITE = "pdf_write_failed"
+        const val REASON_ENCRYPTED = "pdf_edit_encrypted_rewrite"
     }
 }

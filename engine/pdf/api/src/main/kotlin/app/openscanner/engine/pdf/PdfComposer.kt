@@ -17,6 +17,12 @@ interface PdfComposer {
      * is its file bytes exactly (FR-PDF-017). The sink runs on the caller's thread of the call.
      */
     suspend fun extractImages(path: String, password: String?, pages: List<Int>, sink: (ExtractedImage) -> Unit): PdfImageExtraction
+
+    /**
+     * Writes the file at [path] to [destination] with the page-level images of [pages] removed from their content and resources (phase 5.1,
+     * FR-PDF-017). Every other object is written as it was. An encrypted file is refused, because a full rewrite would drop its protection.
+     */
+    suspend fun removeImages(path: String, password: String?, pages: List<Int>, destination: String, title: String): PdfWriteResult
 }
 
 /** One file a composition draws pages or images from. [password] is needed only when the file is encrypted. */
@@ -57,12 +63,23 @@ class ComposedPage(
     val content: ByteArray,
     val pieces: List<Int>,
     val alphas: List<Float> = emptyList(),
+    /**
+     * The source pages the page places, each with the matrix it is drawn by. The writer carries each one's annotations through the same
+     * matrix, so an annotation follows its page into an N-up sheet, a booklet face or an overlay (phase 5.1, FR-PDF-015).
+     */
+    val placements: List<PdfPlacement> = emptyList(),
 ) {
     init {
         require(widthPt > 0f && heightPt > 0f) { "a page has a size" }
         require(alphas.all { it in 0f..1f }) { "an opacity is between 0 and 1" }
     }
 }
+
+/**
+ * A source page drawn on a composed page: the index of its piece in [PdfComposition.pieces], and the affine matrix (`a b c d e f`) that
+ * takes the page's displayed frame onto the composed page.
+ */
+data class PdfPlacement(val piece: Int, val a: Float, val b: Float, val c: Float, val d: Float, val e: Float, val f: Float)
 
 /**
  * A whole composition: where it goes, the files it draws from, its pieces and its pages in order.

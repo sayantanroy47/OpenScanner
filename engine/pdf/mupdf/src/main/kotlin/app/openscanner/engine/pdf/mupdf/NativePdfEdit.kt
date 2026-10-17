@@ -152,4 +152,34 @@ internal object NativePdfEdit {
 
     /** `[width, height, bitsPerComponent]` of image [index]; zeros where the image lacks an entry. */
     @JvmStatic external fun imageGeometry(session: Long, index: Int): IntArray
+
+    /** The page resource name image [index] of the last list has (phase 5.1, FR-PDF-017); empty for an image inside a form. */
+    @JvmStatic external fun imageName(session: Long, index: Int): String
+
+    /**
+     * Places the annotations of source page [srcPage] of [document] on output page [outputPage], through the matrix
+     * (a, b, c, d, e, f) the page was drawn with (phase 5.1, FR-PDF-015).
+     */
+    @JvmStatic external fun carryPlacedAnnotations(
+        session: Long,
+        output: Int,
+        outputPage: Int,
+        document: Int,
+        srcPage: Int,
+        a: Float,
+        b: Float,
+        c: Float,
+        d: Float,
+        e: Float,
+        f: Float,
+    ): Int
+
+    /**
+     * Removes the images named [names] from the content and the resources of page [index] of [document] (phase 5.1, FR-PDF-017). The
+     * change is in memory until [saveDocument] writes the file.
+     */
+    @JvmStatic external fun removeImages(session: Long, document: Int, index: Int, names: Array<String>): Int
+
+    /** Writes [document] to [destination] in full: a rewrite with garbage collected, for a document opened without a password. */
+    @JvmStatic external fun saveDocument(session: Long, document: Int, destination: String): Int
 }
