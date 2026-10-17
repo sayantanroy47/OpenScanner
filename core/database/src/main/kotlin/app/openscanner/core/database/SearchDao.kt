@@ -68,13 +68,15 @@ interface SearchDao {
                (SELECT instr(highlight(page_text_fts, 0, '[', ']'), '[') > 0
                 FROM page_text_fts WHERE page_text_fts MATCH :match AND rowid = top.id) AS titleMatched,
                p.updatedAt AS updatedAt
-        FROM (SELECT rowid AS id, bm25(page_text_fts, 4.0, 1.0) AS score
-              FROM page_text_fts WHERE page_text_fts MATCH :match ORDER BY score LIMIT :limit) AS top
+        FROM (SELECT page_text_fts.rowid AS id, bm25(page_text_fts, 4.0, 1.0) AS score
+              FROM page_text_fts JOIN page_text pt ON pt.id = page_text_fts.rowid
+              WHERE page_text_fts MATCH :match AND (:filtered = 0 OR pt.documentId IN (:docIds))
+              ORDER BY score LIMIT :limit) AS top
         JOIN page_text p ON p.id = top.id
         ORDER BY top.score, p.updatedAt DESC
         """,
     )
-    suspend fun searchWords(match: String, limit: Int): List<SearchHitRow>
+    suspend fun searchWords(match: String, limit: Int, filtered: Boolean, docIds: List<String>): List<SearchHitRow>
 
     /**
      * The substring search, for three or more characters: an index lookup in the trigram table.
@@ -91,13 +93,20 @@ interface SearchDao {
                substr(p.text, MAX(instr(lower(p.text), lower(:needle)) - 32, 1), 96) AS excerpt,
                instr(lower(p.title), lower(:needle)) > 0 AS titleMatched,
                p.updatedAt AS updatedAt
-        FROM (SELECT rowid AS id FROM page_text_tri
-              WHERE page_text_tri MATCH :match ORDER BY rowid DESC LIMIT :limit) AS top
+        FROM (SELECT page_text_tri.rowid AS id FROM page_text_tri JOIN page_text pt ON pt.id = page_text_tri.rowid
+              WHERE page_text_tri MATCH :match AND (:filtered = 0 OR pt.documentId IN (:docIds))
+              ORDER BY page_text_tri.rowid DESC LIMIT :limit) AS top
         JOIN page_text p ON p.id = top.id
         ORDER BY top.id DESC
         """,
     )
-    suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow>
+    suspend fun searchSubstring(
+        match: String,
+        needle: String,
+        limit: Int,
+        filtered: Boolean,
+        docIds: List<String>,
+    ): List<ScanHitRow>
 
     /**
      * One- and two-character queries, which a trigram index cannot answer (it needs three).
@@ -113,11 +122,18 @@ interface SearchDao {
                instr(lower(title), lower(:query)) > 0 AS titleMatched,
                updatedAt
         FROM (SELECT * FROM page_text ORDER BY updatedAt DESC LIMIT :scanned)
-        WHERE instr(lower(text), lower(:query)) > 0 OR instr(lower(title), lower(:query)) > 0
+        WHERE (instr(lower(text), lower(:query)) > 0 OR instr(lower(title), lower(:query)) > 0)
+          AND (:filtered = 0 OR documentId IN (:docIds))
         LIMIT :limit
         """,
     )
-    suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow>
+    suspend fun scanShort(
+        query: String,
+        scanned: Int,
+        limit: Int,
+        filtered: Boolean,
+        docIds: List<String>,
+    ): List<ScanHitRow>
 
     /** How many pages are indexed, which the diagnostics screen and the empty state both use. */
     @Query("SELECT COUNT(*) FROM page_text")

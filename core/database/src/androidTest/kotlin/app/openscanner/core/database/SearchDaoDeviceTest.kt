@@ -17,6 +17,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+/** The unscoped forms of the search queries: a search over the whole library, which is what these tests measure. */
+private suspend fun SearchDao.searchWordsAll(match: String, limit: Int) =
+    searchWords(match, limit, filtered = false, docIds = emptyList())
+
+private suspend fun SearchDao.searchSubstringAll(match: String, needle: String, limit: Int) =
+    searchSubstring(match, needle, limit, filtered = false, docIds = emptyList())
+
+private suspend fun SearchDao.scanShortAll(query: String, scanned: Int, limit: Int) =
+    scanShort(query, scanned, limit, filtered = false, docIds = emptyList())
+
 /**
  * The FTS5 search queries, run against the SQLite the app ships (M1 1.10-02, 1.10-03, 1.10-07).
  *
@@ -46,10 +56,10 @@ class SearchDaoDeviceTest {
         dao.addPage(pageId = page, documentId = document, text = text, title = title, updatedAt = at)
 
     private suspend fun words(query: String): List<SearchHitRow> =
-        dao.searchWords(FtsQueryForTest.words(query), 50)
+        dao.searchWordsAll(FtsQueryForTest.words(query), 50)
 
     private suspend fun substring(query: String): List<ScanHitRow> =
-        dao.searchSubstring(FtsQueryForTest.quote(query), query, 50)
+        dao.searchSubstringAll(FtsQueryForTest.quote(query), query, 50)
 
     @Test
     fun theBundledSqliteHasFts5AndTheTrigramTokenizer() = runTest {
@@ -152,13 +162,13 @@ class SearchDaoDeviceTest {
         add("p1", "d1", "請求書", "合計金額は百二十ユーロです")
         add("p2", "d2", "Other", "nothing relevant")
 
-        val byTwo = dao.scanShort("金額", scanned = 5000, limit = 50)
-        val byOne = dao.scanShort("百", scanned = 5000, limit = 50)
+        val byTwo = dao.scanShortAll("金額", scanned = 5000, limit = 50)
+        val byOne = dao.scanShortAll("百", scanned = 5000, limit = 50)
 
         assertEquals("p1", byTwo.single().pageId)
         assertTrue(byTwo.single().excerpt.contains("金額"))
         assertEquals("p1", byOne.single().pageId)
-        assertTrue(dao.scanShort("請", scanned = 5000, limit = 50).single().titleMatched)
+        assertTrue(dao.scanShortAll("請", scanned = 5000, limit = 50).single().titleMatched)
     }
 
     @Test
@@ -166,7 +176,7 @@ class SearchDaoDeviceTest {
         add("old", "d1", "Old", "needle in an old page", at = 1L)
         add("new", "d2", "New", "needle in a new page", at = 2L)
 
-        assertEquals(listOf("new"), dao.scanShort("needle", scanned = 1, limit = 50).map { it.pageId })
+        assertEquals(listOf("new"), dao.scanShortAll("needle", scanned = 1, limit = 50).map { it.pageId })
     }
 
     @Test
@@ -270,12 +280,12 @@ class SearchDaoDeviceTest {
             return ms
         }
 
-        val word = timed("word") { dao.searchWords(FtsQueryForTest.words("insurance"), 60).size }
-        val prefix = timed("prefix") { dao.searchWords(FtsQueryForTest.words("warr"), 60).size }
-        val trigram = timed("substring") { dao.searchSubstring(FtsQueryForTest.quote("100123"), "100123", 60).size }
-        val cjk = timed("cjk-trigram") { dao.searchSubstring(FtsQueryForTest.quote("請求書"), "請求書", 60).size }
+        val word = timed("word") { dao.searchWordsAll(FtsQueryForTest.words("insurance"), 60).size }
+        val prefix = timed("prefix") { dao.searchWordsAll(FtsQueryForTest.words("warr"), 60).size }
+        val trigram = timed("substring") { dao.searchSubstringAll(FtsQueryForTest.quote("100123"), "100123", 60).size }
+        val cjk = timed("cjk-trigram") { dao.searchSubstringAll(FtsQueryForTest.quote("請求書"), "請求書", 60).size }
         // A term no page contains is the scan's worst case: it reads every one of the pages it is allowed to.
-        val scan = timed("short-scan-miss") { dao.scanShort("存在", 5000, 60).size }
+        val scan = timed("short-scan-miss") { dao.scanShortAll("存在", 5000, 60).size }
 
         // The plan's guide is 150 ms on an emulator; a failure here is a regression to investigate, not a flaky bound.
         listOf(word, prefix, trigram, cjk).forEach { assertTrue(it < GUIDE_MS, "an indexed query took ${it}ms") }

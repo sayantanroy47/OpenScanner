@@ -7,6 +7,7 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,21 +35,29 @@ class SearchProvider(
      * @param query what the user typed.
      * @param limit the maximum number of results.
      */
-    suspend fun search(query: String, limit: Int = DEFAULT_LIMIT): OsResult<List<SearchHit>> =
+    suspend fun search(
+        query: String,
+        limit: Int = DEFAULT_LIMIT,
+        within: List<DocumentId>? = null,
+    ): OsResult<List<SearchHit>> =
         withContext(dispatchers.io) {
             val trimmed = query.trim()
             if (trimmed.isEmpty() || !FtsQuery.isSearchable(trimmed)) {
                 return@withContext OsResult.success(emptyList())
             }
+            // A search narrowed to nothing (no document carries the tag, or the folder is empty) has nothing to find, and says so
+            // without asking the index.
+            if (within != null && within.isEmpty()) return@withContext OsResult.success(emptyList())
+            val scope = within?.map { it.value }
 
             // A failure to query is reported, not swallowed: a broken index must not look like a search with no
             // matches, and "nothing found" about a search that never ran is the worst thing this screen could say.
             val hits = runCatching {
                 if (FtsQuery.isShort(trimmed))
-                    scanPass(trimmed, limit)
+                    scanPass(trimmed, limit, scope)
                 else
-                    wordPass(trimmed, limit) +
-                        substringPass(trimmed, limit)
+                    wordPass(trimmed, limit, scope) +
+                        substringPass(trimmed, limit, scope)
             }.getOrElse { throwable ->
                 return@withContext OsResult.failure(OsError.Failed("error_search_failed", throwable))
             }
@@ -61,19 +70,23 @@ class SearchProvider(
             OsResult.success(ordered)
         }
 
-    private suspend fun wordPass(query: String, limit: Int): List<SearchHit> {
+    /** [scope] is the document ids a narrowed search is limited to, or null for the whole library (FR-LIB-007). */
+    private suspend fun wordPass(query: String, limit: Int, scope: List<String>?): List<SearchHit> {
         val match = FtsQuery.of(query) ?: return emptyList()
-        return dao.searchWords(match, limit).map { it.toHit(SearchSource.WORD) }
+        return dao.searchWords(match, limit, filtered = scope != null, docIds = scope.orEmpty())
+            .map { it.toHit(SearchSource.WORD) }
     }
 
-    private suspend fun substringPass(query: String, limit: Int): List<SearchHit> {
+    private suspend fun substringPass(query: String, limit: Int, scope: List<String>?): List<SearchHit> {
         val match = FtsQuery.substringOf(query) ?: return emptyList()
         val needle = FtsQuery.substringTerms(query).first()
-        return dao.searchSubstring(match, needle, limit).map { it.toHit(needle, SearchSource.TRIGRAM) }
+        return dao.searchSubstring(match, needle, limit, filtered = scope != null, docIds = scope.orEmpty())
+            .map { it.toHit(needle, SearchSource.TRIGRAM) }
     }
 
-    private suspend fun scanPass(query: String, limit: Int): List<SearchHit> =
-        dao.scanShort(query, SHORT_SCAN_PAGES, limit).map { it.toHit(query, SearchSource.SCAN) }
+    private suspend fun scanPass(query: String, limit: Int, scope: List<String>?): List<SearchHit> =
+        dao.scanShort(query, SHORT_SCAN_PAGES, limit, filtered = scope != null, docIds = scope.orEmpty())
+            .map { it.toHit(query, SearchSource.SCAN) }
 
     private fun SearchHitRow.toHit(source: SearchSource) = SearchHit(
         pageId = pageId,
