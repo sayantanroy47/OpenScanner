@@ -65,6 +65,24 @@ fun KitsScreen(
 ) {
     val viewModel = osViewModel<KitsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    KitsContent(
+        state = state,
+        onCreate = { name, template, cap -> viewModel.onAction(KitsAction.Create(name, template, cap)) },
+        onBack = onBack,
+        onOpenKit = onOpenKit,
+        modifier = modifier,
+    )
+}
+
+/** The kits screen's body, given its state as a value, so the screenshot tests draw it without a ViewModel. */
+@Composable
+internal fun KitsContent(
+    state: KitsUiState,
+    onCreate: (String, KitTemplate?, Long?) -> Unit,
+    onBack: () -> Unit,
+    onOpenKit: (KitId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var name by remember { mutableStateOf("") }
     var template by remember { mutableStateOf<KitTemplate?>(null) }
     var cap by remember { mutableStateOf<Long?>(null) }
@@ -96,7 +114,7 @@ fun KitsScreen(
                 onCap = { cap = it },
                 canCreate = name.isNotBlank(),
                 onCreate = {
-                    viewModel.onAction(KitsAction.Create(name, template, cap))
+                    onCreate(name, template, cap)
                     name = ""
                 },
             )

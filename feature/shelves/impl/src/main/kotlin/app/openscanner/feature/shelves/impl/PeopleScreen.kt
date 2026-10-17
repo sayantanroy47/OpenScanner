@@ -49,6 +49,24 @@ fun PeopleScreen(
 ) {
     val viewModel = osViewModel<PeopleViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    PeopleContent(
+        state = state,
+        onAdd = { name, kind -> viewModel.onAction(PeopleAction.Add(name, kind)) },
+        onBack = onBack,
+        onOpenPerson = onOpenPerson,
+        modifier = modifier,
+    )
+}
+
+/** The people screen's body, given its state as a value, so the screenshot tests draw it without a ViewModel. */
+@Composable
+internal fun PeopleContent(
+    state: PeopleUiState,
+    onAdd: (String, PersonKind) -> Unit,
+    onBack: () -> Unit,
+    onOpenPerson: (PersonId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(PersonKind.PERSON) }
     OsScreen(
@@ -93,7 +111,7 @@ fun PeopleScreen(
                     text = stringResource(R.string.os_feature_shelves_impl_people_add),
                     enabled = name.isNotBlank(),
                     onClick = {
-                        viewModel.onAction(PeopleAction.Add(name, kind))
+                        onAdd(name, kind)
                         name = ""
                     },
                 )

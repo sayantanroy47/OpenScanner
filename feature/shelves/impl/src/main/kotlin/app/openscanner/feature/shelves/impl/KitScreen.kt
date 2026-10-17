@@ -68,9 +68,6 @@ fun KitScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var pickingFor by remember { mutableStateOf<KitItemId?>(null) }
-    var newLine by remember { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.export) {
         val archive = state.export ?: return@LaunchedEffect
@@ -80,6 +77,27 @@ fun KitScreen(
     LaunchedEffect(state.deleted) {
         if (state.deleted) onBack()
     }
+    KitContent(
+        state = state,
+        onAction = viewModel::onAction,
+        onBack = onBack,
+        onOpenDocument = onOpenDocument,
+        modifier = modifier,
+    )
+}
+
+/** The kit's body, given its state as a value, so the screenshot tests draw it without a ViewModel. */
+@Composable
+internal fun KitContent(
+    state: KitUiState,
+    onAction: (KitAction) -> Unit,
+    onBack: () -> Unit,
+    onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pickingFor by remember { mutableStateOf<KitItemId?>(null) }
+    var newLine by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     val kit = state.kit
     OsScreen(
@@ -92,7 +110,7 @@ fun KitScreen(
                     contentDescription = stringResource(
                         if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
                     ),
-                    onClick = { viewModel.onAction(KitAction.TogglePinned) },
+                    onClick = { onAction(KitAction.TogglePinned) },
                     selected = state.pinned,
                 )
                 OsIconButton(
@@ -120,7 +138,7 @@ fun KitScreen(
             item {
                 KitCapRow(
                     cap = kit?.sizeCapBytes,
-                    onCap = { viewModel.onAction(KitAction.SetKitCap(it)) },
+                    onCap = { onAction(KitAction.SetKitCap(it)) },
                 )
             }
             item {
@@ -129,7 +147,7 @@ fun KitScreen(
                         if (state.exporting) R.string.os_feature_shelves_impl_kit_exporting else R.string.os_feature_shelves_impl_kit_export,
                     ),
                     enabled = !state.exporting && state.items.isNotEmpty(),
-                    onClick = { viewModel.onAction(KitAction.Export) },
+                    onClick = { onAction(KitAction.Export) },
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
                 )
             }
@@ -144,10 +162,10 @@ fun KitScreen(
                     isFirst = item.position == state.items.first().position,
                     isLast = item.position == state.items.last().position,
                     onChoose = { pickingFor = item.id },
-                    onCap = { viewModel.onAction(KitAction.SetLineCap(item.id, KitCaps.next(item.capBytes))) },
-                    onUp = { viewModel.onAction(KitAction.Move(item.id, -1)) },
-                    onDown = { viewModel.onAction(KitAction.Move(item.id, 1)) },
-                    onRemove = { viewModel.onAction(KitAction.RemoveLine(item.id)) },
+                    onCap = { onAction(KitAction.SetLineCap(item.id, KitCaps.next(item.capBytes))) },
+                    onUp = { onAction(KitAction.Move(item.id, -1)) },
+                    onDown = { onAction(KitAction.Move(item.id, 1)) },
+                    onRemove = { onAction(KitAction.RemoveLine(item.id)) },
                 )
             }
             item {
@@ -164,7 +182,7 @@ fun KitScreen(
                         text = stringResource(R.string.os_feature_shelves_impl_kit_add_line),
                         enabled = newLine.isNotBlank(),
                         onClick = {
-                            viewModel.onAction(KitAction.AddLine(newLine))
+                            onAction(KitAction.AddLine(newLine))
                             newLine = ""
                         },
                     )
@@ -179,7 +197,7 @@ fun KitScreen(
                         title = document.title,
                         leading = OsIcons.Page,
                         onClick = {
-                            viewModel.onAction(KitAction.SetDocument(picking, document.id))
+                            onAction(KitAction.SetDocument(picking, document.id))
                             pickingFor = null
                         },
                     )
@@ -188,7 +206,7 @@ fun KitScreen(
                     OsTextButton(
                         text = stringResource(R.string.os_feature_shelves_impl_kit_clear_line),
                         onClick = {
-                            viewModel.onAction(KitAction.SetDocument(picking, null))
+                            onAction(KitAction.SetDocument(picking, null))
                             pickingFor = null
                         },
                         modifier = Modifier.padding(horizontal = 22.dp),
@@ -211,7 +229,7 @@ fun KitScreen(
                     text = stringResource(R.string.os_feature_shelves_impl_kit_delete_confirm),
                     onClick = {
                         confirmDelete = false
-                        viewModel.onAction(KitAction.Delete)
+                        onAction(KitAction.Delete)
                     },
                 )
             },

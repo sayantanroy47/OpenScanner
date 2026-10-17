@@ -60,12 +60,30 @@ fun PersonScreen(
         extras = personId.asPersonExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var expiryFor by remember { mutableStateOf<PersonDocument?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.deleted) {
         if (state.deleted) onBack()
     }
+    PersonContent(
+        state = state,
+        onAction = viewModel::onAction,
+        onBack = onBack,
+        onOpenDocument = onOpenDocument,
+        modifier = modifier,
+    )
+}
+
+/** The entity page's body, given its state as a value, so the screenshot tests draw it without a ViewModel. */
+@Composable
+internal fun PersonContent(
+    state: PersonUiState,
+    onAction: (PersonAction) -> Unit,
+    onBack: () -> Unit,
+    onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expiryFor by remember { mutableStateOf<PersonDocument?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     val person = state.person
     OsScreen(
@@ -78,7 +96,7 @@ fun PersonScreen(
                     contentDescription = stringResource(
                         if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
                     ),
-                    onClick = { viewModel.onAction(PersonAction.TogglePinned) },
+                    onClick = { onAction(PersonAction.TogglePinned) },
                     selected = state.pinned,
                 )
                 OsIconButton(
@@ -127,8 +145,8 @@ fun PersonScreen(
                     suggestion = state.suggestions[assigned.document.id],
                     onOpen = { onOpenDocument(assigned.document.id) },
                     onExpiry = { expiryFor = assigned },
-                    onRemove = { viewModel.onAction(PersonAction.Unassign(assigned.document.id)) },
-                    onAcceptSuggestion = { viewModel.onAction(PersonAction.AcceptSuggestion(assigned.document.id)) },
+                    onRemove = { onAction(PersonAction.Unassign(assigned.document.id)) },
+                    onAcceptSuggestion = { onAction(PersonAction.AcceptSuggestion(assigned.document.id)) },
                 )
             }
             item {
@@ -139,7 +157,7 @@ fun PersonScreen(
                     title = document.title,
                     subtitle = stringResource(R.string.os_feature_shelves_impl_person_add_row),
                     leading = OsIcons.Add,
-                    onClick = { viewModel.onAction(PersonAction.Assign(listOf(document.id))) },
+                    onClick = { onAction(PersonAction.Assign(listOf(document.id))) },
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -150,7 +168,7 @@ fun PersonScreen(
         ExpiryDialog(
             current = assigned.expiresAt,
             onPick = { instant ->
-                viewModel.onAction(PersonAction.SetExpiry(assigned.document.id, instant))
+                onAction(PersonAction.SetExpiry(assigned.document.id, instant))
                 expiryFor = null
             },
             onDismiss = { expiryFor = null },
@@ -167,7 +185,7 @@ fun PersonScreen(
                     text = stringResource(R.string.os_feature_shelves_impl_person_delete_confirm),
                     onClick = {
                         confirmDelete = false
-                        viewModel.onAction(PersonAction.Delete)
+                        onAction(PersonAction.Delete)
                     },
                 )
             },

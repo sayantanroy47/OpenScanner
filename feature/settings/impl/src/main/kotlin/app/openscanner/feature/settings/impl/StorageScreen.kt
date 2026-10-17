@@ -48,6 +48,22 @@ fun StorageScreen(
 ) {
     val viewModel = osViewModel<StorageViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    StorageContent(
+        state = state,
+        onAction = viewModel::onAction,
+        onBack = onBack,
+        modifier = modifier,
+    )
+}
+
+/** The storage manager's body, given its state as a value, so the screenshot tests draw it without a ViewModel. */
+@Composable
+internal fun StorageContent(
+    state: StorageUiState,
+    onAction: (StorageAction) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<PendingClean?>(null) }
 
@@ -168,7 +184,7 @@ fun StorageScreen(
                     text = stringResource(R.string.os_feature_settings_impl_storage_clear_confirm),
                     onClick = {
                         pending = null
-                        viewModel.onAction(action)
+                        onAction(action)
                     },
                 )
             },
