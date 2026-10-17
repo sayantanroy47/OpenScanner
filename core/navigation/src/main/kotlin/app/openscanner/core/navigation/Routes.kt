@@ -308,6 +308,9 @@ data class PdfExpertCompressRoute(val documentId: String) : NavKey
 /** Filling and signing one PDF document: its viewer, opened in Fill & Sign mode (M4 4.1, FR-FRM-001 to 005, FR-SIG-005). */
 @Serializable
 data class PdfFillSignRoute(val documentId: String) : NavKey
+/** Making one PDF fillable: its fields, their tab and calculation order, and the form data it exchanges (M4 4.2, FR-FRM-006 to 008). */
+@Serializable
+data class PdfFormDesignerRoute(val documentId: String) : NavKey
 
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable

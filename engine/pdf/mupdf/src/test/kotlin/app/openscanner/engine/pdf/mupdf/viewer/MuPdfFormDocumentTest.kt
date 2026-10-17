@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import app.openscanner.engine.pdf.form.DrawnBoxKind
+import app.openscanner.engine.pdf.form.FormDesignKind
+import app.openscanner.engine.pdf.form.FormFieldSpec
+import app.openscanner.engine.pdf.form.FormRadioOption
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
@@ -163,6 +168,84 @@ class MuPdfFormDocumentTest {
             flattened += path
             return true
         }
+
+        override fun createWidget(
+            handle: Long,
+            index: Int,
+            kind: Int,
+            name: ByteArray,
+            rect: FloatArray,
+            flags: Int,
+            options: Array<ByteArray>,
+            value: ByteArray,
+            maxLength: Int,
+            tooltip: ByteArray,
+            scripts: Array<ByteArray>,
+            onState: ByteArray,
+        ): Int {
+            threads += Thread.currentThread().name
+            calls += "create:$index:$kind:${name.toString(Charsets.UTF_8)}"
+            return if (refuseWrites) 0 else nextId++
+        }
+
+        override fun createRadioGroup(
+            handle: Long,
+            index: Int,
+            name: ByteArray,
+            flags: Int,
+            tooltip: ByteArray,
+            rects: FloatArray,
+            onStates: Array<ByteArray>,
+        ): Int {
+            threads += Thread.currentThread().name
+            calls += "group:$index:${name.toString(Charsets.UTF_8)}:${onStates.size}"
+            return if (refuseWrites) 0 else nextId++
+        }
+
+        override fun updateField(
+            handle: Long,
+            index: Int,
+            id: Int,
+            name: ByteArray,
+            rect: FloatArray,
+            flags: Int,
+            tooltip: ByteArray,
+            defaultValue: ByteArray,
+            maxLength: Int,
+            options: Array<ByteArray>,
+            scripts: Array<ByteArray>,
+        ): Boolean {
+            threads += Thread.currentThread().name
+            calls += "update:$index:$id:${name.toString(Charsets.UTF_8)}:$flags"
+            return !refuseWrites && !refuseUpdates
+        }
+
+        override fun deleteField(handle: Long, index: Int, id: Int): Boolean {
+            threads += Thread.currentThread().name
+            calls += "delete:$index:$id"
+            return !refuseWrites
+        }
+
+        override fun setTabOrder(handle: Long, index: Int, ids: IntArray): Boolean {
+            threads += Thread.currentThread().name
+            calls += "tab:$index:${ids.joinToString(",")}"
+            return !refuseWrites
+        }
+
+        override fun setCalculationOrder(handle: Long, ids: IntArray): Boolean {
+            threads += Thread.currentThread().name
+            calls += "co:${ids.joinToString(",")}"
+            return !refuseWrites
+        }
+
+        override fun drawnBoxes(handle: Long, index: Int): FloatArray {
+            threads += Thread.currentThread().name
+            return boxes[index] ?: FloatArray(0)
+        }
+
+        var nextId = 40
+        var refuseUpdates = false
+        val boxes = HashMap<Int, FloatArray>()
     }
 
     /** Records the display list of [page] by drawing a tile of it, as the viewer does. */
@@ -329,5 +412,149 @@ class MuPdfFormDocumentTest {
         val refused = runCatching { runBlocking { document.fields(5) } }
         assertThat(refused.isFailure).isTrue()
         assertThat(forms.threads).isEmpty()
+    }
+
+    private fun field(name: String, kind: FormDesignKind = FormDesignKind.TEXT, maxLength: Int = 40) = FormFieldSpec(
+        name = name,
+        kind = kind,
+        rect = PdfRect(10f, 20f, 110f, 40f),
+        maxLength = maxLength,
+    )
+
+    @Test
+    fun `a field is made with its kind, given its properties, and its page is redrawn`() = runBlocking {
+        val reader = FakeReader()
+        val forms = FakeForms()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(0)
+        val id = document.createField(0, field("Email"))
+        assertThat(id).isEqualTo(40)
+        assertThat(forms.calls).containsExactly("create:0:0:Email", "update:0:40:Email:0").inOrder()
+        assertThat(reader.dropped.map { reader.pageOfList[it] }).containsExactly(0)
+    }
+
+    @Test
+    fun `a field the native side refuses to make is reported as id 0 and nothing else is asked`() = runBlocking {
+        val forms = FakeForms()
+        forms.refuseWrites = true
+        val document = open(FakeReader(), FakeAnnots(), forms)
+        assertThat(document.createField(0, field("Email"))).isEqualTo(0)
+        assertThat(forms.calls).containsExactly("create:0:0:Email")
+    }
+
+    @Test
+    fun `a field whose properties are refused is removed again, so the page is as it was`() = runBlocking {
+        val forms = FakeForms()
+        forms.refuseUpdates = true
+        val reader = FakeReader()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(0)
+        assertThat(document.createField(0, field("Email"))).isEqualTo(0)
+        assertThat(forms.calls).containsExactly("create:0:0:Email", "update:0:40:Email:0", "delete:0:40").inOrder()
+        assertThat(reader.dropped).isEmpty()
+    }
+
+    @Test
+    fun `a radio group is made only through its own call`() = runBlocking {
+        val document = open(FakeReader(), FakeAnnots(), FakeForms())
+        val refused = runCatching { runBlocking { document.createField(0, field("size", FormDesignKind.RADIO_GROUP)) } }
+        assertThat(refused.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a radio group is made with one option per box and its id is the group's`() = runBlocking {
+        val reader = FakeReader()
+        val forms = FakeForms()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(0)
+        val options = listOf(
+            FormRadioOption(PdfRect(10f, 10f, 22f, 22f), "S"),
+            FormRadioOption(PdfRect(30f, 10f, 42f, 22f), "M"),
+        )
+        val id = document.createRadioGroup(0, "size", tooltip = "Pick", flags = 0, options = options)
+        assertThat(id).isEqualTo(40)
+        assertThat(forms.calls).containsExactly("group:0:size:2")
+        assertThat(reader.dropped.map { reader.pageOfList[it] }).containsExactly(0)
+    }
+
+    @Test
+    fun `a radio group with no options is refused before the native side is asked`() = runBlocking {
+        val forms = FakeForms()
+        val document = open(FakeReader(), FakeAnnots(), forms)
+        val refused = runCatching { runBlocking { document.createRadioGroup(0, "size", "", 0, emptyList()) } }
+        assertThat(refused.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(forms.calls).isEmpty()
+    }
+
+    @Test
+    fun `a field's properties are written to its widget and its page redrawn, and a refusal drops nothing`() = runBlocking {
+        val reader = FakeReader()
+        val forms = FakeForms()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(1)
+        assertThat(document.updateField(1, 12, field("Given", maxLength = 8))).isTrue()
+        assertThat(forms.calls).containsExactly("update:1:12:Given:0")
+        assertThat(reader.dropped.map { reader.pageOfList[it] }).containsExactly(1)
+
+        forms.refuseUpdates = true
+        document.record(1)
+        assertThat(document.updateField(1, 12, field("Given"))).isFalse()
+        assertThat(reader.dropped).hasSize(1)
+    }
+
+    @Test
+    fun `a deleted field drops its page's display list, and a refused delete drops nothing`() = runBlocking {
+        val reader = FakeReader()
+        val forms = FakeForms()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(0)
+        assertThat(document.deleteField(0, 12)).isTrue()
+        assertThat(forms.calls).containsExactly("delete:0:12")
+        assertThat(reader.dropped.map { reader.pageOfList[it] }).containsExactly(0)
+
+        forms.refuseWrites = true
+        document.record(0)
+        assertThat(document.deleteField(0, 13)).isFalse()
+        assertThat(reader.dropped).hasSize(1)
+    }
+
+    @Test
+    fun `the tab order is written in the order given, and the calculation order too`() = runBlocking {
+        val reader = FakeReader()
+        val forms = FakeForms()
+        val document = open(reader, FakeAnnots(), forms)
+        document.record(1)
+        assertThat(document.setTabOrder(1, listOf(13, 12))).isTrue()
+        assertThat(document.setCalculationOrder(listOf(5, 6))).isTrue()
+        assertThat(document.setCalculationOrder(emptyList())).isTrue()
+        assertThat(forms.calls).containsExactly("tab:1:13,12", "co:5,6", "co:").inOrder()
+        assertThat(reader.dropped.map { reader.pageOfList[it] }).containsExactly(1)
+    }
+
+    @Test
+    fun `the calculation order is read back as names, without the empty ones`() = runBlocking {
+        val document = open(FakeReader(), FakeAnnots(), FakeForms())
+        assertThat(document.calculationOrder()).containsExactly("Total")
+    }
+
+    @Test
+    fun `the boxes a page draws are read as rectangles and lines`() = runBlocking {
+        val forms = FakeForms()
+        forms.boxes[0] = floatArrayOf(0f, 10f, 20f, 110f, 40f, 1f, 5f, 60f, 105f, 61f)
+        val document = open(FakeReader(), FakeAnnots(), forms)
+        val boxes = document.drawnBoxes(0)
+        assertThat(boxes.map { it.kind }).containsExactly(DrawnBoxKind.RECTANGLE, DrawnBoxKind.LINE).inOrder()
+        assertThat(boxes[0].rect).isEqualTo(PdfRect(10f, 20f, 110f, 40f))
+        assertThat(boxes[1].rect).isEqualTo(PdfRect(5f, 60f, 105f, 61f))
+        assertThat(document.drawnBoxes(1)).isEmpty()
+    }
+
+    @Test
+    fun `a design call on a page outside the document is refused before the native side is asked`() {
+        val forms = FakeForms()
+        val document = open(FakeReader(), FakeAnnots(), forms)
+        val refused = runCatching { runBlocking { document.drawnBoxes(5) } }
+        assertThat(refused.isFailure).isTrue()
+        assertThat(forms.calls).isEmpty()
     }
 }

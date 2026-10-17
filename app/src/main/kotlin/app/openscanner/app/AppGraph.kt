@@ -64,6 +64,7 @@ import app.openscanner.core.domain.convert.PdfToOffice
 import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.FormDesignApi
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.document.PageMoves
@@ -246,6 +247,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfWorkbenchApi(container: AppContainer): PdfWorkbenchApi = container.pdfWorkbenchActions
+    /** The form designer's document operations (M4 4.2), which its screen opens and saves through. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun formDesignApi(container: AppContainer): FormDesignApi = container.formDesignActions
 
     @Provides
     @SingleIn(AppScope::class)

@@ -71,4 +71,48 @@ internal object NativePdfForms {
         scripts: Array<ByteArray>,
         onState: ByteArray,
     ): Int
+
+    /**
+     * Creates a radio group named [name] on page [index], with one option widget per box in [rects] (four floats each) and the on-state
+     * name of each in [onStates]. Returns the group's object number, or 0 when MuPDF refuses.
+     */
+    @JvmStatic external fun createRadioGroup(
+        handle: Long,
+        index: Int,
+        name: ByteArray,
+        flags: Int,
+        tooltip: ByteArray,
+        rects: FloatArray,
+        onStates: Array<ByteArray>,
+    ): Int
+
+    /**
+     * Sets the properties of field [id] on page [index]: its box [rect], name, flags (without the kind bits), tooltip, default value,
+     * maximum length, choice options and four scripts (K, F, V, C; empty for none). False when the widget is gone or MuPDF refuses.
+     */
+    @JvmStatic external fun updateField(
+        handle: Long,
+        index: Int,
+        id: Int,
+        name: ByteArray,
+        rect: FloatArray,
+        flags: Int,
+        tooltip: ByteArray,
+        defaultValue: ByteArray,
+        maxLength: Int,
+        options: Array<ByteArray>,
+        scripts: Array<ByteArray>,
+    ): Boolean
+
+    /** Deletes field [id] on page [index], and its place in the form's fields and calculation order. */
+    @JvmStatic external fun deleteField(handle: Long, index: Int, id: Int): Boolean
+
+    /** Puts the widgets of page [index] in the order [ids] gives, the others after them, and marks the page as taken in that order. */
+    @JvmStatic external fun setTabOrder(handle: Long, index: Int, ids: IntArray): Boolean
+
+    /** Sets the calculation order of the form to the fields [ids]; an empty array removes it. */
+    @JvmStatic external fun setCalculationOrder(handle: Long, ids: IntArray): Boolean
+
+    /** The rectangles and lines page [index] draws, five floats each: kind (0 rectangle, 1 line), then left, top, right, bottom. */
+    @JvmStatic external fun drawnBoxes(handle: Long, index: Int): FloatArray
 }
