@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":engine:pdf:api"))
     implementation(project(":engine:imaging:api"))
+    implementation(project(":engine:flow"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

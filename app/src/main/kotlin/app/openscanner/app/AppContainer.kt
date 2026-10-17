@@ -63,10 +63,15 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.designsystem.theme.bundledBodyTypeface
 import app.openscanner.core.domain.convert.ArchivalImages
+import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.EgressWebTransport
+import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
@@ -157,6 +162,7 @@ import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
+import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
@@ -586,6 +592,18 @@ class AppContainer(
     val archivalImages: ArchivalImages by lazy {
         ArchivalImages(pageRasterizer, documentRasterizer, imageOps, conversionWorkspace, dispatchers)
     }
+
+    /** A comic archive (.cbz) as a PDF, through the same picture path as Images to PDF (FR-CNV-011). */
+    val comicToPdf: ComicToPdf by lazy { ComicToPdf(imagesToPdf, conversionWorkspace, dispatchers) }
+
+    /** The app's bundled face, as the typeface the flowed-text PDFs are set in (FR-CNV-011). */
+    val flowTypefaces: FlowTypefaces by lazy { FlowTypefaces(regular = bundledBodyTypeface(application)) }
+
+    /** A web page the person asked to import, fetched through the egress client with their approval (FR-CNV-011). */
+    val webPages: WebPages by lazy { WebPages(EgressWebTransport(egressHttp)) }
+
+    /** Plain text, Markdown, HTML, EPUB, FB2 and web pages as PDFs (FR-CNV-011). */
+    val flowToPdf: FlowToPdf by lazy { FlowToPdf(flowTypefaces, webPages, dispatchers) }
 
     /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
     val conversionWorkspace: ConversionWorkspace by lazy {

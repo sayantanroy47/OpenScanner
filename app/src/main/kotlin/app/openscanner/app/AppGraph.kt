@@ -24,7 +24,9 @@ import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.convert.ArchivalImages
+import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
@@ -262,6 +264,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun archivalImages(container: AppContainer): ArchivalImages = container.archivalImages
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun comicToPdf(container: AppContainer): ComicToPdf = container.comicToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun flowToPdf(container: AppContainer): FlowToPdf = container.flowToPdf
 
     @Provides
     @SingleIn(AppScope::class)
