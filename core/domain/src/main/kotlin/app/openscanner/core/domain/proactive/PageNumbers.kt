@@ -31,11 +31,14 @@ object PageNumbers {
 
     /** The page number on [text], or null when the page says none. */
     fun readFrom(text: String): PageNumber? {
+        // A `Page 7 of 5` is a misread, not a page, and it says nothing: the bare forms below do not rescue it.
         LABELLED_OF.find(text)?.let { match ->
             val current = match.groupValues[1].toIntOrNull()
             val total = match.groupValues[2].toIntOrNull()
-            if (current != null && total != null && current in 1..total && total <= MAX_PAGES) {
-                return PageNumber(current, total)
+            return if (current != null && total != null && current in 1..total && total <= MAX_PAGES) {
+                PageNumber(current, total)
+            } else {
+                null
             }
         }
         text.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(FOOTER_LINES).forEach { line ->

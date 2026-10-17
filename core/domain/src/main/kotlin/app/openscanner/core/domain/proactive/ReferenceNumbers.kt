@@ -5,7 +5,7 @@ package app.openscanner.core.domain.proactive
  * The reference numbers written in a document's text: an invoice number, a policy number, an order or claim number (M6 6.3,
  * FR-AI-015). Two documents that carry the same one are related.
  *
- * Only a number that a label names is read: `Invoice INV-1042`, `Policy No. 77 123 9`, `Ref: AB/2026/7`, `Rechnungsnr. 2026-0091`.
+ * Only a number that a label names is read: `Invoice INV-1042`, `Policy No. 7712390`, `Ref: AB/2026/7`, `Rechnungsnr. 2026-0091`.
  * A bare number is not one, because a bare number is a price, a postcode or a house number. The value must hold a digit and be at
  * least four characters, and it is kept in the form two texts can be compared in: upper case, letters and digits only, so
  * `INV-1042` and `inv 1042` are the same reference.
