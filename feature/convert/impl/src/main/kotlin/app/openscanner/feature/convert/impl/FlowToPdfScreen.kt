@@ -248,6 +248,8 @@ private fun titleOf(kind: FlowKind): Int = when (kind) {
     FlowKind.FB2 -> R.string.os_feature_convert_impl_tool_fb2_title
     FlowKind.WEB -> R.string.os_feature_convert_impl_tool_web_title
     FlowKind.COMIC -> R.string.os_feature_convert_impl_tool_comic_title
+    FlowKind.MOBI -> R.string.os_feature_convert_impl_tool_mobi_title
+    FlowKind.XPS -> R.string.os_feature_convert_impl_tool_xps_title
 }
 
 private fun subtitleOf(kind: FlowKind): Int = when (kind) {
@@ -258,6 +260,8 @@ private fun subtitleOf(kind: FlowKind): Int = when (kind) {
     FlowKind.FB2 -> R.string.os_feature_convert_impl_tool_fb2_subtitle
     FlowKind.WEB -> R.string.os_feature_convert_impl_tool_web_subtitle
     FlowKind.COMIC -> R.string.os_feature_convert_impl_tool_comic_subtitle
+    FlowKind.MOBI -> R.string.os_feature_convert_impl_tool_mobi_subtitle
+    FlowKind.XPS -> R.string.os_feature_convert_impl_tool_xps_subtitle
 }
 
 private fun chooseOf(kind: FlowKind): Int = when (kind) {
@@ -268,6 +272,8 @@ private fun chooseOf(kind: FlowKind): Int = when (kind) {
     FlowKind.FB2 -> R.string.os_feature_convert_impl_flow_choose_fb2
     FlowKind.WEB -> R.string.os_feature_convert_impl_flow_choose_text
     FlowKind.COMIC -> R.string.os_feature_convert_impl_flow_choose_comic
+    FlowKind.MOBI -> R.string.os_feature_convert_impl_flow_choose_mobi
+    FlowKind.XPS -> R.string.os_feature_convert_impl_flow_choose_xps
 }
 
 /** The types the system picker offers for [kind]. A picker that cannot name a type still lets the person choose any file. */
@@ -279,4 +285,6 @@ private fun mimeTypesOf(kind: FlowKind): Array<String> = when (kind) {
     FlowKind.FB2 -> arrayOf("application/x-fictionbook+xml", "application/x-fictionbook", "application/xml", "text/xml")
     FlowKind.WEB -> arrayOf("text/plain")
     FlowKind.COMIC -> arrayOf("application/vnd.comicbook+zip", "application/x-cbz", "application/zip")
+    FlowKind.MOBI -> arrayOf("application/x-mobipocket-ebook", "application/vnd.amazon.ebook", "application/octet-stream")
+    FlowKind.XPS -> arrayOf("application/vnd.ms-xpsdocument", "application/oxps", "application/octet-stream")
 }

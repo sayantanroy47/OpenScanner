@@ -12,6 +12,7 @@ import app.openscanner.core.domain.convert.ImagePageSize
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.convert.WebReply
+import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.convert.WebTransport
 import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.StagedFile
@@ -23,6 +24,8 @@ import app.openscanner.engine.flow.FlowPaper
 import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImportedImage
+import app.openscanner.engine.pdf.PdfConversionResult
+import app.openscanner.engine.pdf.PdfDocumentConverter
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWriteResult
@@ -129,6 +132,7 @@ class FlowToPdfViewModelTest {
             picks = FakePicks(copies),
             flow = FlowToPdf(FlowTypefaces(regular = Typeface.SANS_SERIF), WebPages(FakeTransport(web)), dispatchers),
             comic = ComicToPdf(ImagesToPdf(FakeImporter(), RecordingPdf(), dispatchers), workspace, dispatchers),
+            xps = XpsToPdf(NoDocumentConverter, dispatchers),
             workspace = workspace,
             queue = queue,
             dispatchers = dispatchers,
@@ -268,4 +272,10 @@ class FlowToPdfViewModelTest {
 
         assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Choosing)
     }
+}
+
+/** An engine that reads no XPS document: a test that makes an XPS PDF supplies its own. */
+private object NoDocumentConverter : PdfDocumentConverter {
+    override suspend fun convert(source: String, format: String, destination: String, title: String): PdfConversionResult =
+        PdfConversionResult.Failed("no document in this test")
 }

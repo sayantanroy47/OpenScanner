@@ -50,13 +50,15 @@ class ConvertToolsTest {
         assertThat(Fb2ToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.FB2))
         assertThat(WebToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.WEB))
         assertThat(ComicToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.COMIC))
+        assertThat(MobiToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.MOBI))
+        assertThat(XpsToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.XPS))
     }
 
     @Test
     fun `the flowed text tools are under Convert, need no document and have distinct ids and orders`() {
         val tools = listOf(
             TextToPdfTool(), MarkdownToPdfTool(), HtmlToPdfTool(), EpubToPdfTool(),
-            Fb2ToPdfTool(), WebToPdfTool(), ComicToPdfTool(),
+            Fb2ToPdfTool(), WebToPdfTool(), ComicToPdfTool(), MobiToPdfTool(), XpsToPdfTool(),
         )
 
         assertThat(tools.map { it.group }.distinct()).containsExactly(ToolGroup.CONVERT)

@@ -104,6 +104,36 @@ class WebToPdfTool : ToolDescriptor {
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.WEB)
 }
 
+/** A DRM-free MOBI, AZW or PRC book to PDF, listed under Convert in the Tools hub (FR-CNV-011). */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class MobiToPdfTool : ToolDescriptor {
+    override val id: String = "convert.mobi-to-pdf"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_mobi_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_mobi_subtitle
+    override val icon: ImageVector = OsIcons.Page
+    override val order: Int = 75
+
+    override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.MOBI)
+}
+
+/** An XPS document to PDF, listed under Convert in the Tools hub (FR-CNV-011). */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class XpsToPdfTool : ToolDescriptor {
+    override val id: String = "convert.xps-to-pdf"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_xps_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_xps_subtitle
+    override val icon: ImageVector = OsIcons.Page
+    override val order: Int = 105
+
+    override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.XPS)
+}
+
 /** A comic archive (.cbz) to PDF, listed under Convert in the Tools hub (FR-CNV-011). */
 @ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
 @SingleIn(AppScope::class)

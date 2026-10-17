@@ -44,6 +44,7 @@ import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ComicToPdf
+import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
@@ -386,6 +387,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun comicToPdf(container: AppContainer): ComicToPdf = container.comicToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun xpsToPdf(container: AppContainer): XpsToPdf = container.xpsToPdf
 
     @Provides
     @SingleIn(AppScope::class)

@@ -294,6 +294,8 @@ enum class FlowKind {
     FB2,
     WEB,
     COMIC,
+    MOBI,
+    XPS,
 }
 
 /** Text, book or page to PDF, for the kind it is opened with (FR-CNV-011). The result is queued into the library as a PDF. */

@@ -108,6 +108,7 @@ import app.openscanner.core.domain.convert.EgressWebTransport
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
@@ -237,10 +238,12 @@ import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfComposer
+import app.openscanner.engine.pdf.PdfDocumentConverter
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfComposer
+import app.openscanner.engine.pdf.mupdf.MuPdfDocumentConverter
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
@@ -1040,6 +1043,12 @@ class AppContainer(
 
     /** A comic archive (.cbz) as a PDF, through the same picture path as Images to PDF (FR-CNV-011). */
     val comicToPdf: ComicToPdf by lazy { ComicToPdf(imagesToPdf, conversionWorkspace, dispatchers) }
+
+    /** The document converter the XPS conversion runs on: MuPDF, which opens XPS through its own handler (FR-CNV-011). */
+    val pdfDocumentConverter: PdfDocumentConverter by lazy { MuPdfDocumentConverter(dispatchers) }
+
+    /** An XPS document as a PDF, with its pages and bookmarks (FR-CNV-011). */
+    val xpsToPdf: XpsToPdf by lazy { XpsToPdf(pdfDocumentConverter, dispatchers) }
 
     /** The app's bundled face, as the typeface the flowed-text PDFs are set in (FR-CNV-011). */
     val flowTypefaces: FlowTypefaces by lazy { FlowTypefaces(regular = bundledBodyTypeface(application)) }
