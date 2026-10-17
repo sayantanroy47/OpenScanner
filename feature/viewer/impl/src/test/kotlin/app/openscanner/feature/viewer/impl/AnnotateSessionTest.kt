@@ -5,17 +5,20 @@ import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
+import app.openscanner.engine.pdf.annot.PdfAttachment
 import app.openscanner.engine.pdf.annot.PdfColor
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfTextQuads
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import java.time.LocalDateTime
 
 /**
  * The annotate session against an in-memory document that keeps the same contract as the native one: ids are assigned on add,
@@ -67,6 +70,20 @@ class AnnotateSessionTest {
             return removed
         }
 
+        /** Whether [flatten] has been asked, and whether it is refused the way MuPDF refuses a bake: by throwing. */
+        var refuseFlatten = false
+        var flattened = false
+
+        /** Bakes every page: the fake forgets the annotations. False when there is nothing to bake, as the native side answers. */
+        override suspend fun flatten(): Boolean {
+            if (pages.values.all { it.isEmpty() }) return false
+            flattened = true
+            if (refuseFlatten) throw PdfAnnotationException("refused")
+            pages.clear()
+            dirty = true
+            return true
+        }
+
         override suspend fun textQuads(page: Int): PdfTextQuads = text[page] ?: PdfTextQuads.EMPTY
 
         override suspend fun hasUnsavedChanges(): Boolean = dirty
@@ -109,18 +126,21 @@ class AnnotateSessionTest {
 
     private fun TestScope.harness(
         document: FakeAnnotations = FakeAnnotations(),
+        styles: RecentStyles = RecentStyles(),
+        now: LocalDateTime = LocalDateTime.of(2026, 10, 17, 14, 5),
     ): Harness {
         val written = mutableListOf<Int>()
-        val styles = mutableListOf<RecentStyles>()
+        val styleChanges = mutableListOf<RecentStyles>()
         val session = AnnotateSession(
             document = document,
             scope = backgroundScope,
             pageCount = 2,
-            styles = RecentStyles(),
-            onStylesChanged = { styles += it },
+            styles = styles,
+            onStylesChanged = { styleChanges += it },
             onPageWritten = { written += it },
+            now = { now },
         )
-        return Harness(document, session, written, styles)
+        return Harness(document, session, written, styleChanges)
     }
 
     private fun AnnotateSession.stroke(page: Int, from: PdfPoint, to: PdfPoint, pressure: Float = 1f) {
@@ -955,6 +975,418 @@ class AnnotateSessionTest {
         advanceUntilIdle()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.WRITE_REFUSED)
+    }
+
+    /** The characters of [text] on page 0, ten points wide and twelve high, on one line. */
+    private fun textOf(text: String): PdfTextQuads {
+        val codes = text.codePoints().toArray()
+        val quads = FloatArray(codes.size * 8)
+        codes.indices.forEach { index ->
+            val left = index * 10f
+            val at = 8 * index
+            quads[at] = left
+            quads[at + 1] = 0f
+            quads[at + 2] = left + 10f
+            quads[at + 3] = 0f
+            quads[at + 4] = left
+            quads[at + 5] = 12f
+            quads[at + 6] = left + 10f
+            quads[at + 7] = 12f
+        }
+        return PdfTextQuads(codes, quads)
+    }
+
+    /** Places a note at [point] on [page] with the note tool and confirms [text] as its contents, waiting for each step. */
+    private fun TestScope.note(h: Harness, page: Int, point: PdfPoint, text: String) {
+        h.session.tool(AnnotateTool.NOTE)
+        h.session.onAction(AnnotateAction.Press(page, point, 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(page, point))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.TextChanged(text))
+        h.session.onAction(AnnotateAction.ConfirmText)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun a_note_placed_with_the_tool_is_written_with_its_text() = runTest {
+        val h = harness()
+        h.session.on()
+        note(h, 0, PdfPoint(40f, 40f), "Check the date")
+        val written = h.document.on(0).single()
+        assertThat(written.kind).isEqualTo(AnnotationKind.NOTE)
+        assertThat(written.contents).isEqualTo("Check the date")
+        assertThat(written.inReplyTo).isEqualTo(0)
+    }
+
+    @Test
+    fun a_reply_is_a_note_that_names_the_comment_it_answers() = runTest {
+        val h = harness()
+        h.session.on()
+        note(h, 0, PdfPoint(40f, 40f), "Check the date")
+        val root = h.document.on(0).single()
+        h.session.onAction(AnnotateAction.Select(0, root.id))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.ReplyToSelection)
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.TextChanged("Done"))
+        h.session.onAction(AnnotateAction.ConfirmText)
+        advanceUntilIdle()
+        val reply = h.document.on(0).single { it.id != root.id }
+        assertThat(reply.inReplyTo).isEqualTo(root.id)
+        assertThat(reply.contents).isEqualTo("Done")
+    }
+
+    @Test
+    fun a_comment_takes_the_reviewers_name_and_colour_and_the_name_is_kept_with_the_styles() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetReviewer("  Ada Lovelace  "))
+        advanceUntilIdle()
+        note(h, 0, PdfPoint(40f, 40f), "Check")
+        val written = h.document.on(0).single()
+        assertThat(written.author).isEqualTo("Ada Lovelace")
+        assertThat(written.color).isEqualTo(CommentThreads.colorOf("Ada Lovelace"))
+        assertThat(h.styles.last().reviewer).isEqualTo("Ada Lovelace")
+    }
+
+    @Test
+    fun a_comment_without_a_reviewer_keeps_the_colour_the_person_chose() = runTest {
+        val h = harness()
+        h.session.on()
+        note(h, 0, PdfPoint(40f, 40f), "Check")
+        val written = h.document.on(0).single()
+        assertThat(written.author).isEmpty()
+        assertThat(written.color).isEqualTo(RecentStyles.DEFAULT_COLORS.first())
+    }
+
+    @Test
+    fun a_review_status_is_set_on_one_comment_and_undo_gives_the_old_status_back() = runTest {
+        val h = harness()
+        h.session.on()
+        note(h, 0, PdfPoint(40f, 40f), "Check")
+        val root = h.document.on(0).single()
+        h.session.onAction(AnnotateAction.SetStatus(0, root.id, ReviewStatus.ACCEPTED))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().status).isEqualTo(ReviewStatus.ACCEPTED)
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().status).isEqualTo(ReviewStatus.NONE)
+    }
+
+    @Test
+    fun auto_link_links_each_web_address_on_the_page_as_one_undoable_step() = runTest {
+        val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("see https://example.com or https://example.org now"))))
+        h.session.on()
+        h.session.onAction(AnnotateAction.AutoLink(0))
+        advanceUntilIdle()
+        val links = h.document.on(0)
+        assertThat(links.map { it.linkUri }).containsExactly("https://example.com", "https://example.org").inOrder()
+        assertThat(links.map { it.kind }.toSet()).containsExactly(AnnotationKind.LINK)
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.canUndo).isFalse()
+    }
+
+    @Test
+    fun auto_link_on_a_page_without_web_addresses_says_so() = runTest {
+        val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("nothing to link here"))))
+        h.session.on()
+        h.session.onAction(AnnotateAction.AutoLink(0))
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NO_LINKS_FOUND)
+    }
+
+    @Test
+    fun auto_link_does_not_link_an_address_the_page_already_links() = runTest {
+        val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("https://example.com"))))
+        h.session.on()
+        h.session.onAction(AnnotateAction.AutoLink(0))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.AutoLink(0))
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).hasSize(1)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NO_LINKS_FOUND)
+    }
+
+    @Test
+    fun remove_all_takes_every_annotation_off_in_one_undoable_step() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        assertThat(h.document.all()).hasSize(2)
+        h.session.onAction(AnnotateAction.RemoveAll)
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.all()).hasSize(2)
+        assertThat(h.session.state.value.canRedo).isTrue()
+    }
+
+    @Test
+    fun remove_all_keeps_a_picture_stamp_the_undo_could_not_put_back() = runTest {
+        val document = FakeAnnotations()
+        document.add(PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(0f, 0f, 10f, 10f)))
+        val h = harness(document)
+        h.session.on()
+        h.session.onAction(AnnotateAction.RemoveAll)
+        advanceUntilIdle()
+        assertThat(document.all()).hasSize(1)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SOME_KEPT)
+    }
+
+    @Test
+    fun remove_all_on_an_empty_document_says_there_is_nothing_to_remove() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.RemoveAll)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_REMOVE)
+        assertThat(h.session.state.value.canUndo).isFalse()
+    }
+
+    @Test
+    fun a_standard_stamp_is_placed_by_its_name_at_the_tap() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.STAMP)
+        h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Standard("Approved")))
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 40f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 40f)))
+        advanceUntilIdle()
+        val stamp = h.document.on(0).single()
+        assertThat(stamp.kind).isEqualTo(AnnotationKind.STAMP)
+        assertThat(stamp.stampName).isEqualTo("Approved")
+        assertThat(stamp.rect.left).isWithin(0.01f).of(30f)
+        assertThat(stamp.rect.right - stamp.rect.left).isWithin(0.01f).of(150f)
+    }
+
+    @Test
+    fun a_stamp_name_that_is_not_standard_places_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.STAMP)
+        h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Standard("NotAStamp")))
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 40f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 40f)))
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+    }
+
+    @Test
+    fun a_custom_stamp_fills_in_its_tokens_from_the_moment_reviewer_and_page_it_is_placed() = runTest {
+        val h = harness(
+            styles = RecentStyles().withReviewer("Ada"),
+            now = LocalDateTime.of(2026, 10, 17, 14, 5),
+        )
+        h.session.on()
+        h.session.tool(AnnotateTool.STAMP)
+        h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Text("Received {date} {time} by {author}, page {page}")))
+        h.session.onAction(AnnotateAction.Press(1, PdfPoint(20f, 20f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(1, PdfPoint(20f, 20f)))
+        advanceUntilIdle()
+        val stamp = h.document.on(1).single()
+        assertThat(stamp.kind).isEqualTo(AnnotationKind.FREE_TEXT)
+        assertThat(stamp.contents).isEqualTo("Received 2026-10-17 14:05 by Ada, page 2")
+    }
+
+    @Test
+    fun a_custom_stamp_with_only_spaces_places_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.STAMP)
+        h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Text("   ")))
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(20f, 20f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(20f, 20f)))
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+    }
+
+    @Test
+    fun a_voice_comment_is_pinned_where_the_tap_was_and_keeps_its_recording() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.VOICE)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.voice).isEqualTo(VoicePlacement(0, PdfPoint(50f, 60f)))
+        h.session.onAction(AnnotateAction.VoiceRecorded(byteArrayOf(1, 2, 3)))
+        advanceUntilIdle()
+        val pinned = h.document.on(0).single()
+        assertThat(pinned.kind).isEqualTo(AnnotationKind.FILE_ATTACHMENT)
+        assertThat(pinned.attachment!!.bytes.contentEquals(byteArrayOf(1, 2, 3))).isTrue()
+        assertThat(h.session.state.value.voice).isNull()
+    }
+
+    @Test
+    fun an_empty_voice_recording_pins_nothing_and_says_so() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.VOICE)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.VoiceRecorded(ByteArray(0)))
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.VOICE_EMPTY)
+    }
+
+    @Test
+    fun cancelling_a_voice_recording_drops_the_placement() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.VOICE)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.CancelVoice)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.voice).isNull()
+        assertThat(h.document.all()).isEmpty()
+    }
+
+    @Test
+    fun the_line_ends_chosen_are_written_on_a_new_line() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetLineEnds(PdfLineEnding.CIRCLE, PdfLineEnding.OPEN_ARROW))
+        h.session.tool(AnnotateTool.LINE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 60f))
+        advanceUntilIdle()
+        val line = h.document.on(0).single()
+        assertThat(line.kind).isEqualTo(AnnotationKind.LINE)
+        assertThat(line.lineStart).isEqualTo(PdfLineEnding.CIRCLE)
+        assertThat(line.lineEnding).isEqualTo(PdfLineEnding.OPEN_ARROW)
+    }
+
+    @Test
+    fun choosing_the_arrow_tool_puts_an_arrow_at_the_finish_and_leaves_the_start_as_chosen() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetLineEnds(PdfLineEnding.SQUARE, PdfLineEnding.NONE))
+        h.session.tool(AnnotateTool.ARROW)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.lineEnd).isEqualTo(PdfLineEnding.OPEN_ARROW)
+        assertThat(h.session.state.value.lineStart).isEqualTo(PdfLineEnding.SQUARE)
+    }
+
+    @Test
+    fun a_dashed_border_is_written_on_a_new_shape_and_can_be_changed_on_a_selected_one() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.onAction(AnnotateAction.SetDashed(true))
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        val drawn = h.document.on(0).single()
+        assertThat(drawn.dashed).isTrue()
+        h.session.onAction(AnnotateAction.Select(0, drawn.id))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.SetDashed(false))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().dashed).isFalse()
+    }
+
+    @Test
+    fun export_hands_over_every_annotation_of_every_page() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        var exported: List<PdfAnnotation> = emptyList()
+        h.session.onAction(AnnotateAction.Export { exported = it })
+        advanceUntilIdle()
+        assertThat(exported.map { it.page }).containsExactly(0, 1).inOrder()
+    }
+
+    @Test
+    fun import_writes_the_annotations_on_pages_the_document_has_as_one_undoable_step() = runTest {
+        val h = harness()
+        h.session.on()
+        val imported = listOf(
+            PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(1f, 1f, 20f, 20f), inReplyTo = 7),
+            PdfAnnotation(id = 0, page = 9, kind = AnnotationKind.RECTANGLE, rect = PdfRect(1f, 1f, 20f, 20f)),
+            PdfAnnotation(id = 0, page = 1, kind = AnnotationKind.NOTE, rect = PdfRect(5f, 5f, 15f, 15f), contents = "hi"),
+        )
+        h.session.onAction(AnnotateAction.Import(imported))
+        advanceUntilIdle()
+        assertThat(h.document.all().map { it.page }).containsExactly(0, 1).inOrder()
+        assertThat(h.document.on(0).single().inReplyTo).isEqualTo(0)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED)
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+    }
+
+    @Test
+    fun an_import_with_nothing_usable_says_so() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.Import(listOf(PdfAnnotation(id = 0, page = 5, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))))
+        advanceUntilIdle()
+        assertThat(h.document.all()).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORT_EMPTY)
+    }
+
+    @Test
+    fun flatten_bakes_the_annotations_and_clears_the_history() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.FlattenAll)
+        advanceUntilIdle()
+        assertThat(h.document.flattened).isTrue()
+        assertThat(h.document.all()).isEmpty()
+        assertThat(h.session.state.value.canUndo).isFalse()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.FLATTENED)
+        assertThat(h.written).containsAtLeast(0, 1)
+    }
+
+    @Test
+    fun a_refused_flatten_says_so_and_reads_the_pages_again() = runTest {
+        val document = FakeAnnotations()
+        document.refuseFlatten = true
+        val h = harness(document)
+        h.session.on()
+        document.add(PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))
+        h.session.onAction(AnnotateAction.FlattenAll)
+        advanceUntilIdle()
+        assertThat(document.all()).hasSize(1)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.FLATTEN_REFUSED)
+        assertThat(h.written).contains(0)
+    }
+
+    @Test
+    fun flatten_with_nothing_to_flatten_changes_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.FlattenAll)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_REMOVE)
+        assertThat(h.session.state.value.unsaved).isFalse()
+    }
+
+    @Test
+    fun the_comment_filter_and_sort_are_kept_in_the_state() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetCommentFilter(setOf(ReviewStatus.ACCEPTED), "Ada"))
+        h.session.onAction(AnnotateAction.SetCommentSort(ThreadSort.AUTHOR))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.commentStatuses).containsExactly(ReviewStatus.ACCEPTED)
+        assertThat(h.session.state.value.commentAuthor).isEqualTo("Ada")
+        assertThat(h.session.state.value.commentSort).isEqualTo(ThreadSort.AUTHOR)
     }
 
     @Test

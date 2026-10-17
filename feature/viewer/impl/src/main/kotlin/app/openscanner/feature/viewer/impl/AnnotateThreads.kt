@@ -112,3 +112,35 @@ internal object CommentThreads {
         for (child in children[start]) collect(child, children, placed, out)
     }
 }
+
+/**
+ * The words the comment summary uses, given by the screen so they come from its strings: the page a comment is on, the status it
+ * has, the number of replies under it, and the text of a comment that has none.
+ */
+internal data class SummaryLabels(
+    val page: (Int) -> String,
+    val status: (ReviewStatus) -> String,
+    val replies: (Int) -> String,
+    val untitled: String,
+)
+
+/**
+ * The plain-text summary of comment threads, shared out of the viewer (FR-ANN-009). A thread is one line, its reviewer and the
+ * comment, followed by one indented line for each reply in the order the document lists them. Pure, so it is tested on the host.
+ */
+internal object CommentSummary {
+    fun text(title: String, threads: List<CommentThread>, labels: SummaryLabels): String = buildString {
+        appendLine(title)
+        for (thread in threads) {
+            val reviewer = thread.author.trim()
+            val head = listOf(labels.page(thread.page + 1), reviewer).filter { it.isNotEmpty() }.joinToString(" - ")
+            val comment = thread.root.contents.trim().ifEmpty { labels.untitled }
+            appendLine("$head: $comment (${labels.status(thread.status)}, ${labels.replies(thread.replies.size)})")
+            for (reply in thread.replies) {
+                val replier = reply.author.trim()
+                val text = reply.contents.trim().ifEmpty { labels.untitled }
+                appendLine(if (replier.isEmpty()) "  $text" else "  $replier: $text")
+            }
+        }
+    }
+}

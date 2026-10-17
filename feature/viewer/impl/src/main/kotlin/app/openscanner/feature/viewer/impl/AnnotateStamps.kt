@@ -34,6 +34,15 @@ internal object StampCatalogue {
     fun isStandard(name: String): Boolean = name in standard
 }
 
+/** The stamp the stamp tool places (FR-ANN-011): a standard stamp by its name, or a custom stamp written from text. */
+internal sealed interface StampChoice {
+    /** A standard stamp, by its PDF /Name, such as "Approved". */
+    data class Standard(val name: String) : StampChoice
+
+    /** A custom stamp whose text may carry dynamic tokens such as `{date}`; the text is filled in when the stamp is placed. */
+    data class Text(val template: String) : StampChoice
+}
+
 /** What a dynamic stamp's tokens are filled from: the moment it is placed, who placed it and the page it is on. */
 internal data class StampContext(
     val date: LocalDate,

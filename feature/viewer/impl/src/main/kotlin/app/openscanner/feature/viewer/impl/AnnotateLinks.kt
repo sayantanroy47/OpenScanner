@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.engine.pdf.annot.PdfTextQuads
+
 /**
  * The addresses a hyperlink on a page can open (FR-ANN-013). Pure, so the rules are tested on the host.
  *
@@ -37,4 +39,35 @@ internal object LinkAddress {
         .map { it.value.trimEnd('.', ',', ';', ')') }
         .filter { normalise(it) != null }
         .toList()
+
+    /**
+     * The plain URLs on a page, each with the characters it covers, so the link can be placed over them (FR-ANN-013). [first] and
+     * [last] are indices into the page's characters, both inclusive. A URL that ends in punctuation keeps none of it.
+     */
+    fun findUrlsOnPage(text: PdfTextQuads): List<FoundUrl> {
+        val written = StringBuilder()
+        val characterOwner = ArrayList<Int>()
+        for (index in 0 until text.size) {
+            val code = text.codePoints[index]
+            val piece = when {
+                code == PdfTextQuads.NEWLINE -> "\n"
+                Character.isValidCodePoint(code) -> String(Character.toChars(code))
+                else -> "?"
+            }
+            for (unit in piece) {
+                written.append(unit)
+                characterOwner.add(index)
+            }
+        }
+        return plainUrl.findAll(written).mapNotNull { match ->
+            val address = match.value.trimEnd('.', ',', ';', ')')
+            val normalised = normalise(address) ?: return@mapNotNull null
+            val first = characterOwner[match.range.first]
+            val last = characterOwner[match.range.first + address.length - 1]
+            FoundUrl(normalised, first, last)
+        }.toList()
+    }
 }
+
+/** A plain URL on a page: its address, and the first and last of the page's characters it is written in (both inclusive). */
+internal data class FoundUrl(val address: String, val first: Int, val last: Int)

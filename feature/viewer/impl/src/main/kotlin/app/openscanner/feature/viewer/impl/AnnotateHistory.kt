@@ -77,4 +77,10 @@ internal class AnnotateEdit(
      * ink's own step is then the one that removes it. Null for every other change.
      */
     val rawEdit: AnnotateEdit? = null,
+    /**
+     * Set for a step that changed many annotations at once (FR-ANN-012 remove all, FR-ANN-013 auto-link, the import of an exchange
+     * file): the changes it made, in the order they were made. One undo or redo performs all of them, so a batch is one step however
+     * many annotations it holds. Empty for every other step, and then [page], [before], [after] and [liveId] describe only this step.
+     */
+    val members: List<AnnotateEdit> = emptyList(),
 )

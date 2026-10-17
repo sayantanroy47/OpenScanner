@@ -5,8 +5,10 @@ import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
 import app.openscanner.engine.pdf.annot.PdfImage
+import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 
 /** What annotate mode shows (M3 3.3): the tool and style, the annotation selected, and any gesture or text in progress. */
@@ -40,8 +42,26 @@ data class AnnotateUi(
     val canRedo: Boolean = false,
     /** True when there are changes the file does not have yet. */
     val unsaved: Boolean = false,
+    /** The ends the next or the selected line is drawn with: its start, and its finish (FR-ANN-007). */
+    val lineStart: PdfLineEnding = PdfLineEnding.NONE,
+    val lineEnd: PdfLineEnding = PdfLineEnding.NONE,
+    /** True when the next or the selected border is dashed (FR-ANN-007). */
+    val dashed: Boolean = false,
+    /** The stamp the stamp tool places: a standard stamp or a custom text stamp (FR-ANN-011). */
+    val stamp: StampChoice? = null,
+    /** Where a voice comment is being recorded: the page and point it will be pinned to (FR-ANN-010). */
+    val voice: VoicePlacement? = null,
+    /** The review statuses the comments list shows; empty for all of them (FR-ANN-009). */
+    val commentStatuses: Set<ReviewStatus> = emptySet(),
+    /** The reviewer whose comments the list shows, or null for all of them (FR-ANN-009). */
+    val commentAuthor: String? = null,
+    /** The order of the comments list (FR-ANN-009). */
+    val commentSort: ThreadSort = ThreadSort.PAGE,
     val message: AnnotateMessage? = null,
 )
+
+/** Where a voice comment will be pinned: the page and the point the person tapped (FR-ANN-010). */
+data class VoicePlacement(val page: Int, val point: PdfPoint)
 
 /** A gesture in progress, on [page], in page points. */
 sealed interface AnnotateDraft {
@@ -75,6 +95,8 @@ data class PendingText(
     val editing: Int? = null,
     /** True when the text box is a callout: it is written with a leader line from its corner (FR-ANN-007). */
     val callout: Boolean = false,
+    /** The object number of the comment this note answers, or null for a comment of its own (FR-ANN-009). */
+    val replyTo: Int? = null,
 )
 
 /** What annotate mode can be told to do. Every control becomes one of these. */
@@ -107,6 +129,50 @@ sealed interface AnnotateAction {
     data object Redo : AnnotateAction
     data object Save : AnnotateAction
     data object DismissMessage : AnnotateAction
+
+    /** The ends of a line: its start and its finish (FR-ANN-007). Applied to the selected line too. */
+    data class SetLineEnds(val start: PdfLineEnding, val end: PdfLineEnding) : AnnotateAction
+
+    /** Whether borders are dashed (FR-ANN-007). Applied to the selected annotation too. */
+    data class SetDashed(val on: Boolean) : AnnotateAction
+
+    /** The stamp the stamp tool places next, or null for none (FR-ANN-011). */
+    data class ChooseStamp(val stamp: StampChoice?) : AnnotateAction
+
+    /** The voice comment recorded for the placement waiting for it (FR-ANN-010). An empty recording places nothing. */
+    class VoiceRecorded(val audio: ByteArray) : AnnotateAction
+
+    /** The recording was cancelled: the placement waiting for it is dropped (FR-ANN-010). */
+    data object CancelVoice : AnnotateAction
+
+    /** The reviewer's name, the author of the comments and stamps made from now on (FR-ANN-009). */
+    data class SetReviewer(val name: String) : AnnotateAction
+
+    /** A reply to the selected annotation, written in the text entry (FR-ANN-009). */
+    data object ReplyToSelection : AnnotateAction
+
+    /** The review status of the annotation with [id] on [page] (FR-ANN-009). */
+    data class SetStatus(val page: Int, val id: Int, val status: ReviewStatus) : AnnotateAction
+
+    /** Which comments the list shows: the statuses (empty for all) and the reviewer (null for all) (FR-ANN-009). */
+    data class SetCommentFilter(val statuses: Set<ReviewStatus>, val author: String?) : AnnotateAction
+
+    data class SetCommentSort(val sort: ThreadSort) : AnnotateAction
+
+    /** Links the plain web addresses written on [page] (FR-ANN-013). */
+    data class AutoLink(val page: Int) : AnnotateAction
+
+    /** Removes every annotation in the document, as one undoable step (FR-ANN-012). Stamps whose picture is not in memory stay. */
+    data object RemoveAll : AnnotateAction
+
+    /** Bakes every annotation into its page, so they stop being annotations (FR-ANN-012). Cannot be undone. */
+    data object FlattenAll : AnnotateAction
+
+    /** Writes the annotations read from an XFDF or FDF file, as one undoable step (FR-ANN-012). Empty when none were read. */
+    data class Import(val annotations: List<PdfAnnotation>) : AnnotateAction
+
+    /** Hands every annotation of the document, read now, to [onReady] (FR-ANN-012): the exchange files are written from it. */
+    class Export(val onReady: (List<PdfAnnotation>) -> Unit) : AnnotateAction
 }
 
 /** The messages annotate mode can show. The screen says each one in words. */
@@ -122,4 +188,28 @@ enum class AnnotateMessage {
 
     /** The address typed for a link is not a web address the app can open (FR-ANN-013). */
     LINK_ADDRESS_INVALID,
+
+    /** The page has no plain web address to link (FR-ANN-013). */
+    NO_LINKS_FOUND,
+
+    /** There is nothing to remove (FR-ANN-012). */
+    NOTHING_TO_REMOVE,
+
+    /** Some annotations were kept: a stamp whose picture is not in memory cannot be put back by an undo (FR-ANN-012). */
+    SOME_KEPT,
+
+    /** The file held no annotations that could be read (FR-ANN-012). */
+    IMPORT_EMPTY,
+
+    /** The annotations were read from the file and written to the document (FR-ANN-012). */
+    IMPORTED,
+
+    /** Every annotation was baked into its page (FR-ANN-012). */
+    FLATTENED,
+
+    /** The document refused to flatten its annotations (FR-ANN-012). */
+    FLATTEN_REFUSED,
+
+    /** The voice comment recording was empty, so nothing was pinned (FR-ANN-010). */
+    VOICE_EMPTY,
 }

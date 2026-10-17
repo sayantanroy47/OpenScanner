@@ -111,6 +111,7 @@ internal fun AnnotationStyleSettings.toRecentStyles(): RecentStyles {
         colors = colors.ifEmpty { RecentStyles.DEFAULT_COLORS },
         widths = widths.ifEmpty { RecentStyles.DEFAULT_WIDTHS },
         favourites = favourites,
+        reviewer = RecentStyles().withReviewer(this.reviewer).reviewer,
     )
 }
 
@@ -118,6 +119,7 @@ internal fun RecentStyles.toSettings(): AnnotationStyleSettings = AnnotationStyl
     colors = colors.map { hexOf(it) },
     widths = widths,
     favourites = favourites.map { presetToSettings(it) },
+    reviewer = reviewer,
 )
 
 /** A saved preset as the viewer reads it: null when its tool, colour, width or opacity is not one the viewer can use. */

@@ -41,6 +41,8 @@ enum class AnnotateTool(
     CALLOUT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT, callout = true),
     LINK(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINK),
     IMAGE(AnnotateGesture.PLACE_IMAGE, AnnotationKind.STAMP),
+    STAMP(AnnotateGesture.PLACE_STAMP, AnnotationKind.STAMP),
+    VOICE(AnnotateGesture.PLACE_VOICE, AnnotationKind.FILE_ATTACHMENT),
     ERASER(AnnotateGesture.ERASE, null),
     SELECT(AnnotateGesture.SELECT, null),
     ;
@@ -100,4 +102,10 @@ enum class AnnotateGesture {
 
     /** Tap where a picture chosen from the photo picker goes. */
     PLACE_IMAGE,
+
+    /** Tap where the chosen stamp goes, with its dynamic tokens filled in (FR-ANN-011). */
+    PLACE_STAMP,
+
+    /** Tap where a voice comment is recorded and pinned (FR-ANN-010). */
+    PLACE_VOICE,
 }
