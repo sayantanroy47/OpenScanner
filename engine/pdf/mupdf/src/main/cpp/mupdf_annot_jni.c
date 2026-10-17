@@ -1010,6 +1010,16 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
         pdf_dict_puts_drop(ctx, obj, "A", action);
     }
 
+    if (type == PDF_ANNOT_LINK) {
+        // A link has no appearance of its own, so its box is drawn from its border: a one point rule in the link's colour, which
+        // PDF readers draw round the link's rectangle. /Border is [horizontal radius, vertical radius, width].
+        pdf_obj *border = pdf_new_array(ctx, doc, 3);
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 1));
+        pdf_dict_puts_drop(ctx, obj, "Border", border);
+    }
+
     if (type == PDF_ANNOT_STAMP && w->stamp_name != NULL && w->stamp_name[0] != '\0') {
         pdf_set_annot_icon_name(ctx, annot, w->stamp_name);
     }
