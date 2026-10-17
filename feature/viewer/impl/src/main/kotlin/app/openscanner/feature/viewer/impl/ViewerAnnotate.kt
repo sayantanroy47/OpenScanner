@@ -754,6 +754,7 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.STRIKE_OUT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_strike
     AnnotateTool.SQUIGGLY -> ViewerR.string.os_feature_viewer_impl_annotate_tool_squiggly
     AnnotateTool.INK -> ViewerR.string.os_feature_viewer_impl_annotate_tool_pen
+    AnnotateTool.SMART_INK -> ViewerR.string.os_feature_viewer_impl_annotate_tool_smart
     AnnotateTool.HIGHLIGHTER -> ViewerR.string.os_feature_viewer_impl_annotate_tool_marker
     AnnotateTool.RECTANGLE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_box
     AnnotateTool.CLOUD -> ViewerR.string.os_feature_viewer_impl_annotate_tool_cloud

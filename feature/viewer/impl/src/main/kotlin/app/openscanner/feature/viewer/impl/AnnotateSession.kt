@@ -450,7 +450,7 @@ internal class AnnotateSession(
         val chosen = if (tool == AnnotateTool.HIGHLIGHTER) max(draft.width, AnnotateTool.HIGHLIGHTER_MIN_WIDTH) else draft.width
         val width = penWidth(chosen, meanPressure, stylus)
         val color = mutable.value.color
-        addAnnotation(
+        val written = addAnnotation(
             PdfAnnotation(
                 id = 0,
                 page = draft.page,
@@ -463,6 +463,67 @@ internal class AnnotateSession(
             ),
         )
         remember(color = color, width = width)
+        if (tool == AnnotateTool.SMART_INK && written != null) {
+            val rawEdit = history.peekUndo() ?: return
+            convertToShape(written, rawEdit, points, draft.opacity, width)
+        }
+    }
+
+    /**
+     * Replaces the rough ink [raw] with the clean shape the smart pen finds in [points] (FR-ANN-008), as one undoable step. A stroke
+     * that fits no shape stays as ink. Undoing the step writes the rough stroke back, so an undo returns the ink the person drew.
+     */
+    private suspend fun convertToShape(
+        raw: PdfAnnotation,
+        rawEdit: AnnotateEdit,
+        points: List<PdfPoint>,
+        opacity: Float,
+        width: Float,
+    ) {
+        val recognised = SmartPen.recognise(points) ?: return
+        val shape = SmartPen.annotationFor(recognised, raw.page, raw.color, opacity, width) ?: return
+        if (rawEdit.liveId == 0 || !document.remove(raw.page, rawEdit.liveId)) {
+            refuse()
+            return
+        }
+        rawEdit.liveId = 0
+        val added = try {
+            document.add(shape)
+        } catch (refused: PdfAnnotationException) {
+            // The shape was refused: the rough stroke goes back, so the page is as it was.
+            val restored = try {
+                document.add(raw)
+            } catch (again: PdfAnnotationException) {
+                null
+            }
+            rawEdit.liveId = restored?.id ?: 0
+            refuse()
+            return
+        }
+        history.record(AnnotateEdit(raw.page, before = raw, after = added, liveId = added.id, rawEdit = rawEdit))
+        afterWrite(raw.page, selection = null)
+    }
+
+    /** Undoes a smart-pen conversion: the clean shape is removed and the rough stroke written back under its new object number. */
+    private suspend fun undoConversion(edit: AnnotateEdit, rawEdit: AnnotateEdit): Boolean {
+        val before = edit.before ?: return false
+        if (edit.liveId != 0) {
+            if (!document.remove(edit.page, edit.liveId)) return false
+            edit.liveId = 0
+        }
+        rawEdit.liveId = document.add(before).id
+        return true
+    }
+
+    /** Redoes a smart-pen conversion: the rough stroke is removed again and the clean shape written under a new object number. */
+    private suspend fun redoConversion(edit: AnnotateEdit, rawEdit: AnnotateEdit): Boolean {
+        val after = edit.after ?: return false
+        if (rawEdit.liveId != 0) {
+            if (!document.remove(rawEdit.page, rawEdit.liveId)) return false
+            rawEdit.liveId = 0
+        }
+        edit.liveId = document.add(after).id
+        return true
     }
 
     private suspend fun commitShape(draft: AnnotateDraft.Shape) {
@@ -708,7 +769,8 @@ internal class AnnotateSession(
     private suspend fun undo() {
         val edit = history.peekUndo() ?: return
         val done = try {
-            write(edit, edit.before)
+            val rawEdit = edit.rawEdit
+            if (rawEdit != null) undoConversion(edit, rawEdit) else write(edit, edit.before)
         } catch (refused: PdfAnnotationException) {
             false
         }
@@ -724,7 +786,8 @@ internal class AnnotateSession(
     private suspend fun redo() {
         val edit = history.peekRedo() ?: return
         val done = try {
-            write(edit, edit.after)
+            val rawEdit = edit.rawEdit
+            if (rawEdit != null) redoConversion(edit, rawEdit) else write(edit, edit.after)
         } catch (refused: PdfAnnotationException) {
             false
         }

@@ -27,6 +27,7 @@ enum class AnnotateTool(
     STRIKE_OUT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.STRIKE_OUT),
     SQUIGGLY(AnnotateGesture.TEXT_MARKUP, AnnotationKind.SQUIGGLY),
     INK(AnnotateGesture.FREEHAND, AnnotationKind.INK),
+    SMART_INK(AnnotateGesture.FREEHAND, AnnotationKind.INK),
     HIGHLIGHTER(AnnotateGesture.FREEHAND, AnnotationKind.INK, opacity = HIGHLIGHT_OPACITY),
     RECTANGLE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE),
     CLOUD(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE, cloudy = true),

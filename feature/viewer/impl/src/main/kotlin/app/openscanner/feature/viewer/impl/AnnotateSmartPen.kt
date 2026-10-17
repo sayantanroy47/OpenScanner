@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.engine.pdf.annot.AnnotationKind
+import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.viewer.PdfRect
 import kotlin.math.abs
@@ -151,6 +155,60 @@ internal object SmartPen {
         val tolerance = max(3f, 0.05f * chord)
         return points.all { perpendicularDistance(it, start, end) <= tolerance }
     }
+
+    /**
+     * The annotation a recognised [shape] is written as, in the stroke's [color], [opacity] and [width]: a line or an arrow (an open
+     * arrow at its tip), a rectangle or an ellipse. A strike-through is not written from a stroke alone (it marks text, which the
+     * caller chooses), so it has no annotation here and null is returned.
+     */
+    fun annotationFor(
+        shape: RecognisedShape,
+        page: Int,
+        color: PdfColor,
+        opacity: Float,
+        width: Float,
+    ): PdfAnnotation? {
+        val pad = width / 2f + 4f
+        return when (shape.kind) {
+            RecognisedKind.LINE, RecognisedKind.ARROW -> {
+                val start = shape.start ?: return null
+                val end = shape.end ?: return null
+                PdfAnnotation(
+                    id = 0,
+                    page = page,
+                    kind = AnnotationKind.LINE,
+                    rect = padded(shape.rect, pad),
+                    color = color,
+                    opacity = opacity,
+                    borderWidth = width,
+                    vertices = listOf(start, end),
+                    lineEnding = if (shape.kind == RecognisedKind.ARROW) PdfLineEnding.OPEN_ARROW else PdfLineEnding.NONE,
+                )
+            }
+            RecognisedKind.RECTANGLE -> PdfAnnotation(
+                id = 0,
+                page = page,
+                kind = AnnotationKind.RECTANGLE,
+                rect = shape.rect,
+                color = color,
+                opacity = opacity,
+                borderWidth = width,
+            )
+            RecognisedKind.ELLIPSE -> PdfAnnotation(
+                id = 0,
+                page = page,
+                kind = AnnotationKind.ELLIPSE,
+                rect = shape.rect,
+                color = color,
+                opacity = opacity,
+                borderWidth = width,
+            )
+            RecognisedKind.STRIKE_THROUGH -> null
+        }
+    }
+
+    private fun padded(rect: PdfRect, pad: Float): PdfRect =
+        PdfRect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad)
 
     /** The stroke resampled to [count] points spaced evenly along its length, its first and last points kept. */
     internal fun resample(stroke: List<PdfPoint>, count: Int): List<PdfPoint> {

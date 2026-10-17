@@ -71,4 +71,10 @@ internal class AnnotateEdit(
     val before: PdfAnnotation?,
     val after: PdfAnnotation?,
     var liveId: Int,
+    /**
+     * Set for a smart-pen conversion (FR-ANN-008): the step in which the rough ink [rawEdit] recorded was replaced by the clean shape
+     * [after]. Undoing it removes the shape and writes the raw ink back, so the rough stroke is what an undo returns; the raw
+     * ink's own step is then the one that removes it. Null for every other change.
+     */
+    val rawEdit: AnnotateEdit? = null,
 )

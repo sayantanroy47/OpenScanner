@@ -33,6 +33,10 @@ class AnnotateSessionTest {
         var saves = 0
         var failSave = false
 
+        /** The add call (counted from zero) that is refused once, and the calls made so far. */
+        var refuseAddAt: Int? = null
+        private var addCalls = 0
+
         fun all(): List<PdfAnnotation> = pages.values.flatten()
 
         fun on(page: Int): List<PdfAnnotation> = pages[page].orEmpty()
@@ -40,7 +44,8 @@ class AnnotateSessionTest {
         override suspend fun annotations(page: Int): List<PdfAnnotation> = on(page).toList()
 
         override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
-            if (refuseAdds) throw PdfAnnotationException("refused")
+            val call = addCalls++
+            if (refuseAdds || call == refuseAddAt) throw PdfAnnotationException("refused")
             val written = annotation.withId(nextId++)
             pages.getOrPut(annotation.page) { mutableListOf() }.add(written)
             dirty = true
@@ -855,5 +860,110 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Undo)
         advanceUntilIdle()
         assertThat(h.session.state.value.settling).isNull()
+    }
+
+    /** Points walked around the sides of a box, starting and ending at its upper-left corner, two points apart. */
+    private fun boxPoints(left: Float, top: Float, right: Float, bottom: Float): List<PdfPoint> {
+        val corners = listOf(
+            PdfPoint(left, top), PdfPoint(right, top), PdfPoint(right, bottom), PdfPoint(left, bottom), PdfPoint(left, top),
+        )
+        val out = ArrayList<PdfPoint>()
+        for (side in 0 until 4) {
+            val a = corners[side]
+            val b = corners[side + 1]
+            val length = kotlin.math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+            val steps = (length / 2f).toInt().coerceAtLeast(1)
+            for (step in 0 until steps) {
+                val t = step.toFloat() / steps
+                out += PdfPoint(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
+            }
+        }
+        out += corners.last()
+        return out
+    }
+
+    /** Draws [points] with the session's pen: a press on the first, a drag through each after it, and a release on the last. */
+    private fun AnnotateSession.drawn(page: Int, points: List<PdfPoint>) {
+        onAction(AnnotateAction.Press(page, points.first(), 1f, stylus = false))
+        points.drop(1).forEach { onAction(AnnotateAction.Drag(page, it, 1f)) }
+        onAction(AnnotateAction.Release(page, points.last()))
+    }
+
+    @Test
+    fun the_smart_pen_turns_a_rough_box_into_one_rectangle() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
+        advanceUntilIdle()
+        val written = h.document.on(0)
+        assertThat(written.map { it.kind }).containsExactly(AnnotationKind.RECTANGLE)
+        assertThat(written.single().rect.left).isWithin(0.5f).of(10f)
+        assertThat(written.single().rect.right).isWithin(0.5f).of(110f)
+        assertThat(h.session.state.value.settling).isNull()
+        assertThat(h.session.state.value.canUndo).isTrue()
+    }
+
+    @Test
+    fun the_smart_pen_turns_a_rough_straight_stroke_into_a_line_with_two_vertices() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        h.session.drawn(0, (0..30).map { PdfPoint(it * 3f, if (it % 2 == 0) 1f else -1f) })
+        advanceUntilIdle()
+        val line = h.document.on(0).single()
+        assertThat(line.kind).isEqualTo(AnnotationKind.LINE)
+        assertThat(line.vertices).hasSize(2)
+    }
+
+    @Test
+    fun a_scribble_stays_ink_and_undo_takes_it_off_the_page() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        h.session.drawn(0, (0 until 40).map { PdfPoint(it * 3f, if (it % 2 == 0) 0f else 40f) })
+        advanceUntilIdle()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+    }
+
+    @Test
+    fun undo_gives_back_the_rough_ink_and_redo_writes_the_shape_again() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
+        h.session.onAction(AnnotateAction.Redo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.RECTANGLE)
+    }
+
+    @Test
+    fun a_shape_the_document_refuses_leaves_the_rough_ink_on_the_page() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        // The first add is the rough ink; the second is the clean shape, which is refused, so the ink is written back.
+        h.document.refuseAddAt = 1
+        h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.WRITE_REFUSED)
+    }
+
+    @Test
+    fun the_plain_pen_never_turns_a_box_into_a_shape() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
     }
 }
