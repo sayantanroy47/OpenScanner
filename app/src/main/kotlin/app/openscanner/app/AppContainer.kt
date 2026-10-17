@@ -167,7 +167,10 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfEditEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
+import app.openscanner.engine.pdf.edit.PdfEditEngine
+import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
@@ -574,6 +577,14 @@ class AppContainer(
 
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
     val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+
+    /** Opens PDF documents for editing: the text layer, the bookmarks and the page labels, saved incrementally (M3 5.2). */
+    val pdfEditEngine: PdfEditEngine by lazy { MuPdfEditEngine(dispatchers) }
+
+    /** The PDF structure use cases: make searchable, bookmarks from headings, and the outline and page-label editors (M3 5.2). */
+    val pdfStructureActions: PdfStructureActions by lazy {
+        PdfStructureActions(dispatchers, pdfEngine, pdfEditEngine, documentRasterizer, pdfExporter, recognizerRegistry)
+    }
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {

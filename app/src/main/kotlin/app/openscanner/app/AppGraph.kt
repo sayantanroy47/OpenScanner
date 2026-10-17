@@ -26,6 +26,7 @@ import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -214,6 +215,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /** The PDF structure use cases: make searchable, bookmarks from headings, and the outline and page-label editors (M3 5.2). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfStructureActions(container: AppContainer): PdfStructureActions = container.pdfStructureActions
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     @Provides
