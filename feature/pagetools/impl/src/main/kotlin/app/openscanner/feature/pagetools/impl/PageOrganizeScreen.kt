@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,6 +95,21 @@ fun PageOrganizeScreen(
     }
 }
 
+/**
+ * Turns an accumulated vertical drag into whole-row steps for the page organizer's drag reorder. Pure, so the arithmetic is
+ * tested without a gesture. A positive result moves down, a negative one up; the part of the drag short of a full row is kept
+ * by the caller for the next event.
+ */
+internal object DragReorder {
+    fun steps(accumulated: Float, rowHeight: Float): Int = (accumulated / rowHeight).toInt()
+
+    /** The drag left over once [steps] rows have been moved. */
+    fun remainder(accumulated: Float, rowHeight: Float, steps: Int): Float = accumulated - steps * rowHeight
+}
+
+/** The distance a page must be dragged to move one place: the height of a row. */
+private val ROW_STEP = 64.dp
+
 /** One page of the working order, with its controls. A control that cannot act is disabled, not hidden, so the row keeps its shape. */
 @Composable
 private fun PageRow(
@@ -99,10 +118,42 @@ private fun PageRow(
     count: Int,
     onAction: (PageOrganizeAction) -> Unit,
 ) {
+    val rowStep = with(LocalDensity.current) { ROW_STEP.toPx() }
+    val currentPosition = rememberUpdatedState(position)
+    val currentAction = rememberUpdatedState(onAction)
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            // A long press picks the page up; dragging it past a row's height moves it one place, as the move buttons do.
+            .pointerInput(page.sourceIndex, count) {
+                var dragged = 0f
+                var index = 0
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        dragged = 0f
+                        index = currentPosition.value
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragged += amount.y
+                        val steps = DragReorder.steps(dragged, rowStep)
+                        if (steps != 0) {
+                            val direction = if (steps > 0) 1 else -1
+                            repeat(kotlin.math.abs(steps)) {
+                                val target = index + direction
+                                if (target in 0 until count) {
+                                    currentAction.value(PageOrganizeAction.Move(index, direction))
+                                    index = target
+                                }
+                            }
+                            dragged = DragReorder.remainder(dragged, rowStep, steps)
+                        }
+                    },
+                    onDragEnd = { dragged = 0f },
+                    onDragCancel = { dragged = 0f },
+                )
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
