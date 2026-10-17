@@ -430,12 +430,24 @@ fun PanelHost(
             ) {
                 GoToField(missing = state.goToMissing, onAction = onAction)
             }
+            ViewerPanel.TEXT_ACTIONS -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_title),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                TextActionsPanel(text = state.selection?.text.orEmpty())
+            }
             ViewerPanel.READING -> PanelSheet(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_reading_title),
                 glass = glass,
                 onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
             ) {
-                ReadingPanel(theme = state.theme, keepAwake = state.keepAwake, onAction = onAction)
+                ReadingPanel(
+                    theme = state.theme,
+                    keepAwake = state.keepAwake,
+                    passwordRemembered = state.passwordRemembered,
+                    onAction = onAction,
+                )
             }
         }
     }

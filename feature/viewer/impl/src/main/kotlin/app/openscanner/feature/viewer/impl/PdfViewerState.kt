@@ -43,6 +43,8 @@ enum class ViewerPanel {
     THUMBNAILS,
     GO_TO,
     READING,
+    /** The apps the selected text can be sent to: define, translate and the rest (M3 3.2, FR-VWR-005). */
+    TEXT_ACTIONS,
 }
 
 /**
@@ -114,6 +116,8 @@ data class PdfViewerState(
     val selection: TextSelectionUi? = null,
     /** The password question, while a protected PDF is waiting for one; [failure] is [ViewerFailure.PASSWORD] then. */
     val passwordPrompt: PasswordPrompt? = null,
+    /** True while a password is remembered for this file, so the reading panel can offer to forget it. */
+    val passwordRemembered: Boolean = false,
 )
 
 /** What the screen asks of the viewer. Every gesture and button becomes one of these. */
@@ -188,4 +192,7 @@ sealed interface PdfViewerAction {
 
     /** Copies an outside file into the library through the import queue. */
     data object AddToLibrary : PdfViewerAction
+
+    /** Forgets the password remembered for this file: the next visit asks for it again. */
+    data object ForgetPassword : PdfViewerAction
 }

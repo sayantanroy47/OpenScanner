@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.component.OsChip
@@ -62,6 +66,7 @@ private val SHEET_BODY = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Nor
 fun ReadingPanel(
     theme: PdfReadingTheme,
     keepAwake: Boolean,
+    passwordRemembered: Boolean,
     onAction: (PdfViewerAction) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -89,6 +94,25 @@ fun ReadingPanel(
             subtitle = stringResource(ViewerR.string.os_feature_viewer_impl_keep_awake_hint),
             modifier = Modifier.padding(top = 12.dp),
         )
+        if (passwordRemembered) {
+            // Offered only when a password is kept for this file; forgetting it makes the next visit ask again.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_password_saved),
+                    style = SHEET_BODY,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                OsTextButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_password_forget),
+                    onClick = { onAction(PdfViewerAction.ForgetPassword) },
+                )
+            }
+        }
     }
 }
 
@@ -103,6 +127,7 @@ fun SelectionBar(
     onAction: (PdfViewerAction) -> Unit,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     GlassSurface(
@@ -128,6 +153,11 @@ fun SelectionBar(
                 icon = OsIcons.ListView,
                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_selection_line),
                 onClick = { onAction(PdfViewerAction.SelectLine) },
+            )
+            OsIconButton(
+                icon = OsIcons.More,
+                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_selection_more),
+                onClick = onMore,
             )
             Spacer(modifier = Modifier.weight(1f))
             OsIconButton(
@@ -233,6 +263,49 @@ fun PasswordSheet(
                         enabled = password.isNotEmpty(),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The apps the selected text can go to (define, translate and the rest), each by the label it gives itself. Nothing is computed
+ * here: the chosen app does the work and OpenScanner only hands the text over, read-only.
+ */
+@Composable
+fun TextActionsPanel(text: String) {
+    val context = LocalContext.current
+    val handlers = remember(text) { TextHandoff.handlers(context.packageManager, text) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_hint),
+            style = SHEET_BODY,
+            color = OsTheme.colors.inkMuted,
+        )
+        if (handlers.isEmpty()) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_none),
+                style = SHEET_BODY,
+                color = OsTheme.colors.inkMuted,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        handlers.forEach { handler ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = { TextHandoff.launch(context, handler, text) })
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = handler.label,
+                    style = SHEET_TITLE,
+                    color = OsTheme.colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

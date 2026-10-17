@@ -32,6 +32,13 @@
     <string name="os_feature_viewer_impl_selection_handle_start">Start of the selected text. Drag to change it.</string>
     <string name="os_feature_viewer_impl_selection_handle_end">End of the selected text. Drag to change it.</string>
     <string name="os_feature_viewer_impl_share_title">Share text</string>
+    <string name="os_feature_viewer_impl_selection_more">More actions on the selected text</string>
+    <string name="os_feature_viewer_impl_text_actions_title">Define or translate</string>
+    <string name="os_feature_viewer_impl_text_actions_hint">Opens the text in an app you already have on this phone. OpenScanner sends it only to that app, read-only.</string>
+    <string name="os_feature_viewer_impl_text_actions_none">No app on this phone takes selected text. Install a dictionary or translation app to see it here.</string>
+
+    <string name="os_feature_viewer_impl_password_saved">A password is kept for this PDF.</string>
+    <string name="os_feature_viewer_impl_password_forget">Forget it</string>
 
     <string name="os_feature_viewer_impl_add_to_library">Add this PDF to the library</string>
     <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>

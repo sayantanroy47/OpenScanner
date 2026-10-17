@@ -35,6 +35,17 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
+    <!--
+      Package visibility (Android 11 and later): the apps that take selected text through PROCESS_TEXT are listed in the viewer's
+      "Define or translate" sheet (M3 3.2, FR-VWR-005). Without this entry the query finds nothing.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:name=".OpenScannerApplication"
         android:allowBackup="false"

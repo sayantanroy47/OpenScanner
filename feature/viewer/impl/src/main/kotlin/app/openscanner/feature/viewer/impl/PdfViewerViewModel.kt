@@ -166,6 +166,7 @@ class PdfViewerViewModel(
             is PdfViewerAction.KeepAwake -> setKeepAwake(action.on)
             is PdfViewerAction.SubmitPassword -> submitPassword(action.password, action.remember)
             PdfViewerAction.AddToLibrary -> addToLibrary()
+            PdfViewerAction.ForgetPassword -> forgetPassword()
         }
     }
 
@@ -212,6 +213,8 @@ class PdfViewerViewModel(
             library.forgetPassword(source.passwordKey)
             failure = attempt(null)
         }
+        // Only a password that opened the file is still remembered; a stale one was forgotten above.
+        mutable.update { it.copy(passwordRemembered = failure == null && remembered != null) }
         when (failure) {
             null -> ready()
             PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
@@ -304,7 +307,10 @@ class PdfViewerViewModel(
         viewModelScope.launch {
             when (val failure = attempt(password)) {
                 null -> {
-                    if (remember) library.rememberPassword(source.passwordKey, password)
+                    if (remember) {
+                        library.rememberPassword(source.passwordKey, password)
+                        mutable.update { it.copy(passwordRemembered = true) }
+                    }
                     ready()
                 }
                 PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
@@ -312,6 +318,12 @@ class PdfViewerViewModel(
                 PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
             }
         }
+    }
+
+    /** Forgets the password remembered for this file. The next visit asks for it again. */
+    private fun forgetPassword() {
+        mutable.update { it.copy(passwordRemembered = false) }
+        viewModelScope.launch { library.forgetPassword(source.passwordKey) }
     }
 
     /** Copies an outside file into the library; the sign that it was queued is kept on the state. */

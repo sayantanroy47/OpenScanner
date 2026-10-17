@@ -157,6 +157,7 @@ fun PdfViewerContent(
                     onAction = onAction,
                     onCopy = { text -> copyToClipboard(context, state.title, text) },
                     onShare = { text -> shareText(context, text, shareTitle) },
+                    onMore = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.TEXT_ACTIONS)) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

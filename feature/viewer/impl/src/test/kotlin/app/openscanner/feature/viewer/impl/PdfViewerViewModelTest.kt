@@ -922,6 +922,74 @@ class PdfViewerViewModelTest {
         assertThat(engine.sources.single()).isEqualTo(PdfSource.FilePath(File("contract.pdf")))
     }
 
+    // --- The remember and forget flow for a password (M3 3.2, FR-VWR-007) --------------------------------------------------
+
+    @Test
+    fun a_password_remembered_on_one_visit_opens_the_next_visit_without_asking() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        first.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = true))
+        advanceUntilIdle()
+        assertThat(first.state.value.passwordRemembered).isTrue()
+
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+
+        assertThat(next.state.value.failure).isNull()
+        assertThat(next.state.value.pageCount).isEqualTo(3)
+        assertThat(next.state.value.passwordRemembered).isTrue()
+        assertThat(engine.passwordsGiven.last()).isEqualTo("open-sesame")
+    }
+
+    @Test
+    fun a_password_typed_without_remembering_is_not_kept_and_the_next_visit_asks() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        first.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = false))
+        advanceUntilIdle()
+
+        assertThat(first.state.value.passwordRemembered).isFalse()
+        assertThat(library.passwords).isEmpty()
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(next.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+    }
+
+    @Test
+    fun forgetting_the_password_makes_the_next_visit_ask_again() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["document:doc-1"] = "open-sesame" }
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(first.state.value.passwordRemembered).isTrue()
+
+        first.onAction(PdfViewerAction.ForgetPassword)
+        advanceUntilIdle()
+
+        assertThat(first.state.value.passwordRemembered).isFalse()
+        assertThat(library.passwords).isEmpty()
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(next.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+        assertThat(next.state.value.passwordRemembered).isFalse()
+    }
+
+    @Test
+    fun forgetting_leaves_the_password_of_another_file_alone() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["uri:content://mail/1"] = "other" }
+        val model = viewModel(engine = FakeEngine(), library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.ForgetPassword)
+        advanceUntilIdle()
+
+        assertThat(library.passwords).containsExactly("uri:content://mail/1", "other")
+    }
+
     private companion object {
         const val SETTLE_MS = 5_000L
         const val SETTLE_STEP_MS = 5L
