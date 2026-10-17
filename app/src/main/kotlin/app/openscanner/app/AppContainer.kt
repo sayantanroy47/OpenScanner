@@ -108,6 +108,8 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
 import app.openscanner.core.security.PackSideloader
 import app.openscanner.core.security.PackStore
+import app.openscanner.core.security.secrets.KeystoreSecretAead
+import app.openscanner.core.security.secrets.SealedText
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -545,7 +547,13 @@ class AppContainer(
     val barcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers) }
 
     /** The log of what the barcode mode read (M1 1.7-09). */
-    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers) }
+    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers, SealedText(secretAead)) }
+
+    /**
+     * The Keystore-wrapped Tink key the app seals its text and its secrets with (FR-SEC-005, ADR-0007). Made on first use, so the
+     * Keystore is opened by the first read or write and not by the cold start.
+     */
+    private val secretAead by lazy { KeystoreSecretAead.deferred(application) }
 
     val sheetComposer: SheetComposer by lazy {
         SheetComposer(pageRenderer, imageOps, documentRepository, fileStore, dispatchers)
@@ -748,6 +756,8 @@ class AppContainer(
     fun prime() {
         // The stored consent is read first: until it is, the answer to every request is "no".
         startPrivacy()
+        // Barcode text written before it was sealed is sealed once; a launch that finds nothing plain does nothing (FR-SEC-005).
+        applicationScope.launch { runCatching { barcodeHistory.sealPlainRows() } }
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
         applicationScope.launch {
             // Scheduling is the app's first genuine need for background work, and it is what initialises

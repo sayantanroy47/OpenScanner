@@ -473,6 +473,8 @@ class FakeDocumentStore {
 
         override suspend fun latest(): BarcodeScanEntity? = barcodeScanRows.values.maxByOrNull { it.scannedAt }
 
+        override suspend fun all(): List<BarcodeScanEntity> = barcodeScanRows.values.toList()
+
         override suspend fun upsert(scan: BarcodeScanEntity) {
             barcodeScanRows[scan.id] = scan
             publishScans()

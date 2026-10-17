@@ -169,8 +169,10 @@ data class ExportPresetEntity(
 /**
  * One thing the barcode mode read (M1 1.7-09).
  *
- * [text] is stored as read, because "copy" and "share" from the history must give back exactly what the code held; the
- * list on screen is what hides a Wi-Fi password, not the table.
+ * [text] is what the code held, sealed under the app's Tink key (FR-SEC-005): a Wi-Fi password in a QR code is a credential, so the
+ * table holds `v1:` followed by ciphertext, bound to the row's id. The repository seals and opens it; the table only stores it.
+ * "Copy" and "share" from the history still give back exactly what the code held. Rows written before sealing hold plain text
+ * until the repository's one-time pass seals them.
  */
 @Entity(
     tableName = "barcode_scan",
