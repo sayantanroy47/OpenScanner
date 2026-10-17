@@ -33,6 +33,8 @@ object StorageClassifier {
     }
 
     private fun kindOfPageFile(name: String): Kind = when {
+        // A scratch file a crash left behind keeps the name of the file it was making, so it is checked first.
+        name.endsWith(".tmp") -> Kind.OTHER
         name.startsWith("original.") -> Kind.ORIGINAL
         name.startsWith("render_") || name == "thumb.webp" -> Kind.CACHE
         name == "ocr.json" || name == "table.json" -> Kind.TEXT
