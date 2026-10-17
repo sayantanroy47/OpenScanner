@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.cache.BudgetCache
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileGrid
@@ -40,10 +41,13 @@ internal class TileRenderer<T : Any>(
     private val onImagesChanged: (Map<TileKey, T>) -> Unit,
     /** Told after every render ends, however it ended, so the owner can ask for the next tiles it wants. */
     private val onFinished: () -> Unit,
-) {
+) : EngineMemory.Releasable {
     private val scheduler = TileScheduler(maxInFlight = MAX_IN_FLIGHT)
     private val jobs = HashMap<TileKey, Job>()
     private val images = BudgetCache<TileKey, T>(budget = budgetBytes, sizeOf = sizeOfImage)
+
+    /** Registered while the renderer is open, so a memory trim reaches the tiles it holds (ARD 9, 12.5). */
+    private val registration: EngineMemory.Registration = EngineMemory.register(this)
 
     /**
      * The tiles the document could not draw. They are not asked for again: a page that cannot be drawn would otherwise be
@@ -71,11 +75,28 @@ internal class TileRenderer<T : Any>(
 
     /** Drops every image and stops every render. The renderer is not used afterwards. */
     fun close() {
+        registration.unregister()
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         scheduler.clear()
         images.clear()
         unrenderable.clear()
+    }
+
+    /**
+     * Drops tiles when the system is short of memory. Called on the main thread, as every trim is.
+     *
+     * A moderate trim keeps the half of the tiles used most recently, which are the ones on screen. A critical trim drops them
+     * all and asks for the tiles on screen again. Once the app is off screen, nothing is asked for: nothing is being drawn.
+     */
+    override fun release(level: Int) {
+        when {
+            level >= EngineMemory.TRIM_CRITICAL -> images.clear()
+            level >= EngineMemory.TRIM_MODERATE -> images.trimTo(images.budget / 2)
+            else -> return
+        }
+        onImagesChanged(images.snapshot())
+        if (level < EngineMemory.TRIM_UI_HIDDEN) onFinished()
     }
 
     private suspend fun render(key: TileKey) {

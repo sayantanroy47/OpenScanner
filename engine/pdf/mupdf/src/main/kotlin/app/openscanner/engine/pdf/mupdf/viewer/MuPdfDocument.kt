@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.cache.BudgetCache
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -13,7 +14,11 @@ import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -37,7 +42,13 @@ internal class MuPdfDocument private constructor(
     private val handle: Long,
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
-) : PdfDocument {
+) : PdfDocument, EngineMemory.Releasable {
+    /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
+    private val trimScope = CoroutineScope(SupervisorJob() + actor)
+
+    /** Registered with the app's memory registry while the document is open, so a trim reaches it (ARD 9, 12.5). */
+    private var registration: EngineMemory.Registration? = null
+
     /** Actor-confined: the size of each page once read. */
     private val sizes = arrayOfNulls<PdfSize>(pageCount)
 
@@ -120,9 +131,20 @@ internal class MuPdfDocument private constructor(
         }
     }
 
+    /**
+     * On memory pressure, drops the display lists (they are rebuilt from the page when a tile needs them). A mild trim keeps
+     * them: the viewer is still drawing. Queued on the actor, so the drop never overlaps a render.
+     */
+    override fun release(level: Int) {
+        if (level < EngineMemory.TRIM_MODERATE || closed) return
+        trimScope.launch { if (!closed) lists.clear() }
+    }
+
     override suspend fun close() {
         if (closed) return
         closed = true
+        registration?.unregister()
+        trimScope.cancel()
         renders.toList().forEach { it.abort() }
         withContext(actor) {
             lists.clear()
@@ -190,7 +212,7 @@ internal class MuPdfDocument private constructor(
                     native.close(handle)
                     throw PdfOpenException(PdfOpenFailure.NO_PAGES)
                 }
-                MuPdfDocument(native, handle, actor, count)
+                MuPdfDocument(native, handle, actor, count).also { it.registration = EngineMemory.register(it) }
             }
     }
 }

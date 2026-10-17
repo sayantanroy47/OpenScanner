@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileGrid
 import app.openscanner.engine.pdf.tiles.TileKey
@@ -210,5 +211,97 @@ class TileRendererTest {
         assertThat(document.renders).isEqualTo(1)
         assertThat(finished).isEqualTo(1)
         assertThat(renderer.held).isEmpty()
+    }
+
+    /** A page whose tiles draw at once, so a test can fill the renderer and then trim it. */
+    private class ImmediateDocument : PdfDocument {
+        override val pageCount: Int = 10
+
+        override suspend fun renderTile(request: TileRequest): RenderedTile =
+            RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
+
+        override suspend fun pageSize(index: Int): PdfSize = PdfSize(612f, 792f)
+
+        override suspend fun pageLabel(index: Int): String = ""
+
+        override suspend fun outline(): List<PdfOutlineItem> = emptyList()
+
+        override suspend fun links(index: Int): List<PdfLink> = emptyList()
+
+        override suspend fun pageText(index: Int): PdfPageText = PdfPageText.EMPTY
+
+        override suspend fun close() = Unit
+    }
+
+    /** A renderer whose budget holds four tiles, so a trim has something to drop. */
+    private fun fourTileRenderer(
+        document: PdfDocument,
+        scope: kotlinx.coroutines.CoroutineScope,
+        finished: () -> Unit = {},
+    ) = TileRenderer(
+        document = document,
+        scope = scope,
+        sizeOf = { PdfSize(612f, 792f) },
+        budgetBytes = 4L,
+        sizeOfImage = { 1L },
+        toImage = { "image" },
+        onImagesChanged = {},
+        onFinished = finished,
+    )
+
+    private val fourTiles = (0 until 4).map { TileKey(0, 5, it, 0) }
+
+    @Test
+    fun a_moderate_trim_keeps_the_half_of_the_tiles_used_most_recently() = runTest {
+        val renderer = fourTileRenderer(ImmediateDocument(), this)
+        renderer.update(fourTiles)
+        advanceUntilIdle()
+        assertThat(renderer.held).hasSize(4)
+
+        renderer.release(EngineMemory.TRIM_MODERATE)
+
+        assertThat(renderer.held).hasSize(2)
+    }
+
+    @Test
+    fun a_critical_trim_drops_every_tile_and_asks_for_the_visible_ones_again() = runTest {
+        var finished = 0
+        val renderer = fourTileRenderer(ImmediateDocument(), this) { finished++ }
+        renderer.update(fourTiles)
+        advanceUntilIdle()
+        val asked = finished
+
+        renderer.release(EngineMemory.TRIM_CRITICAL)
+
+        assertThat(renderer.held).isEmpty()
+        assertThat(finished).isEqualTo(asked + 1)
+    }
+
+    @Test
+    fun a_trim_once_the_screen_is_hidden_drops_the_tiles_and_asks_for_nothing() = runTest {
+        var finished = 0
+        val renderer = fourTileRenderer(ImmediateDocument(), this) { finished++ }
+        renderer.update(fourTiles)
+        advanceUntilIdle()
+        val asked = finished
+
+        renderer.release(EngineMemory.TRIM_UI_HIDDEN)
+
+        assertThat(renderer.held).isEmpty()
+        assertThat(finished).isEqualTo(asked)
+    }
+
+    @Test
+    fun a_mild_trim_changes_nothing() = runTest {
+        var finished = 0
+        val renderer = fourTileRenderer(ImmediateDocument(), this) { finished++ }
+        renderer.update(fourTiles)
+        advanceUntilIdle()
+        val asked = finished
+
+        renderer.release(EngineMemory.TRIM_MODERATE - 1)
+
+        assertThat(renderer.held).hasSize(4)
+        assertThat(finished).isEqualTo(asked)
     }
 }

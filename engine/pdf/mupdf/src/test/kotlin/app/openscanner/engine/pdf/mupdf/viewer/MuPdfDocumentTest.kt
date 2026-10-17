@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfSize
@@ -314,6 +315,48 @@ class MuPdfDocumentTest {
         // The held render is aborted and gives no tile: either it returns nothing or it is cancelled.
         assertThat(outcome.isFailure || outcome.getOrNull() == null).isTrue()
         assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun a_memory_trim_drops_the_display_lists_and_the_document_still_draws() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        document.release(EngineMemory.TRIM_MODERATE)
+        // The trim is queued on the actor before this call, so the lists have been dropped when it returns.
+        document.pageText(0)
+        assertThat(native.dropped).hasSize(1)
+        assertThat(document.renderTile(request(0))).isNotNull()
+        assertThat(native.listsMade.count { it.first == 0 }).isEqualTo(2)
+        document.close()
+    }
+
+    @Test
+    fun a_mild_trim_keeps_the_display_lists() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        document.release(EngineMemory.TRIM_MODERATE - 1)
+        document.pageText(0)
+        assertThat(native.dropped).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun the_memory_registry_reaches_an_open_document_and_not_a_closed_one() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        EngineMemory.onTrimMemory(EngineMemory.TRIM_CRITICAL)
+        document.pageText(0)
+        assertThat(native.dropped).hasSize(1)
+
+        document.renderTile(request(1))
+        document.close()
+        assertThat(native.dropped).hasSize(2)
+        // Closed: the registry no longer holds it, and a later trim neither reaches it nor fails.
+        EngineMemory.onTrimMemory(EngineMemory.TRIM_CRITICAL)
+        assertThat(native.dropped).hasSize(2)
     }
 
     @Test
