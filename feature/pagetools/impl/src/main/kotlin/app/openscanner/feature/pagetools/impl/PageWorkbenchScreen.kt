@@ -17,6 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import app.openscanner.core.domain.pdf.workbench.PageKind
+import app.openscanner.core.domain.pdf.workbench.StampFont
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -55,6 +61,15 @@ fun PageWorkbenchScreen(
         val output: OutputStream? = uri?.let { context.contentResolver.openOutputStream(it) }
         if (output != null) viewModel.onAction(PageWorkbenchAction.ExtractImages(output))
     }
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val image = withContext(Dispatchers.IO) { WatermarkImages.load(context, uri) }
+                if (image != null) viewModel.onAction(PageWorkbenchAction.SetWatermarkImage(image))
+            }
+        }
+    }
     val closeLabel = stringResource(R.string.os_feature_pagetools_impl_cd_close)
 
     OsScreen(
@@ -81,7 +96,11 @@ fun PageWorkbenchScreen(
                     for (cell in row) {
                         OsChip(
                             text = pageLabel(cell),
-                            onClick = { viewModel.onAction(PageWorkbenchAction.ToggleSelect(cell.key)) },
+                            onClick = {
+                                viewModel.onAction(
+                                    if (state.picked != null) PageWorkbenchAction.DropBefore(cell.key) else PageWorkbenchAction.ToggleSelect(cell.key),
+                                )
+                            },
                             selected = cell.key in state.selected,
                         )
                     }
@@ -90,10 +109,25 @@ fun PageWorkbenchScreen(
             item { RangeRow(state, viewModel::onAction) }
             item { WorkbenchTabRow(state.tab, viewModel::onAction) }
             when (state.tab) {
-                WorkbenchTab.ORDER -> orderTab(state, viewModel::onAction)
-                WorkbenchTab.STAMPS -> stampsTab(state, viewModel::onAction)
-                WorkbenchTab.LAYOUT -> layoutTab(state, viewModel::onAction)
-                WorkbenchTab.SCAN -> scanTab(state, viewModel::onAction, onSaveZip = { zipSaver.launch("pages-images.zip") })
+                WorkbenchTab.ORDER -> {
+                    orderTab(state, viewModel::onAction)
+                    classifyItems(state, viewModel::onAction)
+                }
+
+                WorkbenchTab.STAMPS -> {
+                    stampsTab(state, viewModel::onAction)
+                    stampExtras(state, viewModel::onAction, onPickImage = { imagePicker.launch("image/*") })
+                }
+
+                WorkbenchTab.LAYOUT -> {
+                    layoutTab(state, viewModel::onAction)
+                    cropItems(state, viewModel::onAction)
+                }
+
+                WorkbenchTab.SCAN -> {
+                    scanTab(state, viewModel::onAction, onSaveZip = { zipSaver.launch("pages-images.zip") })
+                    scanExtras(state, viewModel::onAction)
+                }
             }
             item { ResultLines(state, onOpenDocument) }
             if (state.files.size == 1) {
@@ -194,6 +228,11 @@ private fun GridHeader(state: PageWorkbenchUiState, onAction: (PageWorkbenchActi
         OsChip(
             text = stringResource(R.string.os_feature_pagetools_impl_workbench_undo),
             onClick = { onAction(PageWorkbenchAction.Undo) },
+            selected = false,
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_pagetools_impl_workbench_redo),
+            onClick = { onAction(PageWorkbenchAction.Redo) },
             selected = false,
         )
     }
@@ -404,5 +443,162 @@ private fun ResultLines(state: PageWorkbenchUiState, onOpenDocument: (String) ->
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth(),
         )
     }
+    if (state.resultDocumentIds.isNotEmpty()) {
+        PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_documents_made, state.resultDocumentIds.size))
+    }
     if (state.busy) PdfIntro(stringResource(R.string.os_feature_pagetools_impl_busy))
+}
+
+/** The blank and separator controls, and the move of a page to another place in the grid (FR-PDF-009, 011). */
+private fun androidx.compose.foundation.lazy.LazyListScope.classifyItems(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
+    item {
+        ChipRow {
+            OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_find_blanks), onClick = { onAction(PageWorkbenchAction.Classify(detectSeparators = false)) }, selected = false)
+            OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_find_separators), onClick = { onAction(PageWorkbenchAction.Classify(detectSeparators = true)) }, selected = false)
+        }
+    }
+    item {
+        ChipRow {
+            OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_remove_blanks), onClick = { onAction(PageWorkbenchAction.RemoveBlankPages) }, selected = false)
+            OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_split_blanks), onClick = { onAction(PageWorkbenchAction.SplitAtBreaks(PageKind.BLANK, keepSeparator = false)) }, selected = false)
+            OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_split_separators), onClick = { onAction(PageWorkbenchAction.SplitAtBreaks(PageKind.SEPARATOR, keepSeparator = true)) }, selected = false)
+        }
+    }
+    item {
+        val single = state.selected.singleOrNull()
+        ChipRow {
+            if (state.picked != null) {
+                OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_cancel_move), onClick = { onAction(PageWorkbenchAction.CancelPick) }, selected = true)
+            } else if (single != null) {
+                OsChip(text = stringResource(R.string.os_feature_pagetools_impl_workbench_pick), onClick = { onAction(PageWorkbenchAction.PickUp(single)) }, selected = false)
+            }
+        }
+        if (state.picked != null) {
+            PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_drop_here))
+        }
+    }
+}
+
+/** The font, margin, numbering and image watermark of the stamps (FR-PDF-006, 013, 014). */
+private fun androidx.compose.foundation.lazy.LazyListScope.stampExtras(
+    state: PageWorkbenchUiState,
+    onAction: (PageWorkbenchAction) -> Unit,
+    onPickImage: () -> Unit,
+) {
+    val form = state.stamps
+    item {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Text(
+                text = stringResource(R.string.os_feature_pagetools_impl_workbench_font),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+            )
+            ChipRow {
+                for (font in StampFont.entries) {
+                    OsChip(
+                        text = stringResource(fontLabel(font)),
+                        onClick = { onAction(PageWorkbenchAction.EditStamps(form.copy(font = font))) },
+                        selected = form.font == font,
+                    )
+                }
+            }
+            PdfTextField(
+                value = form.marginText,
+                onValueChange = { onAction(PageWorkbenchAction.EditStamps(form.copy(marginText = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_margin),
+            )
+            if (form.exhibitOn) {
+                ChipRow {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_pagetools_impl_workbench_exhibit_numbers),
+                        onClick = { onAction(PageWorkbenchAction.EditStamps(form.copy(exhibitNumbers = !form.exhibitNumbers))) },
+                        selected = form.exhibitNumbers,
+                    )
+                }
+            }
+            ChipRow {
+                OsChip(
+                    text = stringResource(R.string.os_feature_pagetools_impl_workbench_image_watermark),
+                    onClick = onPickImage,
+                    selected = state.watermarkImage != null,
+                )
+                if (state.watermarkImage != null) {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_pagetools_impl_workbench_image_clear),
+                        onClick = { onAction(PageWorkbenchAction.SetWatermarkImage(null)) },
+                        selected = false,
+                    )
+                }
+            }
+            if (state.watermarkImage != null) {
+                PdfTextField(
+                    value = form.watermarkImageWidth,
+                    onValueChange = { onAction(PageWorkbenchAction.EditStamps(form.copy(watermarkImageWidth = it))) },
+                    label = stringResource(R.string.os_feature_pagetools_impl_workbench_image_width),
+                )
+            }
+        }
+    }
+}
+
+/** The free crop margins (FR-PDF-015): points taken off each edge of every page. */
+private fun androidx.compose.foundation.lazy.LazyListScope.cropItems(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
+    val form = state.crop
+    item {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Text(
+                text = stringResource(R.string.os_feature_pagetools_impl_workbench_crop),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+            )
+            PdfTextField(
+                value = form.left,
+                onValueChange = { onAction(PageWorkbenchAction.EditCrop(form.copy(left = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_crop_left),
+            )
+            PdfTextField(
+                value = form.bottom,
+                onValueChange = { onAction(PageWorkbenchAction.EditCrop(form.copy(bottom = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_crop_bottom),
+            )
+            PdfTextField(
+                value = form.right,
+                onValueChange = { onAction(PageWorkbenchAction.EditCrop(form.copy(right = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_crop_right),
+            )
+            PdfTextField(
+                value = form.top,
+                onValueChange = { onAction(PageWorkbenchAction.EditCrop(form.copy(top = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_crop_top),
+            )
+        }
+    }
+}
+
+/** The text layer switch of the scan, and the removal of images (FR-PDF-016, 017). */
+private fun androidx.compose.foundation.lazy.LazyListScope.scanExtras(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
+    val form = state.scan
+    item {
+        ChipRow {
+            OsChip(
+                text = stringResource(R.string.os_feature_pagetools_impl_workbench_ocr),
+                onClick = { onAction(PageWorkbenchAction.EditScan(form.copy(ocr = !form.ocr))) },
+                selected = form.ocr,
+            )
+        }
+    }
+    item {
+        OsPrimaryButton(
+            text = stringResource(R.string.os_feature_pagetools_impl_workbench_remove_images),
+            onClick = { onAction(PageWorkbenchAction.RemoveImages) },
+            enabled = !state.busy && state.pages.isNotEmpty(),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth(),
+        )
+    }
+}
+
+private fun fontLabel(font: StampFont): Int = when (font) {
+    StampFont.HELVETICA -> R.string.os_feature_pagetools_impl_workbench_font_helvetica
+    StampFont.TIMES -> R.string.os_feature_pagetools_impl_workbench_font_times
+    StampFont.COURIER -> R.string.os_feature_pagetools_impl_workbench_font_courier
 }

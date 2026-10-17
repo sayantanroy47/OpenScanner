@@ -4,6 +4,8 @@ package app.openscanner.feature.pagetools.impl
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.workbench.PageCell
+import app.openscanner.core.domain.pdf.workbench.PageKind
+import app.openscanner.core.domain.pdf.workbench.StampFont
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.pdf.workbench.WorkbenchDestination
 import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
@@ -48,8 +50,30 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
         return writeAnswer
     }
 
-    override suspend fun rasterize(source: WorkbenchSource, pages: List<Int>, dpi: Int, deskew: Boolean): OsResult<WorkbenchOutcome> {
+    override suspend fun rasterize(
+        source: WorkbenchSource,
+        pages: List<Int>,
+        dpi: Int,
+        deskew: Boolean,
+        ocr: Boolean,
+    ): OsResult<WorkbenchOutcome> {
         rasterized += pages
+        rasterOcr += ocr
+        return writeAnswer
+    }
+
+    val rasterOcr = mutableListOf<Boolean>()
+    val classified = mutableListOf<Pair<List<Int>, Boolean>>()
+    var kindsAnswer: (List<Int>) -> List<PageKind> = { pages -> pages.map { PageKind.CONTENT } }
+    val imagesRemoved = mutableListOf<List<Int>>()
+
+    override suspend fun classifyPages(source: WorkbenchSource, pages: List<Int>, detectSeparators: Boolean): OsResult<List<PageKind>> {
+        classified += Pair(pages, detectSeparators)
+        return OsResult.success(kindsAnswer(pages))
+    }
+
+    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome> {
+        imagesRemoved += pages
         return writeAnswer
     }
 
@@ -596,6 +620,270 @@ class PageWorkbenchViewModelTest {
         api.documents.value = listOf(testDocument("a", "Alpha"))
 
         assertThat(model.state.value.library.map { it.id.value }).containsExactly("a")
+    }
+
+    // ---------------------------------------------------------------- redo, and moving between files
+
+    @Test
+    fun `redo puts back the change that undo took away`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.Reverse)
+        val reversed = model.order()
+
+        model.onAction(PageWorkbenchAction.Undo)
+        assertThat(model.state.value.redoSteps).isEqualTo(1)
+        model.onAction(PageWorkbenchAction.Redo)
+
+        assertThat(model.order()).isEqualTo(reversed)
+        assertThat(model.state.value.redoSteps).isEqualTo(0)
+    }
+
+    @Test
+    fun `a new change after undo discards the redo steps`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.Reverse)
+        model.onAction(PageWorkbenchAction.Undo)
+
+        model.onAction(PageWorkbenchAction.RotatePage(model.keys()[0], 1))
+
+        assertThat(model.state.value.redoSteps).isEqualTo(0)
+    }
+
+    @Test
+    fun `a picked page is dropped in front of a page of another file`() {
+        val model = model()
+        model.add("a")
+        model.add("b")
+        val pickedKey = model.keys()[4] // b, page 1
+        val targetKey = model.keys()[0] // a, page 0
+
+        model.onAction(PageWorkbenchAction.PickUp(pickedKey))
+        model.onAction(PageWorkbenchAction.DropBefore(targetKey))
+
+        assertThat(model.order()).containsExactly(
+            Pair("b", 1), Pair("a", 0), Pair("a", 1), Pair("a", 2), Pair("b", 0), Pair("b", 2),
+        ).inOrder()
+        assertThat(model.state.value.picked).isNull()
+    }
+
+    @Test
+    fun `dropping a page on itself changes nothing and clears the pick`() {
+        val model = model()
+        model.add("a")
+        val key = model.keys()[1]
+
+        model.onAction(PageWorkbenchAction.PickUp(key))
+        model.onAction(PageWorkbenchAction.DropBefore(key))
+
+        assertThat(model.order()).containsExactly(Pair("a", 0), Pair("a", 1), Pair("a", 2)).inOrder()
+        assertThat(model.state.value.picked).isNull()
+        assertThat(model.state.value.undoSteps).isEqualTo(0)
+    }
+
+    @Test
+    fun `a pick can be cancelled`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.PickUp(model.keys()[0]))
+        model.onAction(PageWorkbenchAction.CancelPick)
+
+        assertThat(model.state.value.picked).isNull()
+    }
+
+    // ---------------------------------------------------------------- classifying and splitting
+
+    @Test
+    fun `removing blank pages needs the file classified first`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.RemoveBlankPages)
+
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_NOT_CLASSIFIED)
+        assertThat(model.state.value.pages).hasSize(3)
+    }
+
+    @Test
+    fun `classifying records each page's kind and removing blanks takes the blank ones out`() {
+        val model = model()
+        model.add("a")
+        api.kindsAnswer = { pages -> pages.map { if (it == 1) PageKind.BLANK else PageKind.CONTENT } }
+
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = false))
+        model.onAction(PageWorkbenchAction.RemoveBlankPages)
+
+        assertThat(api.classified.single().second).isFalse()
+        assertThat(model.order()).containsExactly(Pair("a", 0), Pair("a", 2)).inOrder()
+    }
+
+    @Test
+    fun `classifying for separators asks for them, and their pages are kept with the next section`() {
+        val model = model()
+        model.add("a")
+        api.kindsAnswer = { pages -> pages.map { if (it == 1) PageKind.SEPARATOR else PageKind.CONTENT } }
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = true))
+
+        model.onAction(PageWorkbenchAction.SplitAtBreaks(PageKind.SEPARATOR, keepSeparator = true))
+
+        assertThat(api.classified.single().second).isTrue()
+        // Sections: page 0 alone, then the separator (page 1) opening the section with page 2.
+        assertThat(model.state.value.resultDocumentIds).hasSize(2)
+        assertThat(model.state.value.errorKey).isNull()
+    }
+
+    @Test
+    fun `splitting at separators without keeping them drops them`() {
+        val model = model()
+        model.add("a")
+        api.kindsAnswer = { pages -> pages.map { if (it == 1) PageKind.SEPARATOR else PageKind.CONTENT } }
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = true))
+
+        model.onAction(PageWorkbenchAction.SplitAtBreaks(PageKind.SEPARATOR, keepSeparator = false))
+
+        assertThat(api.written.map { it.first.pages.map { page -> page.pageIndex } })
+            .containsExactly(listOf(0), listOf(2)).inOrder()
+    }
+
+    @Test
+    fun `a split with no break page says so and writes nothing`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = false))
+
+        model.onAction(PageWorkbenchAction.SplitAtBreaks(PageKind.SEPARATOR, keepSeparator = true))
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_NOTHING_TO_SPLIT)
+    }
+
+    @Test
+    fun `classifying with pages from two files needs one file`() {
+        val model = model()
+        model.add("a")
+        model.add("b")
+
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = false))
+
+        assertThat(api.classified).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_ONE_FILE)
+    }
+
+    // ---------------------------------------------------------------- images, OCR, stamps, crop
+
+    @Test
+    fun `removing images writes the file's pages without their images`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.RemoveImages)
+
+        assertThat(api.imagesRemoved.single()).containsExactly(0, 1, 2).inOrder()
+        assertThat(model.state.value.resultDocumentId).isEqualTo("out")
+    }
+
+    @Test
+    fun `the text layer switch reaches the rasterize call`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditScan(ScanForm(dpi = "300", ocr = true)))
+
+        model.onAction(PageWorkbenchAction.Rasterize)
+
+        assertThat(api.rasterOcr.single()).isTrue()
+    }
+
+    @Test
+    fun `the font and the margin reach the stamps of the job`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(font = StampFont.TIMES, marginText = "20", footerText = "x")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        val footer = api.written.single().first.stamps.lines.single()
+        assertThat(footer.font).isEqualTo(StampFont.TIMES)
+        assertThat(footer.marginPt).isEqualTo(20f)
+    }
+
+    @Test
+    fun `a margin that is not a number is a form error`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(marginText = "wide")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_FORM)
+    }
+
+    @Test
+    fun `exhibit numbering can be numbers instead of letters`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(exhibitOn = true, exhibitNumbers = true, footerText = "")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written.single().first.stamps.exhibit?.format(0)).isEqualTo("Exhibit 1")
+    }
+
+    @Test
+    fun `free crop margins reach the job, and none means no crop`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditCrop(CropForm(left = "10", top = "20")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        val crop = api.written.single().first.cropInsets
+        assertThat(crop?.leftPt).isEqualTo(10f)
+        assertThat(crop?.topPt).isEqualTo(20f)
+        assertThat(crop?.rightPt).isEqualTo(0f)
+    }
+
+    @Test
+    fun `a crop that is not a number, or is negative, is a form error`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditCrop(CropForm(left = "-4")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_FORM)
+    }
+
+    @Test
+    fun `a chosen image becomes the image watermark of the job, with its size`() {
+        val model = model()
+        model.add("a")
+        val image = WatermarkImageSource(jpeg = ByteArray(8), widthPx = 400, heightPx = 200)
+        model.onAction(PageWorkbenchAction.SetWatermarkImage(image))
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(watermarkImageWidth = "150", footerText = "")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        val mark = api.written.single().first.stamps.watermark
+        assertThat(mark?.text).isNull()
+        assertThat(mark?.image?.widthPt).isEqualTo(150f)
+        assertThat(mark?.image?.jpeg?.widthPx).isEqualTo(400)
+        assertThat(mark?.image?.jpeg?.components).isEqualTo(3)
+    }
+
+    @Test
+    fun `clearing the image watermark leaves the text one, or none`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetWatermarkImage(WatermarkImageSource(ByteArray(4), 2, 2)))
+        model.onAction(PageWorkbenchAction.SetWatermarkImage(null))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written.single().first.stamps.watermark).isNull()
     }
 
     @Test

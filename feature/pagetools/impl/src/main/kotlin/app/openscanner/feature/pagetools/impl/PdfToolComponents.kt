@@ -165,5 +165,9 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_rasterize_dpi" -> R.string.os_feature_pagetools_impl_error_workbench_dpi
     "pdf_render_failed" -> R.string.os_feature_pagetools_impl_error_workbench_render
     "pdf_image_read_failed" -> R.string.os_feature_pagetools_impl_error_workbench_images
+    "pdf_workbench_not_classified" -> R.string.os_feature_pagetools_impl_error_workbench_not_classified
+    "pdf_workbench_nothing_to_split" -> R.string.os_feature_pagetools_impl_error_workbench_nothing_to_split
+    "pdf_separators_unavailable" -> R.string.os_feature_pagetools_impl_error_workbench_separators
+    "pdf_ocr_unavailable" -> R.string.os_feature_pagetools_impl_error_workbench_ocr
     else -> R.string.os_feature_pagetools_impl_error_generic
 }

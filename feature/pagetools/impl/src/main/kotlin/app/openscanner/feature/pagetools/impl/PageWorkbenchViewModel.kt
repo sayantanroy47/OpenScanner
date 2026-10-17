@@ -6,15 +6,20 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.PageRotation
 import app.openscanner.core.domain.pdf.workbench.BatesNumbering
+import app.openscanner.core.domain.pdf.workbench.BreakPage
+import app.openscanner.core.domain.pdf.workbench.CropInsets
 import app.openscanner.core.domain.pdf.workbench.ExhibitNumbering
 import app.openscanner.core.domain.pdf.workbench.ExhibitStamp
 import app.openscanner.core.domain.pdf.workbench.FitMode
+import app.openscanner.core.domain.pdf.workbench.ImageMark
 import app.openscanner.core.domain.pdf.workbench.OverlaySpec
 import app.openscanner.core.domain.pdf.workbench.PageCell
+import app.openscanner.core.domain.pdf.workbench.PageKind
 import app.openscanner.core.domain.pdf.workbench.PageOrder
 import app.openscanner.core.domain.pdf.workbench.PageSplits
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.pdf.workbench.StampAnchor
+import app.openscanner.core.domain.pdf.workbench.StampFont
 import app.openscanner.core.domain.pdf.workbench.StampLine
 import app.openscanner.core.domain.pdf.workbench.StampPlan
 import app.openscanner.core.domain.pdf.workbench.WatermarkMark
@@ -32,6 +37,7 @@ import app.openscanner.core.navigation.WORKBENCH_TAB_LAYOUT
 import app.openscanner.core.navigation.WORKBENCH_TAB_ORDER
 import app.openscanner.core.navigation.WORKBENCH_TAB_SCAN
 import app.openscanner.core.navigation.WORKBENCH_TAB_STAMPS
+import app.openscanner.engine.pdf.PdfPiece
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -67,6 +73,9 @@ data class WorkbenchCell(
     val part: PageCell? = null,
 )
 
+/** A JPEG chosen for an image watermark, with its pixel size. */
+class WatermarkImageSource(val jpeg: ByteArray, val widthPx: Int, val heightPx: Int)
+
 /** The stamp fields as the person typed them. Numbers stay text until a run reads them, so a half-typed number does not reset the form. */
 data class StampForm(
     val headerText: String = "",
@@ -77,11 +86,18 @@ data class StampForm(
     val batesDigits: String = "6",
     val exhibitOn: Boolean = false,
     val exhibitPrefix: String = "Exhibit ",
+    /** False for letters (A, B, C), true for numbers (1, 2, 3): the annexure numbering (FR-PDF-014). */
+    val exhibitNumbers: Boolean = false,
+    /** The distance of the stamps from the page's edges, in points. */
+    val marginText: String = "36",
+    val font: StampFont = StampFont.HELVETICA,
     val watermarkText: String = "",
     val watermarkOpacity: String = "25",
     val watermarkAngle: String = "45",
     val watermarkOverContent: Boolean = false,
     val watermarkTiled: Boolean = false,
+    /** The width of an image watermark on the page, in points. */
+    val watermarkImageWidth: String = "200",
 )
 
 /** The layout fields: the mode, its grid or signature size, and the overlay page. */
@@ -95,8 +111,11 @@ data class LayoutForm(
     val overlayUnderneath: Boolean = false,
 )
 
-/** The scan fields: the resolution pictures are made at, and whether they are straightened. */
-data class ScanForm(val dpi: String = "200", val deskew: Boolean = true)
+/** The free crop margins, in points from each edge of every page (FR-PDF-015). Blank means no margin. */
+data class CropForm(val left: String = "", val bottom: String = "", val right: String = "", val top: String = "")
+
+/** The scan fields: the resolution pictures are made at, whether they are straightened, and whether they get a text layer. */
+data class ScanForm(val dpi: String = "200", val deskew: Boolean = true, val ocr: Boolean = false)
 
 data class PageWorkbenchUiState(
     val library: List<Document> = emptyList(),
@@ -107,14 +126,23 @@ data class PageWorkbenchUiState(
     val tab: WorkbenchTab = WorkbenchTab.ORDER,
     val stamps: StampForm = StampForm(),
     val layout: LayoutForm = LayoutForm(),
+    val crop: CropForm = CropForm(),
     val scan: ScanForm = ScanForm(),
+    val watermarkImage: WatermarkImageSource? = null,
+    /** The tile picked up to be moved, or null. Its drop target is the tile tapped next. */
+    val picked: Long? = null,
+    /** The kind of each page of each file, once a file's pages have been classified (FR-PDF-011). */
+    val kinds: Map<DocumentId, Map<Int, PageKind>> = emptyMap(),
     /** Whether the result replaces the one document the grid holds, rather than making a new document. */
     val replaceInPlace: Boolean = false,
     val undoSteps: Int = 0,
+    val redoSteps: Int = 0,
     val busy: Boolean = false,
     val errorKey: String? = null,
     /** The document a run made, which the screen opens. */
     val resultDocumentId: String? = null,
+    /** The documents a split made, when it made more than one. */
+    val resultDocumentIds: List<String> = emptyList(),
     /** A message that confirms something that finished, such as the images written. */
     val doneCount: Int? = null,
     /** The document whose password the grid is waiting for, or null. */
@@ -150,6 +178,16 @@ sealed interface PageWorkbenchAction {
 
     data object Undo : PageWorkbenchAction
 
+    data object Redo : PageWorkbenchAction
+
+    /** Picks up the tile [key] to move it; the next tile tapped is where it goes (FR-PDF-009: move a page between files). */
+    data class PickUp(val key: Long) : PageWorkbenchAction
+
+    /** Puts the picked tile in front of the tile [targetKey]. */
+    data class DropBefore(val targetKey: Long) : PageWorkbenchAction
+
+    data object CancelPick : PageWorkbenchAction
+
     /** Reverses the order of the targets. */
     data object Reverse : PageWorkbenchAction
 
@@ -162,31 +200,48 @@ sealed interface PageWorkbenchAction {
     /** Cuts the targets into [columns] by [rows] parts (FR-PDF-011): 2 by 1 is a book spread in halves. */
     data class Split(val columns: Int, val rows: Int, val rightToLeft: Boolean) : PageWorkbenchAction
 
+    /** Classifies the targets' pages: blank, and separator sheets when [detectSeparators] is set (FR-PDF-011). */
+    data class Classify(val detectSeparators: Boolean) : PageWorkbenchAction
+
+    /** Takes the blank pages out of the grid (FR-PDF-011: remove blank pages). Needs a classification first. */
+    data object RemoveBlankPages : PageWorkbenchAction
+
+    /** Writes each section between [kind] pages as its own document (FR-PDF-011). A separator is kept with its section when [keepSeparator] is set. */
+    data class SplitAtBreaks(val kind: PageKind, val keepSeparator: Boolean) : PageWorkbenchAction
+
     data class SetTab(val tab: WorkbenchTab) : PageWorkbenchAction
 
     data class EditStamps(val form: StampForm) : PageWorkbenchAction
 
     data class EditLayout(val form: LayoutForm) : PageWorkbenchAction
 
+    data class EditCrop(val form: CropForm) : PageWorkbenchAction
+
     data class EditScan(val form: ScanForm) : PageWorkbenchAction
+
+    /** Sets the image watermark (FR-PDF-013), or clears it with null. */
+    data class SetWatermarkImage(val image: WatermarkImageSource?) : PageWorkbenchAction
 
     data class SetReplaceInPlace(val value: Boolean) : PageWorkbenchAction
 
-    /** Writes the grid with its layout, stamps and overlay (FR-PDF-006 to 015). */
+    /** Writes the grid with its layout, stamps, crop and overlay (FR-PDF-006 to 015). */
     data object Run : PageWorkbenchAction
 
-    /** Makes pictures of the targets, straightened if asked (FR-PDF-016). */
+    /** Makes pictures of the targets, straightened and with a text layer if asked (FR-PDF-016). */
     data object Rasterize : PageWorkbenchAction
 
     /** Writes the images of the targets into a ZIP on [output], untouched (FR-PDF-017). */
     data class ExtractImages(val output: OutputStream) : PageWorkbenchAction
 
+    /** Writes a new document from the targets with their images taken out (FR-PDF-017: remove images). */
+    data object RemoveImages : PageWorkbenchAction
+
     data object DismissMessage : PageWorkbenchAction
 }
 
 /**
- * The page workbench (phase 5.1, FR-PDF-006 to 017): one grid of pages from several PDFs, arranged, stamped and laid out, then written
- * as a new document or as a replacement that takes a version snapshot first.
+ * The page workbench (phase 5.1, FR-PDF-006 to 017): one grid of pages from several PDFs, arranged, classified, stamped, cropped and laid
+ * out, then written as a new document or as a replacement that takes a version snapshot first.
  *
  * The files stay open only as the workbench reads them: a password is held here for this session and passed to each call.
  */
@@ -201,6 +256,7 @@ class PageWorkbenchViewModel(
 
     private val opened = HashMap<DocumentId, WorkbenchSource>()
     private val history = ArrayDeque<List<WorkbenchCell>>()
+    private val redo = ArrayDeque<List<WorkbenchCell>>()
     private var nextKey = 0L
 
     init {
@@ -224,19 +280,31 @@ class PageWorkbenchViewModel(
             is PageWorkbenchAction.SelectRange -> selectRange(action.text)
             PageWorkbenchAction.ClearSelection -> screen.update { it.copy(selected = emptySet(), rangeText = "") }
             PageWorkbenchAction.Undo -> undo()
+            PageWorkbenchAction.Redo -> redoLast()
+            is PageWorkbenchAction.PickUp -> screen.update { it.copy(picked = action.key) }
+            is PageWorkbenchAction.DropBefore -> dropBefore(action.targetKey)
+            PageWorkbenchAction.CancelPick -> screen.update { it.copy(picked = null) }
             PageWorkbenchAction.Reverse -> edit { cells -> reorderTargets(cells) { PageOrder.reversed(it) } }
             PageWorkbenchAction.SortByOrigin -> edit { cells -> sortByOrigin(cells) }
             is PageWorkbenchAction.Interleave -> edit { cells -> interleave(cells, action.first, action.second, action.reverseSecond) }
             is PageWorkbenchAction.Split -> edit { cells -> split(cells, action.columns, action.rows, action.rightToLeft) }
+            is PageWorkbenchAction.Classify -> classify(action.detectSeparators)
+            PageWorkbenchAction.RemoveBlankPages -> removeBlankPages()
+            is PageWorkbenchAction.SplitAtBreaks -> splitAtBreaks(action.kind, action.keepSeparator)
             is PageWorkbenchAction.SetTab -> screen.update { it.copy(tab = action.tab) }
             is PageWorkbenchAction.EditStamps -> screen.update { it.copy(stamps = action.form) }
             is PageWorkbenchAction.EditLayout -> screen.update { it.copy(layout = action.form) }
+            is PageWorkbenchAction.EditCrop -> screen.update { it.copy(crop = action.form) }
             is PageWorkbenchAction.EditScan -> screen.update { it.copy(scan = action.form) }
+            is PageWorkbenchAction.SetWatermarkImage -> screen.update { it.copy(watermarkImage = action.image) }
             is PageWorkbenchAction.SetReplaceInPlace -> screen.update { it.copy(replaceInPlace = action.value) }
             PageWorkbenchAction.Run -> run()
             PageWorkbenchAction.Rasterize -> rasterize()
             is PageWorkbenchAction.ExtractImages -> extractImages(action.output)
-            PageWorkbenchAction.DismissMessage -> screen.update { it.copy(errorKey = null, resultDocumentId = null, doneCount = null) }
+            PageWorkbenchAction.RemoveImages -> removeImages()
+            PageWorkbenchAction.DismissMessage -> screen.update {
+                it.copy(errorKey = null, resultDocumentId = null, resultDocumentIds = emptyList(), doneCount = null)
+            }
         }
     }
 
@@ -291,7 +359,7 @@ class PageWorkbenchViewModel(
 
     // ---------------------------------------------------------------- the grid
 
-    /** Applies [change] to the grid and keeps the old grid for undo. The selection is cleared, because a position names a page only until the grid changes. */
+    /** Applies [change] to the grid and keeps the old grid for undo; a new change clears the redo steps. The selection is cleared. */
     private fun edit(
         change: (List<WorkbenchCell>) -> List<WorkbenchCell>,
         extra: (PageWorkbenchUiState) -> PageWorkbenchUiState = { it },
@@ -300,12 +368,30 @@ class PageWorkbenchViewModel(
         val next = change(current.pages)
         if (next == current.pages && extra(current) == current) return
         history.addLast(current.pages)
-        screen.update { extra(it).copy(pages = next, undoSteps = history.size, selected = emptySet(), rangeText = "", resultDocumentId = null) }
+        redo.clear()
+        screen.update {
+            extra(it).copy(
+                pages = next,
+                undoSteps = history.size,
+                redoSteps = 0,
+                selected = emptySet(),
+                rangeText = "",
+                resultDocumentId = null,
+                picked = null,
+            )
+        }
     }
 
     private fun undo() {
         val previous = history.removeLastOrNull() ?: return
-        screen.update { it.copy(pages = previous, undoSteps = history.size, selected = emptySet()) }
+        redo.addLast(screen.value.pages)
+        screen.update { it.copy(pages = previous, undoSteps = history.size, redoSteps = redo.size, selected = emptySet(), picked = null) }
+    }
+
+    private fun redoLast() {
+        val next = redo.removeLastOrNull() ?: return
+        history.addLast(screen.value.pages)
+        screen.update { it.copy(pages = next, undoSteps = history.size, redoSteps = redo.size, selected = emptySet(), picked = null) }
     }
 
     private fun selectRange(text: String) {
@@ -369,18 +455,115 @@ class PageWorkbenchViewModel(
         return cells.toMutableList().apply { add(target, removeAt(position)) }
     }
 
+    /** Puts the picked tile in front of [targetKey]. The tile may come from another file: the grid has one order for all of them. */
+    private fun dropBefore(targetKey: Long) {
+        val picked = screen.value.picked ?: return
+        if (picked == targetKey) {
+            screen.update { it.copy(picked = null) }
+            return
+        }
+        edit { cells ->
+            val from = cells.indexOfFirst { it.key == picked }
+            if (from < 0 || cells.none { it.key == targetKey }) return@edit cells
+            val moving = cells[from]
+            val rest = cells.toMutableList().apply { removeAt(from) }
+            rest.add(rest.indexOfFirst { it.key == targetKey }, moving)
+            rest
+        }
+    }
+
     private fun rotate(cells: List<WorkbenchCell>, key: Long, quarterTurns: Int): List<WorkbenchCell> =
         cells.map { cell ->
             if (cell.key != key) cell else cell.copy(rotation = PageRotation.turn(cell.rotation, quarterTurns))
         }
+
+    // ---------------------------------------------------------------- classifying and splitting (FR-PDF-011)
+
+    private fun classify(detectSeparators: Boolean) {
+        val current = screen.value
+        val source = sourceOfTargets(current) ?: return
+        val targets = current.targets.filter { it.documentId == source.documentId }
+        val pages = targets.map { it.pageIndex }.distinct()
+        screen.update { it.copy(busy = true, errorKey = null) }
+        viewModelScope.launch {
+            tools.classifyPages(source, pages, detectSeparators)
+                .onSuccess { kinds ->
+                    val byPage = pages.zip(kinds).toMap()
+                    screen.update { state ->
+                        state.copy(busy = false, kinds = state.kinds + (source.documentId to byPage))
+                    }
+                }
+                .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
+        }
+    }
+
+    private fun removeBlankPages() {
+        val current = screen.value
+        val kinds = pageKindsOf(current) ?: return
+        edit { cells -> cells.filterNot { it.documentId != null && kinds[it.pageIndex] == PageKind.BLANK && it.documentId == current.targetDocument() } }
+    }
+
+    private fun splitAtBreaks(kind: PageKind, keepSeparator: Boolean) {
+        val current = screen.value
+        val kinds = pageKindsOf(current) ?: return
+        val document = current.targetDocument() ?: return
+        val cells = current.targets.filter { it.documentId == document }
+        val breakPage = if (kind == PageKind.SEPARATOR && keepSeparator) BreakPage.KEEP_WITH_NEXT else BreakPage.DROP
+        val sections = if (cells.any { kinds[it.pageIndex] == kind }) {
+            PageSplits.atBreaks(cells, breakPage) { cell -> kinds[cell.pageIndex] == kind }
+        } else {
+            emptyList()
+        }
+        if (sections.isEmpty()) {
+            screen.update { it.copy(errorKey = REASON_NOTHING_TO_SPLIT) }
+            return
+        }
+        screen.update { it.copy(busy = true, errorKey = null, resultDocumentIds = emptyList()) }
+        viewModelScope.launch {
+            val made = ArrayList<String>(sections.size)
+            for (section in sections) {
+                val job = buildJob(current, section.map { WorkbenchPage(it.documentId, it.pageIndex, it.rotation, it.part) })
+                    ?: return@launch
+                val result = tools.write(job, WorkbenchDestination.NewDocument)
+                val outcome = result.getOrNull()
+                if (outcome == null) {
+                    screen.update { it.copy(busy = false, errorKey = result.errorOrNull()?.messageKey, resultDocumentIds = made) }
+                    return@launch
+                }
+                made += outcome.document.id.value
+            }
+            screen.update { it.copy(busy = false, resultDocumentIds = made) }
+        }
+    }
+
+    /** The kind of each page of the one file the targets come from, when they are classified; otherwise an error on the screen. */
+    private fun pageKindsOf(current: PageWorkbenchUiState): Map<Int, PageKind>? {
+        val document = current.targetDocument()
+        if (document == null) {
+            screen.update { it.copy(errorKey = REASON_ONE_FILE) }
+            return null
+        }
+        val kinds = current.kinds[document]
+        if (kinds == null) {
+            screen.update { it.copy(errorKey = REASON_NOT_CLASSIFIED) }
+            return null
+        }
+        return kinds
+    }
+
+    /** The one file the targets come from, or null when they come from none or from several. */
+    private fun PageWorkbenchUiState.targetDocument(): DocumentId? {
+        val ids = targets.mapNotNull { it.documentId }.distinct()
+        return ids.singleOrNull()
+    }
 
     // ---------------------------------------------------------------- writing
 
     private fun run() {
         val current = screen.value
         if (current.busy || current.pages.isEmpty()) return
-        val job = buildJob(current) ?: return
-        val destination = if (current.replaceInPlace && current.files.size == 1 && !current.files.single().locked) {
+        val job = buildJob(current, current.pages.map { WorkbenchPage(it.documentId, it.pageIndex, it.rotation, it.part) }) ?: return
+        val destination = if (current.replaceInPlace && current.files.size == 1) {
             WorkbenchDestination.Replace(current.files.single().documentId)
         } else {
             WorkbenchDestination.NewDocument
@@ -410,7 +593,15 @@ class PageWorkbenchViewModel(
             return
         }
         screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null) }
-        viewModelScope.launch { finish(tools.rasterize(source, pages, dpi, current.scan.deskew)) }
+        viewModelScope.launch { finish(tools.rasterize(source, pages, dpi, current.scan.deskew, current.scan.ocr)) }
+    }
+
+    private fun removeImages() {
+        val current = screen.value
+        val source = sourceOfTargets(current) ?: return
+        val pages = current.targets.filter { it.documentId == source.documentId }.map { it.pageIndex }.distinct()
+        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null) }
+        viewModelScope.launch { finish(tools.removeImages(source, pages)) }
     }
 
     private fun extractImages(output: OutputStream) {
@@ -427,21 +618,22 @@ class PageWorkbenchViewModel(
 
     /** The one file the targets come from, when they come from exactly one; the scan and image tools need that. */
     private fun sourceOfTargets(current: PageWorkbenchUiState): WorkbenchSource? {
-        val ids = current.targets.mapNotNull { it.documentId }.distinct()
-        if (ids.size != 1) {
+        val document = current.targetDocument()
+        if (document == null) {
             screen.update { it.copy(errorKey = REASON_ONE_FILE) }
             return null
         }
-        return opened[ids.single()]
+        return opened[document]
     }
 
-    /** The job the grid and the forms describe, or null (with an error on the screen) when a form does not read. */
-    private fun buildJob(current: PageWorkbenchUiState): WorkbenchJob? {
-        val stamps = stampPlan(current.stamps) ?: return fail(REASON_FORM)
+    /** The job the forms describe for [pages], or null (with an error on the screen) when a form does not read. */
+    private fun buildJob(current: PageWorkbenchUiState, pages: List<WorkbenchPage>): WorkbenchJob? {
+        val stamps = stampPlan(current.stamps, current.watermarkImage) ?: return fail(REASON_FORM)
         val layout = layoutOf(current.layout) ?: return fail(REASON_FORM)
         // An overlay that is named but cannot be read (its file is not open, or its page is not there) is a form error, not no overlay.
         val overlay = if (current.layout.overlayDocumentId == null) null else overlayOf(current.layout) ?: return fail(REASON_FORM)
-        val pages = current.pages.map { WorkbenchPage(it.documentId, it.pageIndex, it.rotation, it.part) }
+        val margins = cropValues(current.crop) ?: return fail(REASON_FORM)
+        val crop = if (margins.all { it == 0f }) null else CropInsets(margins[0], margins[1], margins[2], margins[3])
         return WorkbenchJob(
             title = current.files.firstOrNull()?.title?.ifEmpty { null } ?: DEFAULT_TITLE,
             date = LocalDate.now().toString(),
@@ -450,15 +642,23 @@ class PageWorkbenchViewModel(
             layout = layout,
             stamps = stamps,
             overlay = overlay,
+            cropInsets = crop,
         )
     }
+
+    /** The four crop margins the form names, left, bottom, right, top; a blank margin is 0. Null when one does not read or is negative. */
+    private fun cropValues(form: CropForm): List<Float>? =
+        listOf(form.left, form.bottom, form.right, form.top).map { text ->
+            if (text.isBlank()) 0f else text.toFloatOrNull()?.takeIf { it >= 0f } ?: return null
+        }
 
     private fun fail(reasonKey: String): WorkbenchJob? {
         screen.update { it.copy(errorKey = reasonKey) }
         return null
     }
 
-    private fun stampPlan(form: StampForm): StampPlan? {
+    private fun stampPlan(form: StampForm, image: WatermarkImageSource?): StampPlan? {
+        val margin = form.marginText.ifBlank { DEFAULT_MARGIN }.toFloatOrNull()?.takeIf { it >= 0f } ?: return null
         val bates = if (form.batesOn) {
             val start = form.batesStart.toLongOrNull() ?: return null
             val digits = form.batesDigits.toIntOrNull() ?: return null
@@ -466,32 +666,55 @@ class PageWorkbenchViewModel(
         } else {
             null
         }
-        val exhibit = if (form.exhibitOn) ExhibitStamp(form.exhibitPrefix, ExhibitNumbering.LETTERS) else null
-        val lines = buildList {
-            if (form.headerText.isNotBlank()) add(StampLine(form.headerText, StampAnchor.TOP_CENTER))
-            if (form.footerText.isNotBlank()) add(StampLine(form.footerText, StampAnchor.BOTTOM_CENTER))
-            // A Bates number and an exhibit label are drawn where the tokens name them: bottom right and top right.
-            if (bates != null) add(StampLine(BATES_TOKEN, StampAnchor.BOTTOM_RIGHT))
-            if (exhibit != null) add(StampLine(EXHIBIT_TOKEN, StampAnchor.TOP_RIGHT))
-        }
-        val watermark = if (form.watermarkText.isNotBlank()) {
-            val opacity = form.watermarkOpacity.toFloatOrNull()?.div(100f) ?: return null
-            val angle = form.watermarkAngle.toFloatOrNull() ?: return null
-            runCatching {
-                WatermarkMark(
-                    text = form.watermarkText,
-                    image = null,
-                    rotationDegrees = angle,
-                    opacity = opacity.coerceIn(0f, 1f),
-                    overContent = form.watermarkOverContent,
-                    tiled = form.watermarkTiled,
-                )
-            }.getOrNull() ?: return null
+        val exhibit = if (form.exhibitOn) {
+            val numbering = if (form.exhibitNumbers) ExhibitNumbering.NUMBERS else ExhibitNumbering.LETTERS
+            ExhibitStamp(form.exhibitPrefix, numbering)
         } else {
             null
         }
-        val plan = StampPlan(lines = lines, bates = bates, exhibit = exhibit, watermark = watermark)
-        return plan
+        val lines = buildList {
+            if (form.headerText.isNotBlank()) add(StampLine(form.headerText, StampAnchor.TOP_CENTER, marginPt = margin, font = form.font))
+            if (form.footerText.isNotBlank()) add(StampLine(form.footerText, StampAnchor.BOTTOM_CENTER, marginPt = margin, font = form.font))
+            // A Bates number and an exhibit label are drawn where the tokens name them: bottom right and top right.
+            if (bates != null) add(StampLine(BATES_TOKEN, StampAnchor.BOTTOM_RIGHT, marginPt = margin, font = form.font))
+            if (exhibit != null) add(StampLine(EXHIBIT_TOKEN, StampAnchor.TOP_RIGHT, marginPt = margin, font = form.font))
+        }
+        val watermark = watermarkOf(form, image) ?: return null
+        return StampPlan(lines = lines, bates = bates, exhibit = exhibit, watermark = watermark)
+    }
+
+    /** The watermark the form names: an image when one is chosen, else the text; null when a number on it does not read. */
+    private fun watermarkOf(form: StampForm, image: WatermarkImageSource?): WatermarkMark? {
+        if (image != null) {
+            val width = form.watermarkImageWidth.toFloatOrNull()?.takeIf { it > 0f } ?: return null
+            val opacity = form.watermarkOpacity.toFloatOrNull()?.div(100f)?.coerceIn(0f, 1f) ?: return null
+            val angle = form.watermarkAngle.toFloatOrNull() ?: return null
+            val piece = PdfPiece.Jpeg(bytes = image.jpeg, widthPx = image.widthPx, heightPx = image.heightPx, components = 3)
+            return runCatching {
+                WatermarkMark(
+                    text = null,
+                    image = ImageMark(piece, widthPt = width),
+                    rotationDegrees = angle,
+                    opacity = opacity,
+                    overContent = form.watermarkOverContent,
+                    tiled = form.watermarkTiled,
+                )
+            }.getOrNull()
+        }
+        if (form.watermarkText.isBlank()) return null
+        val opacity = form.watermarkOpacity.toFloatOrNull()?.div(100f) ?: return null
+        val angle = form.watermarkAngle.toFloatOrNull() ?: return null
+        return runCatching {
+            WatermarkMark(
+                text = form.watermarkText,
+                image = null,
+                rotationDegrees = angle,
+                opacity = opacity.coerceIn(0f, 1f),
+                overContent = form.watermarkOverContent,
+                tiled = form.watermarkTiled,
+                font = form.font,
+            )
+        }.getOrNull()
     }
 
     /** The layout the form names, or null when a number on it does not read. */
@@ -533,7 +756,14 @@ class PageWorkbenchViewModel(
         /** The message for a scan or image tool that needs the pages of one file. */
         const val REASON_ONE_FILE = "pdf_workbench_one_file"
 
+        /** The message for a blank or split step that needs the file's pages classified first. */
+        const val REASON_NOT_CLASSIFIED = "pdf_workbench_not_classified"
+
+        /** The message for a split with no break page in the file. */
+        const val REASON_NOTHING_TO_SPLIT = "pdf_workbench_nothing_to_split"
+
         private const val DEFAULT_TITLE = "Workbench"
+        private const val DEFAULT_MARGIN = "36"
         private const val BATES_TOKEN = "{bates}"
         private const val EXHIBIT_TOKEN = "{exhibit}"
 
