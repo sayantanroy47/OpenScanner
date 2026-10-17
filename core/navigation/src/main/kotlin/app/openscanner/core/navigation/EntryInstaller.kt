@@ -111,6 +111,8 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(PdfCompressRoute::class)
         subclass(PdfProtectRoute::class)
         subclass(PdfUnlockRoute::class)
+        subclass(PdfExpertCompressRoute::class)
+        subclass(PdfContentEditRoute::class)
         subclass(ToolsRoute::class)
         subclass(ImagesToPdfRoute::class)
         subclass(PdfToImagesRoute::class)

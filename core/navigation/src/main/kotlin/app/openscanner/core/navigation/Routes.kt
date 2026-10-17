@@ -255,6 +255,14 @@ data class PdfProtectRoute(val documentId: String) : NavKey
 @Serializable
 data class PdfUnlockRoute(val documentId: String) : NavKey
 
+/** Editing the content of one PDF document: text and pictures added, a line of text or a picture replaced (FR-PDF-012). */
+@Serializable
+data class PdfContentEditRoute(val documentId: String) : NavKey
+
+/** Expert compression of one PDF document: per-image resolution and quality, and font, object-stream and thumbnail switches (FR-PDF-020). */
+@Serializable
+data class PdfExpertCompressRoute(val documentId: String) : NavKey
+
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable
 data object ToolsRoute : NavKey

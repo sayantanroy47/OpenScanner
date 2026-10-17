@@ -2,6 +2,7 @@
 package app.openscanner.core.navigation
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.Document
 
 /**
