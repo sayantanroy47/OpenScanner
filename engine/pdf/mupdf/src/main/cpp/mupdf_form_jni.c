@@ -42,6 +42,7 @@ enum {
     FORM_ON_STATE,     // byte[]: the on-state name of a button, UTF-8
     FORM_SIGNED,       // Boolean: a signature field the form has signed
     FORM_HAS_AP,       // Boolean: the widget has a normal appearance stream
+    FORM_DEFAULT,      // byte[]: the default value (/DV) of the field, UTF-8, or an empty array (added by the field designer, 4.2)
     FORM_STRIDE        // the number of values per widget
 };
 
@@ -184,6 +185,7 @@ typedef struct {
     char *value;
     char *tooltip;
     char *on_state;
+    char *default_value;
     char *scripts[4];
     int noptions;
     char **labels;
@@ -207,12 +209,30 @@ static void strings_free(char **items, int count) {
     free(items);
 }
 
+// The default value of a field, from its own /DV or the nearest parent's, as a copy the caller frees. Null when there is none.
+static char *default_of(fz_context *ctx, pdf_obj *obj) {
+    pdf_obj *holder = obj;
+    int depth;
+    for (depth = 0; holder != NULL && depth < 16; depth++) {
+        pdf_obj *dv = pdf_dict_gets(ctx, holder, "DV");
+        if (dv != NULL) {
+            dv = pdf_resolve_indirect(ctx, dv);
+            if (pdf_is_string(ctx, dv)) return strdup(pdf_to_text_string(ctx, dv));
+            if (pdf_is_name(ctx, dv)) return strdup(pdf_to_name(ctx, dv));
+            return NULL;
+        }
+        holder = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, holder, "Parent"));
+    }
+    return NULL;
+}
+
 static void form_values_free(FormValues *v) {
     int i;
     free(v->name);
     free(v->value);
     free(v->tooltip);
     free(v->on_state);
+    free(v->default_value);
     for (i = 0; i < 4; i++) free(v->scripts[i]);
     strings_free(v->labels, v->noptions);
     strings_free(v->exports, v->noptions);
@@ -267,6 +287,8 @@ static void form_read(fz_context *ctx, FormPage *p, pdf_annot *widget, FormValue
         const char *tooltip = tu != NULL ? pdf_to_text_string(ctx, tu) : NULL;
         v->tooltip = strdup(tooltip ? tooltip : "");
     }
+
+    v->default_value = default_of(ctx, obj);
 
     v->scripts[0] = script_of(ctx, obj, "K");
     v->scripts[1] = script_of(ctx, obj, "F");
@@ -392,6 +414,11 @@ static void form_store(JNIEnv *env, const FormValues *v, jobjectArray out, int b
     value = (*env)->CallStaticObjectMethod(env, boolean_class, bool_of, (jboolean)v->has_appearance);
     (*env)->SetObjectArrayElement(env, out, base + FORM_HAS_AP, value);
     (*env)->DeleteLocalRef(env, value);
+    {
+        jbyteArray default_value = bytes_out(env, v->default_value);
+        (*env)->SetObjectArrayElement(env, out, base + FORM_DEFAULT, default_value);
+        (*env)->DeleteLocalRef(env, default_value);
+    }
 
     (*env)->DeleteLocalRef(env, integer_class);
     (*env)->DeleteLocalRef(env, boolean_class);

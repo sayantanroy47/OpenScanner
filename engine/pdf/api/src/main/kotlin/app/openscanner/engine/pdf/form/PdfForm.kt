@@ -74,6 +74,8 @@ data class PdfFormField(
     val signed: Boolean = false,
     /** True when the widget has a normal appearance stream, so it draws as the form intends. */
     val hasAppearance: Boolean = false,
+    /** The field's default value (`/DV`), which a reset returns it to. Empty when it has none. */
+    val defaultValue: String = "",
 ) {
     val readOnly: Boolean get() = flags and FLAG_READ_ONLY != 0
     val required: Boolean get() = flags and FLAG_REQUIRED != 0

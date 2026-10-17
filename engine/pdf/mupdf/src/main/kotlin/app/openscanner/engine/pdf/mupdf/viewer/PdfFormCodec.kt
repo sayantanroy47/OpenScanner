@@ -31,7 +31,8 @@ internal object PdfFormCodec {
     const val ON_STATE: Int = 13
     const val SIGNED: Int = 14
     const val HAS_APPEARANCE: Int = 15
-    const val STRIDE: Int = 16
+    const val DEFAULT: Int = 16
+    const val STRIDE: Int = 17
 
     /** The fields of page [page] from [values], in the order the page lists them. */
     fun decode(values: Array<Any?>, page: Int): List<PdfFormField> {
@@ -58,6 +59,7 @@ internal object PdfFormCodec {
                 onState = text(values[base + ON_STATE]).ifEmpty { null },
                 signed = values[base + SIGNED] as? Boolean ?: false,
                 hasAppearance = values[base + HAS_APPEARANCE] as? Boolean ?: false,
+                defaultValue = text(values[base + DEFAULT]),
             )
         }
         return out
