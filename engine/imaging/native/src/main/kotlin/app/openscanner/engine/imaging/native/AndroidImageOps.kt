@@ -22,6 +22,7 @@ import app.openscanner.engine.imaging.FilterPlan
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
 import app.openscanner.engine.imaging.PerspectiveGeometry
+import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.imaging.SheetPiece
 import app.openscanner.engine.imaging.WarpResult
 import app.openscanner.engine.imaging.filters.NativeFilters
@@ -438,6 +439,47 @@ class AndroidImageOps(
             val height = source.height
             source.recycle()
             if (encoded == null) fallback(jpeg) else WarpResult(encoded, width, height)
+        }
+
+    /**
+     * Paints each region solid black on the decoded picture and encodes it again (FR-AI-018, FR-SND-018).
+     *
+     * The pixels under a region are overwritten before the encode, so the output holds no copy of what was covered. A
+     * picture that cannot be decoded or encoded throws: handing back the original would hand back the very content the
+     * caller asked to hide.
+     */
+    override suspend fun redact(jpeg: ByteArray, regions: List<RedactRegion>): WarpResult =
+        withContext(dispatchers.io) {
+            require(regions.all { it.isValid }) { "redact: every region must lie inside the page" }
+            val decoded = decode(jpeg, maxEdge = DECODE_LONG_EDGE)
+                ?: throw IllegalStateException("redact: the page cannot be decoded")
+            val picture = decoded.copy(Bitmap.Config.ARGB_8888, true)
+                ?: throw IllegalStateException("redact: the page cannot be copied")
+            decoded.recycle()
+            try {
+                val canvas = Canvas(picture)
+                val paint = Paint().apply {
+                    color = android.graphics.Color.BLACK
+                    style = Paint.Style.FILL
+                    isAntiAlias = false
+                }
+                val width = picture.width.toFloat()
+                val height = picture.height.toFloat()
+                regions.forEach { region ->
+                    canvas.drawRect(
+                        region.left * width,
+                        region.top * height,
+                        region.right * width,
+                        region.bottom * height,
+                        paint,
+                    )
+                }
+                val encoded = encode(picture, RENDER_QUALITY)
+                    ?: throw IllegalStateException("redact: the page cannot be encoded")
+                WarpResult(encoded, picture.width, picture.height)
+            } finally {
+                picture.recycle()
+            }
         }
 
     // ---------------------------------------------------------------- helpers
