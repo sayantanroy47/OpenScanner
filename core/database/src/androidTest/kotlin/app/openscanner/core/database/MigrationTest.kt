@@ -217,6 +217,44 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate9To10KeepsEveryRowAndAddsEmptyChunkAndSmartFolderTables() = runTest {
+        val before = helper.createDatabase(9)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft) " +
+                "VALUES ('d1', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 1, NULL, 0)",
+        )
+        before.execSQL(
+            "INSERT INTO page (id, documentId, pageIndex, originalPath, recipeJson, recipeVersion, engineVersion, " +
+                "renderPath, thumbPath, width, height, originalHash) " +
+                "VALUES ('p1', 'd1', 0, '/a.jpg', '{}', 1, 'capture', NULL, NULL, 100, 200, 'h')",
+        )
+        before.close()
+
+        val after = helper.runMigrationsAndValidate(10)
+
+        after.prepare("SELECT COUNT(*) FROM document").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(1L, row.getLong(0))
+        }
+        after.prepare("SELECT COUNT(*) FROM text_chunk").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(0L, row.getLong(0))
+        }
+        after.execSQL(
+            "INSERT INTO text_chunk (pageId, documentId, chunkIndex, text, embedding, dim, model, updatedAt) " +
+                "VALUES ('p1', 'd1', 0, 'hello', NULL, 0, NULL, 5)",
+        )
+        after.execSQL(
+            "INSERT INTO saved_search (id, name, queryText, createdAt, updatedAt) VALUES ('s1', 'Receipts', 'receipt', 1, 1)",
+        )
+        after.prepare("SELECT COUNT(*) FROM saved_search").use { row ->
+            assertEquals(true, row.step())
+            assertEquals(1L, row.getLong(0))
+        }
+    }
+
+    @Test
     fun migrate3To4KeepsEveryRowAndStartsWithoutACover() = runTest {
         val before = helper.createDatabase(3)
         before.execSQL(

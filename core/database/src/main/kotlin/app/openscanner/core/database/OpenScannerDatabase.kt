@@ -37,6 +37,10 @@ import kotlinx.coroutines.Dispatchers
         EgressEntryEntity::class,
         // What was read off a business card or a passport (M1 1.14-03): one JSON row per document.
         DocumentFieldsEntity::class,
+        // The chunks of each page's text and, once an embedder has run, their vectors (M6 6.4).
+        TextChunkEntity::class,
+        // The smart folders: saved searches that are run again whenever the library changes (M6 6.4, FR-LIB-010).
+        SavedSearchEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -57,6 +61,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 7, to = 8),
         // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
         AutoMigration(from = 8, to = 9),
+        // 9 -> 10 (M6 6.4): `text_chunk` and `saved_search`, both new tables, which Room creates from their entities.
+        AutoMigration(from = 9, to = 10),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -78,6 +84,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun documentFieldsDao(): DocumentFieldsDao
 
+    abstract fun semanticDao(): SemanticDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -96,7 +104,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 9
+        const val VERSION: Int = 10
 
         const val NAME: String = "openscanner.db"
 
