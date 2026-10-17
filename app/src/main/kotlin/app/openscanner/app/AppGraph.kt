@@ -7,8 +7,15 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.note.LinkRepository
+import app.openscanner.core.data.note.NoteRepository
+import app.openscanner.core.data.people.PersonRepository
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.security.EgressHttp
@@ -42,6 +49,7 @@ import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -51,6 +59,7 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
@@ -82,6 +91,7 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
@@ -355,6 +365,44 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun tagRepository(container: AppContainer): TagRepository = container.tagRepository
 
+    /** The shelves milestone (M2 6.6): notes, links, people, the cards shelf, kits, Home tiles, storage and the kit export. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun noteRepository(container: AppContainer): NoteRepository = container.noteRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun linkRepository(container: AppContainer): LinkRepository = container.linkRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun personRepository(container: AppContainer): PersonRepository = container.personRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun cardRepository(container: AppContainer): CardRepository = container.cardRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun kitRepository(container: AppContainer): KitRepository = container.kitRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun kitExporter(container: AppContainer): KitExporter = container.kitExporter
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun homeTileRepository(container: AppContainer): HomeTileRepository = container.homeTileRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun storageRepository(container: AppContainer): StorageRepository = container.storageRepository
+
+    /** The expiry suggestions a person's documents may be offered (M2 6.6, FR-LIB-015). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun expiryReader(container: AppContainer): ExpiryReader = container.expiryReader
+
     @Provides
     @SingleIn(AppScope::class)
     fun organizeActions(container: AppContainer): OrganizeActions = container.organizeActions
@@ -563,6 +611,15 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun appLockController(container: AppContainer): AppLockController = container.appLockController
+
+    /**
+     * The app lock as the rest of the app sees it (FR-SEC-004). A feature that guards an item behind the lock, such as a sensitive card
+     * (M2 6.6), takes this interface, so it can ask whether a lock is set up and lock the app; it never reaches the controller itself.
+     * It is the same instance as [appLockController], so there is still one copy of the lock state.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun appLock(controller: AppLockController): AppLock = controller
 
     /** The clock the lock reads. A value with no state, so it is the device's own clock every time. */
     @Provides

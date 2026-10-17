@@ -123,6 +123,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
@@ -185,6 +186,10 @@ fun DocumentScreen(
     onVerify: () -> Unit = {},
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
+    /** Opens the document's notes, voice notes and linked documents, from the details sheet (M2 6.6, FR-LIB-014). */
+    onOpenNotes: (DocumentId) -> Unit = {},
+    /** The document's files by kind, read when the details sheet opens (M2 6.6, FR-LIB-013). */
+    breakdownOf: suspend (DocumentId) -> StorageBreakdown = { StorageBreakdown.Empty },
     /** Opens another document, from the "See also", duplicate and linked lists in the details sheet (M6 6.3). */
     onOpenDocument: (String) -> Unit = {},
     undoHost: UndoHost? = null,
@@ -198,6 +203,14 @@ fun DocumentScreen(
         extras = documentId.asCreationExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The document's files by kind, read each time the details sheet opens, so the sheet shows what is on disk now.
+    val storage by androidx.compose.runtime.produceState<StorageBreakdown?>(
+        initialValue = null,
+        documentId,
+        state.detailsVisible,
+    ) {
+        value = if (state.detailsVisible) breakdownOf(documentId) else null
+    }
 
     // The plural for a deleted-page count is resolved from these resources rather than from a
     // composable call, because the count is known only when the selection bar reports it. It is
@@ -528,6 +541,11 @@ fun DocumentScreen(
                     viewModel.onAction(DocumentAction.DismissDetails)
                     viewModel.onAction(DocumentAction.GoToPage(index))
                 },
+                onOpenNotes = {
+                    viewModel.onAction(DocumentAction.DismissDetails)
+                    onOpenNotes(document.id)
+                },
+                storage = storage,
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
@@ -1190,6 +1208,8 @@ private fun DetailsSheet(
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
     onColor: (DocumentColor?) -> Unit,
+    onOpenNotes: () -> Unit = {},
+    storage: StorageBreakdown? = null,
     customFields: List<CustomFieldDef> = emptyList(),
     customValues: Map<String, CustomFieldValue> = emptyMap(),
     onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
@@ -1213,6 +1233,8 @@ private fun DetailsSheet(
             onColor = onColor,
             extracted = extracted,
             onOpenPage = onOpenPage,
+            onOpenNotes = onOpenNotes,
+            storage = storage,
             customFields = customFields,
             customValues = customValues,
             onSaveField = onSaveField,
@@ -1239,6 +1261,10 @@ internal fun DetailsContent(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    /** Opens the notes, voice notes and linked documents of this document (M2 6.6, FR-LIB-014). */
+    onOpenNotes: () -> Unit = {},
+    /** The document's files by kind, or null while they are being read (M2 6.6, FR-LIB-013). */
+    storage: StorageBreakdown? = null,
     /** The custom fields of this document's type, and the values it holds for them (M6 6.1-05). */
     customFields: List<CustomFieldDef> = emptyList(),
     customValues: Map<String, CustomFieldValue> = emptyMap(),
@@ -1315,6 +1341,38 @@ internal fun DetailsContent(
             )
         }
         ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        // What this document takes on disk, by kind (M2 6.6, FR-LIB-013), once the sheet has read it.
+        storage?.let { breakdown ->
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_pages),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.originalBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_renders),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.cacheBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_text),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.textBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_history),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.versionBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_voice),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.audioBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_total),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.totalBytes),
+            )
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_action_notes),
+            onClick = onOpenNotes,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
         CustomFieldsSection(
             fields = customFields,
             values = customValues,

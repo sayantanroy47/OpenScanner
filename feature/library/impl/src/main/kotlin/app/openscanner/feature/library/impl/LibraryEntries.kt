@@ -17,9 +17,13 @@ import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.KitRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.PersonRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ShelfRoute
+import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.ToolsRoute
 import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.navigation.listPaneMetadata
@@ -97,6 +101,10 @@ class LibraryEntries
                             onImport = { navigator.goTo(ImportRoute()) },
                             onTools = { navigator.goTo(ToolsRoute) },
                             undoHost = LocalUndoHost.current,
+                            onOpenShelf = { navigator.goTo(ShelfRoute) },
+                            onOpenKit = { id -> navigator.goTo(KitRoute(id.value)) },
+                            onOpenPerson = { id -> navigator.goTo(PersonRoute(id.value)) },
+                            onOpenSmartFolder = { id -> navigator.goTo(SmartFolderRoute(id)) },
                         )
                         // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
                         ReviewPromptHost(

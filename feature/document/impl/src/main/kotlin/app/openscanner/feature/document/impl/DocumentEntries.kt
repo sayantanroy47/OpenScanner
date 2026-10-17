@@ -9,8 +9,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -20,6 +22,7 @@ import app.openscanner.core.navigation.IdPhotoRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.NotesRoute
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
@@ -64,6 +67,7 @@ import dev.zacsweers.metro.SingleIn
 class DocumentEntries(
     private val navigator: AppNavigator,
     private val documents: DocumentRepository,
+    private val storage: StorageRepository,
     private val toolMenu: DocumentToolMenu,
 ) : EntryInstaller {
     override val order: Int = 150
@@ -93,6 +97,8 @@ class DocumentEntries(
                         onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
                         onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
                         onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                        onOpenNotes = { id -> navigator.goTo(NotesRoute(id.value)) },
+                        breakdownOf = { id -> storage.breakdownOf(id) },
                         // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
                         onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
                         toolMenu = toolMenu,
@@ -161,6 +167,8 @@ private fun DocumentScreenHost(
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
+    onOpenNotes: (DocumentId) -> Unit,
+    breakdownOf: suspend (DocumentId) -> StorageBreakdown,
     onOpenDocument: (String) -> Unit,
     toolMenu: DocumentToolMenu,
     onOpenTool: (NavKey) -> Unit,
@@ -180,6 +188,8 @@ private fun DocumentScreenHost(
         onOpenTable = onOpenTable,
         onVerify = onVerify,
         onAddPages = onAddPages,
+        onOpenNotes = onOpenNotes,
+        breakdownOf = breakdownOf,
         onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
         tools = tools,

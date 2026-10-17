@@ -14,15 +14,22 @@ import app.openscanner.core.common.DeviceTierDetector
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.note.LinkRepository
+import app.openscanner.core.data.note.NoteRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.people.PersonRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
@@ -54,6 +61,7 @@ import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -80,6 +88,7 @@ import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.domain.naming.DocumentNamingStage
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
@@ -304,6 +313,62 @@ class AppContainer(
     /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
     val tagRepository: TagRepository by lazy {
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** Notes and voice notes on a document (M2 6.6, FR-LIB-014). */
+    val noteRepository: NoteRepository by lazy {
+        NoteRepository(notes = database.noteDao(), fileStore = fileStore, dispatchers = dispatchers)
+    }
+
+    /** Documents linked to one another (M2 6.6, FR-LIB-014). */
+    val linkRepository: LinkRepository by lazy {
+        LinkRepository(links = database.linkDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** People, pets, vehicles and homes, and their documents (M2 6.6, FR-LIB-015). */
+    val personRepository: PersonRepository by lazy {
+        PersonRepository(people = database.personDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The IDs & Cards shelf and the sensitive flag (M2 6.6, FR-LIB-016). */
+    val cardRepository: CardRepository by lazy {
+        CardRepository(cards = database.cardDao(), dispatchers = dispatchers)
+    }
+
+    /** Application kits and their checklists (M2 6.6, FR-LIB-017). */
+    val kitRepository: KitRepository by lazy {
+        KitRepository(kits = database.kitDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The tiles pinned to Home (M2 6.6, FR-UX-013). */
+    val homeTileRepository: HomeTileRepository by lazy {
+        HomeTileRepository(tiles = database.homeTileDao(), dispatchers = dispatchers)
+    }
+
+    /** The storage manager's numbers and clean-up (M2 6.6, FR-LIB-013). */
+    val storageRepository: StorageRepository by lazy {
+        StorageRepository(fileStore = fileStore, documents = documentRepository, dispatchers = dispatchers)
+    }
+
+    /** The expiry a person's document may be suggested, from its own text and dates (M2 6.6, FR-LIB-015). Never sets one. */
+    val expiryReader: ExpiryReader by lazy {
+        ExpiryReader(
+            documents = documentRepository,
+            fileStore = fileStore,
+            extracted = extractedFieldRepository,
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */
+    val kitExporter: KitExporter by lazy {
+        KitExporter(
+            kits = kitRepository,
+            documents = documentRepository,
+            exports = exportDocument,
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+        )
     }
 
     /** The inbox of proposals and the history of AI changes (M6 6.1-01, 6.1-02). */
