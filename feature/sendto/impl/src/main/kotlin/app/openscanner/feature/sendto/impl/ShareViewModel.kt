@@ -14,9 +14,13 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.export.PageMask
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.SizeModel
+import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.pii.PiiDetector
+import app.openscanner.core.domain.pii.PiiFinding
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -30,6 +34,7 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +43,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The share and save sheet's state (FR-SND-001).
@@ -84,10 +90,30 @@ data class ShareUiState(
     val defaultTemplate: String = FilenameTemplate.DEFAULT,
     /** What each preset of this format is likely to come to for this document, by preset id (M1 1.11-09). */
     val presetEstimates: Map<String, Long> = emptyMap(),
+    /** What the share-safe check found on the pages, in reading order; empty when it found nothing or is turned off (FR-SND-018). */
+    val piiFindings: List<PiiFinding> = emptyList(),
+    /** The findings the masked copy hides, by [PiiFinding.id]. Every finding starts in it: hiding is the default, showing is a choice. */
+    val maskedIds: Set<String> = emptySet(),
+    /** True while the copy that is shared is the masked one. */
+    val maskedCopy: Boolean = false,
+    /** True from the moment the check finds something until the person answers, so the offer shows before the share button. */
+    val shareSafeOffered: Boolean = false,
+    /** The share-safe check's setting; the person can turn it off, and the choice is kept (FR-SND-018). */
+    val shareSafeCheck: Boolean = true,
 ) {
     /** The shared file's name without its extension, as the template makes it for this document. */
     val fileBaseName: String?
         get() = document?.let { FilenameTemplate.resolve(filenameTemplate ?: defaultTemplate, it, pageCount) }
+
+    /** The masks the masked copy paints: each selected finding's regions, grouped by page. */
+    val maskPlan: List<PageMask>
+        get() = piiFindings
+            .filter { it.id in maskedIds }
+            .groupBy { it.pageIndex }
+            .map { (pageIndex, found) -> PageMask(pageIndex, found.flatMap { it.regions }) }
+
+    /** True when the copy shared is masked: asked for, in a format a picture can carry, with something to hide. */
+    val masking: Boolean get() = maskedCopy && format in MASKABLE_FORMATS && maskPlan.isNotEmpty()
 
     /** True when the quality slider means something: an image is encoded and no size ceiling is choosing it instead. */
     val qualityApplies: Boolean
@@ -147,7 +173,25 @@ sealed interface ShareAction {
     data class ExportFailed(val reasonKey: String?) : ShareAction
     data object DismissMessage : ShareAction
     data object MarkBusy : ShareAction
+
+    /**
+     * The person chose the masked copy: each selected finding is blacked out on the picture and the copy is shared in place of
+     * the original (FR-SND-018). A table or a text format cannot carry a picture, so the copy is a PDF then.
+     */
+    data object UseMaskedCopy : ShareAction
+
+    /** The person shares the original as it is, or closes the offer. */
+    data object UseOriginal : ShareAction
+
+    /** Hides a finding in the masked copy, or shows it again. */
+    data class ToggleFinding(val id: String) : ShareAction
+
+    /** Turns the share-safe check on or off; the choice is kept for next time. */
+    data class SetShareSafeCheck(val on: Boolean) : ShareAction
 }
+
+/** The formats a masked copy can be: each is a picture or carries one, so a blacked-out region cannot leave its text behind. */
+private val MASKABLE_FORMATS = setOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE)
 
 @OptIn(FlowPreview::class)
 @AssistedInject
@@ -167,6 +211,8 @@ class ShareViewModel(
     @Named("filenameTemplate") private val defaultTemplate: String,
     private val presetRepository: PresetRepository,
     private val sendTo: TypedSettingsStore<SendToSettings>,
+    /** The text each page was recognised as, which the share-safe check reads (FR-AI-018). */
+    private val ocr: OcrJob,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ShareViewModel::class)
@@ -203,6 +249,7 @@ class ShareViewModel(
                 state.value = state.value.copy(
                     defaultFolderUri = stored.defaultFolderUri,
                     filenameTemplate = stored.filenameTemplate,
+                    shareSafeCheck = stored.shareSafeCheck,
                 )
             }
         }
@@ -237,13 +284,94 @@ class ShareViewModel(
             format = format,
         )
         requestRebuild()
+        scanForPii(checkOn = sendTo.get().shareSafeCheck)
+    }
+
+    /**
+     * Reads the recorded text of every page and looks for personal numbers in it (FR-SND-018).
+     *
+     * It runs once the sheet is open, so the offer is in front of the person before they reach the share button. A page
+     * with no recorded text (not yet recognised, or no text at all) has nothing to find, and says nothing. [checkOn] is the
+     * stored setting, passed in rather than read from the state, which may not have heard the store yet.
+     */
+    private suspend fun scanForPii(checkOn: Boolean) {
+        if (!checkOn) return
+        val recorded = repository.pages(documentId).mapNotNull { page -> ocr.readRecorded(page)?.let { page.index to it } }
+        val findings = withContext(Dispatchers.Default) {
+            recorded.flatMap { (pageIndex, result) -> PiiDetector.detect(pageIndex, result) }
+        }
+        // Read the state after the scan: the person may have turned the check off while it ran, and that choice wins.
+        val current = state.value
+        if (!current.shareSafeCheck) return
+        state.value = current.copy(
+            piiFindings = findings,
+            maskedIds = findings.map { it.id }.toSet(),
+            shareSafeOffered = findings.isNotEmpty() && !current.maskedCopy,
+        )
     }
 
     fun onAction(action: ShareAction) {
         when (action) {
             is ShareAction.SetFormat -> {
-                state.value = state.value.copy(format = action.format, artifact = null, selectedPresetId = null)
+                // A text or spreadsheet copy cannot be masked, so choosing one returns the sheet to the original.
+                val masked = state.value.maskedCopy && action.format in MASKABLE_FORMATS
+                state.value = state.value.copy(
+                    format = action.format,
+                    artifact = null,
+                    selectedPresetId = null,
+                    maskedCopy = masked,
+                )
                 requestRebuild()
+            }
+
+            ShareAction.UseMaskedCopy -> {
+                val current = state.value
+                // The masked copy is a picture, so a format that cannot carry one becomes a PDF of the same pages.
+                val format = if (current.format in MASKABLE_FORMATS) current.format else ExportFormat.PDF
+                state.value = current.copy(
+                    format = format,
+                    maskedCopy = true,
+                    shareSafeOffered = false,
+                    artifact = null,
+                    selectedPresetId = null,
+                )
+                requestRebuild()
+            }
+
+            ShareAction.UseOriginal -> {
+                state.value = state.value.copy(maskedCopy = false, shareSafeOffered = false, artifact = null)
+                requestRebuild()
+            }
+
+            is ShareAction.ToggleFinding -> {
+                val current = state.value
+                val ids = if (action.id in current.maskedIds) {
+                    current.maskedIds - action.id
+                } else {
+                    current.maskedIds + action.id
+                }
+                state.value = current.copy(maskedIds = ids, artifact = if (current.maskedCopy) null else current.artifact)
+                if (current.maskedCopy) requestRebuild()
+            }
+
+            is ShareAction.SetShareSafeCheck -> {
+                viewModelScope.launch { sendTo.update { it.copy(shareSafeCheck = action.on) } }
+                val current = state.value
+                if (action.on) {
+                    state.value = current.copy(shareSafeCheck = true)
+                    viewModelScope.launch { scanForPii(checkOn = true) }
+                } else {
+                    // Turned off: nothing is offered, and a masked copy the sheet was showing goes back to the original.
+                    state.value = current.copy(
+                        shareSafeCheck = false,
+                        piiFindings = emptyList(),
+                        maskedIds = emptySet(),
+                        maskedCopy = false,
+                        shareSafeOffered = false,
+                        artifact = null,
+                    )
+                    requestRebuild()
+                }
             }
 
             is ShareAction.SetRangeText -> {
@@ -295,6 +423,7 @@ class ShareViewModel(
                 val spec = preset.specFor()
                 state.value = state.value.copy(
                     format = spec.format,
+                    maskedCopy = state.value.maskedCopy && spec.format in MASKABLE_FORMATS,
                     pageSize = spec.pageSize,
                     includeTextLayer = spec.includeTextLayer,
                     sizeTargetBytes = spec.maxBytes,
@@ -372,6 +501,11 @@ class ShareViewModel(
             state.value = current.copy(estimating = false, artifact = null)
             return
         }
+        // A masked copy with nothing selected to hide would be the original under a masked name. It is not built.
+        if (current.maskedCopy && !current.masking) {
+            state.value = current.copy(estimating = false, artifact = null, messageKey = "share_safe_none_selected")
+            return
+        }
         val spec = current.toSpec()
         val exported = exportDocument.export(document, spec)
         state.value = if (exported.isSuccess) {
@@ -400,13 +534,16 @@ class ShareViewModel(
     private fun ShareUiState.toSpec(): ExportSpec = ExportSpec(
         format = format,
         pageRange = range,
-        filename = fileBaseName,
+        // A masked copy says so in its name, so it is never taken for the original.
+        filename = if (masking && fileBaseName != null) "$fileBaseName (masked)" else fileBaseName,
         pageSize = pageSize,
-        includeTextLayer = includeTextLayer,
+        // The text layer is the recognised text, which is exactly what a masked copy must not carry under the blacked-out words.
+        includeTextLayer = includeTextLayer && !masking,
         quality = quality,
         maxBytes = sizeTargetBytes,
         maxLongEdgePx = maxLongEdgePx,
         oneBit = oneBit,
+        masks = if (masking) maskPlan else emptyList(),
     )
 }
 

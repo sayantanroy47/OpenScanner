@@ -2,11 +2,9 @@
 package app.openscanner.core.testing
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -18,6 +16,8 @@ import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.designsystem.theme.ThemeRegistry
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
+import app.openscanner.core.ui.adaptive.ProvideOsWindowSize
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziRule
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -60,6 +60,13 @@ import org.robolectric.RuntimeEnvironment
  */
 class OsScreenshotRule(
     private val variant: ThemeVariant = ThemeVariant.of(),
+    /**
+      * The window class to take the screenshot at (FR-UX-008), or null for the device default. With a window, the
+      * screen is
+      * laid out in that window and the shell's window size is provided, so a list-detail layout is drawn as it is on a
+      * tablet.
+     */
+    private val window: TestWindow? = null,
 ) {
     /** The Compose host. Exposed so a test can drive the semantics tree before capturing. */
     val compose: ComposeContentTestRule = createComposeRule()
@@ -100,7 +107,7 @@ class OsScreenshotRule(
                     // zone fails in another. Every screenshot is taken in UTC, which is nobody's local time and
                     // therefore the same everywhere.
                     java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
-                    RuntimeEnvironment.setQualifiers(variant.qualifiers)
+                    RuntimeEnvironment.setQualifiers(qualifiers())
                     RuntimeEnvironment.setFontScale(variant.fontScale)
                     base.evaluate()
                 }
@@ -133,10 +140,37 @@ class OsScreenshotRule(
         }
     }
 
+    /**
+     * The Robolectric qualifiers: the variant's, or with a window, its layout and night mode around the window's size.
+     */
+    private fun qualifiers(): String {
+        val window = window ?: return variant.qualifiers
+        val layout = if (variant.rtl) "ldrtl" else "ldltr"
+        val night = if (variant.dark) "night" else "notnight"
+        return "$layout-${window.qualifiers}-$night"
+    }
+
     /** Sets the content for this variant; see the class comment. */
     fun setContent(content: @Composable () -> Unit) {
         compose.setContent {
-            OsScreenshotContent(variant) { content() }
+            OsScreenshotContent(variant) {
+                if (window == null) {
+                    content()
+                } else {
+                    ProvideOsWindowSize {
+                        // A tabletop is a window whose posture has a horizontal hinge across its middle; Robolectric
+                        // has no folding feature, so the hinge is provided here, at half the window's height.
+                        val size = LocalOsWindowSize.current
+                        val fold = if (window.tabletop) {
+                            val hinge = size.heightDp * LocalDensity.current.density / 2f
+                            size.copy(isTabletop = true, tabletopHingeBottomPx = hinge)
+                        } else {
+                            size
+                        }
+                        CompositionLocalProvider(LocalOsWindowSize provides fold) { content() }
+                    }
+                }
+            }
         }
     }
 

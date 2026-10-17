@@ -8,8 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,10 +35,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -62,11 +67,15 @@ import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.component.osHoverTint
+import app.openscanner.core.designsystem.component.osPointer
 import app.openscanner.core.designsystem.component.stackTilt
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.OsWindowClass
+import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.motion.pressScale
@@ -76,12 +85,18 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.OsCollapsedTitleBar
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.OsGroupHeading
 import app.openscanner.core.ui.OsLargeTitle
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.keyboard.OnShortcut
+import app.openscanner.core.ui.keyboard.OsShortcut
+import app.openscanner.core.ui.onSecondaryClick
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.statusLabelRes
 import app.openscanner.core.ui.titleCollapse
@@ -89,7 +104,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.text.DateFormat
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -112,12 +129,16 @@ fun LibraryScreen(
     onScan: () -> Unit,
     onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
+    onOpenOutside: (String) -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
+    /** Opens the Tools hub, one tap from Home (FR-LIB-009). */
+    onTools: () -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val recentOutside by viewModel.recentOutside.collectAsStateWithLifecycle()
     val shareStarter = rememberShareStarter()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
@@ -165,6 +186,16 @@ fun LibraryScreen(
     BackHandler(enabled = !state.selecting && state.folder != null) {
         viewModel.onAction(LibraryAction.OpenFolder(parentFolder))
     }
+    // Delete on a hardware keyboard trashes the selection, as the selection bar's Trash does, with the same undo
+    // (FR-UX-008).
+    OnShortcut(OsShortcut.DELETE) {
+        if (state.selecting) {
+            viewModel.onAction(LibraryAction.TrashSelected)
+            true
+        } else {
+            false
+        }
+    }
 
     val context = LocalContext.current
     val librarySize = remember(state.libraryBytes, context) {
@@ -205,9 +236,12 @@ fun LibraryScreen(
     }
     val dismissSheet = { viewModel.onAction(LibraryAction.DismissSheet) }
     val selectedDocuments = (state.documents + state.pinned).filter { it.id in state.selected }
-    Box(modifier.fillMaxSize()) {
+    // The columns follow the width of this pane, not of the window: a list pane beside a document has fewer
+    // (FR-UX-008).
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val columns = OsWindowLayout.libraryColumns(OsWindowClass.forWidth(maxWidth.value))
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize().glassSource(glass),
             // Leave room for the floating dock.
@@ -220,7 +254,7 @@ fun LibraryScreen(
                 OsLargeTitle(
                     title = title,
                     subtitle = countLine,
-                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport) },
+                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport, onTools) },
                 )
             }
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
@@ -258,6 +292,15 @@ fun LibraryScreen(
                         onContinue = { onOpenDocument(document.id) },
                         onAddPages = { onResumeDraft(document.id) },
                         modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
+            if (!state.filtering && recentOutside.isNotEmpty()) {
+                item(key = "outside-recent", span = { GridItemSpan(maxLineSpan) }) {
+                    OutsideRecentSection(
+                        recent = recentOutside,
+                        onOpen = onOpenOutside,
+                        onForget = { viewModel.forgetOutside(it) },
                     )
                 }
             }
@@ -460,9 +503,12 @@ private fun noticeMessage(notice: LibraryNotice): String {
     }
 }
 
-/** Trash and Import beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here. */
+/**
+ * Trash, Import and Tools beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here, and
+ * the Tools hub (FR-LIB-009) is one tap from Home beside it.
+ */
 @Composable
-private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit) {
+private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit, onTools: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (trashCount > 0) {
             OsChip(
@@ -471,6 +517,7 @@ private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: (
             )
         }
         OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
+        OsChip(text = stringResource(R.string.os_feature_library_impl_tools_action), onClick = onTools)
     }
 }
 
@@ -613,7 +660,8 @@ private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = rem
  * count and a time that suits the group (09:12 today, a weekday this week, a date before that). A document that is
  * still being read or failed says so under it; one that is done says nothing.
  *
- * A long press chooses it (and others, to merge or delete together), so the grid stays free of per-card buttons; a screen
+  * A long press chooses it (and others, to merge or delete together), so the grid stays free of per-card buttons; a
+  * screen
  * reader also gets Delete as an action.
  */
 @Composable
@@ -629,12 +677,19 @@ private fun DocumentCard(
 ) {
     // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val trashLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete)
     val selectLabel = stringResource(R.string.os_feature_library_impl_select_action)
-    Column(
+    val openLabel = stringResource(R.string.os_feature_library_impl_import_open)
+    // The right-click menu offers what a long press does (choose the card) and what the card's own actions do.
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
+    Box(
         modifier
             .fillMaxWidth()
             .pressScale(interaction)
+            .osHoverTint(hovered)
+            .osPointer(interaction)
+            .onSecondaryClick { menuAt = it }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -652,70 +707,87 @@ private fun DocumentCard(
                     },
                 )
             },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PaperStack(
-            pageCount = document.pageCount,
-            interaction = interaction,
-            // Living stacks (idea board 12): each leans its own way, fans when held, and wears its page count.
-            tilt = stackTilt(document.id.value),
-            count = document.pageCount,
-            coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, end = 8.dp)
-                .height(186.dp)
-                .then(
-                    if (selected) Modifier.border(2.5.dp, OsTheme.colors.ink, RoundedCornerShape(6.dp)) else Modifier,
-                ),
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
-            PageThumbnail(
-                path = document.coverThumbPath,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-            )
-        }
-        Column {
-            Text(
-                text = document.title,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = document.cardLine(group),
-                color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            when (document.processingState) {
-                ProcessingState.QUEUED, ProcessingState.PROCESSING -> ReadingLine(
-                    text = stringResource(document.processingState.statusLabelRes()),
+            PaperStack(
+                pageCount = document.pageCount,
+                interaction = interaction,
+                // Living stacks (idea board 12): each leans its own way, fans when held, and wears its page count.
+                tilt = stackTilt(document.id.value),
+                count = document.pageCount,
+                coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, end = 8.dp)
+                    .height(186.dp)
+                    .then(
+                        if (selected) {
+                            Modifier.border(2.5.dp, OsTheme.colors.ink, RoundedCornerShape(6.dp))
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
+                PageThumbnail(
+                    path = document.coverThumbPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                 )
-
-                ProcessingState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+            }
+            Column {
+                Text(
+                    text = document.title,
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = document.cardLine(group),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                when (document.processingState) {
+                    ProcessingState.QUEUED, ProcessingState.PROCESSING -> ReadingLine(
                         text = stringResource(document.processingState.statusLabelRes()),
-                        color = OsTheme.colors.error,
-                        style = MaterialTheme.typography.bodySmall,
                     )
-                    // What failed is the text of some page or a render; the pipeline keeps whatever succeeded, so a
-                    // retry starts where the last run stopped.
-                    OsTextButton(
-                        text = stringResource(R.string.os_feature_library_impl_retry_action),
-                        onClick = onRetry,
-                    )
-                }
 
-                else -> Unit
+                    ProcessingState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(document.processingState.statusLabelRes()),
+                            color = OsTheme.colors.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        // What failed is the text of some page or a render; the pipeline keeps whatever succeeded, so a
+                        // retry starts where the last run stopped.
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_library_impl_retry_action),
+                            onClick = onRetry,
+                        )
+                    }
+
+                    else -> Unit
+                }
             }
         }
+        OsContextMenu(
+            offset = menuAt,
+            onDismiss = { menuAt = null },
+            items = listOf(
+                OsContextItem(label = openLabel, onClick = onClick),
+                OsContextItem(label = selectLabel, onClick = onSelect),
+                OsContextItem(label = trashLabel, onClick = onTrash),
+            ),
+        )
     }
 }
 
@@ -791,6 +863,81 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
             text = label,
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+        )
+    }
+}
+
+/**
+ * The PDFs other apps shared with OpenScanner, under the documents (M3 3.2, FR-VWR-008): a name, when it was last opened, whether
+ * it will open again, and a way to take it off the list. Tapping one opens it in the viewer, in place.
+ */
+@Composable
+private fun OutsideRecentSection(
+    recent: List<ExternalPdf>,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_library_impl_outside_title),
+            style = AppType.pageCounter,
+            color = OsTheme.colors.inkMuted,
+            maxLines = 1,
+        )
+        recent.forEach { file ->
+            OutsideRow(file = file, onOpen = onOpen, onForget = onForget)
+        }
+    }
+}
+
+@Composable
+private fun OutsideRow(
+    file: ExternalPdf,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+) {
+    val opened = remember(file.lastOpened) {
+        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastOpened))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = { onOpen(file.uri) })
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.displayName,
+                style = AppType.pageCounter,
+                color = OsTheme.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_outside_last_opened, opened),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(
+                    if (file.readPersisted) {
+                        R.string.os_feature_library_impl_outside_kept
+                    } else {
+                        R.string.os_feature_library_impl_outside_not_kept
+                    },
+                ),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+        }
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(R.string.os_feature_library_impl_outside_remove),
+            onClick = { onForget(file.uri) },
         )
     }
 }

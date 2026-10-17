@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.database
+
+import androidx.room3.ColumnInfo
+import androidx.room3.Dao
+import androidx.room3.Entity
+import androidx.room3.Index
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.PrimaryKey
+import androidx.room3.Query
+import androidx.room3.Update
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One document's send to one destination (FR-SND-007, NFR-REL-003).
+ *
+ * The row is the queue's memory: it survives a reboot, it is what the Sending list shows, and it is what makes a retry safe.
+ * The unique index on ([documentId], [destinationId]) is the "no duplicate uploads" rule at the storage layer: a second
+ * enqueue for the same pair updates this row rather than adding one.
+ *
+ * [state] is `UploadJobState.name`. [resumeToken] is the destination's open resumable session, kept so a transfer that stopped
+ * halfway continues rather than starting again (FR-SND-006).
+ */
+@Entity(
+    tableName = "upload_job",
+    indices = [
+        Index(value = ["documentId", "destinationId"], unique = true),
+        Index(value = ["state"]),
+    ],
+)
+data class UploadJobEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "destinationId") val destinationId: String,
+    /**
+     * The revision this row is about: a hash of the document's state (its last update and page count) and the export settings,
+     * so it is known before anything is exported. A changed document or a changed format is a new revision and so a new send.
+     * The SHA-256 of the exported file is a different thing: the destination records it, and it is the file's identity there.
+     */
+    @ColumnInfo(name = "contentHash") val contentHash: String,
+    @ColumnInfo(name = "displayName") val displayName: String,
+    @ColumnInfo(name = "state") val state: String,
+    /** True for a send that came from auto-export with inbox mode on: its local copy goes to the trash once it is verified. */
+    @ColumnInfo(name = "inboxRemove") val inboxRemove: Boolean = false,
+    @ColumnInfo(name = "attempts") val attempts: Int = 0,
+    /** The destination's id for the file once it is stored there; null until then. Idempotency depends on it. */
+    @ColumnInfo(name = "remoteId") val remoteId: String? = null,
+    @ColumnInfo(name = "remoteSize") val remoteSize: Long? = null,
+    @ColumnInfo(name = "resumeToken") val resumeToken: String? = null,
+    @ColumnInfo(name = "bytesDone") val bytesDone: Long = 0,
+    @ColumnInfo(name = "bytesTotal") val bytesTotal: Long = 0,
+    /** A reason key the Sending list turns into words, when the last attempt did not succeed. */
+    @ColumnInfo(name = "reasonKey") val reasonKey: String? = null,
+    /** When the next attempt may run, for a retry the service asked for. Null when the queue's backoff decides. */
+    @ColumnInfo(name = "nextAttemptAt") val nextAttemptAt: Long? = null,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/** Where a send stands. The name is what is stored. */
+enum class UploadJobState {
+    /** Waiting for a worker, or for its constraints. */
+    QUEUED,
+
+    /** A worker is sending it now. */
+    RUNNING,
+
+    /** The last attempt failed for a reason that may clear: the queue will try again. */
+    WAITING,
+
+    /** The destination needs the person to sign in before anything else is sent there. */
+    NEEDS_SIGN_IN,
+
+    /** It is at the destination. Terminal, unless the file changes. */
+    SENT,
+
+    /** It cannot succeed without the person changing something. Terminal until they retry. */
+    FAILED,
+
+    /** The person cancelled it. Terminal until they send it again. */
+    CANCELLED,
+    ;
+
+    /** True for a row no worker should pick up again on its own. */
+    val isTerminal: Boolean get() = this == SENT || this == FAILED || this == CANCELLED
+}
+
+@Dao
+interface UploadJobDao {
+    /** Inserts a new row, or nothing when the document and destination already have one; the caller then updates it. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(job: UploadJobEntity): Long
+
+    @Query("SELECT * FROM upload_job WHERE documentId = :documentId AND destinationId = :destinationId LIMIT 1")
+    suspend fun find(documentId: String, destinationId: String): UploadJobEntity?
+
+    @Query("SELECT * FROM upload_job WHERE id = :id")
+    suspend fun byId(id: Long): UploadJobEntity?
+
+    @Query("SELECT * FROM upload_job ORDER BY updatedAt DESC, id DESC")
+    suspend fun all(): List<UploadJobEntity>
+
+    @Query("SELECT * FROM upload_job ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<UploadJobEntity>>
+
+    @Query("SELECT * FROM upload_job WHERE state NOT IN ('SENT', 'FAILED', 'CANCELLED') ORDER BY id")
+    suspend fun unfinished(): List<UploadJobEntity>
+
+    @Query("SELECT * FROM upload_job WHERE documentId = :documentId")
+    suspend fun forDocument(documentId: String): List<UploadJobEntity>
+
+    @Update
+    suspend fun update(job: UploadJobEntity)
+
+    @Query("DELETE FROM upload_job WHERE state IN ('SENT', 'FAILED', 'CANCELLED') AND updatedAt < :before")
+    suspend fun pruneFinished(before: Long): Int
+}

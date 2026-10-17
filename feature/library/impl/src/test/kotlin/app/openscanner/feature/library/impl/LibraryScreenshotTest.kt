@@ -105,7 +105,16 @@ class LibraryScreenshotTest(
         // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
         // factory through the same seam the shell uses. The ViewModel is the real one; only its
         // dependencies come from the fake store above. `arrange` drives it into the state being photographed.
-        val viewModel = LibraryViewModel(repository, actions, PageMoves(repository), folders, tags, organize, settings)
+        val viewModel = LibraryViewModel(
+            repository,
+            actions,
+            PageMoves(repository),
+            folders,
+            tags,
+            organize,
+            settings,
+            OutsidePdfFixtures.repository(),
+        )
         arrange(viewModel)
         val factory = TestViewModelFactory(LibraryViewModel::class to { viewModel })
         screenshot.setContent {
@@ -116,6 +125,7 @@ class LibraryScreenshotTest(
                     onScan = {},
                     onResumeDraft = {},
                     onSearch = {},
+                    onOpenOutside = {},
                 )
             }
         }

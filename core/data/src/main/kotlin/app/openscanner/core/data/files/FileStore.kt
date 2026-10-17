@@ -46,6 +46,15 @@ class FileStore(
     /** The directory that holds one document's files. */
     fun documentDir(documentId: DocumentId): File = File(docsRoot, documentId.value)
 
+    /**
+     * The PDF a PDF document was imported from, kept exactly as it was given (M3 3.1, FR-CAP-012). The viewer reads this file;
+     * a PDF document has no page files.
+     */
+    fun pdfOriginal(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf")
+
+    /** The first page of a PDF document, as the small picture the library card shows (M3 3.1). */
+    fun pdfCover(documentId: DocumentId): File = File(documentDir(documentId), "cover.jpg")
+
     /** The directory that holds one page's files. */
     fun pageDir(documentId: DocumentId, pageId: PageId): File =
         File(File(documentDir(documentId), "pages"), pageId.value)
@@ -77,6 +86,39 @@ class FileStore(
     /** A version snapshot's manifest. */
     fun versionFile(documentId: DocumentId, versionId: VersionId): File =
         File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
+
+    /** Where a PDF tool writes its result before the result replaces [pdfOriginal]. It sits beside that file, so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf.work")
+
+    /** A version snapshot of a PDF document: a copy of its file as it was before a change (FR-PDF-008). */
+    fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File =
+        File(File(documentDir(documentId), "versions"), "${versionId.value}.pdf")
+
+    /**
+     * Copies [source] to [target], or moves it when [keepSource] is false, and returns the target's size. The copy is streamed and
+     * flushed to storage before it is renamed over [target], so the target is the old file or the whole new one: PDFs can be
+     * large, and a half-copied file must never replace a good one (FR-PDF-008).
+     */
+    suspend fun adoptPdf(source: File, target: File, keepSource: Boolean): OsResult<Long> =
+        withContext(dispatchers.io) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val temp = temporaryFor(target)
+                source.inputStream().use { input ->
+                    FileOutputStream(temp).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                commit(temp, target)
+                if (!keepSource) source.delete()
+                target.length()
+            }.fold(
+                onSuccess = { OsResult.success(it) },
+                onFailure = { throwable -> throwable.toOsErrorResult() },
+            )
+        }
 
     /** The export cache entry for a spec hash (ARD §13.1). */
     fun exportFile(specHash: String, extension: String): File =

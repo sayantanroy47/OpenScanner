@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import app.openscanner.core.model.PdfReadingTheme
+import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfTextRange
+import app.openscanner.engine.pdf.viewer.SearchHit
+
+/** Why a PDF document cannot be shown. The screen says so in words and offers nothing to draw. */
+enum class ViewerFailure {
+    /** The document's file is not where the library says it is. */
+    NOT_FOUND,
+
+    /** The document is locked by a password, which the app cannot yet supply. */
+    PASSWORD,
+
+    /** The file is not a PDF the reader can open. */
+    UNREADABLE,
+
+    /** The file reads as a PDF and has no pages. */
+    NO_PAGES,
+}
+
+/** The search panel: what was typed, its two options, the hits found so far, and which one is shown. */
+data class SearchUi(
+    val open: Boolean = false,
+    val query: String = "",
+    val caseSensitive: Boolean = false,
+    val wholeWord: Boolean = false,
+    /** Every hit found so far, in document order. Grows while [running]. */
+    val hits: List<SearchHit> = emptyList(),
+    /** The index of the hit being shown, or -1 before the first step. */
+    val active: Int = -1,
+    val running: Boolean = false,
+)
+
+/** The panels that slide up over the pages. */
+enum class ViewerPanel {
+    OUTLINE,
+    THUMBNAILS,
+    GO_TO,
+    READING,
+    /** The apps the selected text can be sent to: define, translate and the rest (M3 3.2, FR-VWR-005). */
+    TEXT_ACTIONS,
+}
+
+/**
+ * The text the person selected, on one page (M3 3.2, FR-VWR-005): where it is in the page's text, what it says, and the boxes it
+ * covers in points, one per line. The handles sit at the first and last boxes.
+ */
+data class TextSelectionUi(
+    val page: Int,
+    val range: PdfTextRange,
+    val text: String,
+    val rects: List<PdfRect>,
+)
+
+/** Which end of a selection a handle moves. */
+enum class SelectionHandle {
+    START,
+    END,
+}
+
+/** The question for a protected PDF. [refused] is true when the password just given was not accepted. */
+data class PasswordPrompt(val refused: Boolean = false)
+
+/**
+ * What the viewer shows (M3 3.1, FR-VWR-001 to FR-VWR-004).
+ *
+ * The tiles themselves are not in here: bitmaps change many times a second while a page is drawn, and they are published on
+ * their own flow so the rest of the screen is not redrawn for each one.
+ */
+data class PdfViewerState(
+    val loading: Boolean = true,
+    val title: String = "",
+    val failure: ViewerFailure? = null,
+    val pageCount: Int = 0,
+    val viewMode: PdfViewMode = PdfViewMode.DEFAULT,
+    /** The size of each page read so far, in points. Pages not in here are drawn at the first page's size. */
+    val sizes: Map<Int, PdfSize> = emptyMap(),
+    val layout: ViewerLayout? = null,
+    val viewportWidth: Float = 0f,
+    val viewportHeight: Float = 0f,
+    /** Zoom as a factor of fit-width: 1 is 100 %. */
+    val zoom: Float = 1f,
+    val scroll: Scroll = Scroll(0f, 0f),
+    /** The page the person is reading: the one nearest the middle of the viewport. */
+    val currentPage: Int = 0,
+    /** The label the current page carries (`iv`, `A-3`), or its number. */
+    val currentLabel: String = "",
+    /** The outline (bookmarks), or null while it is being read. */
+    val outline: List<PdfOutlineItem>? = null,
+    /** The panel on screen, if one is open. Only one is. */
+    val panel: ViewerPanel? = null,
+    /** True when the last go-to text matched no page; the panel says so until it is typed again. */
+    val goToMissing: Boolean = false,
+    /** The link the person tapped, while they are asked whether to open it; null otherwise. */
+    val externalLink: String? = null,
+    /** False while the chrome has slid away to read; a tap brings it back. */
+    val chromeVisible: Boolean = true,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val search: SearchUi = SearchUi(),
+    /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
+    val external: Boolean = false,
+    /** True once an outside file has been copied into the library by the import queue. */
+    val addedToLibrary: Boolean = false,
+    /** The colours the pages are drawn in (M3 3.2, FR-VWR-006). */
+    val theme: PdfReadingTheme = PdfReadingTheme.DEFAULT,
+    /** True while the screen is kept on (M3 3.2, FR-VWR-006). */
+    val keepAwake: Boolean = false,
+    /** The text selected on a page, or null when nothing is selected. */
+    val selection: TextSelectionUi? = null,
+    /** The password question, while a protected PDF is waiting for one; [failure] is [ViewerFailure.PASSWORD] then. */
+    val passwordPrompt: PasswordPrompt? = null,
+    /** True while a password is remembered for this file, so the reading panel can offer to forget it. */
+    val passwordRemembered: Boolean = false,
+)
+
+/** What the screen asks of the viewer. Every gesture and button becomes one of these. */
+sealed interface PdfViewerAction {
+    /** The area the pages are drawn in, in pixels; sent when it is laid out and when it changes. */
+    data class Viewport(val width: Float, val height: Float) : PdfViewerAction
+
+    /**
+     * The content has moved by ([dx], [dy]) pixels of scroll, as a drag or a fling reports it. It is relative, so two reports
+     * before the screen has redrawn still add up. [dy] also decides whether the chrome hides or shows.
+     */
+    data class Moved(val dx: Float, val dy: Float = 0f) : PdfViewerAction
+
+    /** A pinch or a zoom step to [zoom], keeping the content under ([focusX], [focusY]) where it was. */
+    data class Zoom(val zoom: Float, val focusX: Float, val focusY: Float) : PdfViewerAction
+
+    /** A double tap at ([x], [y]) on screen: toggles between fit-width and a reading size. */
+    data class DoubleTap(val x: Float, val y: Float) : PdfViewerAction
+
+    /** A single tap at ([x], [y]) on screen: follows a link under it, or shows and hides the chrome. */
+    data class Tap(val x: Float, val y: Float) : PdfViewerAction
+
+    /** Goes to a page, [fraction] of the way down it, and records the place left. */
+    data class GoTo(val page: Int, val fraction: Float = 0f) : PdfViewerAction
+
+    /** Goes to a page, a number or a label typed by the person. */
+    data class GoToText(val text: String) : PdfViewerAction
+
+    data class OutlineItem(val item: PdfOutlineItem) : PdfViewerAction
+
+    data class ViewMode(val mode: PdfViewMode) : PdfViewerAction
+
+    /** Opens [panel], or closes the open one when null. */
+    data class ShowPanel(val panel: ViewerPanel?) : PdfViewerAction
+
+    /** The thumbnails on screen are pages [first] to [last]; they are drawn first. */
+    data class ThumbnailsVisible(val first: Int, val last: Int) : PdfViewerAction
+
+    data object Back : PdfViewerAction
+
+    data object Forward : PdfViewerAction
+
+    data class Search(val open: Boolean) : PdfViewerAction
+
+    data class SearchText(val text: String) : PdfViewerAction
+
+    data class SearchOption(val caseSensitive: Boolean, val wholeWord: Boolean) : PdfViewerAction
+
+    /** Shows the next hit ([delta] = 1) or the previous one (-1). */
+    data class SearchStep(val delta: Int) : PdfViewerAction
+
+    /** The question about an outside link is closed, whether or not the link was opened by the screen. */
+    data object ExternalLinkClosed : PdfViewerAction
+
+    /** A long press at ([x], [y]) on screen: selects the word under it. */
+    data class SelectAt(val x: Float, val y: Float) : PdfViewerAction
+
+    /** A selection handle dragged to ([x], [y]) on screen; it snaps to whole words. */
+    data class DragSelection(val handle: SelectionHandle, val x: Float, val y: Float) : PdfViewerAction
+
+    /** Selects the whole line the selection starts on. */
+    data object SelectLine : PdfViewerAction
+
+    data object ClearSelection : PdfViewerAction
+
+    data class Theme(val theme: PdfReadingTheme) : PdfViewerAction
+
+    data class KeepAwake(val on: Boolean) : PdfViewerAction
+
+    /** The password typed for a protected PDF; [remember] keeps it, sealed, for the next time. */
+    data class SubmitPassword(val password: String, val remember: Boolean) : PdfViewerAction
+
+    /** Copies an outside file into the library through the import queue. */
+    data object AddToLibrary : PdfViewerAction
+
+    /** Forgets the password remembered for this file: the next visit asks for it again. */
+    data object ForgetPassword : PdfViewerAction
+}

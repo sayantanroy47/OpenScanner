@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.navigation
 
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.Modifier
@@ -36,15 +40,21 @@ interface EntryInstaller {
  * The navigation host: one `EntryProvider` built from every registered [EntryInstaller], rendering
  * the current back stack (ARD §6: single activity, Navigation 3, saveable back stack).
  */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun OpenScannerNavHost(
     backStack: NavBackStack<NavKey>,
     installers: List<EntryInstaller>,
     modifier: Modifier = Modifier,
 ) {
+    // Medium and expanded windows put a list and its detail side by side (FR-UX-008). The directive is the
+    // Material-recommended one with two panes on medium width too, and it keeps panes off a vertical hinge. A
+    // compact window gets one pane, so the strategy declines every stack and the host draws the top entry alone.
+    val directive = calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth(currentWindowAdaptiveInfoV2())
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
+        sceneStrategy = rememberListDetailSceneStrategy(directive = directive),
         entryProvider = entryProvider<NavKey> {
             installers.forEach { installer -> with(installer) { install() } }
         },
@@ -60,14 +70,21 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
     polymorphic(NavKey::class) {
         subclass(LibraryRoute::class)
         subclass(SearchRoute::class)
+        subclass(TimelineRoute::class)
         subclass(CameraRoute::class)
         subclass(SettingsRoute::class)
+        subclass(SettingsSectionRoute::class)
         subclass(DesignGalleryRoute::class)
         subclass(LicensesRoute::class)
+        subclass(RuleEditRoute::class)
+        subclass(RuleLogRoute::class)
         subclass(TrashRoute::class)
         subclass(DocumentRoute::class)
+        subclass(ViewerRoute::class)
+        subclass(ExternalViewerRoute::class)
         subclass(EditorRoute::class)
         subclass(ShareRoute::class)
+        subclass(SendingRoute::class)
         subclass(SearchResultsRoute::class)
         subclass(PageViewerRoute::class)
         subclass(BarcodeHistoryRoute::class)
@@ -86,6 +103,15 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(WarrantyRoute::class)
         subclass(ReceiptReadRoute::class)
         subclass(InvoiceFileRoute::class)
+        subclass(PdfOrganizeRoute::class)
+        subclass(PdfMergeRoute::class)
+        subclass(PdfSplitRoute::class)
+        subclass(PdfCompressRoute::class)
+        subclass(PdfProtectRoute::class)
+        subclass(PdfUnlockRoute::class)
+        subclass(ToolsRoute::class)
+        subclass(ImagesToPdfRoute::class)
+        subclass(PdfToImagesRoute::class)
     }
 }
 

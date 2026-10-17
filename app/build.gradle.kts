@@ -25,6 +25,8 @@ android {
         buildConfigField("String", "ONNX_RUNTIME_VERSION", "\"${libs.versions.onnxruntime.get()}\"")
         // The Scan orb is the v1.0 entry point; the launcher shortcut (FR-CAP-001) is v1.1.
         manifestPlaceholders["appName"] = "OpenScanner"
+        // The Drive sign-in redirect (destinations/drive). Set here, not in that module: a library's placeholders are not merged.
+        manifestPlaceholders["driveRedirectScheme"] = rootProject.extra["openscanner.driveRedirectScheme"] as String
     }
 
     testOptions {

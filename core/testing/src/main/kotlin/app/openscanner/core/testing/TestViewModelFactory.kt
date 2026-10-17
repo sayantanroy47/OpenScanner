@@ -46,13 +46,16 @@ import kotlin.reflect.KClass
  */
 class TestViewModelFactory(
     vararg entries: Pair<KClass<out ViewModel>, () -> ViewModel>,
+    /**
+     * The assisted factories a test supplies, by the ViewModel class they create (phase 3.5: the page tools take their document
+     * id through the creation extras, so their screens need one). Empty when the test has no assisted ViewModel.
+     */
+    assisted: Map<KClass<out ViewModel>, () -> ViewModelAssistedFactory> = emptyMap(),
 ) : MetroViewModelFactory() {
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel> = entries.toMap()
 
-    // Empty rather than absent: none of this project's screenshot tests uses an assisted ViewModel yet, and
-    // a factory that had to check for null would be a worse fixture than one that cannot hold a null.
     override val assistedFactoryProviders:
-        Map<KClass<out ViewModel>, () -> ViewModelAssistedFactory> = emptyMap()
+        Map<KClass<out ViewModel>, () -> ViewModelAssistedFactory> = assisted
 
     override val manualAssistedFactoryProviders:
         Map<KClass<out ManualViewModelAssistedFactory>, () -> ManualViewModelAssistedFactory> = emptyMap()

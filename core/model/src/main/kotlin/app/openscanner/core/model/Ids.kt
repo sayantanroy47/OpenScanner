@@ -49,6 +49,13 @@ value class TagId(val value: String) {
     override fun toString(): String = value
 }
 
+/** A rule that files, tags or sends documents by what they contain (FR-WFL-001). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class RuleId(val value: String) {
+    override fun toString(): String = value
+}
+
 /**
  * Identifier generation. Ids are time-ordered so a lexicographic sort is a creation sort, which
  * keeps the library query simple and index-friendly.
@@ -62,6 +69,7 @@ object Ids {
     fun page(): PageId = PageId(next("p"))
     fun folder(): FolderId = FolderId(next("f"))
     fun tag(): TagId = TagId(next("t"))
+    fun rule(): RuleId = RuleId(next("r"))
 
     /** The id of a history entry for something the barcode mode read. */
     fun barcodeScan(): String = next("b")

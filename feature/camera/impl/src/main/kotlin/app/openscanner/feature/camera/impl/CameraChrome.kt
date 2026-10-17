@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.impl
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,9 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -97,7 +93,8 @@ internal fun CameraTopBar(
             onClick = onClose,
         )
         Spacer(Modifier.weight(1f))
-        // A mode that reads codes takes no photographs, and Text grab and ID photo are taken by hand, so there is nothing
+        // A mode that reads codes takes no photographs, and Text grab and ID photo are taken by hand, so there is
+        // nothing
         // for auto-capture to arm.
         if (!state.readsBarcodes && state.offersAutoCapture) {
             // The board's auto-capture pill: a dot (saffron while armed) and the state in words.
@@ -185,13 +182,23 @@ internal fun CameraBottomSheet(
     moreOpen: Boolean = false,
     /** Where the tray's stack is on the screen, for the page lift to land on (idea board 19). */
     onTrayBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    /**
+     * The controls on the trailing edge, as a panel, rather than along the bottom: a landscape window (ChromeOS, DeX,
+      * a phone turned sideways) has the width for a column and not the height for a bar (FR-UX-008). The caller places
+      * it.
+     */
+    side: Boolean = false,
 ) {
     var trayOpen by remember { mutableStateOf(false) }
     val pages = state.session?.pages.orEmpty()
     GlassSurface(
         state = glass,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = SHEET_RADIUS, topEnd = SHEET_RADIUS),
+        modifier = if (side) modifier.width(SIDE_PANEL_WIDTH) else modifier.fillMaxWidth(),
+        shape = if (side) {
+            RoundedCornerShape(topStart = SHEET_RADIUS, bottomStart = SHEET_RADIUS)
+        } else {
+            RoundedCornerShape(topStart = SHEET_RADIUS, topEnd = SHEET_RADIUS)
+        },
         tierOverride = GlassTier.FROSTED,
     ) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)) {
@@ -611,6 +618,9 @@ private fun TrayThumbnail(
 }
 
 private val SHEET_RADIUS = 28.dp
+
+/** The trailing panel's width in a landscape window: the shutter row, the page stack and the More control fit in it. */
+private val SIDE_PANEL_WIDTH = 344.dp
 /** The orb inside the shutter's ring; with the ring it is the artboard's 72dp shutter plus a little. */
 private val SHUTTER_ORB = 58.dp
 private val SHUTTER_RING = 88.dp

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.rules
+
+import app.openscanner.core.domain.extract.MetadataField
+import app.openscanner.core.domain.naming.NamingFacts
+import app.openscanner.core.domain.naming.NamingTemplate
+import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.RuleAction
+import app.openscanner.core.model.TagId
+import java.time.LocalDate
+import java.util.Locale
+
+/** Why an action could not run. The name is what the log stores. */
+enum class SkipReason {
+    /** The person named the document, so a rule may not rename it. */
+    TITLE_LOCKED,
+
+    /** The template gave an empty name. */
+    NAME_EMPTY,
+
+    /** The folder the rule moves to no longer exists. */
+    FOLDER_MISSING,
+
+    /** The destination is not turned on in this build or was turned off. */
+    DESTINATION_UNAVAILABLE,
+}
+
+/** What one action would do to one document, decided from the facts without touching anything (FR-WFL-001 dry run). */
+sealed interface PlannedStep {
+    data class Move(val from: FolderId?, val to: FolderId?) : PlannedStep
+    data class Rename(val from: String, val to: String) : PlannedStep
+    data class AddTags(val tags: List<TagId>) : PlannedStep
+    data class RemoveTags(val tags: List<TagId>) : PlannedStep
+    data class SetColor(val from: DocumentColor?, val to: DocumentColor?) : PlannedStep
+    data class SetPinned(val from: Boolean, val to: Boolean) : PlannedStep
+    data class Send(val destinationId: String) : PlannedStep
+
+    /** The document already is as the action asks: nothing to do, and nothing to log. */
+    data class Unchanged(val action: RuleAction) : PlannedStep
+
+    /** The action cannot run for this document. */
+    data class Skipped(val action: RuleAction, val reason: SkipReason) : PlannedStep
+}
+
+/**
+ * What the planner may check besides the document: which folders exist, which destinations are on, the titles already in use
+ * and the locale names are written in. Read once by the engine, so planning stays a pure function.
+ */
+data class PlanContext(
+    val folders: Set<FolderId> = emptySet(),
+    val destinations: Set<String> = emptySet(),
+    val takenTitles: List<String> = emptyList(),
+    val locale: Locale = Locale.getDefault(),
+)
+
+/**
+ * Turns a rule's actions into the steps they would take on one document (FR-WFL-001, FR-WFL-002).
+ *
+ * The engine executes the steps it gets back, and the dry run shows the same steps, so what the person previews is what
+ * happens. An action that would change nothing is [PlannedStep.Unchanged], so it is not logged as if it had acted.
+ */
+object RulePlanner {
+    fun plan(actions: List<RuleAction>, facts: DocumentFacts, context: PlanContext): List<PlannedStep> =
+        actions.map { plan(it, facts, context) }
+
+    fun plan(action: RuleAction, facts: DocumentFacts, context: PlanContext): PlannedStep = when (action) {
+        is RuleAction.MoveToFolder -> when {
+            action.folder != null && action.folder !in context.folders -> PlannedStep.Skipped(action, SkipReason.FOLDER_MISSING)
+            action.folder == facts.folder -> PlannedStep.Unchanged(action)
+            else -> PlannedStep.Move(facts.folder, action.folder)
+        }
+
+        is RuleAction.Rename -> when {
+            facts.titleLocked -> PlannedStep.Skipped(action, SkipReason.TITLE_LOCKED)
+            else -> {
+                val name = NamingTemplate.render(
+                    template = action.template,
+                    facts = namingFacts(facts),
+                    locale = context.locale,
+                    takenTitles = context.takenTitles,
+                )
+                when {
+                    name == null -> PlannedStep.Skipped(action, SkipReason.NAME_EMPTY)
+                    name == facts.title -> PlannedStep.Unchanged(action)
+                    else -> PlannedStep.Rename(facts.title, name)
+                }
+            }
+        }
+
+        is RuleAction.AddTags -> {
+            val missing = action.tags.distinct().filter { it !in facts.tags }
+            if (missing.isEmpty()) PlannedStep.Unchanged(action) else PlannedStep.AddTags(missing)
+        }
+
+        is RuleAction.RemoveTags -> {
+            val present = action.tags.distinct().filter { it in facts.tags }
+            if (present.isEmpty()) PlannedStep.Unchanged(action) else PlannedStep.RemoveTags(present)
+        }
+
+        is RuleAction.SetColor -> when (action.color) {
+            facts.color -> PlannedStep.Unchanged(action)
+            else -> PlannedStep.SetColor(facts.color, action.color)
+        }
+
+        is RuleAction.SetPinned -> when (action.pinned) {
+            facts.pinned -> PlannedStep.Unchanged(action)
+            else -> PlannedStep.SetPinned(facts.pinned, action.pinned)
+        }
+
+        is RuleAction.SendTo -> when (action.destinationId) {
+            in context.destinations -> PlannedStep.Send(action.destinationId)
+            else -> PlannedStep.Skipped(action, SkipReason.DESTINATION_UNAVAILABLE)
+        }
+    }
+
+    /** The facts the naming template reads, from the document's extracted values (the same tokens a saved name uses). */
+    fun namingFacts(facts: DocumentFacts): NamingFacts = NamingFacts(
+        date = facts.fields[MetadataField.DATE.name]?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        issuer = facts.fields[MetadataField.ISSUER.name]?.value,
+        title = facts.fields[MetadataField.TITLE.name]?.value,
+        firstLine = facts.firstLine,
+        // An unread type names nothing, so `{type}` falls through to the next part of the template, as it does when naming.
+        type = facts.docType.takeIf { it != DocumentType.UNKNOWN }?.id,
+    )
+}

@@ -9,6 +9,10 @@ import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.SettingsRoute
+import app.openscanner.core.navigation.SettingsSectionRoute
+import app.openscanner.core.navigation.detailPaneMetadata
+import app.openscanner.core.navigation.listPaneMetadata
+import app.openscanner.core.navigation.openDetail
 import app.openscanner.core.ui.SettingsSection
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -33,8 +37,20 @@ class SettingsEntries(
     override val order: Int = 200
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<SettingsRoute> {
-            SettingsScreen(sections = sections)
+        // The list pane on a wide window, and the whole page on a phone (FR-UX-008). The open section is the one on top
+        // of the stack, when it is a section, so its row stays marked while its detail is on screen.
+        entry<SettingsRoute>(metadata = listPaneMetadata()) {
+            SettingsScreen(
+                sections = sections,
+                selectedSectionId = (navigator.current as? SettingsSectionRoute)?.sectionId,
+                onOpenSection = { sectionId -> navigator.openDetail(SettingsSectionRoute(sectionId)) },
+            )
+        }
+        entry<SettingsSectionRoute>(metadata = detailPaneMetadata()) { route ->
+            SettingsSectionDetail(
+                section = sections.firstOrNull { it.id == route.sectionId },
+                onBack = { navigator.back() },
+            )
         }
         entry<LicensesRoute> {
             LicensesEntryScreen(onBack = { navigator.back() })

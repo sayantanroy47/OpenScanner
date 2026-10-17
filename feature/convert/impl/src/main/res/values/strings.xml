@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the conversion tools (FR-CNV-001, FR-CNV-002). The tools' names are the descriptors' titles in the Tools hub;
+  the screens use the rest. Every user-visible string lives here (lint treats hard-coded text as an error).
+-->
+<resources>
+    <string name="os_feature_convert_impl_tool_images_to_pdf_title">Images to PDF</string>
+    <string name="os_feature_convert_impl_tool_images_to_pdf_subtitle">Put pictures in order and make one PDF</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_images_title">PDF to pictures</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_images_subtitle">Save each page as JPG, PNG or WebP</string>
+
+    <string name="os_feature_convert_impl_cd_back">Back</string>
+
+    <!-- Shared failure sentences, one per ConversionFailure. -->
+    <string name="os_feature_convert_impl_failure_no_images">Add at least one picture first.</string>
+    <string name="os_feature_convert_impl_failure_no_readable">None of these pictures could be read.</string>
+    <string name="os_feature_convert_impl_failure_no_pages">This PDF has no pages to save.</string>
+    <string name="os_feature_convert_impl_failure_unreadable">This file could not be opened.</string>
+    <string name="os_feature_convert_impl_failure_render">A page could not be drawn from this PDF.</string>
+    <string name="os_feature_convert_impl_failure_write">The file could not be written. Check the free space on this phone.</string>
+    <string name="os_feature_convert_impl_failure_queue">The PDF was made, but it could not be added to the library. Try again.</string>
+
+    <!-- Images to PDF -->
+    <string name="os_feature_convert_impl_images_title">Images to PDF</string>
+    <string name="os_feature_convert_impl_images_subtitle">Pictures become pages, in the order shown</string>
+    <string name="os_feature_convert_impl_images_add">Add pictures</string>
+    <string name="os_feature_convert_impl_images_empty">No pictures yet. Add some to begin.</string>
+    <plurals name="os_feature_convert_impl_images_count">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <string name="os_feature_convert_impl_images_move_up">Move up</string>
+    <string name="os_feature_convert_impl_images_move_down">Move down</string>
+    <string name="os_feature_convert_impl_images_remove">Remove</string>
+    <string name="os_feature_convert_impl_images_section_size">Page size</string>
+    <string name="os_feature_convert_impl_size_original">Original</string>
+    <string name="os_feature_convert_impl_size_a4">A4</string>
+    <string name="os_feature_convert_impl_size_letter">Letter</string>
+    <string name="os_feature_convert_impl_images_section_orientation">Orientation</string>
+    <string name="os_feature_convert_impl_orientation_auto">Automatic</string>
+    <string name="os_feature_convert_impl_orientation_portrait">Portrait</string>
+    <string name="os_feature_convert_impl_orientation_landscape">Landscape</string>
+    <string name="os_feature_convert_impl_images_section_margin">Margin</string>
+    <string name="os_feature_convert_impl_margin_none">None</string>
+    <string name="os_feature_convert_impl_margin_small">Small</string>
+    <string name="os_feature_convert_impl_margin_large">Large</string>
+    <string name="os_feature_convert_impl_images_section_quality">Quality</string>
+    <string name="os_feature_convert_impl_quality_smaller">Smaller file</string>
+    <string name="os_feature_convert_impl_quality_balanced">Balanced</string>
+    <string name="os_feature_convert_impl_quality_sharper">Sharpest</string>
+    <string name="os_feature_convert_impl_images_create">Make PDF</string>
+    <string name="os_feature_convert_impl_images_working">Making your PDF</string>
+    <string name="os_feature_convert_impl_images_queued">Added to your library. It appears there once it is ready.</string>
+    <plurals name="os_feature_convert_impl_images_skipped">
+        <item quantity="one">%d picture could not be read and was left out.</item>
+        <item quantity="other">%d pictures could not be read and were left out.</item>
+    </plurals>
+    <string name="os_feature_convert_impl_done">Done</string>
+
+    <!-- PDF to pictures -->
+    <string name="os_feature_convert_impl_pdf_title">PDF to pictures</string>
+    <string name="os_feature_convert_impl_pdf_subtitle">Each page becomes one picture</string>
+    <string name="os_feature_convert_impl_pdf_choose">Choose a PDF</string>
+    <string name="os_feature_convert_impl_pdf_change">Choose another PDF</string>
+    <plurals name="os_feature_convert_impl_pdf_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="os_feature_convert_impl_pdf_section_format">Format</string>
+    <string name="os_feature_convert_impl_format_jpg">JPG</string>
+    <string name="os_feature_convert_impl_format_png">PNG</string>
+    <string name="os_feature_convert_impl_format_webp">WebP</string>
+    <string name="os_feature_convert_impl_pdf_section_dpi">Resolution</string>
+    <string name="os_feature_convert_impl_pdf_dpi_value">%d DPI</string>
+    <string name="os_feature_convert_impl_pdf_section_quality">Quality</string>
+    <string name="os_feature_convert_impl_pdf_pages_label">Pages</string>
+    <string name="os_feature_convert_impl_pdf_pages_hint">All, or a range such as 2-5</string>
+    <string name="os_feature_convert_impl_pdf_pages_error">Enter All or a range of pages in this PDF, such as 2-5.</string>
+    <string name="os_feature_convert_impl_pdf_section_output">Output</string>
+    <string name="os_feature_convert_impl_pdf_output_per_page">One file per page</string>
+    <string name="os_feature_convert_impl_pdf_output_zip">One ZIP</string>
+    <string name="os_feature_convert_impl_pdf_save">Save pictures</string>
+    <string name="os_feature_convert_impl_pdf_saving">Saving page %1$d of %2$d</string>
+    <plurals name="os_feature_convert_impl_pdf_saved">
+        <item quantity="one">Saved %d picture.</item>
+        <item quantity="other">Saved %d pictures.</item>
+    </plurals>
+</resources>

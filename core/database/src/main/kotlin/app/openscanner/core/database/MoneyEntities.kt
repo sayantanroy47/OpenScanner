@@ -8,7 +8,7 @@ import androidx.room3.Index
 import androidx.room3.PrimaryKey
 
 /**
- * A category of the expense ledger (M2 6.2-03, FR-AI-012, schema 12).
+ * A category of the expense ledger (M2 6.2-03, FR-AI-012, schema 18).
  *
  * [builtInKey] is set for the categories the app starts with, so their names come from resources in the person's language; a
  * category the person made has no key and keeps the name typed. Names are unique, compared without regard to case by the repository.
@@ -26,7 +26,7 @@ data class ExpenseCategoryEntity(
 )
 
 /**
- * One line of the expense ledger (M2 6.2-03, FR-AI-012, schema 12).
+ * One line of the expense ledger (M2 6.2-03, FR-AI-012, schema 18).
  *
  * The amount is in minor units of [currency], so a total is an exact integer sum. [occurredOn] is an ISO `yyyy-MM-dd` text: that
  * sorts as a date and a range is a text comparison. A receipt that is deleted leaves its entry, with the document cleared.
@@ -68,7 +68,7 @@ data class ExpenseEntryEntity(
 )
 
 /**
- * A product's warranty (M2 6.2-05, FR-AI-013, schema 12).
+ * A product's warranty (M2 6.2-05, FR-AI-013, schema 18).
  *
  * The expiry is not stored: it is the purchase date plus [months], which the model computes, so a changed date or term can never leave
  * a stale expiry behind. [receiptDocumentId] and [photoDocumentId] are documents of the library; deleting one clears the link.
@@ -109,7 +109,7 @@ data class WarrantyEntity(
 )
 
 /**
- * What was read from one document's financial paper (M2 6.2-01, FR-AI-008, FR-AI-009, schema 12): one row per document, and [json] is
+ * What was read from one document's financial paper (M2 6.2-01, FR-AI-008, FR-AI-009, schema 18): one row per document, and [json] is
  * the whole `FinancialRead`. The table does not look inside, so the read can grow without a migration. The row goes with its document.
  */
 @Entity(
