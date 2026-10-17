@@ -82,6 +82,9 @@ fun PdfViewerScreen(
         onAction = viewModel::onAction,
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
+        overlay = { glass ->
+            ViewerProHost(documentId = documentId, state = state, onAction = viewModel::onAction, glass = glass)
+        },
         modifier = modifier,
     )
 }
@@ -98,6 +101,8 @@ fun PdfViewerContent(
     onAction: (PdfViewerAction) -> Unit,
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
+    /** Drawn over the viewer with the viewer's glass; the tools (M4 4.4) come in through it. Nothing by default. */
+    overlay: @Composable (GlassState) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val glass = rememberGlassState()
@@ -137,6 +142,7 @@ fun PdfViewerContent(
             },
             onCancel = { onAction(PdfViewerAction.ExternalLinkClosed) },
         )
+        overlay(glass)
     }
 }
 

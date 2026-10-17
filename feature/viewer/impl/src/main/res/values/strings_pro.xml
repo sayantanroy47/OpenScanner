@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The viewer's tools (M4 phase 4.4): reading mode, read aloud, tables, layers, attachments, inspector, pattern search, trim,
+     the active-content banner, safe mode and tabs. Kept apart from strings.xml, which belongs to the viewer's first phase. -->
+<resources>
+    <string name="os_feature_viewer_impl_pro_open_tools">Open tools</string>
+    <string name="os_feature_viewer_impl_pro_close_tools">Close tools</string>
+    <string name="os_feature_viewer_impl_pro_tools_title">Tools</string>
+    <string name="os_feature_viewer_impl_pro_tool_reflow">Reading mode</string>
+    <string name="os_feature_viewer_impl_pro_tool_tables">Tables</string>
+    <string name="os_feature_viewer_impl_pro_tool_layers">Layers</string>
+    <string name="os_feature_viewer_impl_pro_tool_attachments">Attachments</string>
+    <string name="os_feature_viewer_impl_pro_tool_inspector">Inspector</string>
+    <string name="os_feature_viewer_impl_pro_tool_search">Pattern search</string>
+    <string name="os_feature_viewer_impl_pro_tool_trim">Trim margins</string>
+
+    <string name="os_feature_viewer_impl_pro_reflow_loading">Reading the pages…</string>
+    <string name="os_feature_viewer_impl_pro_reflow_empty">This document has no text to read in reading mode.</string>
+    <string name="os_feature_viewer_impl_pro_reflow_size">Text size</string>
+    <string name="os_feature_viewer_impl_pro_reflow_spacing">Line spacing</string>
+    <string name="os_feature_viewer_impl_pro_reflow_headings">Outline</string>
+    <string name="os_feature_viewer_impl_pro_reflow_description">Reading mode text, with the word being read aloud highlighted.</string>
+    <string name="os_feature_viewer_impl_pro_reflow_larger">Larger text</string>
+    <string name="os_feature_viewer_impl_pro_reflow_smaller">Smaller text</string>
+    <string name="os_feature_viewer_impl_pro_reflow_more_space">More space</string>
+    <string name="os_feature_viewer_impl_pro_reflow_less_space">Less space</string>
+
+    <string name="os_feature_viewer_impl_pro_read_aloud">Read aloud</string>
+    <string name="os_feature_viewer_impl_pro_read_play">Play</string>
+    <string name="os_feature_viewer_impl_pro_read_pause">Pause</string>
+    <string name="os_feature_viewer_impl_pro_read_resume">Resume</string>
+    <string name="os_feature_viewer_impl_pro_read_stop">Stop</string>
+    <string name="os_feature_viewer_impl_pro_read_speed">Speed</string>
+    <string name="os_feature_viewer_impl_pro_read_speed_value">%1$s×</string>
+    <string name="os_feature_viewer_impl_pro_read_voice">Voice</string>
+    <string name="os_feature_viewer_impl_pro_read_default_voice">Default voice</string>
+    <string name="os_feature_viewer_impl_pro_read_unavailable">Read aloud is not available: the device\'s speech engine did not start.</string>
+    <string name="os_feature_viewer_impl_pro_read_starting">Starting the speech engine…</string>
+
+    <string name="os_feature_viewer_impl_pro_tables_hint">Drag a rectangle over a table on a page. Its rows and columns are read from the text on the page.</string>
+    <string name="os_feature_viewer_impl_pro_tables_reading">Reading the table…</string>
+    <string name="os_feature_viewer_impl_pro_tables_empty">No text was found in the selection.</string>
+    <string name="os_feature_viewer_impl_pro_tables_size">%1$d rows, %2$d columns</string>
+    <string name="os_feature_viewer_impl_pro_tables_csv">Save as CSV</string>
+    <string name="os_feature_viewer_impl_pro_tables_xlsx">Save as XLSX</string>
+    <string name="os_feature_viewer_impl_pro_tables_clear">Clear selection</string>
+    <string name="os_feature_viewer_impl_pro_tables_selection">Selection on page %1$d</string>
+
+    <string name="os_feature_viewer_impl_pro_layers_empty">This document has no layers.</string>
+    <string name="os_feature_viewer_impl_pro_layers_hint">Show or hide each layer. The pages are drawn again with the change.</string>
+
+    <string name="os_feature_viewer_impl_pro_attachments_empty">This document has no attachments.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_save">Save</string>
+    <string name="os_feature_viewer_impl_pro_attachments_unknown_size">Size not stated</string>
+    <string name="os_feature_viewer_impl_pro_attachments_executable">Program or script: do not open it unless you trust it.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_saved">Saved %1$s.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_failed">The attachment could not be read.</string>
+
+    <string name="os_feature_viewer_impl_pro_inspector_export">Export as JSON</string>
+    <string name="os_feature_viewer_impl_pro_inspector_loading">Reading the file…</string>
+    <string name="os_feature_viewer_impl_pro_inspector_version">PDF version</string>
+    <string name="os_feature_viewer_impl_pro_inspector_encryption">Encryption</string>
+    <string name="os_feature_viewer_impl_pro_inspector_producer">Producer</string>
+    <string name="os_feature_viewer_impl_pro_inspector_creator">Creator</string>
+    <string name="os_feature_viewer_impl_pro_inspector_title">Title</string>
+    <string name="os_feature_viewer_impl_pro_inspector_author">Author</string>
+    <string name="os_feature_viewer_impl_pro_inspector_created">Created</string>
+    <string name="os_feature_viewer_impl_pro_inspector_modified">Modified</string>
+    <string name="os_feature_viewer_impl_pro_inspector_standards">Standards claimed</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permissions">Permissions</string>
+    <string name="os_feature_viewer_impl_pro_inspector_fonts">Fonts</string>
+    <string name="os_feature_viewer_impl_pro_inspector_images">Images</string>
+    <string name="os_feature_viewer_impl_pro_inspector_forms">Form fields</string>
+    <string name="os_feature_viewer_impl_pro_inspector_files">Embedded files</string>
+    <string name="os_feature_viewer_impl_pro_inspector_objects">Objects in the file</string>
+    <string name="os_feature_viewer_impl_pro_inspector_none">None</string>
+    <string name="os_feature_viewer_impl_pro_inspector_font_embedded">Embedded</string>
+    <string name="os_feature_viewer_impl_pro_inspector_font_not_embedded">Not embedded</string>
+    <string name="os_feature_viewer_impl_pro_inspector_pdf_a">PDF/A part %1$d</string>
+    <string name="os_feature_viewer_impl_pro_inspector_pdf_ua">PDF/UA part %1$d</string>
+    <string name="os_feature_viewer_impl_pro_inspector_allowed">Allowed</string>
+    <string name="os_feature_viewer_impl_pro_inspector_refused">Not allowed</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_print">Print</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_copy">Copy text</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_edit">Edit</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_annotate">Annotate</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_forms">Fill forms</string>
+    <string name="os_feature_viewer_impl_pro_inspector_permission_assemble">Assemble</string>
+    <string name="os_feature_viewer_impl_pro_inspector_saved">The inspector report was saved.</string>
+
+    <string name="os_feature_viewer_impl_pro_search_hint">Regular expression</string>
+    <string name="os_feature_viewer_impl_pro_search_case">Match case</string>
+    <string name="os_feature_viewer_impl_pro_search_diacritics">Ignore accents</string>
+    <string name="os_feature_viewer_impl_pro_search_error">This pattern does not compile: %1$s</string>
+    <string name="os_feature_viewer_impl_pro_search_none">No matches.</string>
+    <string name="os_feature_viewer_impl_pro_search_running">Searching…</string>
+    <string name="os_feature_viewer_impl_pro_search_hit">Page %1$d</string>
+
+    <string name="os_feature_viewer_impl_pro_trim_hint">Shows each page cropped to its content. The file itself is not changed.</string>
+    <string name="os_feature_viewer_impl_pro_trim_blank">This page is blank, so it is shown whole.</string>
+
+    <string name="os_feature_viewer_impl_pro_banner_title">This file contains active content</string>
+    <string name="os_feature_viewer_impl_pro_banner_body">Found: %1$s. The app runs none of it.</string>
+    <string name="os_feature_viewer_impl_pro_banner_scripts">scripts</string>
+    <string name="os_feature_viewer_impl_pro_banner_launch">launch actions</string>
+    <string name="os_feature_viewer_impl_pro_banner_submit">form submissions</string>
+    <string name="os_feature_viewer_impl_pro_banner_links">links to other addresses</string>
+    <string name="os_feature_viewer_impl_pro_banner_programs">programs in attachments</string>
+    <string name="os_feature_viewer_impl_pro_banner_forms">forms</string>
+    <string name="os_feature_viewer_impl_pro_banner_actions">additional actions</string>
+    <string name="os_feature_viewer_impl_pro_banner_safe_on">Safe mode is on</string>
+    <string name="os_feature_viewer_impl_pro_banner_safe_off">Turn on safe mode</string>
+    <string name="os_feature_viewer_impl_pro_safe_mode">Safe mode</string>
+    <string name="os_feature_viewer_impl_pro_safe_mode_hint">Links in the pages are not followed while it is on.</string>
+
+    <string name="os_feature_viewer_impl_pro_layers_visible">Shown</string>
+    <string name="os_feature_viewer_impl_pro_layers_hidden">Hidden</string>
+
+    <string name="os_feature_viewer_impl_pro_workspace_side_by_side">Side by side</string>
+    <string name="os_feature_viewer_impl_pro_workspace_single">One document</string>
+    <string name="os_feature_viewer_impl_pro_workspace_close_tab">Close tab</string>
+    <string name="os_feature_viewer_impl_pro_workspace_tabs">Open documents</string>
+    <string name="os_feature_viewer_impl_pro_workspace_pane">Document %1$d of %2$d</string>
+</resources>

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.tiles.TileKey
+import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -131,6 +132,24 @@ class PdfViewerViewModel(
             }
             is PdfViewerAction.SearchStep -> stepSearch(action.delta)
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
+            is PdfViewerAction.LayerVisible -> layerVisible(action.index, action.visible)
+            is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
+        }
+    }
+
+    /**
+     * Shows or hides a layer of the open document, then draws the pages again: the tiles drawn before the change show the old
+     * layers. Nothing changes when the document is not a PDF with layers.
+     */
+    private fun layerVisible(index: Int, visible: Boolean) {
+        val advanced = document as? PdfAdvancedDocument ?: return
+        viewModelScope.launch {
+            val changed = runCatching { advanced.setLayerVisible(index, visible) }.isSuccess
+            if (!changed) return@launch
+            renderer?.invalidate()
+            val layers = runCatching { advanced.layers() }.getOrDefault(mutable.value.layers)
+            mutable.update { it.copy(layers = layers) }
+            refreshTiles()
         }
     }
 
@@ -182,6 +201,10 @@ class PdfViewerViewModel(
         viewModelScope.launch {
             val outline = runCatching { opened.outline() }.getOrDefault(emptyList())
             mutable.update { it.copy(outline = outline) }
+        }
+        viewModelScope.launch {
+            val layers = (opened as? PdfAdvancedDocument)?.let { runCatching { it.layers() }.getOrNull() }.orEmpty()
+            mutable.update { it.copy(layers = layers) }
         }
         labelChanged(mutable.value.currentPage)
     }
@@ -339,7 +362,8 @@ class PdfViewerViewModel(
         }
         val pointX = (contentX - frame.left) / layout.pixelsPerPoint
         val pointY = (contentY - frame.top) / layout.pixelsPerPoint
-        val hit = linksOf(frame.page).firstOrNull { it.bounds.contains(pointX, pointY) }
+        // In safe mode a link is not followed: the tap only shows or hides the chrome, as it does on bare paper.
+        val hit = if (s.safeMode) null else linksOf(frame.page).firstOrNull { it.bounds.contains(pointX, pointY) }
         when (val target = hit?.target) {
             is PdfLinkTarget.Page -> jump(target.index, 0f, record = true)
             is PdfLinkTarget.External -> mutable.update { it.copy(externalLink = target.uri) }

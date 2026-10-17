@@ -73,6 +73,19 @@ internal class TileRenderer<T : Any>(
         }
     }
 
+    /**
+     * Drops every image and stops every render, so the tiles are drawn again from the document. Used when the document's drawing
+     * changes under the renderer, as it does when a layer is shown or hidden (M4 4.4). The renderer stays in use.
+     */
+    fun invalidate() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        scheduler.clear()
+        images.clear()
+        unrenderable.clear()
+        onImagesChanged(emptyMap())
+    }
+
     /** Drops every image and stops every render. The renderer is not used afterwards. */
     fun close() {
         registration.unregister()

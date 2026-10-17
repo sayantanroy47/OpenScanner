@@ -24,13 +24,18 @@ import dev.zacsweers.metro.SingleIn
 @Inject
 class ViewerEntries(
     private val navigator: AppNavigator,
+    private val tabs: ViewerTabs,
+    private val library: ViewerLibrary,
 ) : EntryInstaller {
     override val order: Int = 155
 
     override fun EntryProviderScope<NavKey>.install() {
+        // The workspace holds the tabs and the side-by-side view; a document opened from the library joins them (FR-VWR-011).
         entry<ViewerRoute> { route ->
-            PdfViewerScreen(
+            ViewerWorkspaceScreen(
                 documentId = DocumentId(route.documentId),
+                tabs = tabs,
+                library = library,
                 onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
             )
         }

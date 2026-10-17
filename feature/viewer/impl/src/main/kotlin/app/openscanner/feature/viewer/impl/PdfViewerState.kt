@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.SearchHit
@@ -78,6 +79,13 @@ data class PdfViewerState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val search: SearchUi = SearchUi(),
+    /** The optional content groups (layers) of the document, empty when it has none or is not a PDF (FR-VWR-013). */
+    val layers: List<PdfLayer> = emptyList(),
+    /**
+     * Safe mode (FR-VWR-018): links in the pages are not followed, and the app runs no script. The person can turn it on from
+     * the active-content banner; it is off by default because most documents are only read.
+     */
+    val safeMode: Boolean = false,
 )
 
 /** What the screen asks of the viewer. Every gesture and button becomes one of these. */
@@ -131,4 +139,10 @@ sealed interface PdfViewerAction {
 
     /** The question about an outside link is closed, whether or not the link was opened by the screen. */
     data object ExternalLinkClosed : PdfViewerAction
+
+    /** Shows ([visible]) or hides layer [index]; the pages are drawn again with the layers as they now are (FR-VWR-013). */
+    data class LayerVisible(val index: Int, val visible: Boolean) : PdfViewerAction
+
+    /** Turns safe mode on or off (FR-VWR-018): on, taps on links do nothing. */
+    data class SafeMode(val enabled: Boolean) : PdfViewerAction
 }

@@ -1,0 +1,915 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSectionHeader
+import app.openscanner.core.designsystem.component.OsSwitchRow
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.glass.GlassState
+import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.AppType
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.engine.pdf.viewer.PdfActiveContent
+import app.openscanner.engine.pdf.viewer.PdfAttachment
+import app.openscanner.engine.pdf.viewer.PdfInspection
+import app.openscanner.engine.pdf.viewer.PdfInspectionJson
+import app.openscanner.engine.pdf.viewer.PdfLayer
+import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.reflow.ReflowBlock
+import app.openscanner.engine.pdf.viewer.reflow.ReflowKind
+import app.openscanner.engine.pdf.viewer.tables.PdfTable
+import app.openscanner.engine.pdf.viewer.tables.TableExport
+import app.openscanner.feature.viewer.impl.R as ViewerR
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.min
+
+/** The tools the viewer offers from its tools sheet (M4 phase 4.4). */
+internal enum class ViewerTool {
+    REFLOW,
+    TABLES,
+    LAYERS,
+    ATTACHMENTS,
+    INSPECTOR,
+    SEARCH,
+    TRIM,
+}
+
+/**
+ * The viewer's tools over one open PDF: the active-content banner, the tools button, the tools sheet, and the table selection
+ * drawn over the pages. It sits over the viewer and reads the viewer's state; its own reads go through [ViewerToolsViewModel].
+ */
+@Composable
+internal fun ViewerProHost(
+    documentId: DocumentId,
+    state: PdfViewerState,
+    onAction: (PdfViewerAction) -> Unit,
+    glass: GlassState,
+) {
+    if (state.loading || state.failure != null) return
+    val tools = osAssistedViewModel<ViewerToolsViewModel>(
+        extras = toolsExtras(documentId),
+        key = "pdf-tools-${documentId.value}",
+    )
+    val ui by tools.state.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf<ViewerTool?>(null) }
+    val content = ui.inspection?.activeContent
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (open == ViewerTool.TABLES) {
+            TableSelectionOverlay(
+                state = state,
+                onSelected = { page, rect -> tools.selectTable(page, rect) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (content != null && content.hasAny) {
+            ActiveContentBanner(
+                content = content,
+                safeMode = state.safeMode,
+                onSafeMode = { onAction(PdfViewerAction.SafeMode(it)) },
+                glass = glass,
+                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = GUTTER, vertical = BANNER_TOP),
+            )
+        }
+        val tool = open
+        if (tool == null) {
+            OsIconButton(
+                icon = OsIcons.Book,
+                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
+                onClick = { open = ViewerTool.REFLOW },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
+            )
+        } else {
+            ToolSheet(
+                tool = tool,
+                ui = ui,
+                state = state,
+                tools = tools,
+                onSelectTool = { open = it },
+                onAction = onAction,
+                glass = glass,
+                onClose = {
+                    if (tool == ViewerTool.TABLES) tools.clearTable()
+                    open = null
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+private fun toolsExtras(documentId: DocumentId): CreationExtras = MutableCreationExtras().apply {
+    set(ViewerToolsViewModel.DOCUMENT_ID, documentId)
+}
+
+/** The banner that says what in the file can act, and offers safe mode (FR-VWR-018). */
+@Composable
+private fun ActiveContentBanner(
+    content: PdfActiveContent,
+    safeMode: Boolean,
+    onSafeMode: (Boolean) -> Unit,
+    glass: GlassState,
+    modifier: Modifier = Modifier,
+) {
+    val found = listOfNotNull(
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_scripts)
+            .takeIf { content.javascript > 0 || content.openActionScript },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_launch).takeIf { content.launch > 0 },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_submit).takeIf { content.submit > 0 },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_programs)
+            .takeIf { content.executableAttachments > 0 },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_links).takeIf { content.uri > 0 },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_forms).takeIf { content.hasForms },
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_actions).takeIf { content.additionalActions > 0 },
+    )
+    GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = BANNER_SHAPE) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_title),
+                style = TITLE_STYLE,
+                color = OsTheme.colors.ink,
+            )
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_body, found.joinToString(", ")),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            OsTextButton(
+                text = stringResource(
+                    if (safeMode) {
+                        ViewerR.string.os_feature_viewer_impl_pro_banner_safe_on
+                    } else {
+                        ViewerR.string.os_feature_viewer_impl_pro_banner_safe_off
+                    },
+                ),
+                onClick = { onSafeMode(!safeMode) },
+            )
+        }
+    }
+}
+
+/** The tools sheet: a row of tool chips and the open tool beneath it. */
+@Composable
+private fun ToolSheet(
+    tool: ViewerTool,
+    ui: ViewerToolsUi,
+    state: PdfViewerState,
+    tools: ViewerToolsViewModel,
+    onSelectTool: (ViewerTool) -> Unit,
+    onAction: (PdfViewerAction) -> Unit,
+    glass: GlassState,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(
+        state = glass,
+        modifier = modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT),
+        shape = SHEET_SHAPE,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(toolTitle(tool)),
+                    style = TITLE_STYLE,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                OsIconButton(
+                    icon = OsIcons.Close,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_close_tools),
+                    onClick = onClose,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (choice in ViewerTool.entries) {
+                    OsChip(
+                        text = stringResource(toolTitle(choice)),
+                        selected = choice == tool,
+                        onClick = { onSelectTool(choice) },
+                    )
+                }
+            }
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                when (tool) {
+                    ViewerTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
+                    ViewerTool.TABLES -> TablesTool(ui = ui, tools = tools)
+                    ViewerTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
+                    ViewerTool.ATTACHMENTS -> AttachmentsTool(attachments = ui.attachments, tools = tools)
+                    ViewerTool.INSPECTOR -> InspectorTool(inspection = ui.inspection, documentTitle = state.title)
+                    ViewerTool.SEARCH -> SearchTool(ui = ui, tools = tools)
+                    ViewerTool.TRIM -> TrimTool(pageCount = state.pageCount, tools = tools)
+                }
+            }
+        }
+    }
+}
+
+private fun toolTitle(tool: ViewerTool): Int = when (tool) {
+    ViewerTool.REFLOW -> ViewerR.string.os_feature_viewer_impl_pro_tool_reflow
+    ViewerTool.TABLES -> ViewerR.string.os_feature_viewer_impl_pro_tool_tables
+    ViewerTool.LAYERS -> ViewerR.string.os_feature_viewer_impl_pro_tool_layers
+    ViewerTool.ATTACHMENTS -> ViewerR.string.os_feature_viewer_impl_pro_tool_attachments
+    ViewerTool.INSPECTOR -> ViewerR.string.os_feature_viewer_impl_pro_tool_inspector
+    ViewerTool.SEARCH -> ViewerR.string.os_feature_viewer_impl_pro_tool_search
+    ViewerTool.TRIM -> ViewerR.string.os_feature_viewer_impl_pro_tool_trim
+}
+
+/** Reading mode: the reflow text, sized and spaced by the person, with read aloud highlighting the word being spoken. */
+@Composable
+private fun ReflowTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+    if (ui.reflow.isEmpty()) {
+        Text(
+            text = stringResource(
+                if (ui.reflowReady) {
+                    ViewerR.string.os_feature_viewer_impl_pro_reflow_empty
+                } else {
+                    ViewerR.string.os_feature_viewer_impl_pro_reflow_loading
+                },
+            ),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        return
+    }
+    val context = LocalContext.current
+    val speech = remember(ui.reflowReady) {
+        if (ui.reflowReady) ReadAloudController(AndroidSpeaker(context.applicationContext), ui.reflow) else null
+    }
+    DisposableEffect(speech) {
+        onDispose { speech?.close() }
+    }
+    val idle = remember { MutableStateFlow(ReadAloudUi()) }
+    val speaking by (speech?.state ?: idle).collectAsStateWithLifecycle()
+    ReadAloudBar(speech = speech, speaking = speaking)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_reflow_larger),
+            onClick = { tools.setReflowTextScale(ui.reflowTextScale + STEP) },
+        )
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_reflow_smaller),
+            onClick = { tools.setReflowTextScale(ui.reflowTextScale - STEP) },
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_reflow_more_space),
+            onClick = { tools.setReflowLineSpacing(ui.reflowLineSpacing + STEP) },
+        )
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_reflow_less_space),
+            onClick = { tools.setReflowLineSpacing(ui.reflowLineSpacing - STEP) },
+        )
+    }
+    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = REFLOW_MAX_HEIGHT)) {
+        itemsIndexed(ui.reflow) { index, block ->
+            ReflowParagraph(
+                block = block,
+                textScale = ui.reflowTextScale,
+                lineSpacing = ui.reflowLineSpacing,
+                speaking = speaking.takeIf { it.block == index && it.start >= 0 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReflowParagraph(
+    block: ReflowBlock,
+    textScale: Float,
+    lineSpacing: Float,
+    speaking: ReadAloudUi?,
+) {
+    val isHeading = block.kind == ReflowKind.HEADING
+    val size = (if (isHeading) HEADING_SIZE_SP else BODY_SIZE_SP) * textScale
+    Text(
+        text = if (speaking == null) AnnotatedString(block.text) else highlighted(block.text, speaking.start, speaking.end),
+        style = TextStyle(
+            fontSize = size.sp,
+            lineHeight = (size * lineSpacing).sp,
+            fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal,
+        ),
+        color = OsTheme.colors.ink,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    )
+}
+
+/** The reflow text with the span being spoken marked. Offsets are into the block's text, as the controller reports them. */
+private fun highlighted(text: String, start: Int, end: Int): AnnotatedString {
+    val from = start.coerceIn(0, text.length)
+    val to = end.coerceIn(from, text.length)
+    return buildAnnotatedString {
+        append(text.substring(0, from))
+        pushStyle(SpanStyle(background = OsTheme.colors.accent.copy(alpha = HIGHLIGHT_ALPHA), fontWeight = FontWeight.SemiBold))
+        append(text.substring(from, to))
+        pop()
+        append(text.substring(to))
+    }
+}
+
+/** Play, pause, resume, stop, speed and voice for read aloud. */
+@Composable
+private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        OsSectionHeader(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_aloud))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (speaking.status) {
+                ReadAloudStatus.SPEAKING -> OsSecondaryButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_pause),
+                    onClick = { speech?.pause() },
+                )
+                ReadAloudStatus.PAUSED -> OsSecondaryButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_resume),
+                    onClick = { speech?.resume() },
+                )
+                else -> OsSecondaryButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_play),
+                    onClick = { speech?.play(fromBlock = 0) },
+                )
+            }
+            OsSecondaryButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_stop),
+                onClick = { speech?.stop() },
+            )
+        }
+        if (speaking.status == ReadAloudStatus.UNAVAILABLE) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_unavailable),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (rate in SPEEDS) {
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_speed_value, rate.toString()),
+                    selected = speaking.rate == rate,
+                    onClick = { speech?.setRate(rate) },
+                )
+            }
+        }
+        if (speaking.voices.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_default_voice),
+                    selected = speaking.voice == null,
+                    onClick = { speech?.setVoice(null) },
+                )
+                for (voice in speaking.voices.take(VOICE_CHOICES)) {
+                    OsChip(text = voice, selected = speaking.voice == voice, onClick = { speech?.setVoice(voice) })
+                }
+            }
+        }
+    }
+}
+
+/** Table selection: the rectangle the person drags over the pages, read into a table, and saved as CSV or XLSX (FR-VWR-015). */
+@Composable
+private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val table = ui.table
+    val csvSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CSV)) { uri: Uri? ->
+        val chosen = table
+        if (uri != null && chosen != null) {
+            scope.launch {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(TableExport.csv(chosen)) }
+            }
+        }
+    }
+    val xlsxSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX)) { uri: Uri? ->
+        val chosen = table
+        if (uri != null && chosen != null) {
+            scope.launch {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(TableExport.xlsx(chosen)) }
+            }
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_hint),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        when {
+            ui.tableReading -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_reading),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            table == null -> Unit
+            table.isEmpty -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_empty),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            else -> TableSummary(table = table, page = ui.tablePage, onCsv = { csvSaver.launch(TABLE_CSV) }, onXlsx = { xlsxSaver.launch(TABLE_XLSX) })
+        }
+        OsTextButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_clear),
+            onClick = { tools.clearTable() },
+        )
+    }
+}
+
+@Composable
+private fun TableSummary(table: PdfTable, page: Int, onCsv: () -> Unit, onXlsx: () -> Unit) {
+    Text(
+        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_selection, page + 1),
+        style = BODY_STYLE,
+        color = OsTheme.colors.inkMuted,
+    )
+    Text(
+        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_size, table.rows.size, table.columnCount),
+        style = BODY_STYLE,
+        color = OsTheme.colors.ink,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OsSecondaryButton(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_csv), onClick = onCsv)
+        OsSecondaryButton(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_xlsx), onClick = onXlsx)
+    }
+}
+
+/** Layers: each optional content group, shown or hidden (FR-VWR-013). */
+@Composable
+private fun LayersTool(layers: List<PdfLayer>, onAction: (PdfViewerAction) -> Unit) {
+    if (layers.isEmpty()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_layers_empty),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        return
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_layers_hint),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        for (layer in layers) {
+            OsSwitchRow(
+                title = layer.name.ifBlank { "#${layer.index + 1}" },
+                subtitle = stringResource(
+                    if (layer.visible) {
+                        ViewerR.string.os_feature_viewer_impl_pro_layers_visible
+                    } else {
+                        ViewerR.string.os_feature_viewer_impl_pro_layers_hidden
+                    },
+                ),
+                checked = layer.visible,
+                onCheckedChange = { onAction(PdfViewerAction.LayerVisible(layer.index, it)) },
+            )
+        }
+    }
+}
+
+/** Attachments: each embedded file, with its type and size, saved through the system's file picker (FR-VWR-014). */
+@Composable
+private fun AttachmentsTool(attachments: List<PdfAttachment>, tools: ViewerToolsViewModel) {
+    if (attachments.isEmpty()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_empty),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        return
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<PdfAttachment?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(OCTET_STREAM)) { uri: Uri? ->
+        val chosen = pending
+        pending = null
+        if (uri != null && chosen != null) {
+            scope.launch {
+                val bytes = tools.attachmentBytes(chosen.index)
+                if (bytes != null) context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            }
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        for (file in attachments) {
+            val size = file.size?.let { formatBytes(it) }
+                ?: stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_unknown_size)
+            OsListRow(
+                title = file.name,
+                subtitle = "${file.mimeType} · $size",
+                trailing = {
+                    OsTextButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_save),
+                        onClick = {
+                            pending = file
+                            saver.launch(file.name)
+                        },
+                    )
+                },
+            )
+            if (file.name.substringAfterLast('.', "").lowercase() in PdfActiveContent.EXECUTABLE_EXTENSIONS) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_executable),
+                    style = BODY_STYLE,
+                    color = OsTheme.colors.inkMuted,
+                )
+            }
+        }
+    }
+}
+
+/** The inspector: the file's facts, one line each, with the report exported as JSON (FR-VWR-017). */
+@Composable
+private fun InspectorTool(inspection: PdfInspection?, documentTitle: String) {
+    if (inspection == null) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_loading),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        return
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(JSON)) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val json = PdfInspectionJson.write(inspection, fileName = documentTitle.ifBlank { null })
+                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }
+        }
+    }
+    val none = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_none)
+    val rows = listOf(
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_version to inspection.version,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_encryption to inspection.encryption,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_producer to inspection.producer,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_creator to inspection.creator,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_title to inspection.title,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_author to inspection.author,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_created to inspection.creationDate,
+        ViewerR.string.os_feature_viewer_impl_pro_inspector_modified to inspection.modDate,
+    )
+    val standards = buildList {
+        if (inspection.conformance.pdfA > 0) {
+            add(stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_pdf_a, inspection.conformance.pdfA))
+        }
+        if (inspection.conformance.pdfUa > 0) {
+            add(stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_pdf_ua, inspection.conformance.pdfUa))
+        }
+    }
+    val p = inspection.permissions
+    val permissions = listOf(
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_print) to p.print,
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_copy) to p.copy,
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_edit) to p.edit,
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_annotate) to p.annotate,
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_forms) to p.fillForms,
+        stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_assemble) to p.assemble,
+    ).joinToString(", ") { (name, allowed) ->
+        "$name: " + stringResource(
+            if (allowed) {
+                ViewerR.string.os_feature_viewer_impl_pro_inspector_allowed
+            } else {
+                ViewerR.string.os_feature_viewer_impl_pro_inspector_refused
+            },
+        )
+    }
+    val fonts = inspection.fonts.joinToString("\n") { font ->
+        val embedding = stringResource(
+            if (font.embedded) {
+                ViewerR.string.os_feature_viewer_impl_pro_inspector_font_embedded
+            } else {
+                ViewerR.string.os_feature_viewer_impl_pro_inspector_font_not_embedded
+            },
+        )
+        "${font.name} (${font.subtype}, $embedding)"
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        for ((label, value) in rows) {
+            FactRow(label = stringResource(label), value = value.ifBlank { none })
+        }
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_standards),
+            value = standards.joinToString(", ").ifBlank { none },
+        )
+        FactRow(label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permissions), value = permissions)
+        FactRow(label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_fonts), value = fonts.ifBlank { none })
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_images),
+            value = inspection.imageCount.toString(),
+        )
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_forms),
+            value = inspection.formFieldCount.toString(),
+        )
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_files),
+            value = inspection.embeddedFileCount.toString(),
+        )
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_objects),
+            value = inspection.objectCount.toString(),
+        )
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_export),
+            onClick = { exporter.launch("${documentTitle.ifBlank { "document" }}-inspection.json") },
+        )
+    }
+}
+
+@Composable
+private fun FactRow(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(text = label, style = AppType.sectionHeader, color = OsTheme.colors.inkFaint)
+        Text(text = value, style = BODY_STYLE, color = OsTheme.colors.ink)
+    }
+}
+
+/** The regular-expression search over the pages (FR-VWR-016): hits are listed by page, and a tap goes to the page. */
+@Composable
+private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+    val regex = ui.regex
+    Column(modifier = Modifier.fillMaxWidth()) {
+        OsTextField(
+            value = regex.pattern,
+            onValueChange = { tools.search(it, regex.caseSensitive, regex.ignoreDiacritics) },
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hint),
+        )
+        OsSwitchRow(
+            title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_case),
+            checked = regex.caseSensitive,
+            onCheckedChange = { tools.search(regex.pattern, it, regex.ignoreDiacritics) },
+        )
+        OsSwitchRow(
+            title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_diacritics),
+            checked = regex.ignoreDiacritics,
+            onCheckedChange = { tools.search(regex.pattern, regex.caseSensitive, it) },
+        )
+        val error = regex.error
+        when {
+            error != null -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_error, error),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            regex.running -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_running),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            regex.hits.isEmpty() && regex.pattern.isNotBlank() -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_none),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = SEARCH_MAX_HEIGHT)) {
+            items(regex.hits) { hit ->
+                OsListRow(
+                    title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, hit.page + 1),
+                    subtitle = hit.excerpt,
+                )
+            }
+        }
+    }
+}
+
+/** Trimmed pages: each page cropped to its content, found from a coarse render. The file is not changed (FR-VWR-012). */
+@Composable
+private fun TrimTool(pageCount: Int, tools: ViewerToolsViewModel) {
+    if (pageCount == 0) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_trim_hint),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = TRIM_MAX_HEIGHT)) {
+            items((0 until pageCount).toList()) { page ->
+                TrimmedPage(page = page, tools = tools)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrimmedPage(page: Int, tools: ViewerToolsViewModel) {
+    val label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, page + 1)
+    val blank = stringResource(ViewerR.string.os_feature_viewer_impl_pro_trim_blank)
+    val result by produceState<TrimmedResult>(initialValue = TrimmedResult.Loading, page, tools) {
+        val box = tools.trimBox(page)
+        value = if (box == null) {
+            TrimmedResult.Blank
+        } else {
+            tools.trimmedBitmap(page, box)?.let { TrimmedResult.Ready(it) } ?: TrimmedResult.Blank
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(text = label, style = AppType.sectionHeader, color = OsTheme.colors.inkFaint)
+        when (val shown = result) {
+            TrimmedResult.Loading -> Spacer(modifier = Modifier.fillMaxWidth().height(TRIM_PLACEHOLDER))
+            TrimmedResult.Blank -> Text(text = blank, style = BODY_STYLE, color = OsTheme.colors.inkMuted)
+            is TrimmedResult.Ready -> Image(
+                bitmap = shown.bitmap.asImageBitmap(),
+                contentDescription = label,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private sealed interface TrimmedResult {
+    data object Loading : TrimmedResult
+
+    data object Blank : TrimmedResult
+
+    class Ready(val bitmap: Bitmap) : TrimmedResult
+}
+
+/**
+ * Drags a rectangle over the pages and reports it as the page it starts on and its box in points (FR-VWR-015). A drag that runs
+ * past the page it started on is cut at that page's edge, so a table is read from one page at a time.
+ */
+@Composable
+private fun TableSelectionOverlay(
+    state: PdfViewerState,
+    onSelected: (Int, PdfRect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var start by remember { mutableStateOf<Offset?>(null) }
+    var end by remember { mutableStateOf<Offset?>(null) }
+    val latest by rememberUpdatedState(state)
+    val accent = OsTheme.colors.accent
+    val description = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_hint)
+    Canvas(
+        modifier = modifier
+            .semantics { contentDescription = description }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { at ->
+                        start = at
+                        end = at
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        end = change.position
+                    },
+                    onDragEnd = {
+                        val a = start
+                        val b = end
+                        start = null
+                        end = null
+                        if (a != null && b != null) {
+                            selectionOf(latest, a, b)?.let { (page, rect) -> onSelected(page, rect) }
+                        }
+                    },
+                    onDragCancel = {
+                        start = null
+                        end = null
+                    },
+                )
+            },
+    ) {
+        val a = start ?: return@Canvas
+        val b = end ?: return@Canvas
+        drawRect(
+            color = accent.copy(alpha = SELECTION_ALPHA),
+            topLeft = Offset(min(a.x, b.x), min(a.y, b.y)),
+            size = Size(abs(a.x - b.x), abs(a.y - b.y)),
+        )
+    }
+}
+
+/** The page a screen-space drag starts on and its box in that page's points, or null when the drag starts off every page. */
+internal fun selectionOf(state: PdfViewerState, a: Offset, b: Offset): Pair<Int, PdfRect>? {
+    val layout = state.layout ?: return null
+    val scale = layout.pixelsPerPoint
+    if (scale <= 0f) return null
+    val ax = a.x + state.scroll.x
+    val ay = a.y + state.scroll.y
+    val frame = layout.frameAt(ax, ay) ?: return null
+    val left = frame.left
+    val top = frame.top
+    val right = frame.left + frame.width
+    val bottom = frame.top + frame.height
+    val x1 = ax.coerceIn(left, right)
+    val y1 = ay.coerceIn(top, bottom)
+    val x2 = (b.x + state.scroll.x).coerceIn(left, right)
+    val y2 = (b.y + state.scroll.y).coerceIn(top, bottom)
+    val rect = PdfRect(
+        left = (min(x1, x2) - left) / scale,
+        top = (min(y1, y2) - top) / scale,
+        right = (maxOf(x1, x2) - left) / scale,
+        bottom = (maxOf(y1, y2) - top) / scale,
+    )
+    return if (rect.isEmpty) null else frame.page to rect
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < KILO -> "$bytes B"
+    bytes < KILO * KILO -> "%.1f KB".format(bytes / KILO.toDouble())
+    else -> "%.1f MB".format(bytes / (KILO * KILO).toDouble())
+}
+
+private const val OCTET_STREAM = "application/octet-stream"
+private const val JSON = "application/json"
+private const val CSV = "text/csv"
+private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+private const val TABLE_CSV = "table.csv"
+private const val TABLE_XLSX = "table.xlsx"
+private const val KILO = 1024L
+private const val STEP = 0.1f
+private const val HIGHLIGHT_ALPHA = 0.35f
+private const val SELECTION_ALPHA = 0.25f
+private const val BODY_SIZE_SP = 15f
+private const val HEADING_SIZE_SP = 19f
+private const val VOICE_CHOICES = 6
+private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f)
+private val GUTTER: Dp = 16.dp
+private val TOOLS_TOP: Dp = 56.dp
+private val BANNER_TOP: Dp = 64.dp
+private val BANNER_SHAPE = RoundedCornerShape(24.dp)
+private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SHEET_MAX_HEIGHT: Dp = 520.dp
+private val REFLOW_MAX_HEIGHT: Dp = 260.dp
+private val SEARCH_MAX_HEIGHT: Dp = 220.dp
+private val TRIM_MAX_HEIGHT: Dp = 300.dp
+private val TRIM_PLACEHOLDER: Dp = 120.dp
+private val TITLE_STYLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+private val BODY_STYLE = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Start)
