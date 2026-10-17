@@ -3,6 +3,7 @@ package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
@@ -22,6 +23,9 @@ enum class ViewerFailure {
 
     /** The file reads as a PDF and has no pages. */
     NO_PAGES,
+
+    /** The parser stopped on the file, so it could not be opened safely (FR-SEC-013). The app itself is unaffected. */
+    UNSAFE,
 }
 
 /** The search panel: what was typed, its two options, the hits found so far, and which one is shown. */
@@ -104,6 +108,24 @@ data class PdfViewerState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val search: SearchUi = SearchUi(),
+    /** The optional content groups (layers) of the document, empty when it has none or is not a PDF (FR-VWR-013). */
+    val layers: List<PdfLayer> = emptyList(),
+    /**
+     * Safe mode (FR-VWR-018): links in the pages are not followed, and the app runs no script. The person can turn it on from
+     * the active-content banner; it is off by default because most documents are only read.
+     */
+    val safeMode: Boolean = false,
+    /** Trim margins (FR-VWR-012): each page is laid out, and drawn, at its content box, not its whole sheet. */
+    val trimMargins: Boolean = false,
+    /** The content box of each page, found while trim margins are on. A page not in here is laid out whole. */
+    val trimBoxes: Map<Int, PdfRect> = emptyMap(),
+    /** Annotate mode (M3 3.3): off by default, and it reads as the viewer does when it is off. */
+    val annotate: AnnotateUi = AnnotateUi(),
+    /**
+     * The tool on screen for the library document (M4 4.4): the table selection, the tool sheet's panel. Null when none is open. It
+     * and annotate mode own the pages one at a time, and so do the signature layers: while a tool is open they are suspended.
+     */
+    val proTool: ViewerProTool? = null,
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -118,7 +140,17 @@ data class PdfViewerState(
     val passwordPrompt: PasswordPrompt? = null,
     /** True while a password is remembered for this file, so the reading panel can offer to forget it. */
     val passwordRemembered: Boolean = false,
-)
+) {
+    /** The size a page is laid out at: its content box with trim margins on, otherwise its whole size; null until it is read. */
+    fun layoutSize(page: Int): PdfSize? {
+        val size = sizes[page] ?: return null
+        val crop = cropOf(page) ?: return size
+        return PdfSize(crop.width, crop.height)
+    }
+
+    /** The part of a page drawn: its content box while trim margins are on, or null for the whole page. */
+    fun cropOf(page: Int): PdfRect? = if (trimMargins) trimBoxes[page] else null
+}
 
 /** What the screen asks of the viewer. Every gesture and button becomes one of these. */
 sealed interface PdfViewerAction {
@@ -171,6 +203,24 @@ sealed interface PdfViewerAction {
 
     /** The question about an outside link is closed, whether or not the link was opened by the screen. */
     data object ExternalLinkClosed : PdfViewerAction
+
+    /** Shows ([visible]) or hides layer [index]; the pages are drawn again with the layers as they now are (FR-VWR-013). */
+    data class LayerVisible(val index: Int, val visible: Boolean) : PdfViewerAction
+
+    /** Turns safe mode on or off (FR-VWR-018): on, taps on links do nothing. */
+    data class SafeMode(val enabled: Boolean) : PdfViewerAction
+
+    /** Turns trim margins on or off (FR-VWR-012): on, each page is laid out at its content box. Remembered per document. */
+    data class TrimMargins(val on: Boolean) : PdfViewerAction
+
+    /** The document's file was replaced under the viewer by an edit to its embedded files (FR-VWR-014): open it again. */
+    data object DocumentChanged : PdfViewerAction
+
+    /** Opens a tool ([tool]), or closes the one open when null. Opening one ends annotate mode (M4 4.4). */
+    data class OpenProTool(val tool: ViewerProTool?) : PdfViewerAction
+
+    /** Annotate mode's own actions (M3 3.3): the tool, the gestures, the text and the undo. */
+    data class Annotate(val action: AnnotateAction) : PdfViewerAction
 
     /** A long press at ([x], [y]) on screen: selects the word under it. */
     data class SelectAt(val x: Float, val y: Float) : PdfViewerAction

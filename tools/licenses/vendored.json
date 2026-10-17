@@ -20,6 +20,34 @@
   },
   {
     "group": "third_party",
+    "name": "caveat",
+    "version": "google/fonts main, fetched 2026-10-17",
+    "title": "Caveat (handwriting typeface, typed signatures)",
+    "scm": "https://github.com/googlefonts/caveat",
+    "licences": [
+      {
+        "id": "OFL-1.1",
+        "name": "SIL Open Font License 1.1",
+        "url": "https://github.com/googlefonts/caveat/blob/main/OFL.txt"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "dancing-script",
+    "version": "google/fonts main, fetched 2026-10-17",
+    "title": "Dancing Script (handwriting typeface, typed signatures)",
+    "scm": "https://github.com/googlefonts/DancingScript",
+    "licences": [
+      {
+        "id": "OFL-1.1",
+        "name": "SIL Open Font License 1.1",
+        "url": "https://github.com/googlefonts/DancingScript/blob/main/OFL.txt"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
     "name": "mona-sans",
     "version": "2.0.27",
     "title": "Mona Sans",

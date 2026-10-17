@@ -5,30 +5,49 @@ import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
+import app.openscanner.app.drag.AppDragExports
+import app.openscanner.app.drag.AppDragOutSource
+import app.openscanner.app.drag.DocumentDragProvider
+import app.openscanner.app.drag.DragGrants
+import app.openscanner.app.drag.DragOutRouter
+import app.openscanner.app.pdf.PdfParseService
+import app.openscanner.app.pdf.RoutingPdfEngine
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.ui.DragOutSource
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.note.LinkRepository
+import app.openscanner.core.data.note.NoteRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.people.PersonRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.document.DocumentFileChanges
+import app.openscanner.core.data.signature.SignatureRepository
+import app.openscanner.core.data.storage.StorageRepository
+import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.naming.NamingSettings
+import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
@@ -55,6 +74,7 @@ import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -68,14 +88,39 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.designsystem.theme.bundledBodyTypeface
+import app.openscanner.core.domain.convert.ArchivalImages
+import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.EgressWebTransport
+import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.learn.ClassifierRepository
+import app.openscanner.core.domain.suggest.CorrespondentSuggestions
+import app.openscanner.core.domain.suggest.CustomFieldSuggestions
+import app.openscanner.core.domain.suggest.DocumentText
+import app.openscanner.core.domain.suggest.ExtractionSuggestions
+import app.openscanner.core.domain.suggest.LearnedSuggestions
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.domain.suggest.HeldRuleActions
+import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionStage
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.domain.correspondent.LogoHash
+import kotlinx.coroutines.flow.first
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.naming.NamingPolicy
 import app.openscanner.core.domain.naming.NamingTemplate
@@ -134,7 +179,6 @@ import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
@@ -178,16 +222,25 @@ import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
+import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfComposer
 import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfComposer
+import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
+import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
+import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.BiometricAppLockConfirmation
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -281,6 +334,160 @@ class AppContainer(
     /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
     val tagRepository: TagRepository by lazy {
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** Notes and voice notes on a document (M2 6.6, FR-LIB-014). */
+    val noteRepository: NoteRepository by lazy {
+        NoteRepository(notes = database.noteDao(), fileStore = fileStore, dispatchers = dispatchers)
+    }
+
+    /** Documents linked to one another (M2 6.6, FR-LIB-014). */
+    val linkRepository: LinkRepository by lazy {
+        LinkRepository(links = database.linkDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** People, pets, vehicles and homes, and their documents (M2 6.6, FR-LIB-015). */
+    val personRepository: PersonRepository by lazy {
+        PersonRepository(people = database.personDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The IDs & Cards shelf and the sensitive flag (M2 6.6, FR-LIB-016). */
+    val cardRepository: CardRepository by lazy {
+        CardRepository(cards = database.cardDao(), dispatchers = dispatchers)
+    }
+
+    /** Application kits and their checklists (M2 6.6, FR-LIB-017). */
+    val kitRepository: KitRepository by lazy {
+        KitRepository(kits = database.kitDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The tiles pinned to Home (M2 6.6, FR-UX-013). */
+    val homeTileRepository: HomeTileRepository by lazy {
+        HomeTileRepository(tiles = database.homeTileDao(), dispatchers = dispatchers)
+    }
+
+    /** The storage manager's numbers and clean-up (M2 6.6, FR-LIB-013). */
+    val storageRepository: StorageRepository by lazy {
+        StorageRepository(fileStore = fileStore, documents = documentRepository, dispatchers = dispatchers)
+    }
+
+    /** The expiry a person's document may be suggested, from its own text and dates (M2 6.6, FR-LIB-015). Never sets one. */
+    val expiryReader: ExpiryReader by lazy {
+        ExpiryReader(
+            documents = documentRepository,
+            fileStore = fileStore,
+            extracted = extractedFieldRepository,
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */
+    val kitExporter: KitExporter by lazy {
+        KitExporter(
+            kits = kitRepository,
+            documents = documentRepository,
+            exports = exportDocument,
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** The inbox of proposals and the history of AI changes (M6 6.1-01, 6.1-02). */
+    val suggestionRepository: SuggestionRepository by lazy {
+        SuggestionRepository(
+            suggestions = database.suggestionDao(),
+            history = database.aiChangeDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** The personal classifier's examples, which it learns from each filing (M6 6.1-03, FR-AI-005). */
+    val classifierRepository: ClassifierRepository by lazy {
+        ClassifierRepository(dao = database.classifierDao(), dispatchers = dispatchers)
+    }
+
+    /** Correspondents, matched by name, IBAN and tax ID (M6 6.1-04, FR-AI-006). */
+    val correspondentRepository: CorrespondentRepository by lazy {
+        CorrespondentRepository(dao = database.correspondentDao(), dispatchers = dispatchers)
+    }
+
+    /** Custom typed fields per document type, and their values (M6 6.1-05, FR-AI-007). */
+    val customFieldRepository: CustomFieldRepository by lazy {
+        CustomFieldRepository(dao = database.customFieldDao(), dispatchers = dispatchers)
+    }
+
+    /** The recognised text of a document, page by page, for the suggestion stages and the inbox. */
+    val documentText: DocumentText by lazy { DocumentText(documents = documentRepository, ocr = ocrJob) }
+
+    /**
+     * The rules engine's held matches, applied or dismissed from the inbox (M6 6.5 integration). The engine is the graph's, so the
+     * one instance whose lock keeps events from interleaving does the work; while the graph is not built, both answer false.
+     */
+    val heldRules: HeldRuleActions = object : HeldRuleActions {
+        override suspend fun apply(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.applyHeld(entryId) != null
+
+        override suspend fun dismiss(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.dismissHeld(entryId) == true
+    }
+
+    /** What the inbox does with a suggestion: applies, records, undoes and learns (M6 6.1-01..03). */
+    val suggestionActions: SuggestionActions by lazy {
+        SuggestionActions(
+            store = suggestionRepository,
+            documents = documentRepository,
+            tags = tagRepository,
+            folders = folderRepository,
+            correspondents = correspondentRepository,
+            fields = customFieldRepository,
+            classifier = classifierRepository,
+            extracted = extractedFieldRepository,
+            text = documentText,
+            held = heldRules,
+        )
+    }
+
+    /**
+     * The name a learned label is shown by: a folder's or a tag's name, a correspondent's name, or the document type's id, which is
+     * what the type is called in the database.
+     */
+    private suspend fun learnedLabelName(kind: String, label: String): String? = when (kind) {
+        SuggestionKinds.FOLDER -> folderRepository.folder(FolderId(label))?.name
+        SuggestionKinds.TAG -> tagRepository.observeAll().first().firstOrNull { it.id.value == label }?.name
+        SuggestionKinds.CORRESPONDENT -> correspondentRepository.byId(label)?.name
+        else -> label
+    }
+
+    /**
+     * The letterhead hash of a document's first page, read from its original picture (M6 6.1-04, FR-AI-006). The page is decoded and
+     * scaled by the imaging engine. Null when the document has no pages or the picture cannot be read.
+     */
+    private suspend fun letterheadHashOf(documentId: DocumentId): Long? {
+        val first = documentRepository.pages(documentId).minByOrNull { it.index } ?: return null
+        val jpeg = runCatching { java.io.File(first.originalPath).readBytes() }.getOrNull() ?: return null
+        return LogoHash.ofFirstPage(jpeg, imageOps, NativePixelCodec)
+    }
+
+    /**
+     * Every suggestion source this build has (M6 6.1-01, ADR-0014). A new kind of suggestion is a new source in this list.
+     */
+    val suggestionStage: SuggestionStage by lazy {
+        SuggestionStage(
+            documents = documentRepository,
+            text = documentText,
+            extracted = extractedFieldRepository,
+            store = suggestionRepository,
+            actions = suggestionActions,
+            correspondents = correspondentRepository,
+            tags = tagRepository,
+            sources = listOf(
+                ExtractionSuggestions(),
+                CorrespondentSuggestions(correspondents = correspondentRepository),
+                LearnedSuggestions(classifier = classifierRepository, nameOf = ::learnedLabelName),
+                CustomFieldSuggestions(fields = customFieldRepository),
+            ),
+            letterhead = ::letterheadHashOf,
+        )
     }
 
     /** The organising use cases, with the undo of each (M2 2.1, FR-LIB-004). */
@@ -450,6 +657,7 @@ class AppContainer(
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
             naming = documentNamingStage,
+            suggestions = suggestionStage,
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
@@ -567,6 +775,7 @@ class AppContainer(
                     template = settings.template?.takeIf { it.isNotBlank() } ?: NamingTemplate.DEFAULT,
                 )
             },
+            suggestions = suggestionRepository,
         )
     }
 
@@ -656,15 +865,77 @@ class AppContainer(
     /** Picture files in as upright JPEGs (M1 1.12-03). */
     val imageImporter: ImageImporter by lazy { AndroidImageImporter(dispatchers) }
 
-    /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
-    val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+    /**
+     * PDFs from outside the app, read in the isolated parser process (phase 4.5, FR-SEC-013). The external-open path of the viewer (3.2)
+     * reads through this via [pdfEngine]'s routing, and the drag-and-drop import through [documentRasterizer]. Library documents keep the
+     * in-process engine.
+     */
+    val isolatedPdfEngine: IsolatedPdfEngine by lazy {
+        IsolatedPdfEngine(
+            MessengerPdfWorkerLinkFactory(
+                application,
+                android.content.ComponentName(application, PdfParseService::class.java),
+            ),
+        )
+    }
+
+    /**
+     * The grants that let another app read one dragged document or page (FR-UX-014). Shared by the issuer that starts a drag and the
+     * provider that serves it, so a token issued by one is redeemed by the other.
+     */
+    val dragGrants: DragGrants by lazy { DragGrants() }
+
+    /** Serves a dragged document or page to the app it was dropped on: the export happens here, when that app opens it. */
+    val dragOutRouter: DragOutRouter by lazy {
+        DragOutRouter(dragGrants, AppDragExports(documentRepository, fileStore, exportDocument))
+    }
+
+    /** Issues the content URIs a drag carries out of the app (FR-UX-014). */
+    val dragOutSource: DragOutSource by lazy {
+        AppDragOutSource(dragGrants, application.packageName + DocumentDragProvider.AUTHORITY_SUFFIX)
+    }
+
+    /**
+     * The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). A PDF is parsed in the isolated process, because an import is
+     * where a file from outside first meets the app (FR-SEC-013).
+     */
+    val documentRasterizer: DocumentRasterizer by lazy { IsolatedDocumentRasterizer(isolatedPdfEngine) }
 
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
-    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+    val pdfEngine: PdfEngine by lazy {
+        RoutingPdfEngine(library = MuPdfEngine(dispatchers), external = isolatedPdfEngine)
+    }
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {
         PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
+
+    /** The signature library and the placements waiting for finalising (M3 3.4, FR-SIG-002 and FR-SIG-004). */
+    val signatureRepository: SignatureRepository by lazy {
+        SignatureRepository(database.signatureDao(), secretStore, dispatchers)
+    }
+
+    /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004): an incremental save on a copy, replacing the original last. */
+    val pdfOverlayWriter: PdfOverlayWriter by lazy { MuPdfOverlayWriter(dispatchers) }
+
+    /** The signature library's switches: the optional confirmation before use, and the date-stamp format (FR-SIG-002, FR-SIG-003). */
+    val signatureSettings: TypedSettingsStore<SignatureSettings> by lazy {
+        settingsStoreFactory.create(SignatureSettings.STORE, SignatureSettings.serializer(), SignatureSettings.Default)
+    }
+
+    /** Tells the open viewers that a document's file was written over (M3 3.4, FR-SIG-004). */
+    val documentFileChanges: DocumentFileChanges by lazy { DocumentFileChanges() }
+
+    /**
+     * The app lock's confirmation, asked with the lock's own biometric prompt before a signature is used (M3 3.4, FR-SIG-002). Available
+     * only while the lock is set and a strong biometric is usable.
+     */
+    val appLockConfirmation: AppLockConfirmation by lazy {
+        BiometricAppLockConfirmation(
+            lockEnabled = { appLockController.securitySettings.value.lockEnabled },
+            biometricAvailable = { BiometricPrompting.canUse(application) },
+        )
     }
 
     /** Where each PDF was read, its colours and its keep-awake switch (M3 3.2, FR-VWR-006). */
@@ -702,7 +973,27 @@ class AppContainer(
     val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
 
     /** A PDF's pages to pictures (FR-CNV-002). */
-    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, pageRasterizer, dispatchers) }
+
+    /** A PDF's pages as raw pixels, for the archival exports, which must not pass through a JPEG (FR-CNV-013). */
+    val pageRasterizer: RgbPageRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+
+    /** A PDF's pages as lossless PNG files or one multi-page TIFF (FR-CNV-013). */
+    val archivalImages: ArchivalImages by lazy {
+        ArchivalImages(pageRasterizer, documentRasterizer, imageOps, conversionWorkspace, dispatchers)
+    }
+
+    /** A comic archive (.cbz) as a PDF, through the same picture path as Images to PDF (FR-CNV-011). */
+    val comicToPdf: ComicToPdf by lazy { ComicToPdf(imagesToPdf, conversionWorkspace, dispatchers) }
+
+    /** The app's bundled face, as the typeface the flowed-text PDFs are set in (FR-CNV-011). */
+    val flowTypefaces: FlowTypefaces by lazy { FlowTypefaces(regular = bundledBodyTypeface(application)) }
+
+    /** A web page the person asked to import, fetched through the egress client with their approval (FR-CNV-011). */
+    val webPages: WebPages by lazy { WebPages(EgressWebTransport(egressHttp)) }
+
+    /** Plain text, Markdown, HTML, EPUB, FB2 and web pages as PDFs (FR-CNV-011). */
+    val flowToPdf: FlowToPdf by lazy { FlowToPdf(flowTypefaces, webPages, dispatchers) }
 
     /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
     val conversionWorkspace: ConversionWorkspace by lazy {
@@ -908,6 +1199,11 @@ class AppContainer(
     /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
     val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
         settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
+    }
+
+    /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005); kept per install, like the view settings. */
+    val annotationStyleSettings: TypedSettingsStore<AnnotationStyleSettings> by lazy {
+        settingsStoreFactory.create("annotation_styles", AnnotationStyleSettings.serializer(), AnnotationStyleSettings.Default)
     }
 
     /** Where installed packs live: `files/models/<pack id>/`. */

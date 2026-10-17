@@ -327,6 +327,8 @@ private suspend fun TestScope.viewModelFor(
             noExtracted(),
             PageMoves(repository),
             noSeparators(),
+            noCustomFields(),
+            suggestionActionsOver(repository),
         )
     backgroundScope.launch { viewModel.state.collect { } }
     // `UnconfinedTestDispatcher` runs the collector to its first suspension eagerly, but the combine

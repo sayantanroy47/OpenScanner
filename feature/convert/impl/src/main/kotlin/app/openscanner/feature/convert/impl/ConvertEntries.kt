@@ -4,6 +4,8 @@ package app.openscanner.feature.convert.impl
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.ArchivalImagesRoute
+import app.openscanner.core.navigation.FlowToPdfRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
@@ -34,6 +36,12 @@ class ConvertEntries(
         }
         entry<PdfToImagesRoute> {
             PdfToImagesScreen(onBack = { navigator.back() })
+        }
+        entry<ArchivalImagesRoute> {
+            ArchivalImagesScreen(onBack = { navigator.back() })
+        }
+        entry<FlowToPdfRoute> { route ->
+            FlowToPdfScreen(kind = route.kind, onBack = { navigator.back() })
         }
     }
 }

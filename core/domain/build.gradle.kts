@@ -16,6 +16,8 @@ dependencies {
     implementation(project(":engine:ocr:table"))
     implementation(project(":engine:pdf:api"))
     implementation(project(":engine:imaging:api"))
+    // The flowed-text layout is part of this module's public use cases (FlowToPdf takes a FlowLayout), so callers need it too.
+    api(project(":engine:flow"))
     implementation(project(":engine:ocr:api"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

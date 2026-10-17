@@ -94,6 +94,13 @@
     <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a pack needs all of its files.</string>
     <string name="os_feature_document_impl_sideload_nothing">None of those files belongs to a language pack.</string>
     <string name="os_feature_document_impl_action_insert_file">Insert from file</string>
+    <string name="os_feature_document_impl_action_notes">Notes, voice notes and links</string>
+    <string name="os_feature_document_impl_details_storage_pages">Scanned pages</string>
+    <string name="os_feature_document_impl_details_storage_renders">Renders and thumbnails</string>
+    <string name="os_feature_document_impl_details_storage_text">Searchable text</string>
+    <string name="os_feature_document_impl_details_storage_history">Undo history</string>
+    <string name="os_feature_document_impl_details_storage_voice">Voice notes</string>
+    <string name="os_feature_document_impl_details_storage_total">Storage used</string>
     <!-- Business card and passport fields (1.14). -->
     <string name="os_feature_document_impl_contact_details">Contact details</string>
     <string name="os_feature_document_impl_passport_details">Passport details</string>
@@ -273,6 +280,19 @@
     <string name="os_feature_document_impl_color_plum">Plum</string>
     <string name="os_feature_document_impl_color_none">No colour</string>
     <string name="os_feature_document_impl_notice_colored">Colour label set</string>
+    <string name="os_feature_document_impl_fields_title">Fields</string>
+    <string name="os_feature_document_impl_fields_not_set">Not set</string>
+    <string name="os_feature_document_impl_fields_edit">Edit</string>
+    <string name="os_feature_document_impl_fields_clear">Clear</string>
+    <string name="os_feature_document_impl_fields_save">Save</string>
+    <string name="os_feature_document_impl_fields_cancel">Cancel</string>
+    <string name="os_feature_document_impl_fields_value">Value</string>
+    <string name="os_feature_document_impl_fields_amount">Amount</string>
+    <string name="os_feature_document_impl_fields_currency">Currency</string>
+    <string name="os_feature_document_impl_fields_date_hint">yyyy-mm-dd, or dd.mm.yyyy</string>
+    <string name="os_feature_document_impl_notice_field_saved">Field saved. You can undo it.</string>
+    <string name="os_feature_document_impl_notice_field_cleared">Field cleared. You can undo it.</string>
+    <string name="os_feature_document_impl_notice_field_refused">That value does not fit the field\'s type, so it was not saved.</string>
 
     <!-- The proactive section of the details sheet (M6 6.3, FR-AI-011, 015, 016, FR-OCR-018). -->
     <string name="os_feature_document_impl_proactive_no_app">No app can open this.</string>
@@ -345,4 +365,4 @@
     <string name="os_feature_document_impl_proactive_action_kind_bring">Bring</string>
     <string name="os_feature_document_impl_proactive_action_kind_call">Call</string>
     <string name="os_feature_document_impl_proactive_action_kind_confirm">Confirm</string>
-</resources>
+></resources>

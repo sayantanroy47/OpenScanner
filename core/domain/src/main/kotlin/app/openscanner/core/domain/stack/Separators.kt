@@ -10,8 +10,14 @@ import app.openscanner.engine.imaging.LumaImage
  * @param asn an archive serial number read from an `ASN<digits>` label on the page. On a separator it is for the document
  *   that follows; on any other page it is for the document the page belongs to.
  * @param barcode any other code on the page, as read: the `{barcode}` of a file name.
+ * @param barcodeFormat the symbology the reader reported for [barcode] (its `Symbology` name), or null when it did not say (FR-LIB-016).
  */
-data class PageReading(val separator: Boolean = false, val asn: Long? = null, val barcode: String? = null)
+data class PageReading(
+    val separator: Boolean = false,
+    val asn: Long? = null,
+    val barcode: String? = null,
+    val barcodeFormat: String? = null,
+)
 
 /** Reads the separator marks, labels and codes out of what a page's barcodes and pixels held. */
 object SeparatorReader {
@@ -26,7 +32,7 @@ object SeparatorReader {
      * A code is the separator when it is exactly [SEPARATOR_PAYLOAD], or that followed by a colon and anything (so a sheet
      * can say who printed it); it is a label when it reads `ASN` and a number; anything else is a barcode for the file name.
      */
-    fun read(texts: List<String>, patchT: Boolean = false): PageReading {
+    fun read(texts: List<String>, patchT: Boolean = false, formats: Map<String, String> = emptyMap()): PageReading {
         var separator = patchT
         var asn: Long? = null
         var barcode: String? = null
@@ -38,7 +44,9 @@ object SeparatorReader {
                 trimmed.isNotEmpty() -> if (barcode == null) barcode = trimmed
             }
         }
-        return PageReading(separator, asn, barcode)
+        // The format is looked up by the same trimmed text the barcode was kept under.
+        val format = barcode?.let { kept -> formats.entries.firstOrNull { it.key.trim() == kept }?.value }
+        return PageReading(separator, asn, barcode, format)
     }
 
     /** The text an ASN label for [number] carries. */
@@ -106,7 +114,12 @@ object PatchT {
 }
 
 /** A group of captured pages that belong to one document. */
-data class PageGroup<T>(val pages: List<T>, val asn: Long?, val barcode: String?)
+data class PageGroup<T>(
+    val pages: List<T>,
+    val asn: Long?,
+    val barcode: String?,
+    val barcodeFormat: String? = null,
+)
 
 /** Cuts a run of captured pages into documents at the separator sheets (M1 1.16-04). */
 object SessionSplit {
@@ -120,12 +133,14 @@ object SessionSplit {
         var current = ArrayList<T>()
         var asn: Long? = null
         var barcode: String? = null
+        var barcodeFormat: String? = null
 
         fun close() {
-            if (current.isNotEmpty()) groups += PageGroup(current, asn, barcode)
+            if (current.isNotEmpty()) groups += PageGroup(current, asn, barcode, barcodeFormat)
             current = ArrayList()
             asn = null
             barcode = null
+            barcodeFormat = null
         }
 
         for ((page, reading) in pages) {
@@ -134,10 +149,14 @@ object SessionSplit {
                 // What the separator carries is for the document after it.
                 asn = reading.asn
                 barcode = reading.barcode
+                barcodeFormat = reading.barcodeFormat
             } else {
                 current += page
                 if (asn == null) asn = reading.asn
-                if (barcode == null) barcode = reading.barcode
+                if (barcode == null) {
+                    barcode = reading.barcode
+                    barcodeFormat = reading.barcodeFormat
+                }
             }
         }
         close()

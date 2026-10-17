@@ -47,13 +47,15 @@ dependencies {
         ":core:model", ":core:common", ":core:navigation", ":core:flags",
         ":core:designsystem", ":core:ui", ":core:datastore", ":core:database",
         ":core:data", ":core:domain", ":core:security", ":core:presets",
-        ":engine:pdf:api", ":engine:pdf:mupdf",
+        ":engine:pdf:api", ":engine:pdf:mupdf", ":engine:pdf:isolated",
         ":engine:imaging:api", ":engine:imaging:codec", ":engine:imaging:native", ":engine:imaging:ml",
         ":engine:ml:onnx",
         ":engine:barcode:api", ":engine:barcode:zxing",
         ":engine:ocr:api", ":engine:ocr:paddle", ":engine:ocr:table",
         // The camera contract, so the shell can build the mode registry and the launcher.
         ":feature:camera:api",
+        // The app lock's confirmation contract, which the container holds for the signature library (3.4, FR-SIG-002).
+        ":feature:applock:api",
     ).forEach { implementation(project(it)) }
     // The navigation core re-exports Navigation 3 types (NavBackStack, NavKey) the shell names.
     api(project(":core:navigation"))
@@ -244,6 +246,9 @@ licensee {
     allow("CC0-1.0")
     allow("Unlicense")
     allow("Zlib")
+    // SIL Open Font License 1.1: the bundled typefaces (Mona Sans, Caveat, Dancing Script; recorded in tools/licenses/vendored.json).
+    // Listed so a font recorded as OFL-1.1 passes the same gate as the code; no Gradle artefact is OFL today.
+    allow("OFL-1.1")
 
     // A dependency that declares no licence at all is not automatically acceptable: it is a question for a
     // human. Kept as an explicit opt-in so it is a decision recorded in this file rather than a default.

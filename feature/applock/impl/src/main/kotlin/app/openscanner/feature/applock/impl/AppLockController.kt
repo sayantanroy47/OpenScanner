@@ -82,6 +82,8 @@ class AppLockController(
 
     override fun lockNow() = transition { AppLockMachine.lockNow(it) }
 
+    override suspend fun isLockSet(): Boolean = isEnabled(current.value)
+
     /**
      * Checks [pin] against the stored hash.
      *
