@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -48,6 +49,9 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.viewer.ViewerOverlayContext
+import app.openscanner.core.ui.viewer.ViewerPageOverlay
+import app.openscanner.core.ui.viewer.ViewerPageSize
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +72,7 @@ fun PdfViewerScreen(
     documentId: DocumentId,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    overlays: List<ViewerPageOverlay> = emptyList(),
 ) {
     val viewModel = osAssistedViewModel<PdfViewerViewModel>(
         extras = extrasOf(documentId),
@@ -83,6 +88,8 @@ fun PdfViewerScreen(
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
         modifier = modifier,
+        documentId = documentId,
+        overlays = overlays,
     )
 }
 
@@ -90,7 +97,12 @@ private fun extrasOf(documentId: DocumentId): CreationExtras = MutableCreationEx
     set(PdfViewerViewModel.DOCUMENT_ID, documentId)
 }
 
-/** The viewer's screen given its state: the pages, the glass chrome, the panels and the questions it may ask. */
+/**
+ * The viewer's screen given its state: the pages, the glass chrome, the panels and the questions it may ask.
+ *
+ * [overlays] are layers drawn over the pages for [documentId] (M3 3.4 placed signatures). They sit above the pages and below the
+ * chrome, so a screenshot without any overlays is the plain viewer.
+ */
 @Composable
 fun PdfViewerContent(
     state: PdfViewerState,
@@ -99,6 +111,8 @@ fun PdfViewerContent(
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
+    documentId: DocumentId? = null,
+    overlays: List<ViewerPageOverlay> = emptyList(),
 ) {
     val glass = rememberGlassState()
     Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
@@ -113,6 +127,9 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (documentId != null && overlays.isNotEmpty()) {
+                PageOverlays(documentId = documentId, state = state, overlays = overlays)
+            }
             ChromeTop(
                 state = state,
                 onBack = onBack,
@@ -236,6 +253,36 @@ private fun PagesCanvas(
                 }
             }
         }
+    }
+}
+
+/**
+ * The contributed page layers, given what the viewer shows right now: the zoom, the scroll and where each page is laid out. A
+ * layer is recomposed only when that changes, so a drawn signature follows the page as it scrolls and zooms.
+ */
+@Composable
+private fun PageOverlays(
+    documentId: DocumentId,
+    state: PdfViewerState,
+    overlays: List<ViewerPageOverlay>,
+) {
+    val layout = state.layout ?: return
+    val scroll = state.scroll
+    val sizes = state.sizes
+    val context = remember(documentId, layout, scroll, sizes, state.pageCount, state.currentPage) {
+        ViewerOverlayContext(
+            documentId = documentId,
+            pageCount = state.pageCount,
+            currentPage = state.currentPage,
+            pixelsPerPoint = layout.pixelsPerPoint,
+            origins = { page ->
+                layout.frames.getOrNull(page)?.let { Offset(it.left - scroll.x, it.top - scroll.y) }
+            },
+            sizes = { page -> sizes[page]?.let { ViewerPageSize(it.width, it.height) } },
+        )
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        overlays.forEach { overlay -> overlay.Overlay(context = context, modifier = Modifier.fillMaxSize()) }
     }
 }
 
