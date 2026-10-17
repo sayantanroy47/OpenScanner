@@ -17,7 +17,9 @@ internal object NativePdfAnnotator {
     /**
      * Every annotation on page [index], `ANNOT_STRIDE` objects each: id (Int), type (Int), rect (float[4]), colour (float[n]),
      * opacity (Float), contents (UTF-8 byte[]), quads (float[8k]), points (float[2m]), strokes (int[]), border (Float),
-     * interior colour (float[n]), line ending (Int), font size (Float). An annotation MuPDF cannot read has a null id.
+     * interior colour (float[n]), line ending (Int), font size (Float), line start (Int), cloudy (Int), callout (float[2k]),
+     * author (UTF-8), in-reply-to (Int), review state (Int), link URI (UTF-8), link page (Int), stamp name (UTF-8), attachment name,
+     * type and bytes. An annotation MuPDF cannot read has a null id.
      */
     @JvmStatic external fun annotations(handle: Long, index: Int): Array<Any?>
 
@@ -46,6 +48,32 @@ internal object NativePdfAnnotator {
         lineEnding: Int,
         fontSize: Float,
         image: ByteArray,
+    ): Boolean
+
+    /**
+     * States the review part of annotation [id] on page [index], after [apply]: the line start, the cloud, the callout points
+     * ([callout] is two floats a point), the author, the object number of the comment it replies to ([inReplyTo], 0 for none), the
+     * review [state] (its index in the Kotlin enum), the URI or page ([linkUri], or [linkPage] when it is -1 for none) of a link,
+     * the [stampName] of a standard stamp, and a file attachment's [attachmentName], [attachmentType] and [attachmentBytes]. The
+     * bytes are embedded only when the annotation has no file yet. Returns false when MuPDF refuses the write.
+     */
+    @JvmStatic external fun applyReview(
+        handle: Long,
+        index: Int,
+        id: Int,
+        type: Int,
+        lineStart: Int,
+        cloudy: Boolean,
+        callout: FloatArray,
+        author: ByteArray,
+        inReplyTo: Int,
+        state: Int,
+        linkUri: ByteArray,
+        linkPage: Int,
+        stampName: ByteArray,
+        attachmentName: ByteArray,
+        attachmentType: ByteArray,
+        attachmentBytes: ByteArray,
     ): Boolean
 
     /** Removes annotation [id] from page [index]. */
