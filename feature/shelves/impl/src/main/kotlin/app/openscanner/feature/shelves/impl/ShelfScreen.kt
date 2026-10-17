@@ -47,6 +47,28 @@ fun ShelfScreen(
 ) {
     val viewModel = osViewModel<ShelfViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    ShelfContent(
+        state = state,
+        onBack = onBack,
+        onTogglePinned = { viewModel.onAction(ShelfAction.TogglePinned) },
+        onOpenCard = onOpenCard,
+        onOpenPeople = onOpenPeople,
+        onOpenKits = onOpenKits,
+        modifier = modifier,
+    )
+}
+
+/** The shelf's body, given its state as a value, so it can be drawn without a ViewModel (the screenshot tests draw it this way). */
+@Composable
+internal fun ShelfContent(
+    state: ShelfUiState,
+    onBack: () -> Unit,
+    onTogglePinned: () -> Unit,
+    onOpenCard: (DocumentId) -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenKits: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     OsScreen(
         title = stringResource(R.string.os_feature_shelves_impl_shelf_title),
         modifier = modifier,
@@ -58,7 +80,7 @@ fun ShelfScreen(
                     contentDescription = stringResource(
                         if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
                     ),
-                    onClick = { viewModel.onAction(ShelfAction.TogglePinned) },
+                    onClick = onTogglePinned,
                     selected = state.pinned,
                 )
                 OsIconButton(

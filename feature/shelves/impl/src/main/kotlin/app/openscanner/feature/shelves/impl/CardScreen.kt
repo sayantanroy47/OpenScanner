@@ -52,6 +52,26 @@ fun CardScreen(
         extras = documentId.asCardExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    CardContent(
+        state = state,
+        onBack = onBack,
+        onUnlock = { viewModel.onAction(CardAction.Unlock) },
+        onToggleSensitive = { viewModel.onAction(CardAction.ToggleSensitive) },
+        onOpenDocument = onOpenDocument,
+        modifier = modifier,
+    )
+}
+
+/** The card's body, given its state as a value, so it can be drawn without a ViewModel (the screenshot tests draw it this way). */
+@Composable
+internal fun CardContent(
+    state: CardUiState,
+    onBack: () -> Unit,
+    onUnlock: () -> Unit,
+    onToggleSensitive: () -> Unit,
+    onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val document = state.document
     val title = when {
         document == null -> stringResource(R.string.os_feature_shelves_impl_card_title)
@@ -94,7 +114,7 @@ fun CardScreen(
                     ),
                     icon = OsIcons.Shield,
                     action = if (state.lockSet) {
-                        unlockAction { viewModel.onAction(CardAction.Unlock) }
+                        unlockAction(onUnlock)
                     } else {
                         null
                     },
@@ -103,7 +123,7 @@ fun CardScreen(
                 document != null -> CardBody(
                     document = document,
                     state = state,
-                    onToggleSensitive = { viewModel.onAction(CardAction.ToggleSensitive) },
+                    onToggleSensitive = onToggleSensitive,
                     onOpenDocument = { onOpenDocument(document.id) },
                 )
             }
