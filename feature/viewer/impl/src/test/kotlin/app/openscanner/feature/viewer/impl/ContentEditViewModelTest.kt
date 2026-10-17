@@ -1,0 +1,710 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+
+
+import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfReadResult
+import app.openscanner.engine.pdf.PdfRgb
+import app.openscanner.engine.pdf.annot.PdfImage
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.core.domain.pdf.ContentEditOutcome
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * The content editor's ViewModel (phase 5.5, FR-PDF-012): the page it shows, the taps that choose a line, a picture or a place, the
+ * changes it queues, and the save and undo that go through the tools. The engine, the tools and the library are fakes; nothing is
+ * written. Written, not run.
+ */
+class ContentEditViewModelTest {
+    private val id = DocumentId("doc")
+    private lateinit var library: FakeViewerLibrary
+    private lateinit var tools: FakeContentTools
+    private lateinit var engine: FakeContentEngine
+
+    private val font = byteArrayOf(9, 8, 7)
+    private val sample = PdfImage(jpeg = byteArrayOf(1, 2, 3), aspect = 2f)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        library = FakeViewerLibrary(file = File("doc.pdf"), titles = mapOf(id to "Contract"))
+        tools = FakeContentTools().apply {
+            linesByPage[0] = listOf(line("Hello", top = 20f), line("World", top = 40f), line("Empty", top = 50f, left = 10f, right = 10f))
+        }
+        engine = FakeContentEngine(pageCount = 2)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun model() = ContentEditViewModel(id, library, tools, engine)
+
+    /** A model open on page 0 with the given pictures, ready to be tapped. */
+    private fun readyModel(vararg pictures: app.openscanner.engine.pdf.PdfImageInfo): ContentEditViewModel {
+        tools.imagesAnswer = PdfReadResult.Read(pictures.toList())
+        return model()
+    }
+
+    // ------------------------------------------------------------------ opening
+
+    @Test
+    fun `opening shows the first page with its title, its lines and its own pictures`() {
+        tools.imagesAnswer = PdfReadResult.Read(listOf(picture(0, "A"), picture(1, "B")))
+
+        val model = model()
+        val s = model.state.value
+
+        assertThat(s.status).isEqualTo(ContentEditStatus.READY)
+        assertThat(s.title).isEqualTo("Contract")
+        assertThat(s.pageCount).isEqualTo(2)
+        assertThat(s.pageIndex).isEqualTo(0)
+        assertThat(s.lines.map { it.text }).containsExactly("Hello", "World", "Empty").inOrder()
+        assertThat(s.images.map { it.resourceName }).containsExactly("A")
+    }
+
+    @Test
+    fun `the page is drawn at the page scale and its size is kept in points`() {
+        val s = model().state.value
+
+        assertThat(s.pageWidthPt).isEqualTo(200f)
+        assertThat(s.pageHeightPt).isEqualTo(300f)
+        assertThat(s.page!!.width).isEqualTo(400)
+        assertThat(s.page!!.height).isEqualTo(600)
+    }
+
+    @Test
+    fun `an encrypted file asks for its password and is not opened`() {
+        tools.inspectAnswer = PdfOpenResult.PasswordRequired
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.PASSWORD_REQUIRED)
+        assertThat(engine.openedWith).isEmpty()
+    }
+
+    @Test
+    fun `a wrong password is reported`() {
+        tools.inspectAnswer = PdfOpenResult.WrongPassword
+
+        assertThat(model().state.value.status).isEqualTo(ContentEditStatus.WRONG_PASSWORD)
+    }
+
+    @Test
+    fun `unlocking opens the file with the password that was typed`() {
+        tools.inspectAnswer = PdfOpenResult.PasswordRequired
+        val model = model()
+
+        tools.inspectAnswer = PdfOpenResult.Opened(pdfInfo(pages = 2))
+        model.onAction(ContentEditAction.Unlock("open-sesame"))
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.READY)
+        assertThat(engine.openedWith).containsExactly("open-sesame")
+    }
+
+    @Test
+    fun `a file the tools cannot read fails with their reason`() {
+        tools.inspectAnswer = PdfOpenResult.Unreadable("pdf_unreadable")
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.FAILED)
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_unreadable")
+    }
+
+    @Test
+    fun `a file the engine cannot open fails as unreadable`() {
+        engine.failure = PdfOpenFailure.WRONG_PASSWORD
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.FAILED)
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_unreadable")
+    }
+
+    @Test
+    fun `a document with no PDF file fails as missing`() {
+        library.file = null
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.FAILED)
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_missing")
+    }
+
+    @Test
+    fun `a file whose pictures cannot be read still opens for its text`() {
+        tools.imagesAnswer = PdfReadResult.Unreadable("pdf_unreadable")
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.READY)
+        assertThat(model.state.value.images).isEmpty()
+        assertThat(model.state.value.lines).hasSize(3)
+    }
+
+    @Test
+    fun `showing another page lists its own lines and pictures`() {
+        tools.linesByPage[1] = listOf(line("Second", top = 30f))
+        tools.imagesAnswer = PdfReadResult.Read(listOf(picture(1, "B")))
+        val model = model()
+
+        model.onAction(ContentEditAction.ShowPage(1))
+
+        assertThat(model.state.value.pageIndex).isEqualTo(1)
+        assertThat(model.state.value.lines.map { it.text }).containsExactly("Second")
+        assertThat(model.state.value.images.map { it.resourceName }).containsExactly("B")
+    }
+
+    @Test
+    fun `showing a page that does not exist changes nothing`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.ShowPage(5))
+        model.onAction(ContentEditAction.ShowPage(-1))
+
+        assertThat(model.state.value.pageIndex).isEqualTo(0)
+    }
+
+    // ------------------------------------------------------------------ taps and modes
+
+    @Test
+    fun `a tap in edit-text mode selects the line under it and fills the draft with its text`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+
+        model.onAction(ContentEditAction.Tap(30f, 25f))
+
+        assertThat(model.state.value.selectedLine).isEqualTo(0)
+        assertThat(model.state.value.draftText).isEqualTo("Hello")
+    }
+
+    @Test
+    fun `a tap between lines clears the selection`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.Tap(30f, 25f))
+
+        model.onAction(ContentEditAction.Tap(300f, 280f))
+
+        assertThat(model.state.value.selectedLine).isNull()
+        assertThat(model.state.value.draftText).isEmpty()
+    }
+
+    @Test
+    fun `a tap in replace-picture mode selects the picture under it`() {
+        val model = readyModel(picture(0, "A"))
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REPLACE_IMAGE))
+
+        model.onAction(ContentEditAction.Tap(60f, 110f))
+
+        assertThat(model.state.value.selectedImage).isEqualTo("A")
+    }
+
+    @Test
+    fun `a tap off every picture clears the picture selection`() {
+        val model = readyModel(picture(0, "A"))
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REPLACE_IMAGE))
+        model.onAction(ContentEditAction.Tap(60f, 110f))
+
+        model.onAction(ContentEditAction.Tap(5f, 5f))
+
+        assertThat(model.state.value.selectedImage).isNull()
+    }
+
+    @Test
+    fun `a tap in add-text mode marks where the text goes and does not select a line`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+
+        assertThat(model.state.value.placeX).isEqualTo(12f)
+        assertThat(model.state.value.placeY).isEqualTo(34f)
+        assertThat(model.state.value.selectedLine).isNull()
+    }
+
+    @Test
+    fun `changing the mode clears the place and the selection`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("typed"))
+
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+
+        assertThat(model.state.value.placeX).isNull()
+        assertThat(model.state.value.placeY).isNull()
+        assertThat(model.state.value.draftText).isEmpty()
+    }
+
+    @Test
+    fun `the text size is kept inside the range the writer draws`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.SetDraftSize(1_000f))
+        assertThat(model.state.value.draftSizePt).isEqualTo(ContentEditViewModel.MAX_TEXT_PT)
+
+        model.onAction(ContentEditAction.SetDraftSize(-3f))
+        assertThat(model.state.value.draftSizePt).isEqualTo(ContentEditViewModel.MIN_TEXT_PT)
+    }
+
+    // ------------------------------------------------------------------ queueing text
+
+    @Test
+    fun `new text without a place is refused and nothing is queued`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetDraftText("Note"))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_NO_POINT)
+    }
+
+    @Test
+    fun `blank text is refused`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("   "))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_EMPTY_TEXT)
+    }
+
+    @Test
+    fun `new text at the tapped place is queued with its size and the draft is cleared`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftSize(18f))
+        model.onAction(ContentEditAction.SetDraftText("  Note  "))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        val queued = model.state.value.queued.single() as PendingEdit.AddText
+        assertThat(queued.text).isEqualTo("Note")
+        assertThat(queued.sizePt).isEqualTo(18f)
+        assertThat(queued.x).isEqualTo(12f)
+        assertThat(queued.y).isEqualTo(34f)
+        assertThat(model.state.value.draftText).isEmpty()
+        assertThat(model.state.value.placeX).isNull()
+    }
+
+    @Test
+    fun `replacing a line queues the run with its box and a baseline inside it`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.Tap(30f, 25f))
+        model.onAction(ContentEditAction.SetDraftText("Hi"))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        val queued = model.state.value.queued.single() as PendingEdit.ReplaceRun
+        assertThat(queued.line.text).isEqualTo("Hello")
+        assertThat(queued.text).isEqualTo("Hi")
+        assertThat(queued.x).isEqualTo(10f)
+        assertThat(queued.y).isWithin(0.01f).of(20f + 12f * ContentEditViewModel.BASELINE_RATIO)
+        assertThat(model.state.value.selectedLine).isNull()
+    }
+
+    @Test
+    fun `a line with no room to be replaced is refused`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.Tap(10f, 55f))
+        model.onAction(ContentEditAction.SetDraftText("x"))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_NO_ROOM)
+    }
+
+    @Test
+    fun `replacing text with no line selected is refused`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.SetDraftText("x"))
+
+        model.onAction(ContentEditAction.QueueText)
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_NO_TARGET)
+    }
+
+    @Test
+    fun `removing a queued change keeps the others in their order`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("first"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Tap(12f, 60f))
+        model.onAction(ContentEditAction.SetDraftText("second"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Tap(12f, 90f))
+        model.onAction(ContentEditAction.SetDraftText("third"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.RemoveQueued(1))
+
+        assertThat(model.state.value.queued.map { (it as PendingEdit.AddText).text }).containsExactly("first", "third").inOrder()
+    }
+
+    // ------------------------------------------------------------------ pictures
+
+    @Test
+    fun `a picture chosen in add-picture mode is placed at the tapped place, kept in its shape`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.ADD_IMAGE))
+        model.onAction(ContentEditAction.Tap(20f, 40f))
+
+        model.onAction(ContentEditAction.PickImage(sample))
+
+        val queued = model.state.value.queued.single() as PendingEdit.AddImage
+        assertThat(queued.width).isEqualTo(200f)
+        assertThat(queued.height).isEqualTo(100f)
+        assertThat(queued.y).isEqualTo(40f)
+        assertThat(model.state.value.placeX).isNull()
+    }
+
+    @Test
+    fun `a picture placed near the edge is moved back onto the page`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.ADD_IMAGE))
+        model.onAction(ContentEditAction.Tap(20f, 40f))
+
+        model.onAction(ContentEditAction.PickImage(sample))
+
+        val queued = model.state.value.queued.single() as PendingEdit.AddImage
+        assertThat(queued.x).isEqualTo(0f)
+    }
+
+    @Test
+    fun `a picture with no tap is centred on the page`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.ADD_IMAGE))
+
+        model.onAction(ContentEditAction.PickImage(sample))
+
+        val queued = model.state.value.queued.single() as PendingEdit.AddImage
+        assertThat(queued.x).isEqualTo(0f)
+        assertThat(queued.y).isEqualTo(100f)
+    }
+
+    @Test
+    fun `replacing a picture needs a picture to be selected`() {
+        val model = readyModel(picture(0, "A"))
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REPLACE_IMAGE))
+
+        model.onAction(ContentEditAction.PickImage(sample))
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_NO_TARGET)
+    }
+
+    @Test
+    fun `a chosen picture replaces the selected one and clears the selection`() {
+        val model = readyModel(picture(0, "A"))
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REPLACE_IMAGE))
+        model.onAction(ContentEditAction.Tap(60f, 110f))
+
+        model.onAction(ContentEditAction.PickImage(sample))
+
+        val queued = model.state.value.queued.single() as PendingEdit.ReplaceImage
+        assertThat(queued.resourceName).isEqualTo("A")
+        assertThat(queued.image).isSameInstanceAs(sample)
+        assertThat(model.state.value.selectedImage).isNull()
+    }
+
+    @Test
+    fun `a picture that cannot be read reports it and queues nothing`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.PictureUnreadable)
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_PICTURE)
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    @Test
+    fun `saving sends every queued change in order with the font, then clears the queue and keeps an undo`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Tap(12f, 60f))
+        model.onAction(ContentEditAction.SetDraftText("two"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        val (password, edits) = tools.contentCalls.single()
+        assertThat(password).isNull()
+        assertThat(edits.map { (it as PdfContentEdit.AddText).text }).containsExactly("one", "two").inOrder()
+        assertThat((edits[0] as PdfContentEdit.AddText).fontBytes).isEqualTo(font)
+        val s = model.state.value
+        assertThat(s.queued).isEmpty()
+        assertThat(s.applied).isTrue()
+        assertThat(s.canUndo).isTrue()
+        assertThat(s.busy).isFalse()
+        assertThat(s.errorKey).isNull()
+    }
+
+    @Test
+    fun `a saved file is reopened, so the page drawn is the saved one`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(engine.openedWith).hasSize(2)
+        assertThat(engine.documents.first().closed).isTrue()
+        assertThat(engine.documents.last().closed).isFalse()
+    }
+
+    @Test
+    fun `saving with nothing queued does nothing`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(tools.contentCalls).isEmpty()
+    }
+
+    @Test
+    fun `saving is not possible until the file is open`() {
+        tools.inspectAnswer = PdfOpenResult.PasswordRequired
+        val model = model()
+
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(tools.contentCalls).isEmpty()
+    }
+
+    @Test
+    fun `a glyph the font does not have stops the save, names the character and keeps the queue`() {
+        tools.contentOutcome = ContentEditOutcome(PdfContentResult.MissingGlyph("€"), "version-1")
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("5 €"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        val s = model.state.value
+        assertThat(s.missingGlyph).isEqualTo("€")
+        assertThat(s.queued).hasSize(1)
+        assertThat(s.applied).isFalse()
+        assertThat(s.busy).isFalse()
+    }
+
+    @Test
+    fun `a failed save keeps the queue and says why`() {
+        tools.contentOutcome = ContentEditOutcome(PdfContentResult.Failed("pdf_snapshot_failed"), null)
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        val s = model.state.value
+        assertThat(s.errorKey).isEqualTo("pdf_snapshot_failed")
+        assertThat(s.queued).hasSize(1)
+        assertThat(s.canUndo).isFalse()
+        assertThat(s.busy).isFalse()
+    }
+
+    @Test
+    fun `a save whose version could not be kept offers no undo`() {
+        tools.contentOutcome = ContentEditOutcome(PdfContentResult.Saved(sizeBytes = 1L, wholeFile = true), null)
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(model.state.value.applied).isTrue()
+        assertThat(model.state.value.canUndo).isFalse()
+    }
+
+    @Test
+    fun `a new change after a save clears the saved notice`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Save(font))
+        assertThat(model.state.value.applied).isTrue()
+
+        model.onAction(ContentEditAction.Tap(12f, 60f))
+        model.onAction(ContentEditAction.SetDraftText("two"))
+        model.onAction(ContentEditAction.QueueText)
+
+        assertThat(model.state.value.applied).isFalse()
+    }
+
+    @Test
+    fun `removing a queued change that was never saved sends nothing`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+
+        model.onAction(ContentEditAction.RemoveQueued(0))
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(model.state.value.queued).isEmpty()
+        assertThat(tools.contentCalls).isEmpty()
+    }
+
+    // ------------------------------------------------------------------ undo
+
+    @Test
+    fun `undo restores the kept version, reopens the file and offers no more undo`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Save(font))
+
+        model.onAction(ContentEditAction.Undo)
+
+        assertThat(tools.restoreCalls).containsExactly("version-1")
+        assertThat(model.state.value.canUndo).isFalse()
+        assertThat(model.state.value.applied).isFalse()
+        assertThat(engine.openedWith).hasSize(3)
+        assertThat(model.state.value.errorKey).isNull()
+    }
+
+    @Test
+    fun `a failed undo keeps the undo and says why`() {
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("one"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Save(font))
+        tools.restoreResult = failed("pdf_restore_failed")
+
+        model.onAction(ContentEditAction.Undo)
+
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_restore_failed")
+        assertThat(model.state.value.canUndo).isTrue()
+        assertThat(model.state.value.busy).isFalse()
+    }
+
+    @Test
+    fun `undo with no kept version does nothing`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.Undo)
+
+        assertThat(tools.restoreCalls).isEmpty()
+    }
+
+    @Test
+    fun `dismissing a message clears the error and the missing glyph`() {
+        tools.contentOutcome = ContentEditOutcome(PdfContentResult.MissingGlyph("€"), "version-1")
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        model.onAction(ContentEditAction.SetDraftText("€"))
+        model.onAction(ContentEditAction.QueueText)
+        model.onAction(ContentEditAction.Save(font))
+
+        model.onAction(ContentEditAction.DismissMessage)
+
+        assertThat(model.state.value.missingGlyph).isNull()
+        assertThat(model.state.value.errorKey).isNull()
+    }
+
+    // ------------------------------------------------------------------ the pure rules
+
+    @Test
+    fun `a picture is placed at its width and its shape, and fits the page`() {
+        assertThat(ContentEditViewModel.pictureBox(aspect = 2f, pageWidth = 200f, pageHeight = 300f)).isEqualTo(200f to 100f)
+        assertThat(ContentEditViewModel.pictureBox(aspect = 0.5f, pageWidth = 200f, pageHeight = 300f)).isEqualTo(150f to 300f)
+    }
+
+    @Test
+    fun `a picture with an invalid shape is placed square`() {
+        assertThat(ContentEditViewModel.pictureBox(aspect = 0f, pageWidth = 200f, pageHeight = 300f)).isEqualTo(200f to 200f)
+        assertThat(ContentEditViewModel.pictureBox(aspect = Float.NaN, pageWidth = 200f, pageHeight = 300f)).isEqualTo(200f to 200f)
+    }
+
+    @Test
+    fun `a text size is clamped to the range from the smallest to the largest`() {
+        assertThat(ContentEditViewModel.clampTextSize(0f)).isEqualTo(ContentEditViewModel.MIN_TEXT_PT)
+        assertThat(ContentEditViewModel.clampTextSize(500f)).isEqualTo(ContentEditViewModel.MAX_TEXT_PT)
+        assertThat(ContentEditViewModel.clampTextSize(12f)).isEqualTo(12f)
+    }
+
+    @Test
+    fun `a line needs a box and a size to be replaced`() {
+        assertThat(ContentEditViewModel.hasRoom(line("ok", top = 0f))).isTrue()
+        assertThat(ContentEditViewModel.hasRoom(line("flat", top = 0f, left = 5f, right = 5f))).isFalse()
+        assertThat(ContentEditViewModel.hasRoom(line("unsized", top = 0f, sizePt = 0f))).isFalse()
+    }
+
+    @Test
+    fun `a replaced run becomes a redacting edit with the font and the colour black`() {
+        val run = PendingEdit.ReplaceRun(pageIndex = 2, line = line("Old", top = 10f), text = "New", x = 10f, y = 20f)
+
+        val edit = run.toEdit(font) as PdfContentEdit.ReplaceTextRun
+
+        assertThat(edit.pageIndex).isEqualTo(2)
+        assertThat(edit.left).isEqualTo(10f)
+        assertThat(edit.top).isEqualTo(10f)
+        assertThat(edit.right).isEqualTo(90f)
+        assertThat(edit.bottom).isEqualTo(24f)
+        assertThat(edit.text).isEqualTo("New")
+        assertThat(edit.fontBytes).isEqualTo(font)
+        assertThat(edit.color).isEqualTo(PdfRgb.BLACK)
+    }
+
+    @Test
+    fun `a picture becomes an edit that carries its JPEG bytes`() {
+        val add = PendingEdit.AddImage(pageIndex = 0, image = sample, x = 1f, y = 2f, width = 3f, height = 4f)
+        val replace = PendingEdit.ReplaceImage(pageIndex = 1, resourceName = "A", image = sample)
+
+        val addEdit = add.toEdit(font) as PdfContentEdit.AddImage
+        val replaceEdit = replace.toEdit(font) as PdfContentEdit.ReplaceImage
+
+        assertThat(addEdit.bytes).isEqualTo(sample.jpeg)
+        assertThat(addEdit.width).isEqualTo(3f)
+        assertThat(replaceEdit.resourceName).isEqualTo("A")
+        assertThat(replaceEdit.bytes).isEqualTo(sample.jpeg)
+    }
+
+    @Test
+    fun `the document id travels in the creation extras under its own key`() {
+        val extras = ContentEditViewModel.documentIdExtras(id)
+
+        assertThat(extras[ContentEditViewModel.DOCUMENT_ID]).isEqualTo(id)
+    }
+
+    @Test
+    fun `an unknown failure reason still reads as a failure`() {
+        assertThat(contentEditErrorRes("no_such_reason"))
+            .isEqualTo(R.string.os_feature_viewer_impl_content_edit_error_generic)
+        assertThat(contentEditErrorRes("pdf_restore_failed"))
+            .isEqualTo(R.string.os_feature_viewer_impl_content_edit_error_restore)
+    }
+}
