@@ -3,16 +3,25 @@ package app.openscanner.feature.search.impl
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
 import app.openscanner.core.database.UnindexedRow
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolder
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSemanticDao
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.ThemeVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -58,6 +67,51 @@ class SearchScreenshotTest(
         // list, which is the state a user sees on every visit.
         screenshot.setContent { SearchScreen(viewModel = viewModel(indexed = 12)) }
         screenshot.capture("search_prompt")
+    }
+
+    @Test
+    fun searchPromptWithSmartViews() {
+        // Nothing typed, with two saved folders: the views under the field are the timeline and each folder with its count.
+        // The folders are read when the screen's view model is built, so the main dispatcher has to be in place first.
+        setMainDispatcher()
+        screenshot.setContent {
+            SearchScreen(
+                viewModel = viewModel(
+                    indexed = 12,
+                    words = listOf(wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…")),
+                    folders = listOf(
+                        SmartFolder(id = "f1", name = "Invoice", query = "invoice", createdAt = 1L),
+                        SmartFolder(id = "f2", name = "Receipts over 50", query = "receipts over 50", createdAt = 2L),
+                    ),
+                ),
+            )
+        }
+        screenshot.capture("search_prompt_smart_views")
+    }
+
+    @Test
+    fun searchAnswerWithFilters() {
+        // A question with a filter: the line that says how it was read, the answer card with its page, then the results.
+        setMainDispatcher()
+        screenshot.setContent {
+            SearchScreen(
+                viewModel = viewModel(
+                    indexed = 12,
+                    words = listOf(
+                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…"),
+                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[invoice] 4471…"),
+                    ),
+                ),
+            )
+        }
+        val model = lastViewModel!!
+        model.onAction(SearchAction.SetQuery("invoice receipts"))
+        advancePastDebounce()
+        assertTrue(
+            model.uiState.value.parsed?.hasFilters == true,
+            "the query must have been read as filters, or this baseline is the plain results state under another name",
+        )
+        screenshot.capture("search_answer_filters")
     }
 
     @Test
@@ -141,13 +195,61 @@ class SearchScreenshotTest(
     private fun viewModel(
         indexed: Int,
         words: List<SearchHitRow> = emptyList(),
+        folders: List<SmartFolder> = emptyList(),
     ): SearchViewModel {
         val provider = SearchProvider(
             dao = FakeSearchDao(words = words, indexed = indexed),
             dispatchers = TestDispatchers(eager = true),
         )
+        // The live library: every document a word hit names is in it, so the hits are shown as the index found them.
+        val store = FakeDocumentStore()
+        runBlocking {
+            words.map { it.documentId }.distinct().forEach { id ->
+                store.documents.insert(
+                    DocumentEntity(
+                        id = id,
+                        kind = "SCAN",
+                        title = "Doc $id",
+                        docType = "receipt",
+                        typeConfidence = null,
+                        pageCount = 1,
+                        sizeBytes = 1L,
+                        pinned = false,
+                        color = null,
+                        sourceMode = "document",
+                        processingState = "IDLE",
+                        createdAt = 0L,
+                        updatedAt = 0L,
+                        trashedAt = null,
+                        isDraft = false,
+                    ),
+                )
+            }
+        }
+        // Each hit's snippet, with its brackets removed, is the page's text: enough for the answer card to have a sentence.
+        val semanticDao = FakeSemanticDao()
+        words.forEach { hit ->
+            semanticDao.addPage(
+                pageId = hit.pageId,
+                documentId = hit.documentId,
+                text = hit.snippet.replace("[", "").replace("]", ""),
+            )
+        }
+        val natural = NaturalSearch(
+            words = provider,
+            semantic = SemanticIndex(semanticDao, TestDispatchers(eager = true), dimension = 3),
+            semanticDao = semanticDao,
+            documents = store.documents,
+            pages = store.pages,
+            dispatchers = TestDispatchers(eager = true),
+        )
         return SearchViewModel(
             searchProvider = provider,
+            search = natural,
+            folders = flowOf(folders),
+            libraryChanges = emptyFlow(),
+            onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
+            onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
             onOpen = { _, _, _ -> },
         ).also { lastViewModel = it }

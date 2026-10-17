@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.search.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.openscanner.core.domain.search.Timeline
+import app.openscanner.core.domain.search.TimelineMonth
+import app.openscanner.core.model.Document
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+
+/**
+ * What the timeline shows: the months with documents, newest first. [loaded] is false until the library has been read once,
+ * so an empty list is not shown as "nothing scanned" while the first read is still on its way.
+ */
+data class TimelineUiState(
+    val months: List<TimelineMonth> = emptyList(),
+    val loaded: Boolean = false,
+)
+
+/**
+ * The timeline (FR-LIB-011): the library placed by month of scan.
+ *
+ * It follows the library as it changes, so a document scanned while the screen is open appears under its month at once.
+ */
+class TimelineViewModel(
+    documents: Flow<List<Document>>,
+    zone: ZoneId = ZoneId.systemDefault(),
+) : ViewModel() {
+    private val state = MutableStateFlow(TimelineUiState())
+    val uiState: StateFlow<TimelineUiState> = state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            documents.collect { live ->
+                state.value = TimelineUiState(months = Timeline.byMonth(live, zone), loaded = true)
+            }
+        }
+    }
+}

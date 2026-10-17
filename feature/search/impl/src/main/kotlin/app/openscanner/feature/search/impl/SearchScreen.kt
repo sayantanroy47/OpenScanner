@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -59,28 +60,35 @@ import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
+import app.openscanner.core.domain.search.AnswerComposer
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.ui.PageThumbnail
 
 /**
- * Searching the library (FR-SRCH-001).
+ * Searching the library (FR-SRCH-001, M6 6.4).
  *
  * The field takes focus on entry, because a user who tapped Search has already decided to type - making
  * them tap a second time is the kind of small friction that makes a feature feel unfinished. Everything
  * else is the list: each result carries the document's title, the matched text with the match bracketed,
  * and a badge saying which of the two passes found it.
+ *
+ * A question in plain words also shows how it was read, and the sentence that answers it with the page it came from. The
+ * smart folders and the timeline sit under the field while it is empty.
  */
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
+    /** Opens the timeline (FR-LIB-011), from the views under the field. */
+    onOpenTimeline: () -> Unit = {},
     /** The page's thumbnail and its number in the document, for a result row; null while it is unknown. */
     pageInfo: suspend (pageId: String) -> PageInfo? = { null },
 ) {
@@ -155,6 +163,20 @@ fun SearchScreen(
                     )
                 }
             }
+        }
+
+        if (state.query.isBlank()) {
+            SmartViewsRow(
+                folders = state.folders,
+                onOpenFolder = { viewModel.onAction(SearchAction.OpenFolder(it)) },
+                onOpenTimeline = onOpenTimeline,
+            )
+        } else if (state.isSavedQuery || state.canSave) {
+            SavedQueryActions(
+                isSaved = state.isSavedQuery,
+                onSave = { viewModel.onAction(SearchAction.SaveFolder) },
+                onRemove = { viewModel.onAction(SearchAction.RemoveFolder) },
+            )
         }
 
         when {
@@ -233,6 +255,22 @@ private fun ResultList(
     val textMatches = matches.filter { !it.matchedInTitle }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 32.dp)) {
+        state.answer?.direct?.let { direct ->
+            item(key = "answer") { AnswerCard(direct) }
+        }
+        state.parsed?.takeIf { it.hasFilters }?.let { parsed ->
+            item(key = "understood") {
+                Text(
+                    text = stringResource(
+                        R.string.os_feature_search_impl_understood,
+                        parsed.filters.joinToString(" · ") { it.source },
+                    ),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
         item(key = "filters") {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OsChip(
@@ -439,5 +477,94 @@ private fun SearchProgress() {
         verticalArrangement = Arrangement.Top,
     ) {
         CircularProgressIndicator(color = OsTheme.colors.inkFaint, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+    }
+}
+
+/**
+ * The answer to a question in plain words: the sentence, and the page it is on. The sentence is the page's own text, so the
+ * card says where it came from rather than presenting it as a fact of its own.
+ */
+@Composable
+private fun AnswerCard(direct: AnswerComposer.DirectAnswer) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        ResultGroupHeader(stringResource(R.string.os_feature_search_impl_answer))
+        Text(
+            text = direct.sentence,
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+            text = stringResource(
+                R.string.os_feature_search_impl_answer_cite,
+                direct.citation.pageNumber,
+                direct.citation.title,
+            ),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/**
+ * The views under the empty field: the timeline, then each smart folder with the number of documents it finds now. A folder
+ * is a saved question, so its count moves as the library does.
+ */
+@Composable
+private fun SmartViewsRow(
+    folders: List<SmartFolderRow>,
+    onOpenFolder: (String) -> Unit,
+    onOpenTimeline: () -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "timeline") {
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_timeline),
+                onClick = onOpenTimeline,
+            )
+        }
+        items(folders, key = { it.folder.id }) { row ->
+            val label = row.count?.let { count ->
+                stringResource(R.string.os_feature_search_impl_folder_chip, row.folder.name, count)
+            } ?: row.folder.name
+            OsChip(text = label, onClick = { onOpenFolder(row.folder.id) })
+        }
+    }
+}
+
+/**
+ * Keeps the question on screen as a smart folder, or removes the folder it came from. Saving names the folder by the question,
+ * so there is nothing to type; a folder can be renamed later from the timeline's sheet, which is not in this build.
+ */
+@Composable
+private fun SavedQueryActions(
+    isSaved: Boolean,
+    onSave: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isSaved) {
+            Text(
+                text = stringResource(R.string.os_feature_search_impl_saved_folder),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            OsTextButton(
+                text = stringResource(R.string.os_feature_search_impl_remove_folder),
+                onClick = onRemove,
+            )
+        } else {
+            OsTextButton(
+                text = stringResource(R.string.os_feature_search_impl_save_folder),
+                onClick = onSave,
+            )
+        }
     }
 }

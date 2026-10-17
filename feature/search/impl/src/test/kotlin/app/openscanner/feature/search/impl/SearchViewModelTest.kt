@@ -4,17 +4,26 @@ package app.openscanner.feature.search.impl
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
 import app.openscanner.core.database.UnindexedRow
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolder
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSemanticDao
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,6 +33,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+
+/** How many live documents the view-model tests put in the library: every document id a word hit names. */
+private const val LIVE_DOCUMENTS = 9
 
 /**
  * The search screen's behaviour (FR-SRCH-001).
@@ -105,17 +117,55 @@ class SearchViewModelTest {
             updatedAt = 0L,
         )
 
+    /**
+     * A live library of nine documents, one per id the word hits use, so a hit is not dropped as trashed or unknown. The
+     * search reads the library, not the index, to decide what is live, which is the rule these tests inherit.
+     */
     private fun viewModel(
         dao: SearchDao,
         onOpen: (String, String, String) -> Unit = { _, _, _ -> },
     ): SearchViewModel {
         val provider = SearchProvider(dao, TestDispatchers())
+        val store = FakeDocumentStore()
+        runBlocking { (1..LIVE_DOCUMENTS).forEach { store.documents.insert(liveDocument("d$it")) } }
+        val semanticDao = FakeSemanticDao()
+        val natural = NaturalSearch(
+            words = provider,
+            semantic = SemanticIndex(semanticDao, TestDispatchers(), dimension = 3),
+            semanticDao = semanticDao,
+            documents = store.documents,
+            pages = store.pages,
+            dispatchers = TestDispatchers(),
+        )
         return SearchViewModel(
             searchProvider = provider,
+            search = natural,
+            folders = flowOf(emptyList()),
+            libraryChanges = emptyFlow(),
+            onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
+            onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
             onOpen = onOpen,
         )
     }
+
+    private fun liveDocument(id: String) = DocumentEntity(
+        id = id,
+        kind = "SCAN",
+        title = "Doc $id",
+        docType = "receipt",
+        typeConfidence = null,
+        pageCount = 1,
+        sizeBytes = 1L,
+        pinned = false,
+        color = null,
+        sourceMode = "document",
+        processingState = "IDLE",
+        createdAt = 0L,
+        updatedAt = 0L,
+        trashedAt = null,
+        isDraft = false,
+    )
 
     @Test
     fun `typing produces one query, not one per keystroke`() = runTest {
