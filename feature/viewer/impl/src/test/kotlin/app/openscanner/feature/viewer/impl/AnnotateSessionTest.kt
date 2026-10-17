@@ -114,6 +114,7 @@ class AnnotateSessionTest {
             styles = RecentStyles(),
             onStylesChanged = { styles += it },
             onPageWritten = { written += it },
+            snapshot = { true },
         )
         return Harness(document, session, written, styles)
     }

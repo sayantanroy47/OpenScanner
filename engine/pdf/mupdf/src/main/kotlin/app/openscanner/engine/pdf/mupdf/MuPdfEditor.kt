@@ -7,14 +7,19 @@ import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
 import app.openscanner.engine.pdf.BLANK_PAGE_WIDTH_PT
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfEncryption
+import app.openscanner.engine.pdf.PdfImageInfo
 import app.openscanner.engine.pdf.PdfInPlaceResult
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -95,6 +100,21 @@ class MuPdfEditor(
                 }
             }
             assembly.compression?.let { compression ->
+                // Per-image settings first (FR-PDF-020); they name the output's pages and the image names those pages draw.
+                for (target in compression.imageTargets) {
+                    require(target.pageIndex in 0 until pageCount) { "an image target names a page outside the output" }
+                    val status = NativePdfEdit.rewriteImageOn(
+                        session,
+                        output,
+                        target.pageIndex,
+                        target.resourceName,
+                        target.maxDpi,
+                        target.jpegQuality,
+                        target.displayWidthPt,
+                        target.displayHeightPt,
+                    )
+                    check(status >= 0) { NativePdfEdit.lastError(session) }
+                }
                 check(
                     NativePdfEdit.rewriteImages(
                         session,
@@ -104,6 +124,12 @@ class MuPdfEditor(
                         compression.colorMode.code,
                     ) == 0,
                 ) { NativePdfEdit.lastError(session) }
+                if (compression.subsetFonts) {
+                    check(NativePdfEdit.subsetFonts(session, output) == 0) { NativePdfEdit.lastError(session) }
+                }
+                if (compression.dropThumbnails) {
+                    check(NativePdfEdit.dropThumbnails(session, output) == 0) { NativePdfEdit.lastError(session) }
+                }
             }
 
             val protection = assembly.protection
@@ -119,6 +145,7 @@ class MuPdfEditor(
                     permissions = protection?.permissions?.toBits() ?: PdfPermissions.ALL.toBits(),
                     userPassword = protection?.userPassword.orEmpty(),
                     ownerPassword = protection?.ownerPassword.orEmpty(),
+                    objectStreams = assembly.compression?.objectStreams == true,
                 ) == 0,
             ) { NativePdfEdit.lastError(session) }
             RandomAccessFile(temp, "rw").use { it.fd.sync() }
@@ -169,6 +196,188 @@ class MuPdfEditor(
             temp.delete()
             NativePdfEdit.end(session)
         }
+    }
+
+    override suspend fun images(path: String, password: String?): PdfReadResult<List<PdfImageInfo>> = withContext(dispatchers.io) {
+        withOpened(path, password) { session, document -> readImages(session, document) }
+    }
+
+    override suspend fun textLines(path: String, password: String?, pageIndex: Int): PdfReadResult<List<PdfTextLine>> =
+        withContext(dispatchers.io) {
+            withOpened(path, password) { session, document -> readTextLines(session, document, pageIndex) }
+        }
+
+    /**
+     * Applies [edits] to a copy of the file, in order, and saves the copy over the file only when every edit succeeded (phase 5.5,
+     * FR-PDF-012). An incremental save appends the changes; a redaction, or a file the writer cannot save incrementally, is written in
+     * full to a second copy first, so the file is never left half changed.
+     */
+    override suspend fun editContent(
+        path: String,
+        password: String?,
+        edits: List<PdfContentEdit>,
+    ): PdfContentResult = withContext(dispatchers.io) {
+        val source = File(path)
+        val edited = File(source.parentFile, "${source.name}.content")
+        val rewritten = File(source.parentFile, "${source.name}.rewrite")
+        val session = NativePdfEdit.begin()
+        if (session == 0L) return@withContext PdfContentResult.Failed(REASON_ENGINE)
+        try {
+            Files.copy(source.toPath(), edited.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            val document = NativePdfEdit.open(session, edited.absolutePath, password.orEmpty())
+            if (document < 0) return@withContext PdfContentResult.Failed(openReason(document))
+            for (edit in edits) {
+                val status = applyEdit(session, document, edit)
+                if (status == NativePdfEdit.MISSING_GLYPH) {
+                    return@withContext PdfContentResult.MissingGlyph(characterOf(NativePdfEdit.lastError(session)))
+                }
+                if (status < 0) return@withContext PdfContentResult.Failed(REASON_EDIT)
+            }
+            val incremental = edits.none { it is PdfContentEdit.ReplaceTextRun } &&
+                NativePdfEdit.canSaveIncrementally(session, document) &&
+                NativePdfEdit.saveIncremental(session, document) == 0
+            val wholeFile = !incremental
+            if (wholeFile) {
+                check(NativePdfEdit.writeDocument(session, document, rewritten.absolutePath, false) == 0) {
+                    NativePdfEdit.lastError(session)
+                }
+            }
+            val result = if (wholeFile) rewritten else edited
+            RandomAccessFile(result, "rw").use { it.fd.sync() }
+            Files.move(result.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            PdfContentResult.Saved(source.length(), wholeFile)
+        } catch (throwable: Throwable) {
+            PdfContentResult.Failed(REASON_WRITE, throwable)
+        } finally {
+            edited.delete()
+            rewritten.delete()
+            NativePdfEdit.end(session)
+        }
+    }
+
+    /** One edit against the open copy; a redaction is followed by its overlay. Returns the native status. */
+    private fun applyEdit(session: Long, document: Int, edit: PdfContentEdit): Int = when (edit) {
+        is PdfContentEdit.AddText -> NativePdfEdit.addText(
+            session,
+            document,
+            edit.pageIndex,
+            edit.fontBytes,
+            edit.text.toByteArray(Charsets.UTF_8),
+            edit.sizePt,
+            edit.color.red,
+            edit.color.green,
+            edit.color.blue,
+            edit.x,
+            edit.y,
+        )
+        is PdfContentEdit.AddImage -> NativePdfEdit.addImage(
+            session,
+            document,
+            edit.pageIndex,
+            edit.bytes,
+            edit.x,
+            edit.y,
+            edit.width,
+            edit.height,
+        )
+        is PdfContentEdit.ReplaceImage -> NativePdfEdit.replaceImage(session, document, edit.pageIndex, edit.resourceName, edit.bytes)
+        is PdfContentEdit.ReplaceTextRun -> {
+            // The old glyphs go first: the overlay is written after the redaction, or the redaction would remove the new text
+            // where the two overlap. A missing glyph then fails the whole edit, and the copy is discarded with the file untouched.
+            val redacted = NativePdfEdit.redactRegion(session, document, edit.pageIndex, edit.left, edit.top, edit.right, edit.bottom)
+            if (redacted != 0) {
+                redacted
+            } else {
+                NativePdfEdit.addText(
+                    session,
+                    document,
+                    edit.pageIndex,
+                    edit.fontBytes,
+                    edit.text.toByteArray(Charsets.UTF_8),
+                    edit.sizePt,
+                    edit.color.red,
+                    edit.color.green,
+                    edit.color.blue,
+                    edit.x,
+                    edit.y,
+                )
+            }
+        }
+    }
+
+    private fun <T> withOpened(
+        path: String,
+        password: String?,
+        read: (session: Long, document: Int) -> PdfReadResult<T>,
+    ): PdfReadResult<T> {
+        val session = NativePdfEdit.begin()
+        if (session == 0L) return PdfReadResult.Unreadable(REASON_ENGINE)
+        return try {
+            val document = NativePdfEdit.open(session, path, password.orEmpty())
+            when {
+                document == NativePdfEdit.PASSWORD_REQUIRED -> PdfReadResult.PasswordRequired
+                document == NativePdfEdit.WRONG_PASSWORD -> PdfReadResult.WrongPassword
+                document < 0 -> PdfReadResult.Unreadable(REASON_UNREADABLE)
+                else -> read(session, document)
+            }
+        } finally {
+            NativePdfEdit.end(session)
+        }
+    }
+
+    private fun readImages(session: Long, document: Int): PdfReadResult<List<PdfImageInfo>> {
+        val count = NativePdfEdit.pageCount(session, document)
+        if (count < 0) return PdfReadResult.Unreadable(REASON_UNREADABLE)
+        val images = ArrayList<PdfImageInfo>()
+        for (page in 0 until count) {
+            val names = NativePdfEdit.pageImageNames(session, document, page) ?: return PdfReadResult.Unreadable(REASON_UNREADABLE)
+            val info = NativePdfEdit.pageImageInfo(session, document, page) ?: return PdfReadResult.Unreadable(REASON_UNREADABLE)
+            if (info.size != names.size * IMAGE_FIELDS) return PdfReadResult.Unreadable(REASON_UNREADABLE)
+            names.forEachIndexed { index, name ->
+                val row = index * IMAGE_FIELDS
+                images += PdfImageInfo(
+                    pageIndex = page,
+                    resourceName = name,
+                    objectNumber = info[row].roundToInt(),
+                    pixelWidth = info[row + 1].roundToInt(),
+                    pixelHeight = info[row + 2].roundToInt(),
+                    bitsPerComponent = info[row + 3].roundToInt(),
+                    components = info[row + 4].roundToInt(),
+                    storedBytes = info[row + 5].toLong(),
+                    displayWidthPt = info[row + 6],
+                    displayHeightPt = info[row + 7],
+                )
+            }
+        }
+        return PdfReadResult.Read(images)
+    }
+
+    private fun readTextLines(session: Long, document: Int, pageIndex: Int): PdfReadResult<List<PdfTextLine>> {
+        val count = NativePdfEdit.pageCount(session, document)
+        if (pageIndex !in 0 until count) return PdfReadResult.Unreadable(REASON_UNREADABLE)
+        val texts = NativePdfEdit.pageTextLineTexts(session, document, pageIndex) ?: return PdfReadResult.Unreadable(REASON_UNREADABLE)
+        val boxes = NativePdfEdit.pageTextLineBoxes(session, document, pageIndex) ?: return PdfReadResult.Unreadable(REASON_UNREADABLE)
+        val lines = texts.split('\n').filter { it.isNotEmpty() }
+        if (boxes.size != lines.size * LINE_FIELDS) return PdfReadResult.Unreadable(REASON_UNREADABLE)
+        return PdfReadResult.Read(
+            lines.mapIndexed { index, text ->
+                val row = index * LINE_FIELDS
+                PdfTextLine(
+                    text = text,
+                    left = boxes[row],
+                    top = boxes[row + 1],
+                    right = boxes[row + 2],
+                    bottom = boxes[row + 3],
+                    sizePt = boxes[row + 4],
+                )
+            },
+        )
+    }
+
+    /** The character a missing-glyph message names ("... U+00E9"); the message itself when it names none. */
+    private fun characterOf(message: String): String {
+        val code = MISSING_CODE.find(message)?.groupValues?.get(1)?.toIntOrNull(16) ?: return message
+        return String(Character.toChars(code))
     }
 
     private fun readInfo(session: Long, document: Int): PdfOpenResult {
@@ -224,6 +433,12 @@ class MuPdfEditor(
 
     private companion object {
         const val ID_BYTES = 16
+        /** Floats per image in [NativePdfEdit.pageImageInfo]. */
+        const val IMAGE_FIELDS = 8
+        /** Floats per text line in [NativePdfEdit.pageTextLineBoxes]. */
+        const val LINE_FIELDS = 5
+        val MISSING_CODE = Regex("U\\+([0-9A-Fa-f]{4,6})")
+        const val REASON_EDIT = "pdf_edit_failed"
         const val REASON_ENGINE = "pdf_engine_unavailable"
         const val REASON_UNREADABLE = "pdf_unreadable"
         const val REASON_PASSWORD_REQUIRED = "pdf_password_required"

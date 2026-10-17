@@ -2,6 +2,10 @@
 package app.openscanner.app
 
 import android.app.Application
+import app.openscanner.core.domain.recipe.RecipeEngine
+import app.openscanner.core.domain.recipe.RecipeLibrary
+import app.openscanner.core.domain.recipe.RecipeStepExecutor
+import app.openscanner.core.domain.recipe.RecipeStepRegistry
 import app.openscanner.app.shell.settingsSectionsOf
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.TierPolicy
@@ -761,6 +765,30 @@ interface AppGraph : ViewModelGraph {
 
     /** The send queue, read by the upload worker and by the screens that start or cancel sends (phase 2.4). */
     val sendQueueAccessor: SendQueue
+
+    /**
+     * Every recipe step a feature contributes (phase 5.5, FR-WFL-003). A feature adds a step with `@ContributesIntoSet`, and the registry
+     * below takes it up with the built-in steps, so no list here names a step.
+     */
+    @Multibinds(allowEmpty = true)
+    val recipeStepExecutors: Set<RecipeStepExecutor>
+
+    /** The engine that runs a recipe batch, read by the batch worker (phase 5.5). */
+    val recipeEngineAccessor: RecipeEngine
+
+    /** The steps the app knows, by type: the built-in steps and the contributed ones. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recipeStepRegistry(container: AppContainer, contributed: Set<RecipeStepExecutor>): RecipeStepRegistry =
+        RecipeStepRegistry(container.builtinRecipeSteps + contributed)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recipeEngine(container: AppContainer, registry: RecipeStepRegistry): RecipeEngine = container.newRecipeEngine(registry)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recipeLibrary(container: AppContainer, registry: RecipeStepRegistry): RecipeLibrary = container.newRecipeLibrary(registry)
 
     /** Starts auto-export, from the application's start-up (phase 2.4, FR-SND-003). */
     val autoExportAccessor: AutoExportCoordinator

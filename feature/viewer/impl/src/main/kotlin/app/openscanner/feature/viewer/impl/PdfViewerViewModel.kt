@@ -84,6 +84,9 @@ class PdfViewerViewModel(
     companion object {
         val SOURCE: CreationExtras.Key<ViewerSource> = object : CreationExtras.Key<ViewerSource> {}
 
+        /** The version the annotation save keeps first is recorded under this tool name (FR-LIB-012). */
+        const val ANNOTATE_SNAPSHOT_TOOL: String = "annotate-save"
+
         /** How long a search waits after the last keystroke before it reads the pages. */
         const val SEARCH_DEBOUNCE_MS: Long = 250
 
@@ -402,6 +405,7 @@ class PdfViewerViewModel(
                     renderer?.forgetPage(page)
                     refreshTiles()
                 },
+                snapshot = { library.snapshotBeforeChange(source.documentId, ANNOTATE_SNAPSHOT_TOOL) },
             )
             annotations = session
             annotateJob?.cancel()

@@ -5,6 +5,9 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.versions.DocumentVersions
+import app.openscanner.core.data.versions.RoomVersionStore
+import app.openscanner.core.data.versions.VersionFiles
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.OcrResultDao
@@ -12,7 +15,6 @@ import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.VersionDao
-import app.openscanner.core.database.VersionEntity
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
@@ -30,9 +32,21 @@ import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeCodec
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.File
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -742,47 +756,126 @@ class DocumentRepository(
     // ---------------------------------------------------------------- versions
 
     /**
-     * Takes a version snapshot of a document manifest before a destructive operation (FR-PDF-008).
-     * The snapshot is JSON in v1.0; PDF snapshots arrive with the PDF toolkit.
+     * The one versioning service (FR-LIB-012, phase 5.5). A PDF's file and a scan document's page list are both snapshotted and restored
+     * through it, and the History screen reads it.
+     */
+    val documentVersions: DocumentVersions = DocumentVersions(RoomVersionStore(versions, dispatchers), RepositoryVersionFiles())
+
+    /**
+     * Keeps the scan document's page list before a destructive page operation (FR-PDF-008). Delegates to [documentVersions], so the
+     * snapshot is listed with every other version and restores through the same path.
      */
     suspend fun snapshot(documentId: DocumentId, reason: String): OsResult<String> =
-        withContext(dispatchers.io) {
-            runCatching {
-                val versionId = Ids.version()
-                val manifest = buildString {
-                    append("{\"documentId\":\"").append(documentId.value).append("\",")
-                    append("\"reason\":\"").append(reason).append("\",")
-                    append("\"pages\":[")
-                    pages.forDocument(documentId.value).forEachIndexed { index, page ->
-                        if (index > 0) append(',')
-                        append("{\"id\":\"").append(page.id).append("\",")
-                        append("\"index\":").append(page.pageIndex).append(',')
-                        append("\"originalPath\":\"")
-                            .append(page.originalPath.replace("\\", "\\\\"))
-                            .append("\",")
-                        append("\"recipeVersion\":").append(page.recipeVersion).append(',')
-                        append("\"engineVersion\":\"").append(page.engineVersion).append("\"}")
+        documentVersions.snapshotManifest(documentId.value, reason)
+            ?.let { OsResult.success(it) }
+            ?: OsResult.failure(OsError.Failed("error_snapshot"))
+
+    /** The page list of a scan document as the JSON a snapshot keeps: each page's id, index, file, recipe and size. */
+    suspend fun manifestJson(documentId: DocumentId): String = withContext(dispatchers.io) {
+        val rows = pages(documentId)
+        buildJsonObject {
+            put("documentId", documentId.value)
+            put(
+                "pages",
+                buildJsonArray {
+                    rows.forEach { page ->
+                        add(
+                            buildJsonObject {
+                                put("id", page.id.value)
+                                put("index", page.index)
+                                put("originalPath", page.originalPath)
+                                put("recipe", RecipeCodec.encode(page.recipe))
+                                put("engineVersion", page.engineVersion)
+                                put("renderPath", page.renderPath)
+                                put("thumbPath", page.thumbPath)
+                                put("width", page.width)
+                                put("height", page.height)
+                                put("qualityFlags", page.qualityFlags)
+                                put("qualityDismissed", page.qualityDismissed)
+                            },
+                        )
                     }
-                    append("]}")
-                }
-                val target = fileStore.versionFile(documentId, versionId)
-                fileStore.writeText(target, manifest).getOrThrow()
-                versions.insert(
-                    VersionEntity(
-                        id = versionId.value,
-                        documentId = documentId.value,
-                        path = target.absolutePath,
-                        reason = reason,
-                        createdAt = now(),
-                    ),
+                },
+            )
+        }.toString()
+    }
+
+    /**
+     * Makes [manifest] the page list again: pages added since are removed, pages that were removed come back from the manifest, each
+     * page's recipe is restored, and the order is the manifest's. False when the manifest cannot be read or a page change fails.
+     */
+    suspend fun applyManifest(documentId: DocumentId, manifest: String): Boolean {
+        val wanted = runCatching {
+            Json.parseToJsonElement(manifest).jsonObject.getValue("pages").jsonArray.map { element ->
+                val row = element.jsonObject
+                Page(
+                    id = PageId(row.text("id")),
+                    documentId = documentId,
+                    index = row.getValue("index").jsonPrimitive.int,
+                    originalPath = row.text("originalPath"),
+                    recipe = RecipeCodec.decode(row.text("recipe")),
+                    engineVersion = row.text("engineVersion"),
+                    renderPath = row["renderPath"]?.jsonPrimitive?.contentOrNull,
+                    thumbPath = row["thumbPath"]?.jsonPrimitive?.contentOrNull,
+                    width = row.getValue("width").jsonPrimitive.int,
+                    height = row.getValue("height").jsonPrimitive.int,
+                    qualityFlags = row.getValue("qualityFlags").jsonPrimitive.int,
+                    qualityDismissed = row.getValue("qualityDismissed").jsonPrimitive.boolean,
                 )
-                versionId.value
-            }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_snapshot", it)) })
+            }
+        }.getOrNull() ?: return false
+        val current = pages(documentId)
+        val keep = wanted.map { it.id }.toSet()
+        val added = current.map { it.id }.filter { it !in keep }
+        if (added.isNotEmpty() && !deletePages(added.map { PageId(it.value) }).isSuccess) return false
+        val ordered = wanted.sortedBy { it.index }
+        for (page in ordered) {
+            val present = current.any { it.id == page.id }
+            val changed = if (present) updateRecipe(page.id, page.recipe) else reinsertPage(page)
+            if (!changed.isSuccess) return false
+        }
+        return reorderPages(documentId, ordered.map { it.id }).isSuccess
+    }
+
+    /** The version files of this repository's documents, for [documentVersions]. */
+    private inner class RepositoryVersionFiles : VersionFiles {
+        override fun versionFile(documentId: String, versionId: String, kind: String): File = when (kind) {
+            DocumentVersions.KIND_MANIFEST -> fileStore.versionFile(DocumentId(documentId), VersionId(versionId))
+            else -> fileStore.pdfVersionFile(DocumentId(documentId), VersionId(versionId))
         }
 
-    suspend fun versions(documentId: DocumentId) = withContext(dispatchers.io) {
-        versions.forDocument(documentId.value)
+        override fun currentFile(documentId: String): File? =
+            fileStore.pdfOriginal(DocumentId(documentId)).takeIf { it.isFile }
+
+        override fun workFile(documentId: String): File = fileStore.pdfWorkFile(DocumentId(documentId))
+
+        override suspend fun copy(documentId: String, target: File): Boolean = withContext(dispatchers.io) {
+            fileStore.adoptPdf(fileStore.pdfOriginal(DocumentId(documentId)), target, keepSource = true).isSuccess
+        }
+
+        override suspend fun adopt(documentId: String, source: File, pageCount: Int): Boolean =
+            replacePdfFile(DocumentId(documentId), source, pageCount).isSuccess
+
+        override suspend fun currentManifest(documentId: String): String? =
+            manifestJson(DocumentId(documentId))
+
+        override suspend fun applyManifest(documentId: String, manifest: String): Boolean =
+            this@DocumentRepository.applyManifest(DocumentId(documentId), manifest)
+
+        override suspend fun writeText(target: File, text: String): Boolean = withContext(dispatchers.io) {
+            runCatching { fileStore.writeText(target, text).getOrThrow() }.isSuccess
+        }
+
+        override suspend fun readText(file: File): String? = withContext(dispatchers.io) {
+            runCatching { file.readText() }.getOrNull()
+        }
+
+        override suspend fun remove(path: String): Unit = withContext(dispatchers.io) {
+            File(path).delete()
+        }
     }
+
+    private fun JsonObject.text(key: String): String = getValue(key).jsonPrimitive.content
 
     // ---------------------------------------------------------------- PDF documents (phase 3.5)
 
@@ -801,30 +894,6 @@ class DocumentRepository(
             source.delete()
             OsResult.success(created)
         }
-
-    /**
-     * Keeps a copy of the PDF file as it is now, before a change to it (FR-PDF-008). The copy is listed with the document's other
-     * versions, so a change can be taken back by hand.
-     */
-    suspend fun snapshotPdf(documentId: DocumentId, reason: String): OsResult<String> = withContext(dispatchers.io) {
-        val source = fileStore.pdfOriginal(documentId)
-        if (!source.isFile) return@withContext OsResult.failure<String>(OsError.NotFound)
-        val versionId = Ids.version()
-        val target = fileStore.pdfVersionFile(documentId, versionId)
-        if (!fileStore.adoptPdf(source, target, keepSource = true).isSuccess) {
-            return@withContext OsResult.failure<String>(OsError.Failed("error_snapshot"))
-        }
-        versions.insert(
-            VersionEntity(
-                id = versionId.value,
-                documentId = documentId.value,
-                path = target.absolutePath,
-                reason = reason,
-                createdAt = now(),
-            ),
-        )
-        OsResult.success(versionId.value)
-    }
 
     /** Replaces a PDF document's file with [source], which is moved into place, and records its new page count and size. */
     suspend fun replacePdfFile(documentId: DocumentId, source: File, pageCount: Int): OsResult<Unit> =

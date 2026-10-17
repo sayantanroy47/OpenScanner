@@ -88,6 +88,11 @@ import kotlinx.coroutines.Dispatchers
         // The signature library and the placements that wait for finalising (M3 3.4, schema 22): see Signatures.kt.
         SignatureAssetEntity::class,
         SignaturePlacementEntity::class,
+        // Saved PDF recipes, their batch runs and each run's per-document progress (M5 5.5, FR-WFL-003). Schema 24, by
+        // MIGRATION_23_24, which also gives `version` its size.
+        RecipeEntity::class,
+        RecipeRunEntity::class,
+        RecipeRunItemEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -159,6 +164,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun proactiveDao(): ProactiveDao
 
+    abstract fun recipeDao(): RecipeDao
+
     abstract fun suggestionDao(): SuggestionDao
 
     abstract fun aiChangeDao(): AiChangeDao
@@ -189,8 +196,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        /** Schema 22 (M3 3.4): the signature library and its pending placements, by MIGRATION_21_22 (the owner's numbering). */
-        const val VERSION: Int = 22
+        /** Schema 24: the signature library (22), and `version.sizeBytes` and the recipe tables (23 to 24, FR-LIB-012, FR-WFL-003). */
+        const val VERSION: Int = 24
 
         const val NAME: String = "openscanner.db"
 
@@ -259,6 +266,8 @@ object DatabaseFactory {
                 MIGRATION_18_19,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
+                // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
+                MIGRATION_23_24,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

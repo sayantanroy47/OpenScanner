@@ -454,6 +454,12 @@ interface VersionDao {
     @Query("SELECT * FROM version WHERE documentId = :documentId ORDER BY createdAt DESC")
     suspend fun forDocument(documentId: String): List<VersionEntity>
 
+    @Query("SELECT * FROM version WHERE id = :id")
+    suspend fun get(id: String): VersionEntity?
+
+    @Query("SELECT * FROM version ORDER BY createdAt ASC")
+    suspend fun all(): List<VersionEntity>
+
     @Insert
     suspend fun insert(version: VersionEntity)
 
