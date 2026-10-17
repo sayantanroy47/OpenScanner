@@ -65,7 +65,12 @@ data class SignaturePlacementEntity(
     @ColumnInfo(name = "widthPt") val widthPt: Float,
     @ColumnInfo(name = "heightPt") val heightPt: Float,
     @ColumnInfo(name = "rotationDegrees") val rotationDegrees: Float,
-    @ColumnInfo(name = "assetId") val assetId: String,
+    /** The library entry of a picture placement; null for a stamp. */
+    @ColumnInfo(name = "assetId") val assetId: String?,
+    /** The ink colour (0xRRGGBB) to recolour the picture to, or null to keep it as made (FR-SIG-003). */
+    @ColumnInfo(name = "colourRgb") val colourRgb: Int?,
+    /** The text of a stamp (such as a date); null for a picture placement. */
+    @ColumnInfo(name = "stampText") val stampText: String?,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
 )
 
@@ -82,6 +87,9 @@ interface SignatureDao {
 
     @Upsert
     suspend fun upsertAsset(row: SignatureAssetEntity)
+
+    @Query("UPDATE signature_asset SET label = :label WHERE id = :id")
+    suspend fun renameAsset(id: String, label: String)
 
     @Query("DELETE FROM signature_asset WHERE id = :id")
     suspend fun deleteAsset(id: String)

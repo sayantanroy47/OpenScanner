@@ -33,7 +33,12 @@ data class SignaturePlacementRecord(
     val widthPt: Float,
     val heightPt: Float,
     val rotationDegrees: Float,
-    val assetId: String,
+    /** The library entry of a picture placement; null for a stamp. */
+    val assetId: String?,
+    /** The ink colour to recolour the picture to, or null to keep it as made. */
+    val colourRgb: Int?,
+    /** The text of a stamp (a date, for instance); null for a picture placement. */
+    val stampText: String?,
 )
 
 /**
@@ -98,6 +103,11 @@ class SignatureRepository(
         }
     }
 
+    /** Gives a library entry a new label (FR-SIG-002). The picture and the entry's id are unchanged. */
+    suspend fun renameAsset(id: String, label: String) {
+        withContext(dispatchers.io) { dao.renameAsset(id, label.trim()) }
+    }
+
     /** The placements of a document that have not been finalised, in page order. */
     fun observePlacements(documentId: DocumentId): Flow<List<SignaturePlacementRecord>> =
         dao.observePlacements(documentId.value).map { rows -> rows.map(::placementOf) }
@@ -127,6 +137,8 @@ class SignatureRepository(
                     heightPt = record.heightPt,
                     rotationDegrees = record.rotationDegrees,
                     assetId = record.assetId,
+                    colourRgb = record.colourRgb,
+                    stampText = record.stampText,
                     updatedAt = now(),
                 ),
             )
@@ -161,6 +173,8 @@ class SignatureRepository(
         heightPt = row.heightPt,
         rotationDegrees = row.rotationDegrees,
         assetId = row.assetId,
+        colourRgb = row.colourRgb,
+        stampText = row.stampText,
     )
 
     companion object {

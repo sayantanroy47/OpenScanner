@@ -152,6 +152,26 @@ class SignatureRepositoryTest {
     }
 
     @Test
+    fun renaming_an_entry_keeps_its_id_and_its_picture() = runTest {
+        val repo = repository()
+        val added = repo.addAsset("SIGNATURE", "Old", png, 300, 120)
+        repo.renameAsset(added.id, "  Work signature  ")
+        assertThat(repo.asset(added.id)!!.label).isEqualTo("Work signature")
+        assertThat(repo.picture(added.id)!!.toList()).isEqualTo(png.toList())
+    }
+
+    @Test
+    fun a_stamp_placement_is_saved_with_its_text_and_colour_and_no_picture() = runTest {
+        val repo = repository()
+        val doc = DocumentId("doc-stamp")
+        repo.savePlacement(placement(id = "s1", documentId = doc.value, assetId = null).copy(stampText = "17 Oct 2026", colourRgb = 0x1F4FBF))
+        val saved = repo.placement("s1")!!
+        assertThat(saved.assetId).isNull()
+        assertThat(saved.stampText).isEqualTo("17 Oct 2026")
+        assertThat(saved.colourRgb).isEqualTo(0x1F4FBF)
+    }
+
+    @Test
     fun the_library_flow_follows_changes() = runTest {
         val repo = repository()
         val flow: Flow<List<SignatureAssetRecord>> = repo.observeLibrary()
@@ -163,7 +183,7 @@ class SignatureRepositoryTest {
     private fun placement(
         id: String,
         documentId: String,
-        assetId: String,
+        assetId: String?,
         pageIndex: Int = 0,
         centreX: Float = 100f,
     ) = SignaturePlacementRecord(
@@ -176,6 +196,8 @@ class SignatureRepositoryTest {
         heightPt = 60f,
         rotationDegrees = 0f,
         assetId = assetId,
+        colourRgb = null,
+        stampText = null,
     )
 
     /** A DAO over maps, with the database's cascades: removing an asset removes the placements that use it. */
@@ -192,6 +214,11 @@ class SignatureRepositoryTest {
 
         override suspend fun upsertAsset(row: SignatureAssetEntity) {
             assets.value = assets.value + (row.id to row)
+        }
+
+        override suspend fun renameAsset(id: String, label: String) {
+            val row = assets.value[id] ?: return
+            assets.value = assets.value + (id to row.copy(label = label))
         }
 
         override suspend fun deleteAsset(id: String) {
