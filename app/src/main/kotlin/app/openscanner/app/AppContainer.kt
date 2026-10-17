@@ -32,6 +32,7 @@ import app.openscanner.core.data.note.LinkRepository
 import app.openscanner.core.data.note.NoteRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.form.FillProfileRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
@@ -924,6 +925,11 @@ class AppContainer(
     /** The PDFs other apps shared with OpenScanner, most recent first (M3 3.2, FR-VWR-008). */
     val externalPdfRepository: ExternalPdfRepository by lazy {
         ExternalPdfRepository(database.externalPdfDao(), dispatchers)
+    }
+
+    /** The encrypted "My Profile" and the values typed into form fields before (M4 4.1, FR-FRM-005), sealed in the secret store. */
+    val fillProfileRepository: FillProfileRepository by lazy {
+        FillProfileRepository(secretStore)
     }
 
     /** The passwords the person chose to remember for protected PDFs, sealed in the secret store (M3 3.2, FR-VWR-007). */
