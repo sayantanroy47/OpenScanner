@@ -16,6 +16,9 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
     implementation(project(":core:presets"))
+    // The share-safe check reads recognised text and boxes, and masks regions with the imaging API (FR-SND-018).
+    implementation(project(":engine:ocr:api"))
+    implementation(project(":engine:imaging:api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

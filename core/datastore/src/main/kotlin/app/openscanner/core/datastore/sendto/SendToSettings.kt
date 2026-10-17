@@ -23,6 +23,11 @@ data class SendToSettings(
     val handedOff: Int = 0,
     /** True once the review card has been put in front of the person and answered, either way; it is shown once. */
     val reviewAsked: Boolean = false,
+    /**
+     * True to look for national ID, tax ID, card and account numbers before a share, and offer a masked copy (FR-SND-018).
+     * On by default; the person can turn it off, and the choice is kept.
+     */
+    val shareSafeCheck: Boolean = true,
 ) {
     /** True when the review card is due: enough files have gone out, and it has not been asked before. */
     val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER

@@ -68,4 +68,24 @@
         <item quantity="one">%1$d file under %2$s</item>
         <item quantity="other">In %1$d files, each under %2$s</item>
     </plurals>
+    <string name="os_feature_sendto_impl_share_safe_title">Hide personal numbers?</string>
+    <plurals name="os_feature_sendto_impl_share_safe_found">
+        <item quantity="one">We found %1$d item on these pages that looks personal.</item>
+        <item quantity="other">We found %1$d items on these pages that look personal.</item>
+    </plurals>
+    <string name="os_feature_sendto_impl_share_safe_masked_action">Share a masked copy</string>
+    <string name="os_feature_sendto_impl_share_safe_original_action">Share as it is</string>
+    <string name="os_feature_sendto_impl_share_safe_masked_note">The masked copy is a picture of each page, with the items you keep ticked blacked out. It has no text layer, and your original is not changed.</string>
+    <string name="os_feature_sendto_impl_share_safe_ending">ending %1$s</string>
+    <string name="os_feature_sendto_impl_share_safe_check_title">Check for personal numbers before sharing</string>
+    <string name="os_feature_sendto_impl_share_safe_none_selected">Tick at least one item to hide, or share as it is.</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_passport">Passport</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_card">Card number</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_iban">Bank account (IBAN)</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_aadhaar">Aadhaar number</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_ssn">Social Security number</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_pan">PAN</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_email">Email address</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_phone">Phone number</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_birth">Date of birth</string>
 </resources>
