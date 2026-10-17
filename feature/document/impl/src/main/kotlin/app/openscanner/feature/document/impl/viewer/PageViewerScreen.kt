@@ -45,6 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -80,7 +82,8 @@ import kotlinx.coroutines.withContext
 /**
  * A document's pages, one at a time, with the text on them (FR-OCR-005, FR-OCR-006, M1 1.8-09..11).
  *
- * A pager over the renders, each pinch-zoomable. **A long press selects the word under the finger, and each further press
+  * A pager over the renders, each pinch-zoomable. **A long press selects the word under the finger, and each further
+  * press
  * at the same place widens it - line, block, page**; the selection is drawn over the page and copied from a bar at the
  * bottom. The page's text can also be opened as plain text and corrected; saving re-indexes it, so a corrected word is
  * findable straight away.
@@ -272,6 +275,27 @@ private fun ViewerPage(
                     } while (event.changes.any { it.pressed })
                 }
             }
+            // A mouse or trackpad zooms with Ctrl and the wheel, about the page's centre, as a desktop viewer does
+            // (FR-UX-008).
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val wheel = event.changes.firstOrNull()
+                        val ctrlWheel = event.type == PointerEventType.Scroll && event.keyboardModifiers.isCtrlPressed
+                        if (ctrlWheel && wheel != null) {
+                            scale = (scale * (1f - wheel.scrollDelta.y * WHEEL_ZOOM_STEP)).coerceIn(1f, MAX_SCALE)
+                            // The same pan limits as a pinch: at 1x there is nothing to pan, and zoomed in the
+                            // page stays within its own edges.
+                            val limitX = (box.width * (scale - 1f)) / 2f
+                            val limitY = (box.height * (scale - 1f)) / 2f
+                            offset = Offset(offset.x.coerceIn(-limitX, limitX), offset.y.coerceIn(-limitY, limitY))
+                            onZoomed(scale > 1f)
+                            wheel.consume()
+                        }
+                    }
+                }
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -305,7 +329,8 @@ private fun ViewerPage(
             if (result != null && (doubtful.isNotEmpty() || checking != null)) {
                 val warn = OsTheme.colors.warning
                 Canvas(Modifier.fillMaxSize()) {
-                    // The words the recogniser was unsure of get a dashed outline; the one being checked a solid, filled one.
+                    // The words the recogniser was unsure of get a dashed outline; the one being checked a solid,
+                    // filled one.
                     val dashed = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 2.dp.toPx(),
                         pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
@@ -326,7 +351,8 @@ private fun ViewerPage(
                 val fill = OsTheme.colors.accent.copy(alpha = SELECTION_ALPHA)
                 val found = OsTheme.colors.accent
                 Canvas(Modifier.fillMaxSize()) {
-                    // What the search matched is outlined and lightly filled; a selection is filled. Both can show at once.
+                    // What the search matched is outlined and lightly filled; a selection is filled. Both can show at
+                    // once.
                     highlights.forEach { ref ->
                         val path = wordPath(result, ref) ?: return@forEach
                         drawPath(path, found.copy(alpha = FOUND_ALPHA))
@@ -346,8 +372,10 @@ private fun ViewerPage(
 }
 
 /**
- * The two handles of a selection (M1 1.8-10): one at the foot of its first word's left edge, one at its last word's right edge.
- * Dragging one moves that end of the selection to the word under it, so a person can take a phrase that is not a whole word,
+  * The two handles of a selection (M1 1.8-10): one at the foot of its first word's left edge, one at its last word's
+  * right edge.
+  * Dragging one moves that end of the selection to the word under it, so a person can take a phrase that is not a whole
+  * word,
  * line or block. The handle follows the finger while it moves; the selection follows the word.
  */
 @Composable
@@ -388,7 +416,8 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
                         ) { change, delta ->
                             change.consume()
                             drag += delta
-                            // The word sits above the handle's tip, so the point looked up is a little above the finger.
+                            // The word sits above the handle's tip, so the point looked up is a little above the
+                            // finger.
                             val x = (at.x * width + drag.x) / width
                             val y = (at.y * height + drag.y - handle) / height
                             onHandle(end, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
@@ -406,8 +435,10 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
 private const val HANDLE_SIZE = 28
 
 /**
- * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is fitted into
- * [box] and centred, and the layer scales about the box's centre, so a point at `p` from the centre lands at `p * scale + offset`;
+  * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is
+  * fitted into
+  * [box] and centred, and the layer scales about the box's centre, so a point at `p` from the centre lands at `p *
+  * scale + offset`;
  * the offset is held to the same limits a pinch is, so the page never slides away from an edge.
  */
 internal fun matchFocus(box: IntSize, aspect: Float, centerX: Float, centerY: Float, scale: Float): Offset {
@@ -466,7 +497,8 @@ private fun ViewerBar(
             )
 
             else -> Column {
-                // The hint has a line of its own: beside the three actions it had a finger's width and broke into four lines.
+                // The hint has a line of its own: beside the three actions it had a finger's width and broke into four
+                // lines.
                 if (selectedText == null) {
                     Text(
                         text = stringResource(R.string.os_feature_document_impl_viewer_hint),
@@ -537,8 +569,10 @@ private fun ViewerBar(
 }
 
 /**
- * One word being checked (M1 1.21-02): what the recogniser read, its other readings to tap, a field to type the right one, and
- * a button to read the word again from the page. Using a reading replaces that word where it stands, and the page's text is
+  * One word being checked (M1 1.21-02): what the recogniser read, its other readings to tap, a field to type the right
+  * one, and
+  * a button to read the word again from the page. Using a reading replaces that word where it stands, and the page's
+  * text is
  * kept and searched as the person left it.
  */
 @Composable
@@ -577,7 +611,8 @@ internal fun WordSheet(
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedTextField(state = field, modifier = Modifier.fillMaxWidth())
-        // A space typed in the field splits the word; this joins it to the next one, for a space the recogniser invented.
+        // A space typed in the field splits the word; this joins it to the next one, for a space the recogniser
+        // invented.
         Text(
             text = stringResource(R.string.os_feature_document_impl_word_split_hint),
             color = OsTheme.colors.inkFaint,
@@ -673,6 +708,9 @@ private val SHEET_RADIUS = 24.dp
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
+
+/** How far one notch of the wheel zooms, as a fraction of the current scale. */
+private const val WHEEL_ZOOM_STEP = 0.1f
 
 /** How far a search result zooms in on its first match: a word of body text becomes easy to read. */
 private const val MATCH_SCALE = 2.5f
