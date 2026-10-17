@@ -114,6 +114,8 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
+    /** Opens the Tools hub, one tap from Home (FR-LIB-009). */
+    onTools: () -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,7 +183,7 @@ fun LibraryScreen(
                 OsLargeTitle(
                     title = title,
                     subtitle = countLine,
-                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport) },
+                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport, onTools) },
                 )
             }
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
@@ -272,9 +274,12 @@ fun LibraryScreen(
     }
 }
 
-/** Trash and Import beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here. */
+/**
+ * Trash, Import and Tools beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here, and
+ * the Tools hub (FR-LIB-009) is one tap from Home beside it.
+ */
 @Composable
-private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit) {
+private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit, onTools: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (trashCount > 0) {
             OsChip(
@@ -283,6 +288,7 @@ private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: (
             )
         }
         OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
+        OsChip(text = stringResource(R.string.os_feature_library_impl_tools_action), onClick = onTools)
     }
 }
 
