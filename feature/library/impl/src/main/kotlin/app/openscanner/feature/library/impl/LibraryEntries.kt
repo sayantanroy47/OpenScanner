@@ -15,6 +15,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
@@ -98,6 +99,7 @@ class LibraryEntries
                         ) {
                             LibraryScreen(
                                 onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
+                                onRunRecipe = { documentIds -> navigator.goTo(RecipesRoute(documentIds = documentIds.map { it.value })) },
                                 onOpenTrash = { navigator.goTo(TrashRoute) },
                                 onScan = { navigator.goTo(CameraRoute()) },
                                 onResumeDraft = { documentId ->

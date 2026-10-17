@@ -147,6 +147,8 @@ fun LibraryScreen(
     onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
     onOpenOutside: (String) -> Unit,
+    /** Runs a recipe on the selected documents (FR-WFL-003). Null leaves the action out of the selection menu. */
+    onRunRecipe: ((List<DocumentId>) -> Unit)? = null,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
@@ -451,6 +453,7 @@ fun LibraryScreen(
                 onPin = { viewModel.onAction(LibraryAction.PinSelection(pinned = !selectedDocuments.all { it.pinned })) },
                 onColor = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Colour)) },
                 onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
+                onRecipe = onRunRecipe?.let { run -> { run(state.selected) } },
                 onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
