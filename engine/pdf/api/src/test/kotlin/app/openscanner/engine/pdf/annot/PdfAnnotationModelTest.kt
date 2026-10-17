@@ -20,7 +20,8 @@ class PdfAnnotationModelTest {
 
     @Test
     fun a_subtype_the_app_does_not_write_is_no_kind() {
-        assertThat(AnnotationKind.fromPdfType(1)).isNull()
+        assertThat(AnnotationKind.fromPdfType(1)).isEqualTo(AnnotationKind.LINK)
+        assertThat(AnnotationKind.fromPdfType(17)).isEqualTo(AnnotationKind.FILE_ATTACHMENT)
         assertThat(AnnotationKind.fromPdfType(14)).isNull()
         assertThat(AnnotationKind.fromPdfType(-1)).isNull()
     }

@@ -494,6 +494,6 @@ class AnnotateLogicTest {
     @Test
     fun a_text_annotation_kind_knows_its_pdf_number() {
         assertThat(AnnotationKind.fromPdfType(AnnotationKind.INK.pdfType)).isEqualTo(AnnotationKind.INK)
-        assertThat(AnnotationKind.fromPdfType(1)).isNull()
+        assertThat(AnnotationKind.fromPdfType(1)).isEqualTo(AnnotationKind.LINK)
     }
 }
