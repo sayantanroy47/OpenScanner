@@ -28,9 +28,11 @@ class RepositoryRuleDocuments(
     override suspend fun facts(id: DocumentId): DocumentFacts? {
         val document = documentRepo.document(id)?.takeUnless { it.isTrashed } ?: return null
         val pages = documentRepo.pages(id)
-        val text = pages
-            .mapNotNull { page -> ocr.readRecorded(page) }
-            .joinToString("\n") { it.text }
+        val read = pages.mapNotNull { page -> ocr.readRecorded(page) }
+        val text = read.joinToString("\n") { it.text }
+        // The extracted values, and the total read from the lines when the document has one (FR-WFL-002, amount conditions).
+        val values = fieldRepo.get(id).associate { it.field.name to ExtractedValue(it.value, it.confidence) }
+        val total = TotalFinder.find(read.flatMap { page -> page.lines.map { it.text } })
         return DocumentFacts(
             documentId = id,
             title = document.title,
@@ -45,7 +47,7 @@ class RepositoryRuleDocuments(
             pageCount = pages.size,
             text = text,
             firstLine = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim(),
-            fields = fieldRepo.get(id).associate { it.field.name to ExtractedValue(it.value, it.confidence) },
+            fields = if (total == null) values else values + (TotalFinder.FIELD to total),
         )
     }
 

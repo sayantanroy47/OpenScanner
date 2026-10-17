@@ -743,6 +743,7 @@ private fun subjectLabel(subject: TextSubject): String = when (subject) {
 private fun fieldLabel(field: String): String = when (field) {
     "DATE" -> stringResource(R.string.os_feature_rules_impl_field_date)
     "ISSUER" -> stringResource(R.string.os_feature_rules_impl_field_issuer)
+    "AMOUNT" -> stringResource(R.string.os_feature_rules_impl_field_total)
     else -> stringResource(R.string.os_feature_rules_impl_field_title)
 }
 

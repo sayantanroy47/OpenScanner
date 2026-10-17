@@ -63,6 +63,7 @@
     <string name="os_feature_rules_impl_field_date">Date</string>
     <string name="os_feature_rules_impl_field_issuer">Issuer</string>
     <string name="os_feature_rules_impl_field_title">Title</string>
+    <string name="os_feature_rules_impl_field_total">Total</string>
     <string name="os_feature_rules_impl_op_equals">is</string>
     <string name="os_feature_rules_impl_op_not_equals">is not</string>
     <string name="os_feature_rules_impl_op_before">before</string>

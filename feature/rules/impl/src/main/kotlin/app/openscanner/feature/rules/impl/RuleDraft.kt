@@ -237,8 +237,8 @@ val OfferedSourceModes: List<SourceMode> = listOf(
 /** The colours a rule can set. */
 val OfferedColors: List<DocumentColor> = DocumentColor.entries
 
-/** The fields a field condition can read, by their `MetadataField` names. */
-val OfferedFields: List<String> = listOf("DATE", "ISSUER", "TITLE")
+/** The fields a field condition can read: the three the document is named from, and the total read from its lines. */
+val OfferedFields: List<String> = listOf("DATE", "ISSUER", "TITLE", "AMOUNT")
 
 /** The comparisons a field or page-count condition offers. */
 val OfferedOps: List<CompareOp> = listOf(

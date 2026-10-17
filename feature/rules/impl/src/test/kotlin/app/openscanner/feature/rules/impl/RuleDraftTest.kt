@@ -204,7 +204,7 @@ class RuleDraftTest {
     fun `the offered lists cover the choices the editor shows`() {
         assertThat(OfferedDocumentTypes).contains(DocumentType.RECEIPT)
         assertThat(OfferedSourceModes).contains(SourceMode.RECEIPT)
-        assertThat(OfferedFields).containsExactly("DATE", "ISSUER", "TITLE").inOrder()
+        assertThat(OfferedFields).containsExactly("DATE", "ISSUER", "TITLE", "AMOUNT").inOrder()
         assertThat(OfferedColors).hasSize(5)
     }
 }
