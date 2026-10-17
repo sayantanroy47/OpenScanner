@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -233,6 +234,41 @@ class FileStore(
     /** Clears the disposable export cache. */
     suspend fun clearExportCache(): Unit = withContext(dispatchers.io) {
         exportRoot.listFiles()?.forEach { it.delete() }
+    }
+
+    /** The file a voice note's recording is kept in, under its document's own folder (FR-LIB-014). */
+    fun voiceNoteFile(documentId: DocumentId, noteId: String): File =
+        File(File(documentDir(documentId), "notes"), "$noteId.m4a")
+
+    /** The bytes one document takes on disk, by kind (FR-LIB-013). */
+    suspend fun breakdownOf(documentId: DocumentId): StorageBreakdown = withContext(dispatchers.io) {
+        StorageClassifier.tally(documentDir(documentId))
+    }
+
+    /** The bytes the whole library and the export cache take, by kind (FR-LIB-013). */
+    suspend fun libraryBreakdown(): StorageBreakdown = withContext(dispatchers.io) {
+        val documents = documentDirectories().fold(StorageBreakdown.Empty) { acc, dir ->
+            acc + StorageClassifier.tally(dir)
+        }
+        documents + StorageBreakdown(exportBytes = StorageClassifier.bytesIn(exportRoot))
+    }
+
+    /**
+     * Deletes the render-cache files of one document and keeps its thumbnails, which the library's cards read. Returns the bytes
+     * freed. Renders are made again on the next view, so nothing is lost.
+     */
+    suspend fun clearRenders(documentId: DocumentId): Long = withContext(dispatchers.io) {
+        documentDir(documentId).walkTopDown()
+            .filter { StorageClassifier.isRenderCache(it) }
+            .sumOf { file ->
+                val size = file.length()
+                if (file.delete()) size else 0L
+            }
+    }
+
+    /** Deletes one file by its path, if it exists. Returns true when a file was removed. */
+    suspend fun deleteFile(path: String): Boolean = withContext(dispatchers.io) {
+        File(path).let { it.isFile && it.delete() }
     }
 
     private fun commit(temp: File, target: File) {

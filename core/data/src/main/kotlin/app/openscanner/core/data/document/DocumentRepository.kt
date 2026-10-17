@@ -769,6 +769,7 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     barcode = barcode,
     titleLocked = titleLocked,
     folder = folderId?.let(::FolderId),
+    sensitive = sensitive,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

@@ -131,6 +131,40 @@ data class ShareRoute(
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
 
+/** The IDs & Cards shelf: the cards, with barcodes to show at a till (M2 6.6, FR-LIB-016). */
+@Serializable
+data object ShelfRoute : NavKey
+
+/**
+ * One card: its barcode large, and its sensitive lock (M2 6.6, FR-LIB-016). A sensitive card shows only after the app lock is passed.
+ */
+@Serializable
+data class CardRoute(val documentId: String) : NavKey
+
+/** The people, pets, vehicles and homes that documents are assigned to (M2 6.6, FR-LIB-015). */
+@Serializable
+data object PeopleRoute : NavKey
+
+/** One person, pet, vehicle or home: its documents and their expiry reminders (M2 6.6, FR-LIB-015). */
+@Serializable
+data class PersonRoute(val personId: String) : NavKey
+
+/** The application kits (M2 6.6, FR-LIB-017). */
+@Serializable
+data object KitsRoute : NavKey
+
+/** One kit: its checklist, its documents and the export (M2 6.6, FR-LIB-017). */
+@Serializable
+data class KitRoute(val kitId: String) : NavKey
+
+/** One document's notes, voice notes and linked documents (M2 6.6, FR-LIB-014). */
+@Serializable
+data class NotesRoute(val documentId: String) : NavKey
+
+/** The storage manager: what the library takes, and the clean-ups that give space back (M2 6.6, FR-LIB-013). */
+@Serializable
+data object StorageRoute : NavKey
+
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),

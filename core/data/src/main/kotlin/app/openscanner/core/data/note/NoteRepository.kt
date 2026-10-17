@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.data.note
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.database.NoteDao
+import app.openscanner.core.database.NoteEntity
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentNote
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.NoteId
+import app.openscanner.core.model.NoteKind
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * Text notes and voice notes on a document (FR-LIB-014).
+ *
+ * Only this class writes the `document_note` table and the `notes/` folder of a document. A voice note's recording is written
+ * to the document's own folder first, and the row is written after the file is whole, so a row never names a file that is not
+ * there (the same order `FileStore` keeps for pages). A failed insert removes the file it just wrote.
+ *
+ * Deleting a note is not undoable: the person confirms it first, as the PRD asks for anything that removes what they wrote.
+ */
+class NoteRepository(
+    private val notes: NoteDao,
+    private val fileStore: FileStore,
+    private val dispatchers: AppDispatchers,
+    /** The wall clock; a test passes a fixed one. */
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
+    /** The notes on one document, oldest first. */
+    fun observeOf(document: DocumentId): Flow<List<DocumentNote>> =
+        notes.observeOf(document.value).map { rows -> rows.map(NoteEntity::toDomain) }
+
+    /** Adds a typed note. A blank note, or one longer than [NoteText.MAX_LENGTH], is refused. */
+    suspend fun addText(document: DocumentId, body: String): OsResult<DocumentNote> = withContext(dispatchers.io) {
+        val clean = NoteText.clean(body) ?: return@withContext OsResult.failure(OsError.Failed("error_note_text"))
+        runCatching {
+            val stamp = now()
+            val row = NoteEntity(
+                id = Ids.note().value,
+                documentId = document.value,
+                kind = NoteKind.TEXT.name,
+                body = clean,
+                audioPath = null,
+                durationMs = null,
+                createdAt = stamp,
+                updatedAt = stamp,
+            )
+            notes.insert(row)
+            row.toDomain()
+        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
+    }
+
+    /** Changes the words of a text note. A voice note has no words to change, so it is refused. */
+    suspend fun editText(note: NoteId, body: String): OsResult<Unit> = withContext(dispatchers.io) {
+        val row = notes.byId(note.value) ?: return@withContext OsResult.failure(OsError.NotFound)
+        if (row.kind != NoteKind.TEXT.name) return@withContext OsResult.failure(OsError.Failed("error_note_not_text"))
+        val clean = NoteText.clean(body) ?: return@withContext OsResult.failure(OsError.Failed("error_note_text"))
+        runCatching { notes.update(row.copy(body = clean, updatedAt = now())) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
+    }
+
+    /**
+     * Keeps a finished recording as a voice note. [source] is the temporary file the recorder wrote; it is copied into the document's
+     * folder and left for the caller to delete. [durationMs] is what the recorder measured.
+     */
+    suspend fun addVoice(document: DocumentId, source: File, durationMs: Long): OsResult<DocumentNote> =
+        withContext(dispatchers.io) {
+            if (!source.isFile || source.length() <= 0L) {
+                return@withContext OsResult.failure(OsError.Failed("error_note_recording_empty"))
+            }
+            val id = Ids.note()
+            val target = fileStore.voiceNoteFile(document, id.value)
+            val copied = source.inputStream().use { input -> fileStore.writeAtomically(target, input) }
+            if (copied.getOrNull() == null) {
+                return@withContext OsResult.failure(OsError.Failed("error_note_save"))
+            }
+            runCatching {
+                val stamp = now()
+                val row = NoteEntity(
+                    id = id.value,
+                    documentId = document.value,
+                    kind = NoteKind.VOICE.name,
+                    body = null,
+                    audioPath = target.absolutePath,
+                    durationMs = durationMs.coerceAtLeast(0L),
+                    createdAt = stamp,
+                    updatedAt = stamp,
+                )
+                notes.insert(row)
+                row.toDomain()
+            }.fold(
+                { OsResult.success(it) },
+                { throwable ->
+                    fileStore.deleteFile(target.absolutePath)
+                    OsResult.failure(OsError.Failed("error_note_save", throwable))
+                },
+            )
+        }
+
+    /** Removes a note, and its recording when it has one. */
+    suspend fun delete(note: NoteId): OsResult<Unit> = withContext(dispatchers.io) {
+        val row = notes.byId(note.value) ?: return@withContext OsResult.failure(OsError.NotFound)
+        row.audioPath?.let { fileStore.deleteFile(it) }
+        runCatching { notes.delete(row.id) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_delete", it)) })
+    }
+}
+
+/** The rules a note's words follow, kept apart so they can be tested without a database. */
+object NoteText {
+    /** Longer than this is not a note a person wrote by hand; it is a file, and belongs in a document. */
+    const val MAX_LENGTH: Int = 10_000
+
+    /** The note's words with the ends trimmed, or null when nothing is left or the note is too long. */
+    fun clean(body: String): String? {
+        val trimmed = body.trim()
+        return if (trimmed.isEmpty() || trimmed.length > MAX_LENGTH) null else trimmed
+    }
+}
+
+/** Maps a row to the domain note. An unknown kind is read as text, so a newer build's row still shows its words. */
+internal fun NoteEntity.toDomain(): DocumentNote = DocumentNote(
+    id = NoteId(id),
+    documentId = DocumentId(documentId),
+    kind = runCatching { NoteKind.valueOf(kind) }.getOrDefault(NoteKind.TEXT),
+    body = body,
+    audioPath = audioPath,
+    durationMs = durationMs,
+    createdAt = Instant.fromEpochMilliseconds(createdAt),
+    updatedAt = Instant.fromEpochMilliseconds(updatedAt),
+)

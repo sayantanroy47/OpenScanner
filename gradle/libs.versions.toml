@@ -49,6 +49,8 @@ glance = "1.2.0"
 # --- Camera / imaging / codes ---
 camerax = "1.6.2"
 zxingCpp = "3.1.1"
+# zxing core (Apache-2.0, pure Java): the writers that draw a card's code (M2 6.6, FR-LIB-016). 3.5.4 was released 11 Nov 2025.
+zxingCore = "3.5.4"
 coil = "3.6.3"
 
 # --- Engines (native, from source in P13; prebuilt AARs before that) ---
@@ -144,6 +146,7 @@ camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref =
 camerax-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
 camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-cpp = { module = "io.github.zxing-cpp:android", version.ref = "zxingCpp" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxingCore" }
 
 # --- Images ---
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
