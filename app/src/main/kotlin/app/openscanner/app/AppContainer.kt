@@ -397,13 +397,14 @@ class AppContainer(
         )
     }
 
-    /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */
+    /** An application kit exported as one ordered PDF, or as a ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */
     val kitExporter: KitExporter by lazy {
         KitExporter(
             kits = kitRepository,
             documents = documentRepository,
             exports = exportDocument,
             fileStore = fileStore,
+            editor = pdfEditor,
             dispatchers = dispatchers,
         )
     }

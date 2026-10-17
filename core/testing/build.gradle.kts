@@ -34,6 +34,8 @@ dependencies {
     api(project(":core:security"))
     // `FakeImageOps` implements `ImageOps`, so a consumer that builds a `FilterStep` or `FilterSwatches` can name it.
     api(project(":engine:imaging:api"))
+    // `FakeMarkerPdfEditor` implements `PdfEditor`, so a consumer that merges PDFs by file can name the editor it is given.
+    api(project(":engine:pdf:api"))
     // `FakeCaptureContext` implements the capture contract, so a capture module can test its mode without a camera.
     api(project(":feature:camera:api"))
     // `TestViewModelFactory` extends `MetroViewModelFactory`, so a consumer's test source set must be
