@@ -32,6 +32,19 @@ interface PdfEditor {
      * new file with [assemble] instead. The file is left as it was in that case.
      */
     suspend fun editInPlace(path: String, password: String?, pages: List<PdfSourcePage>): PdfInPlaceResult
+
+    /** The images each page of the file draws through its own resources, in page order (phase 5.5, FR-PDF-020). */
+    suspend fun images(path: String, password: String?): PdfReadResult<List<PdfImageInfo>>
+
+    /** The text lines of page [pageIndex] of the file, in reading order (phase 5.5, FR-PDF-012). */
+    suspend fun textLines(path: String, password: String?, pageIndex: Int): PdfReadResult<List<PdfTextLine>>
+
+    /**
+     * Applies [edits] to the file at [path], in order, and saves them into the file (FR-PDF-012). The file is changed only when every
+     * edit succeeds: a missing glyph or any other failure leaves it as it was. The caller takes a version snapshot first. An
+     * incremental save appends to the file; a redaction, or a file that cannot be saved incrementally, is written whole.
+     */
+    suspend fun editContent(path: String, password: String?, edits: List<PdfContentEdit>): PdfContentResult
 }
 
 /** What [PdfEditor.inspect] found in a readable file. */
@@ -114,6 +127,14 @@ data class PdfCompression(
     val maxDpi: Int,
     val jpegQuality: Int,
     val colorMode: PdfColorMode = PdfColorMode.KEEP,
+    /** Per-image settings, applied before the file-wide ones (phase 5.5, FR-PDF-020). Page indexes are the output's. */
+    val imageTargets: List<PdfImageTarget> = emptyList(),
+    /** Subset the embedded fonts to the glyphs the output draws. */
+    val subsetFonts: Boolean = false,
+    /** Pack the small objects into object streams. */
+    val objectStreams: Boolean = false,
+    /** Remove the page thumbnails. */
+    val dropThumbnails: Boolean = false,
 ) {
     init {
         require(maxDpi in MIN_DPI..MAX_DPI) { "maxDpi $maxDpi is outside $MIN_DPI..$MAX_DPI" }

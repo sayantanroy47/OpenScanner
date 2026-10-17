@@ -19,6 +19,7 @@
 
 #include <jni.h>
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -863,7 +864,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_rewri
 // and the passwords are used only when encrypting. The /ID is the caller's, so the same input gives the same bytes.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_save(
     JNIEnv *env, jclass clazz, jlong handle, jint output, jstring destination, jstring title, jbyteArray id,
-    jint encryption, jint permissions, jstring userPassword, jstring ownerPassword) {
+    jint encryption, jint permissions, jstring userPassword, jstring ownerPassword, jboolean objectStreams) {
     (void)clazz;
     EditSession *s = session_of(handle);
     pdf_document *doc = document_at(s, output);
@@ -894,6 +895,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_save(
             opts.reproducible = 1;
             opts.do_encrypt = encryption;
             opts.permissions = permissions;
+            // Object streams pack the small objects of the file into compressed streams (FR-PDF-020).
+            opts.do_use_objstms = objectStreams ? 1 : 0;
             strncpy(opts.upwd_utf8, user, sizeof(opts.upwd_utf8) - 1);
             opts.upwd_utf8[sizeof(opts.upwd_utf8) - 1] = '\0';
             strncpy(opts.opwd_utf8, owner, sizeof(opts.opwd_utf8) - 1);
@@ -1239,5 +1242,910 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_saveI
         remember(s);
         result = OS_FAILED;
     }
+    return result;
+}
+
+// ---------------------------------------------------------------- expert compression (phase 5.5, FR-PDF-020)
+
+// Fonts are subset to the glyphs the output draws. MuPDF calls this experimental; a failure fails the write, which is then retried
+// without the option by the caller's choice (the output is never half written).
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_subsetFonts(
+    JNIEnv *env, jclass clazz, jlong handle, jint output) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, output);
+    if (doc == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        pdf_subset_fonts(s->ctx, doc, 0, NULL);
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// Removes the thumbnail images of every page of [output] (FR-PDF-020, drop thumbnails). The page's own image is not touched.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_dropThumbnails(
+    JNIEnv *env, jclass clazz, jlong handle, jint output) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, output);
+    if (doc == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        int count = pdf_count_pages(s->ctx, doc);
+        for (int index = 0; index < count; index++) {
+            pdf_obj *page = pdf_lookup_page_obj(s->ctx, doc, index);
+            if (pdf_dict_get(s->ctx, page, PDF_NAME(Thumb)) != NULL) {
+                pdf_dict_dels(s->ctx, page, "Thumb");
+                pdf_dirty_obj(s->ctx, page);
+            }
+        }
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------- image inventory (phase 5.5, FR-PDF-020)
+
+// A device that records every image the page draws, with the matrix it is drawn with. MuPDF caches a decoded image by its
+// dictionary, so the address of an image XObject's fz_image is the same whether the page or the inventory asks for it.
+typedef struct {
+    fz_device base;
+    fz_image **images;
+    fz_matrix *matrices;
+    int count;
+    int capacity;
+} PlacementDevice;
+
+static void placement_fill_image(fz_context *ctx, fz_device *dev, fz_image *image, fz_matrix ctm, float alpha, fz_color_params color_params) {
+    PlacementDevice *placements = (PlacementDevice *)dev;
+    (void)alpha;
+    (void)color_params;
+    if (placements->count == placements->capacity) {
+        int next = placements->capacity == 0 ? 32 : placements->capacity * 2;
+        fz_image **images = realloc(placements->images, sizeof(*images) * (size_t)next);
+        fz_matrix *matrices = realloc(placements->matrices, sizeof(*matrices) * (size_t)next);
+        if (images == NULL || matrices == NULL) {
+            free(images);
+            free(matrices);
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory listing images");
+        }
+        placements->images = images;
+        placements->matrices = matrices;
+        placements->capacity = next;
+    }
+    placements->images[placements->count] = image;
+    placements->matrices[placements->count] = ctm;
+    placements->count++;
+}
+
+static void placement_drop(fz_context *ctx, fz_device *dev) {
+    (void)ctx;
+    PlacementDevice *placements = (PlacementDevice *)dev;
+    free(placements->images);
+    free(placements->matrices);
+    placements->images = NULL;
+    placements->matrices = NULL;
+}
+
+static fz_device *placement_device_new(fz_context *ctx) {
+    PlacementDevice *placements = fz_new_derived_device(ctx, PlacementDevice);
+    placements->images = NULL;
+    placements->matrices = NULL;
+    placements->count = 0;
+    placements->capacity = 0;
+    placements->base.fill_image = placement_fill_image;
+    placements->base.drop_device = placement_drop;
+    return &placements->base;
+}
+
+// The image XObjects a page's own resources name, in dictionary order: the name (a copy the caller frees), and the entry as it
+// is stored (usually an indirect reference). Returns how many were found, at most [capacity].
+static int image_xobjects(fz_context *ctx, pdf_obj *page, char **names, pdf_obj **objects, int capacity) {
+    pdf_obj *inherited = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
+    if (inherited == NULL) return 0;
+    pdf_obj *xobjects = pdf_dict_get(ctx, pdf_resolve_indirect(ctx, inherited), PDF_NAME(XObject));
+    if (xobjects == NULL) return 0;
+    xobjects = pdf_resolve_indirect(ctx, xobjects);
+    int found = 0;
+    int entries = pdf_dict_len(ctx, xobjects);
+    for (int entry = 0; entry < entries && found < capacity; entry++) {
+        pdf_obj *value = pdf_dict_get_val(ctx, xobjects, entry);
+        pdf_obj *resolved = pdf_resolve_indirect(ctx, value);
+        if (resolved == NULL || !pdf_is_dict(ctx, resolved)) continue;
+        const char *subtype = pdf_dict_get_name(ctx, resolved, PDF_NAME(Subtype));
+        if (subtype == NULL || strcmp(subtype, "Image") != 0) continue;
+        names[found] = copy_string(pdf_to_name(ctx, pdf_dict_get_key(ctx, xobjects, entry)));
+        objects[found] = value;
+        found++;
+    }
+    return found;
+}
+
+#define OS_IMAGE_FIELDS 8
+#define OS_IMAGE_CAPACITY 512
+
+// Describes every image XObject the page names: [object number, pixel width, pixel height, bits per component, components,
+// stored bytes, displayed width in points, displayed height in points], eight floats per image, in the order of
+// [pageImageNames]. The displayed size is 0 when the page does not draw the image itself (a form draws it, for instance).
+JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageImageInfo(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "no such page");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    char *names[OS_IMAGE_CAPACITY];
+    pdf_obj *objects[OS_IMAGE_CAPACITY];
+    int count = 0;
+    pdf_page *pg = NULL;
+    fz_device *dev = NULL;
+    float *values = NULL;
+    jfloatArray result = NULL;
+    fz_var(pg);
+    fz_var(dev);
+    fz_var(values);
+    fz_var(result);
+    fz_try(ctx) {
+        pdf_obj *page_obj = pdf_lookup_page_obj(ctx, doc, page);
+        count = image_xobjects(ctx, page_obj, names, objects, OS_IMAGE_CAPACITY);
+        pg = pdf_load_page(ctx, doc, page);
+        dev = placement_device_new(ctx);
+        fz_run_page(ctx, &pg->super, dev, fz_identity, NULL);
+        fz_close_device(ctx, dev);
+        PlacementDevice *placements = (PlacementDevice *)dev;
+        values = calloc((size_t)count * OS_IMAGE_FIELDS + 1, sizeof(float));
+        if (values == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory describing images");
+        for (int i = 0; i < count; i++) {
+            float *row = values + i * OS_IMAGE_FIELDS;
+            pdf_obj *stream = pdf_resolve_indirect(ctx, objects[i]);
+            fz_image *image = pdf_load_image(ctx, doc, stream);
+            row[0] = (float)pdf_to_num(ctx, objects[i]);
+            row[1] = (float)image->w;
+            row[2] = (float)image->h;
+            row[3] = (float)image->bpc;
+            row[4] = (float)image->n;
+            fz_buffer *raw = pdf_load_raw_stream(ctx, stream);
+            row[5] = (float)fz_buffer_storage(ctx, raw, NULL);
+            fz_drop_buffer(ctx, raw);
+            for (int p = 0; p < placements->count; p++) {
+                if (placements->images[p] == image) {
+                    fz_matrix m = placements->matrices[p];
+                    row[6] = sqrtf(m.a * m.a + m.b * m.b);
+                    row[7] = sqrtf(m.c * m.c + m.d * m.d);
+                }
+            }
+        }
+        jsize n = (jsize)(count * OS_IMAGE_FIELDS);
+        result = (*env)->NewFloatArray(env, n);
+        if (result != NULL && n > 0) (*env)->SetFloatArrayRegion(env, result, 0, n, values);
+    }
+    fz_always(ctx) {
+        if (dev != NULL) fz_drop_device(ctx, dev);
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+        free(values);
+        for (int i = 0; i < count; i++) free(names[i]);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = NULL;
+    }
+    return result;
+}
+
+// The XObject names of the page's image XObjects, in the order [pageImageInfo] describes them.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageImageNames(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "no such page");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    char *names[OS_IMAGE_CAPACITY];
+    pdf_obj *objects[OS_IMAGE_CAPACITY];
+    int count = 0;
+    jobjectArray result = NULL;
+    fz_var(result);
+    fz_try(ctx) {
+        count = image_xobjects(ctx, pdf_lookup_page_obj(ctx, doc, page), names, objects, OS_IMAGE_CAPACITY);
+        jclass string_class = (*env)->FindClass(env, "java/lang/String");
+        result = (*env)->NewObjectArray(env, count, string_class, NULL);
+        for (int i = 0; result != NULL && i < count; i++) {
+            jstring name = (*env)->NewStringUTF(env, names[i]);
+            (*env)->SetObjectArrayElement(env, result, i, name);
+            (*env)->DeleteLocalRef(env, name);
+        }
+    }
+    fz_always(ctx) {
+        for (int i = 0; i < count; i++) free(names[i]);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = NULL;
+    }
+    return result;
+}
+
+// Recompresses one image XObject of a page (FR-PDF-020, per-image DPI and quality). The image is scaled down, never up, so that
+// its pixels are no more than [maxDpi] at the size the page displays it ([displayWidth] by [displayHeight] points; a zero size
+// leaves the scale alone), and re-encoded as JPEG at [quality]. Returns 1 when the image was rewritten, 0 when it was left as it is
+// (a mask, a transparent or bilevel image, an inline image, or one already at or below the target), and a negative status on failure.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_rewriteImageOn(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint page, jstring name, jint maxDpi, jint quality,
+    jfloat displayWidth, jfloat displayHeight) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, output);
+    if (doc == NULL || output != s->output || page < 0 || page >= pdf_count_pages(s->ctx, doc) || maxDpi <= 0 ||
+        quality < 1 || quality > 100) {
+        set_error(s, "the image settings are out of range");
+        return OS_FAILED;
+    }
+    const char *key = (*env)->GetStringUTFChars(env, name, NULL);
+    if (key == NULL) {
+        set_error(s, "out of memory");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    fz_image *loaded = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_pixmap *rgb = NULL;
+    fz_buffer *encoded = NULL;
+    int rewritten = 0;
+    int result = 0;
+    fz_var(loaded);
+    fz_var(pixmap);
+    fz_var(rgb);
+    fz_var(encoded);
+    fz_var(rewritten);
+    fz_var(result);
+    fz_try(ctx) {
+        pdf_obj *page_obj = pdf_lookup_page_obj(ctx, doc, page);
+        pdf_obj *xobjects = page_subdict(ctx, doc, page_obj, PDF_NAME(XObject));
+        pdf_obj *entry = pdf_dict_gets(ctx, xobjects, key);
+        if (entry == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "the page has no image named %s", key);
+        pdf_obj *stream = pdf_resolve_indirect(ctx, entry);
+        const char *subtype = pdf_dict_get_name(ctx, stream, PDF_NAME(Subtype));
+        int eligible = pdf_is_indirect(ctx, entry) && subtype != NULL && strcmp(subtype, "Image") == 0 &&
+            pdf_dict_get(ctx, stream, PDF_NAME(SMask)) == NULL && pdf_dict_get(ctx, stream, PDF_NAME(Mask)) == NULL &&
+            !pdf_dict_get_bool(ctx, stream, PDF_NAME(ImageMask)) && pdf_dict_get_int(ctx, stream, PDF_NAME(BitsPerComponent)) != 1;
+        if (eligible) {
+            loaded = pdf_load_image(ctx, doc, stream);
+            fz_matrix target;
+            fz_matrix *ctm = NULL;
+            int width = loaded->w;
+            int height = loaded->h;
+            if (displayWidth > 0 && displayHeight > 0) {
+                float fit_w = displayWidth / 72.0f * (float)maxDpi;
+                float fit_h = displayHeight / 72.0f * (float)maxDpi;
+                float scale = 1.0f;
+                if (fit_w < (float)loaded->w && fit_w > 0) scale = fit_w / (float)loaded->w;
+                if (fit_h < (float)loaded->h * scale && fit_h > 0) scale = fit_h / (float)loaded->h;
+                if (scale < 1.0f) {
+                    width = (int)(loaded->w * scale + 0.5f);
+                    height = (int)(loaded->h * scale + 0.5f);
+                    if (width < 1) width = 1;
+                    if (height < 1) height = 1;
+                    target = fz_make_matrix((float)width, 0, 0, (float)height, 0, 0);
+                    ctm = &target;
+                }
+            }
+            pixmap = fz_get_pixmap_from_image(ctx, loaded, NULL, ctm, &width, &height);
+            if (fz_pixmap_alpha(ctx, pixmap) == 0) {
+                fz_pixmap *out = pixmap;
+                int components = fz_pixmap_components(ctx, pixmap);
+                if (components != 1 && components != 3) {
+                    rgb = fz_convert_pixmap(ctx, pixmap, fz_device_rgb(ctx), NULL, NULL, fz_default_color_params, 0);
+                    out = rgb;
+                    components = 3;
+                }
+                encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, out, fz_default_color_params, quality, 0);
+                pdf_dict_put_int(ctx, stream, PDF_NAME(Width), fz_pixmap_width(ctx, out));
+                pdf_dict_put_int(ctx, stream, PDF_NAME(Height), fz_pixmap_height(ctx, out));
+                pdf_dict_put_int(ctx, stream, PDF_NAME(BitsPerComponent), 8);
+                pdf_dict_put(ctx, stream, PDF_NAME(ColorSpace), components == 1 ? PDF_NAME(DeviceGray) : PDF_NAME(DeviceRGB));
+                pdf_dict_put(ctx, stream, PDF_NAME(Filter), PDF_NAME(DCTDecode));
+                pdf_dict_dels(ctx, stream, "DecodeParms");
+                pdf_dict_dels(ctx, stream, "Decode");
+                pdf_update_stream(ctx, doc, stream, encoded, 1);
+                rewritten = 1;
+            }
+        }
+        result = rewritten;
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, encoded);
+        fz_drop_pixmap(ctx, rgb);
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_image(ctx, loaded);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseStringUTFChars(env, name, key);
+    return result;
+}
+
+// ---------------------------------------------------------------- content editing (phase 5.5, FR-PDF-012)
+
+#define OS_MISSING_GLYPH (-5)
+
+// The page's own resources. An inherited dictionary is copied onto the page first, so an edit lands on this page alone.
+static pdf_obj *page_resources(fz_context *ctx, pdf_document *doc, pdf_obj *page) {
+    pdf_obj *own = pdf_dict_get(ctx, page, PDF_NAME(Resources));
+    if (own == NULL) {
+        pdf_obj *inherited = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
+        pdf_obj *copy = inherited != NULL ? pdf_copy_dict(ctx, pdf_resolve_indirect(ctx, inherited)) : pdf_new_dict(ctx, doc, 4);
+        pdf_dict_put(ctx, page, PDF_NAME(Resources), copy);
+        pdf_drop_obj(ctx, copy);
+    }
+    return pdf_resolve_indirect(ctx, pdf_dict_get(ctx, page, PDF_NAME(Resources)));
+}
+
+// A fresh copy of one of the page's resource sub-dictionaries (Font or XObject), made in place, so that an edit to it does not
+// reach another page that shares the original.
+static pdf_obj *page_subdict(fz_context *ctx, pdf_document *doc, pdf_obj *page, pdf_obj *key) {
+    pdf_obj *resources = page_resources(ctx, doc, page);
+    pdf_obj *existing = pdf_dict_get(ctx, resources, key);
+    pdf_obj *resolved = existing == NULL ? NULL : pdf_resolve_indirect(ctx, existing);
+    if (resolved != NULL && !pdf_is_dict(ctx, resolved)) fz_throw(ctx, FZ_ERROR_FORMAT, "the page's resources are malformed");
+    pdf_obj *copy = resolved != NULL ? pdf_copy_dict(ctx, resolved) : pdf_new_dict(ctx, doc, 4);
+    pdf_dict_put(ctx, resources, key, copy);
+    pdf_drop_obj(ctx, copy);
+    return pdf_resolve_indirect(ctx, pdf_dict_get(ctx, resources, key));
+}
+
+// The first name prefix+n that [dict] does not hold, written to [out].
+static void fresh_name(fz_context *ctx, pdf_obj *dict, const char *prefix, char *out, size_t size) {
+    for (int n = 1; n < 1000000; n++) {
+        snprintf(out, size, "%s%d", prefix, n);
+        if (pdf_dict_gets(ctx, dict, out) == NULL) return;
+    }
+    fz_throw(ctx, FZ_ERROR_GENERIC, "no free resource name");
+}
+
+// A new stream object holding [text], owned by the caller.
+static pdf_obj *new_text_stream(fz_context *ctx, pdf_document *doc, const char *text) {
+    fz_buffer *buf = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)text, strlen(text));
+    pdf_obj *stream = NULL;
+    fz_try(ctx) {
+        stream = pdf_add_stream(ctx, doc, buf, NULL, 0);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, buf);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return stream;
+}
+
+// Adds [text] to the page's content after what the page already draws. The page's own streams are kept as they are, bracketed by
+// a q and a Q, and the new content is a stream of its own with its own graphics state, so a state the page left open cannot move it.
+static void append_content(fz_context *ctx, pdf_document *doc, pdf_obj *page, const char *text) {
+    pdf_obj *contents = pdf_dict_get(ctx, page, PDF_NAME(Contents));
+    pdf_obj *list = pdf_new_array(ctx, doc, 4);
+    fz_var(list);
+    fz_try(ctx) {
+        pdf_array_push_drop(ctx, list, new_text_stream(ctx, doc, "q\n"));
+        if (contents != NULL) {
+            if (pdf_is_array(ctx, contents)) {
+                int n = pdf_array_len(ctx, contents);
+                for (int i = 0; i < n; i++) pdf_array_push(ctx, list, pdf_array_get(ctx, contents, i));
+            } else {
+                pdf_array_push(ctx, list, contents);
+            }
+        }
+        pdf_array_push_drop(ctx, list, new_text_stream(ctx, doc, "Q\n"));
+        pdf_array_push_drop(ctx, list, new_text_stream(ctx, doc, text));
+        pdf_dict_put(ctx, page, PDF_NAME(Contents), list);
+        pdf_dirty_obj(ctx, page);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, list);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// Maps a page-space point (points, origin at the top left of the crop box, y down: the coordinates the caller uses) to the user
+// space the page's content is written in. The page transform takes user space to page space, so this is its inverse.
+static fz_point user_point(pdf_obj *page, fz_context *ctx, float x, float y) {
+    fz_rect box;
+    fz_matrix page_from_user;
+    pdf_page_obj_transform(ctx, page, &box, &page_from_user);
+    return fz_transform_point(fz_make_point(x, y), fz_invert_matrix(page_from_user));
+}
+
+// Encodes [utf8] as the two-byte glyph ids of [font], in hex between angle brackets, for an Identity-H font. A character the font has no
+// glyph for is written to [missing] and fails the encoding; a space or a line break needs no glyph of its own.
+static char *encode_glyphs(fz_context *ctx, fz_font *font, const char *utf8, size_t length, int *missing) {
+    size_t runes = 0;
+    for (size_t i = 0; i < length;) {
+        int rune = 0;
+        int used = fz_chartorunen(&rune, utf8 + i, length - i);
+        if (used <= 0) break;
+        i += (size_t)used;
+        runes++;
+    }
+    char *out = fz_malloc(ctx, runes * 4 + 3);
+    char *p = out;
+    *p++ = '<';
+    for (size_t i = 0; i < length;) {
+        int rune = 0;
+        int used = fz_chartorunen(&rune, utf8 + i, length - i);
+        if (used <= 0) break;
+        i += (size_t)used;
+        int glyph = fz_encode_character(ctx, font, rune);
+        if (glyph == 0 && rune != ' ' && rune != '\n' && rune != '\t') {
+            *missing = rune;
+            fz_free(ctx, out);
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "the font has no glyph for this character");
+        }
+        snprintf(p, 5, "%04X", glyph & 0xFFFF);
+        p += 4;
+    }
+    *p++ = '>';
+    *p = '\0';
+    return out;
+}
+
+// Adds a line of text in an embedded font (FR-PDF-012). [font] is a TrueType or OpenType file. The text is drawn with its baseline
+// starting at (x, y) in page space, [size] points high, in the colour (red, green, blue) of 0 to 1. A character the font has no
+// glyph for fails with OS_MISSING_GLYPH, and lastError names it; nothing is written in that case.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_addText(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jbyteArray font, jbyteArray text, jfloat size,
+    jfloat red, jfloat green, jfloat blue, jfloat x, jfloat y) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc) || size <= 0) {
+        set_error(s, "the text cannot be placed on that page");
+        return OS_FAILED;
+    }
+    jsize font_length = (*env)->GetArrayLength(env, font);
+    jsize text_length = (*env)->GetArrayLength(env, text);
+    jbyte *font_bytes = (*env)->GetByteArrayElements(env, font, NULL);
+    jbyte *text_bytes = (*env)->GetByteArrayElements(env, text, NULL);
+    fz_context *ctx = s->ctx;
+    fz_buffer *font_buffer = NULL;
+    fz_font *loaded = NULL;
+    pdf_obj *font_object = NULL;
+    char *hex = NULL;
+    char *stream = NULL;
+    int missing = 0;
+    int result = 0;
+    fz_var(font_buffer);
+    fz_var(loaded);
+    fz_var(font_object);
+    fz_var(hex);
+    fz_var(stream);
+    fz_var(missing);
+    fz_var(result);
+    if (font_bytes == NULL || text_bytes == NULL) {
+        set_error(s, "out of memory");
+        result = OS_FAILED;
+    } else {
+        fz_try(ctx) {
+            pdf_obj *page_obj = pdf_lookup_page_obj(ctx, doc, page);
+            font_buffer = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)font_bytes, (size_t)font_length);
+            loaded = fz_new_font_from_buffer(ctx, "OpenScanner", font_buffer, 0, 0);
+            hex = encode_glyphs(ctx, loaded, (const char *)text_bytes, (size_t)text_length, &missing);
+            pdf_obj *fonts = page_subdict(ctx, doc, page_obj, PDF_NAME(Font));
+            char name[32];
+            fresh_name(ctx, fonts, "OSF", name, sizeof(name));
+            font_object = pdf_add_cid_font(ctx, doc, loaded);
+            pdf_dict_puts_drop(ctx, fonts, name, font_object);
+            font_object = NULL;
+            fz_point origin = user_point(page_obj, ctx, x, y);
+            size_t capacity = strlen(hex) + 256;
+            stream = fz_malloc(ctx, capacity);
+            snprintf(stream, capacity,
+                "q BT /%s %.3f Tf %.4f %.4f %.4f rg 1 0 0 1 %.4f %.4f Tm %s Tj ET Q\n",
+                name, size, red, green, blue, origin.x, origin.y, hex);
+            append_content(ctx, doc, page_obj, stream);
+        }
+        fz_always(ctx) {
+            if (font_object != NULL) pdf_drop_obj(ctx, font_object);
+            fz_free(ctx, hex);
+            fz_free(ctx, stream);
+            fz_drop_font(ctx, loaded);
+            fz_drop_buffer(ctx, font_buffer);
+        }
+        fz_catch(ctx) {
+            if (missing != 0) {
+                char message[96];
+                snprintf(message, sizeof(message), "the font has no glyph for U+%04X", missing);
+                set_error(s, message);
+                result = OS_MISSING_GLYPH;
+            } else {
+                remember(s);
+                result = OS_FAILED;
+            }
+        }
+    }
+    if (font_bytes != NULL) (*env)->ReleaseByteArrayElements(env, font, font_bytes, JNI_ABORT);
+    if (text_bytes != NULL) (*env)->ReleaseByteArrayElements(env, text, text_bytes, JNI_ABORT);
+    return result;
+}
+
+// Adds an image to the page, drawn in the rectangle (x, y, width, height) of page space (points, y down). [bytes] is a JPEG or PNG.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_addImage(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jbyteArray bytes, jfloat x, jfloat y, jfloat width,
+    jfloat height) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc) || width <= 0 || height <= 0) {
+        set_error(s, "the image cannot be placed on that page");
+        return OS_FAILED;
+    }
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    if (data == NULL) {
+        set_error(s, "out of memory");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    fz_buffer *buffer = NULL;
+    fz_image *image = NULL;
+    pdf_obj *image_object = NULL;
+    char *stream = NULL;
+    int result = 0;
+    fz_var(buffer);
+    fz_var(image);
+    fz_var(image_object);
+    fz_var(stream);
+    fz_var(result);
+    fz_try(ctx) {
+        pdf_obj *page_obj = pdf_lookup_page_obj(ctx, doc, page);
+        buffer = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)data, (size_t)length);
+        image = fz_new_image_from_buffer(ctx, buffer);
+        image_object = pdf_add_image(ctx, doc, image);
+        pdf_obj *xobjects = page_subdict(ctx, doc, page_obj, PDF_NAME(XObject));
+        char name[32];
+        fresh_name(ctx, xobjects, "OSI", name, sizeof(name));
+        pdf_dict_puts_drop(ctx, xobjects, name, image_object);
+        image_object = NULL;
+        fz_point bottom_left = user_point(page_obj, ctx, x, y + height);
+        fz_point bottom_right = user_point(page_obj, ctx, x + width, y + height);
+        fz_point top_left = user_point(page_obj, ctx, x, y);
+        stream = fz_malloc(ctx, 256);
+        // The image's unit square maps to the corners: (0,0) bottom left, (1,0) bottom right, (0,1) top left (an image's first row is its top).
+        snprintf(stream, 256, "q %.4f %.4f %.4f %.4f %.4f %.4f cm /%s Do Q\n",
+            bottom_right.x - bottom_left.x, bottom_right.y - bottom_left.y,
+            top_left.x - bottom_left.x, top_left.y - bottom_left.y,
+            bottom_left.x, bottom_left.y, name);
+        append_content(ctx, doc, page_obj, stream);
+    }
+    fz_always(ctx) {
+        if (image_object != NULL) pdf_drop_obj(ctx, image_object);
+        fz_free(ctx, stream);
+        fz_drop_image(ctx, image);
+        fz_drop_buffer(ctx, buffer);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+    return result;
+}
+
+// Replaces the image XObject [name] that the page draws with a new JPEG or PNG. The new image takes the old one's place on the
+// page: the page's content still draws it through the same name, at the same size.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_replaceImage(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jstring name, jbyteArray bytes) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "the image cannot be replaced on that page");
+        return OS_FAILED;
+    }
+    const char *key = (*env)->GetStringUTFChars(env, name, NULL);
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    if (key == NULL || data == NULL) {
+        set_error(s, "out of memory");
+        if (key != NULL) (*env)->ReleaseStringUTFChars(env, name, key);
+        if (data != NULL) (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    fz_buffer *buffer = NULL;
+    fz_image *image = NULL;
+    pdf_obj *image_object = NULL;
+    int result = 0;
+    fz_var(buffer);
+    fz_var(image);
+    fz_var(image_object);
+    fz_var(result);
+    fz_try(ctx) {
+        pdf_obj *page_obj = pdf_lookup_page_obj(ctx, doc, page);
+        pdf_obj *xobjects = page_subdict(ctx, doc, page_obj, PDF_NAME(XObject));
+        if (pdf_dict_gets(ctx, xobjects, key) == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "the page has no image named %s", key);
+        buffer = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)data, (size_t)length);
+        image = fz_new_image_from_buffer(ctx, buffer);
+        image_object = pdf_add_image(ctx, doc, image);
+        pdf_dict_puts_drop(ctx, xobjects, key, image_object);
+        image_object = NULL;
+        pdf_dirty_obj(ctx, page_obj);
+    }
+    fz_always(ctx) {
+        if (image_object != NULL) pdf_drop_obj(ctx, image_object);
+        fz_drop_image(ctx, image);
+        fz_drop_buffer(ctx, buffer);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+    (*env)->ReleaseStringUTFChars(env, name, key);
+    return result;
+}
+
+// Removes the text, images and line art under the rectangle (x0, y0) to (x1, y1) of page space, for good: the redaction is applied
+// to the page's content, not drawn over it (FR-PDF-018). The caller then overlays the new text, which is the redact-and-overlay
+// edit of a run whose font has no glyph for the new text.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_redactRegion(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "the region cannot be redacted on that page");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_page *pg = NULL;
+    int result = 0;
+    fz_var(pg);
+    fz_var(result);
+    fz_try(ctx) {
+        pg = pdf_load_page(ctx, doc, page);
+        pdf_annot *annot = pdf_create_annot(ctx, pg, PDF_ANNOT_REDACT);
+        fz_try(ctx) {
+            pdf_set_annot_rect(ctx, annot, fz_make_rect(fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1)));
+        }
+        fz_always(ctx) {
+            pdf_drop_annot(ctx, annot);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+        pdf_redact_options options;
+        memset(&options, 0, sizeof(options));
+        options.black_boxes = 0;
+        options.image_method = PDF_REDACT_IMAGE_PIXELS;
+        options.line_art = PDF_REDACT_LINE_ART_NONE;
+        options.text = PDF_REDACT_TEXT_REMOVE;
+        pdf_redact_page(ctx, doc, pg, &options);
+    }
+    fz_always(ctx) {
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------- text lines (phase 5.5, FR-PDF-012)
+
+// Appends one rune in modified UTF-8, the form the JVM reads with NewStringUTF: a supplementary character is a surrogate pair.
+static void append_modified_utf8(fz_context *ctx, fz_buffer *out, int rune) {
+    unsigned units[2];
+    int count = 1;
+    if (rune >= 0x10000) {
+        units[0] = 0xD800u + (((unsigned)rune - 0x10000u) >> 10);
+        units[1] = 0xDC00u + (((unsigned)rune - 0x10000u) & 0x3FFu);
+        count = 2;
+    } else {
+        units[0] = (unsigned)rune;
+    }
+    for (int i = 0; i < count; i++) {
+        unsigned u = units[i];
+        if (u >= 1 && u <= 0x7F) {
+            fz_append_byte(ctx, out, (int)u);
+        } else if (u <= 0x7FF) {
+            fz_append_byte(ctx, out, (int)(0xC0u | (u >> 6)));
+            fz_append_byte(ctx, out, (int)(0x80u | (u & 0x3Fu)));
+        } else {
+            fz_append_byte(ctx, out, (int)(0xE0u | (u >> 12)));
+            fz_append_byte(ctx, out, (int)(0x80u | ((u >> 6) & 0x3Fu)));
+            fz_append_byte(ctx, out, (int)(0x80u | (u & 0x3Fu)));
+        }
+    }
+}
+
+// The text lines of a page in reading order. A line with no characters is skipped; the same lines come back from
+// [pageTextLineTexts] and [pageTextLineBoxes], in the same order.
+JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageTextLineTexts(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "no such page");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_page *pg = NULL;
+    fz_stext_page *text = NULL;
+    fz_buffer *out = NULL;
+    unsigned char *bytes = NULL;
+    jstring result = NULL;
+    fz_var(pg);
+    fz_var(text);
+    fz_var(out);
+    fz_try(ctx) {
+        pg = pdf_load_page(ctx, doc, page);
+        fz_stext_options options;
+        memset(&options, 0, sizeof(options));
+        text = fz_new_stext_page_from_page(ctx, &pg->super, &options);
+        out = fz_new_buffer(ctx, 256);
+        for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
+            for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
+                if (line->first_char == NULL) continue;
+                for (fz_stext_char *ch = line->first_char; ch; ch = ch->next) append_modified_utf8(ctx, out, ch->c);
+                fz_append_byte(ctx, out, '\n');
+            }
+        }
+        fz_append_byte(ctx, out, 0);
+        size_t size = fz_buffer_storage(ctx, out, &bytes);
+        (void)size;
+        result = (*env)->NewStringUTF(env, (const char *)bytes);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, out);
+        fz_drop_stext_page(ctx, text);
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = NULL;
+    }
+    return result;
+}
+
+// The boxes of the text lines [pageTextLineTexts] returns: five floats per line, the left, top, right and bottom of the line in page
+// space (points, y down) and the size of its first character in points.
+JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageTextLineBoxes(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || page < 0 || page >= pdf_count_pages(s->ctx, doc)) {
+        set_error(s, "no such page");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_page *pg = NULL;
+    fz_stext_page *text = NULL;
+    float *values = NULL;
+    int lines = 0;
+    int capacity = 0;
+    jfloatArray result = NULL;
+    fz_var(pg);
+    fz_var(text);
+    fz_var(values);
+    fz_var(lines);
+    fz_var(capacity);
+    fz_var(result);
+    fz_try(ctx) {
+        pg = pdf_load_page(ctx, doc, page);
+        fz_stext_options options;
+        memset(&options, 0, sizeof(options));
+        text = fz_new_stext_page_from_page(ctx, &pg->super, &options);
+        for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
+            for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
+                if (line->first_char == NULL) continue;
+                if (lines == capacity) {
+                    int next = capacity == 0 ? 64 : capacity * 2;
+                    float *grown = realloc(values, sizeof(float) * 5 * (size_t)next);
+                    if (grown == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading text");
+                    values = grown;
+                    capacity = next;
+                }
+                float *row = values + lines * 5;
+                row[0] = line->bbox.x0;
+                row[1] = line->bbox.y0;
+                row[2] = line->bbox.x1;
+                row[3] = line->bbox.y1;
+                row[4] = line->first_char->size;
+                lines++;
+            }
+        }
+        jsize n = (jsize)(lines * 5);
+        result = (*env)->NewFloatArray(env, n);
+        if (result != NULL && n > 0) (*env)->SetFloatArrayRegion(env, result, 0, n, values);
+    }
+    fz_always(ctx) {
+        free(values);
+        fz_drop_stext_page(ctx, text);
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = NULL;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------- whole-file rewrite of an edited copy (phase 5.5)
+
+// Whether an incremental save can write the document: a repaired file or a redacted one must be written whole.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_canSaveIncrementally(
+    JNIEnv *env, jclass clazz, jlong handle, jint document) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL) return JNI_FALSE;
+    return pdf_can_be_saved_incrementally(s->ctx, doc) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Writes a document opened from a file to [destination] in full, with garbage collection and compression, keeping its encryption and
+// its permissions as they are. The writer does not hold the owner password, so an encrypted copy is written with its encryption kept.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_writeDocument(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jstring destination, jboolean objectStreams) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL) {
+        set_error(s, "no such document");
+        return OS_FAILED;
+    }
+    const char *path = (*env)->GetStringUTFChars(env, destination, NULL);
+    if (path == NULL) {
+        set_error(s, "out of memory");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        pdf_write_options opts = pdf_default_write_options;
+        opts.do_incremental = 0;
+        opts.do_encrypt = 0; // PDF_ENCRYPT_KEEP
+        opts.do_garbage = 3;
+        opts.do_compress = 1;
+        opts.do_compress_images = 1;
+        opts.do_compress_fonts = 1;
+        opts.do_use_objstms = objectStreams ? 1 : 0;
+        opts.dont_regenerate_id = 1;
+        pdf_save_document(s->ctx, doc, path, &opts);
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseStringUTFChars(env, destination, path);
     return result;
 }
