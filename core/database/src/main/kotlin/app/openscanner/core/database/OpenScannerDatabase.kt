@@ -43,6 +43,14 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The inbox of proposals, the history of AI changes, the classifier's examples, correspondents and custom
+        // typed fields (M6 6.1). Schema 18, by MIGRATION_17_18.
+        SuggestionEntity::class,
+        AiChangeEntity::class,
+        ClassifierExampleEntity::class,
+        CorrespondentEntity::class,
+        CustomFieldDefEntity::class,
+        CustomFieldValueEntity::class,
         // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
         // a retry never sends the same content twice (NFR-REL-003).
         UploadJobEntity::class,
@@ -127,6 +135,16 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun proactiveDao(): ProactiveDao
 
+    abstract fun suggestionDao(): SuggestionDao
+
+    abstract fun aiChangeDao(): AiChangeDao
+
+    abstract fun classifierDao(): ClassifierDao
+
+    abstract fun correspondentDao(): CorrespondentDao
+
+    abstract fun customFieldDao(): CustomFieldDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -145,7 +163,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 17
+        const val VERSION: Int = 18
 
         const val NAME: String = "openscanner.db"
 
@@ -188,6 +206,7 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
+            // 17 -> 18 (M6 6.1): the suggestion inbox, AI history, classifier examples, correspondents, custom fields.
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
             // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
             // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
@@ -203,6 +222,7 @@ object DatabaseFactory {
                 MIGRATION_14_15,
                 MIGRATION_15_16,
                 MIGRATION_16_17,
+                MIGRATION_17_18,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

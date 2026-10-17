@@ -49,6 +49,10 @@ import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
@@ -354,6 +358,23 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun extractedFieldRepository(container: AppContainer): ExtractedFieldRepository = container.extractedFieldRepository
+
+    /** The review inbox's and the document screen's suggestion layer (M6 6.1): each a container accessor, made injectable. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun suggestionRepository(container: AppContainer): SuggestionRepository = container.suggestionRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun suggestionActions(container: AppContainer): SuggestionActions = container.suggestionActions
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun correspondentRepository(container: AppContainer): CorrespondentRepository = container.correspondentRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun customFieldRepository(container: AppContainer): CustomFieldRepository = container.customFieldRepository
 
     /** The automation rules and their log (M6 6.5, FR-WFL-001): the store the engine and the Rules screens share. */
     @Provides
