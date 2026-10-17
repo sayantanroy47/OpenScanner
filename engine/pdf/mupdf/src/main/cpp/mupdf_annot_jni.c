@@ -86,6 +86,8 @@ typedef struct {
     int *strokes;
     int line_end;
     float font_size;
+    int image_length;
+    unsigned char *image;
 } AnnotWrite;
 
 static void annot_remember_error(PdfReader *r) {
@@ -196,6 +198,7 @@ static int is_creatable(int type) {
     case PDF_ANNOT_SQUIGGLY:
     case PDF_ANNOT_STRIKE_OUT:
     case PDF_ANNOT_INK:
+    case PDF_ANNOT_STAMP:
         return 1;
     default:
         return 0;
@@ -371,7 +374,17 @@ static void annot_write_free(AnnotWrite *w) {
     free(w->quads);
     free(w->points);
     free(w->strokes);
+    free(w->image);
     memset(w, 0, sizeof(*w));
+}
+
+// Copies a Java byte array into a new buffer; `length` is its size. Null when memory ran out.
+static unsigned char *bytes_of(JNIEnv *env, jbyteArray array, int *length) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    unsigned char *buffer = (unsigned char *)malloc((size_t)(n > 0 ? n : 1));
+    *length = (int)n;
+    if (buffer != NULL && n > 0) (*env)->GetByteArrayRegion(env, array, 0, n, (jbyte *)buffer);
+    return buffer;
 }
 
 // Applies the write to `annot`. Only the properties of the annotation's subtype are set; the rectangle comes last, so an ink
@@ -382,7 +395,26 @@ static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const A
 
     pdf_set_annot_contents(ctx, annot, w->contents ? w->contents : "");
     pdf_set_annot_opacity(ctx, annot, w->opacity);
-    if (type != PDF_ANNOT_FREE_TEXT && w->ncolor > 0) pdf_set_annot_color(ctx, annot, w->ncolor, w->color);
+    if (type != PDF_ANNOT_FREE_TEXT && type != PDF_ANNOT_STAMP && w->ncolor > 0) {
+        pdf_set_annot_color(ctx, annot, w->ncolor, w->color);
+    }
+    if (type == PDF_ANNOT_STAMP && w->image_length > 0) {
+        // The picture becomes the stamp's appearance; MuPDF draws it into the page's appearance stream on the next update.
+        fz_buffer *encoded = fz_new_buffer_from_copied_data(ctx, w->image, (size_t)w->image_length);
+        fz_image *picture = NULL;
+        fz_var(picture);
+        fz_try(ctx) {
+            picture = fz_new_image_from_buffer(ctx, encoded);
+            pdf_set_annot_stamp_image(ctx, annot, picture);
+        }
+        fz_always(ctx) {
+            fz_drop_image(ctx, picture);
+            fz_drop_buffer(ctx, encoded);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+    }
 
     if (has_border(type)) pdf_set_annot_border_width(ctx, annot, w->border);
     if (has_fill(type)) pdf_set_annot_interior_color(ctx, annot, w->ninterior, w->interior);
@@ -625,7 +657,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_apply(
     JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jint type, jfloatArray rect, jfloatArray color,
     jfloat opacity, jfloat border, jfloatArray interior, jbyteArray contents, jfloatArray quads, jfloatArray points,
-    jintArray strokes, jint lineEnd, jfloat fontSize) {
+    jintArray strokes, jint lineEnd, jfloat fontSize, jbyteArray image) {
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
@@ -645,13 +677,14 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     points_copy = floats_of(env, points, &npoints);
     strokes_copy = ints_of(env, strokes, &nstrokes);
     w.contents = text_of(env, contents);
+    w.image = bytes_of(env, image, &w.image_length);
 
     fz_var(ok);
     fz_try(ctx) {
         pdf_annot *annot;
         int i;
         if (rect_copy == NULL || color_copy == NULL || interior_copy == NULL || quads_copy == NULL ||
-            points_copy == NULL || strokes_copy == NULL || w.contents == NULL) {
+            points_copy == NULL || strokes_copy == NULL || w.contents == NULL || w.image == NULL) {
             fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         }
         if (nrect != 4) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a rectangle has four values");

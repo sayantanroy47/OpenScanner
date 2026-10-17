@@ -45,6 +45,7 @@ internal object NativePdfAnnotator {
         strokes: IntArray,
         lineEnding: Int,
         fontSize: Float,
+        image: ByteArray,
     ): Boolean
 
     /** Removes annotation [id] from page [index]. */

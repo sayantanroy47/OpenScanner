@@ -21,8 +21,29 @@ class PdfAnnotationModelTest {
     @Test
     fun a_subtype_the_app_does_not_write_is_no_kind() {
         assertThat(AnnotationKind.fromPdfType(1)).isNull()
-        assertThat(AnnotationKind.fromPdfType(13)).isNull()
+        assertThat(AnnotationKind.fromPdfType(14)).isNull()
         assertThat(AnnotationKind.fromPdfType(-1)).isNull()
+    }
+
+    @Test
+    fun a_picture_is_a_stamp_with_the_stamp_number() {
+        assertThat(AnnotationKind.STAMP.pdfType).isEqualTo(13)
+        assertThat(AnnotationKind.fromPdfType(13)).isEqualTo(AnnotationKind.STAMP)
+    }
+
+    @Test
+    fun a_picture_needs_bytes_and_a_positive_shape() {
+        assertThat(PdfImage(byteArrayOf(1), 1.5f).aspect).isEqualTo(1.5f)
+        assertThat(runCatching { PdfImage(ByteArray(0), 1f) }.isFailure).isTrue()
+        assertThat(runCatching { PdfImage(byteArrayOf(1), 0f) }.isFailure).isTrue()
+    }
+
+    @Test
+    fun a_picture_compares_by_identity_so_a_history_holds_one_copy() {
+        val picture = PdfImage(byteArrayOf(1, 2, 3), 1f)
+        val first = PdfAnnotation(id = 1, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(0f, 0f, 1f, 1f), image = picture)
+        assertThat(first.copy(id = 2)).isNotEqualTo(first.copy(id = 2, image = PdfImage(byteArrayOf(1, 2, 3), 1f)))
+        assertThat(first.copy(id = 2).image).isSameInstanceAs(picture)
     }
 
     @Test

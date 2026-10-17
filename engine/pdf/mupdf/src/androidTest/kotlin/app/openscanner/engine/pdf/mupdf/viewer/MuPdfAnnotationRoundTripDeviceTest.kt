@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
@@ -158,6 +159,35 @@ class MuPdfAnnotationRoundTripDeviceTest {
         assertTrue(saved.copyOfRange(0, original.size).contentEquals(original))
         val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
         assertTrue(reopened.annotations(0).none { it.kind == AnnotationKind.NOTE })
+        reopened.close()
+        actor.close()
+    }
+
+    @Test
+    fun a_picture_stamp_survives_a_save_and_a_fresh_open_as_a_stamp() = runBlocking {
+        val file = File(context.cacheDir, "annotation-stamp.pdf")
+        file.writeBytes(blankPdf())
+        val original = file.readBytes()
+        val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val jpeg = ByteArrayOutputStream().also { out ->
+            android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        }.toByteArray()
+
+        val document = MuPdfDocument.open(JniPdfNative, file, actor)
+        val stamp = document.add(
+            PdfAnnotation(0, 0, AnnotationKind.STAMP, PdfRect(50f, 50f, 210f, 130f), image = PdfImage(jpeg, 2f)),
+        )
+        assertTrue("the picture is saved", document.save())
+        document.close()
+
+        val saved = file.readBytes()
+        assertTrue("the original bytes are still the start of the file", saved.copyOfRange(0, original.size).contentEquals(original))
+        val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
+        val back = reopened.annotations(0).single { it.kind == AnnotationKind.STAMP }
+        assertEquals("the stamp keeps its object number", stamp.id, back.id)
+        assertClose(50f, back.rect.left, "stamp left")
+        assertClose(130f, back.rect.bottom, "stamp bottom")
         reopened.close()
         actor.close()
     }

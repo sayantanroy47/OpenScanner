@@ -50,6 +50,7 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
         strokes = write.strokes,
         lineEnding = write.lineEnding,
         fontSize = write.fontSize,
+        image = write.image,
     )
 
     override fun remove(handle: Long, index: Int, id: Int): Boolean = NativePdfAnnotator.remove(handle, index, id)

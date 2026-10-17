@@ -26,6 +26,9 @@ enum class AnnotationKind(val pdfType: Int) {
 
     /** Free ink: one or more strokes of points. */
     INK(15),
+
+    /** A picture placed on the page: a stamp whose appearance is [PdfAnnotation.image]. */
+    STAMP(13),
     ;
 
     /** True for the kinds that mark up text: their geometry is quads, not a shape. */
@@ -102,6 +105,11 @@ data class PdfAnnotation(
     val vertices: List<PdfPoint> = emptyList(),
     val lineEnding: PdfLineEnding = PdfLineEnding.NONE,
     val fontSize: Float = DEFAULT_FONT_SIZE,
+    /**
+     * The picture of an image stamp, or null. Written when the stamp is created; a stamp read back from a file has none, and one
+     * placed in an earlier session keeps its picture in the file but not in memory.
+     */
+    val image: PdfImage? = null,
 ) {
     init {
         require(page >= 0) { "A page is not negative" }
@@ -127,6 +135,17 @@ data class PdfAnnotation(
 
         /** The font size of a new text box, in points. */
         const val DEFAULT_FONT_SIZE: Float = 12f
+    }
+}
+
+/**
+ * A picture for an image stamp: JPEG bytes, and the width over the height of the picture. It compares by identity, so a
+ * history of changes holds one copy of the bytes however many steps refer to it.
+ */
+class PdfImage(val jpeg: ByteArray, val aspect: Float) {
+    init {
+        require(jpeg.isNotEmpty()) { "A picture has bytes" }
+        require(aspect > 0f && aspect.isFinite()) { "A picture has a positive aspect" }
     }
 }
 

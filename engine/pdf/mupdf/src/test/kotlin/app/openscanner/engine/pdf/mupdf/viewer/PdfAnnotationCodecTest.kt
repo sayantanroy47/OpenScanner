@@ -4,6 +4,7 @@ package app.openscanner.engine.pdf.mupdf.viewer
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
@@ -288,5 +289,28 @@ class PdfAnnotationCodecTest {
     fun the_colour_of_none_is_no_colour() {
         assertThat(PdfAnnotationCodec.colorOf(null)).isNull()
         assertThat(PdfAnnotationCodec.colorOf(FloatArray(0))).isNull()
+    }
+
+    @Test
+    fun a_picture_is_written_as_its_bytes_and_an_annotation_without_one_writes_none() {
+        val picture = PdfImage(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01), 1.5f)
+        val withPicture = PdfAnnotationCodec.encode(annotation(AnnotationKind.STAMP).copy(image = picture))
+        assertThat(withPicture.type).isEqualTo(AnnotationKind.STAMP.pdfType)
+        assertThat(withPicture.image.toList()).containsExactly(0xFF.toByte(), 0xD8.toByte(), 0x01.toByte()).inOrder()
+        assertThat(PdfAnnotationCodec.encode(annotation(AnnotationKind.STAMP)).image).isEmpty()
+    }
+
+    @Test
+    fun a_stamp_read_back_has_its_kind_and_rectangle_and_no_picture_in_memory() {
+        val decoded = PdfAnnotationCodec.decode(rawOf(annotation(AnnotationKind.STAMP)), page = 3).single()
+        assertThat(decoded.kind).isEqualTo(AnnotationKind.STAMP)
+        assertThat(decoded.rect).isEqualTo(PdfRect(10f, 20f, 110f, 70f))
+        assertThat(decoded.image).isNull()
+    }
+
+    @Test
+    fun an_opacity_written_is_the_opacity_read_back() {
+        val decoded = PdfAnnotationCodec.decode(rawOf(annotation(AnnotationKind.RECTANGLE, opacity = 0.25f)), page = 0).single()
+        assertThat(decoded.opacity).isWithin(1e-6f).of(0.25f)
     }
 }

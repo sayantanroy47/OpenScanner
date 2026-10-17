@@ -27,6 +27,8 @@ internal class NativeAnnotationWrite(
     val strokes: IntArray,
     val lineEnding: Int,
     val fontSize: Float,
+    /** The picture of an image stamp as JPEG bytes, or empty when the write carries no picture. */
+    val image: ByteArray = ByteArray(0),
 )
 
 /**
@@ -91,6 +93,7 @@ internal object PdfAnnotationCodec {
             strokes = strokes,
             lineEnding = annotation.lineEnding.pdfValue,
             fontSize = annotation.fontSize,
+            image = annotation.image?.jpeg ?: ByteArray(0),
         )
     }
 
