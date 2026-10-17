@@ -69,6 +69,11 @@ data class DocumentEntity(
      * that existed before this column is not sensitive.
      */
     @ColumnInfo(name = "sensitive", defaultValue = "0") val sensitive: Boolean = false,
+    /**
+     * The symbology the reader reported for [barcode], as its `Symbology` name, or null for a row captured before schema 15 (FR-LIB-016).
+     * The card redraw uses it, so a code is drawn in the format it was printed in.
+     */
+    @ColumnInfo(name = "barcodeFormat", defaultValue = "NULL") val barcodeFormat: String? = null,
 )
 
 /**

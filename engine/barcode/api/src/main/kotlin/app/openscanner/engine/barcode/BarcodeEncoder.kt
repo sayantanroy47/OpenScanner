@@ -69,11 +69,35 @@ object BarcodeEncoder {
         }
     }
 
-    /** The format and grid for [text], choosing the format with [formatFor]. Null when even the chosen format refuses it. */
-    fun encodeAuto(text: String): Pair<EncodableFormat, BarcodeGrid>? {
-        val format = formatFor(text)
+    /**
+     * The format [text] is drawn in when the reader said which symbology it was printed in ([symbology], stored with the document). The
+     * stored format is used when this build can write it and the text fits it; otherwise the text's shape decides, as [formatFor] does.
+     * Rows captured before the symbology was stored have no [symbology] and take the shape path.
+     */
+    fun formatFor(text: String, symbology: Symbology?): EncodableFormat {
+        val kept = symbology?.let(::encodableFor)
+        if (kept != null && encode(text, kept) != null) return kept
+        return formatFor(text)
+    }
+
+    /** The format and grid for [text]: the stored [symbology] when it fits, else the shape of the text. Null when the format refuses it. */
+    fun encodeAuto(text: String, symbology: Symbology? = null): Pair<EncodableFormat, BarcodeGrid>? {
+        val format = formatFor(text, symbology)
         return encode(text, format)?.let { format to it }
     }
+
+    /** The write format for a reader's symbology, or null for a symbology this build cannot draw (a 1D code it does not write). */
+    private fun encodableFor(symbology: Symbology): EncodableFormat? = when (symbology) {
+        Symbology.QR_CODE -> EncodableFormat.QR_CODE
+        Symbology.CODE_128 -> EncodableFormat.CODE_128
+        Symbology.EAN_13 -> EncodableFormat.EAN_13
+        Symbology.EAN_8 -> EncodableFormat.EAN_8
+        Symbology.UPC_A -> EncodableFormat.UPC_A
+        else -> null
+    }
+
+    /** The symbology a stored name stands for, or null when the name is missing or unknown (a row from a newer build). */
+    fun symbologyNamed(name: String?): Symbology? = name?.let { stored -> Symbology.entries.firstOrNull { it.name == stored } }
 
     private const val EAN_13_LENGTH = 13
     private const val UPC_A_LENGTH = 12

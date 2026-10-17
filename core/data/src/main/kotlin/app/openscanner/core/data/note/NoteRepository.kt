@@ -24,9 +24,11 @@ import kotlin.time.Instant
  *
  * Only this class writes the `document_note` table and the `notes/` folder of a document. A voice note's recording is written
  * to the document's own folder first, and the row is written after the file is whole, so a row never names a file that is not
- * there (the same order `FileStore` keeps for pages). A failed insert removes the file it just wrote.
+ * there. A failed insert removes the file it just wrote.
  *
- * Deleting a note is not undoable: the person confirms it first, as the PRD asks for anything that removes what they wrote.
+ * **Edits and deletes are undoable (schema 15).** [editText] returns the words it replaced, so the undo can write them back.
+ * [delete] hides the note and keeps its row and recording; [restore] shows it again. The recording is removed only by
+ * [purgeDeletedBefore], once no undo can reach it, so an undo never finds its audio gone.
  */
 class NoteRepository(
     private val notes: NoteDao,
@@ -35,7 +37,7 @@ class NoteRepository(
     /** The wall clock; a test passes a fixed one. */
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    /** The notes on one document, oldest first. */
+    /** The kept notes on one document, oldest first. */
     fun observeOf(document: DocumentId): Flow<List<DocumentNote>> =
         notes.observeOf(document.value).map { rows -> rows.map(NoteEntity::toDomain) }
 
@@ -59,13 +61,16 @@ class NoteRepository(
         }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
     }
 
-    /** Changes the words of a text note. A voice note has no words to change, so it is refused. */
-    suspend fun editText(note: NoteId, body: String): OsResult<Unit> = withContext(dispatchers.io) {
+    /**
+     * Changes the words of a text note and returns the words it had before, so the caller can undo the change with another
+     * [editText]. A voice note has no words to change, so it is refused.
+     */
+    suspend fun editText(note: NoteId, body: String): OsResult<String> = withContext(dispatchers.io) {
         val row = notes.byId(note.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (row.kind != NoteKind.TEXT.name) return@withContext OsResult.failure(OsError.Failed("error_note_not_text"))
         val clean = NoteText.clean(body) ?: return@withContext OsResult.failure(OsError.Failed("error_note_text"))
         runCatching { notes.update(row.copy(body = clean, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
+            .fold({ OsResult.success(row.body.orEmpty()) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
     }
 
     /**
@@ -106,12 +111,31 @@ class NoteRepository(
             )
         }
 
-    /** Removes a note, and its recording when it has one. */
+    /** Hides a note, keeping its row and recording so [restore] can show it again. */
     suspend fun delete(note: NoteId): OsResult<Unit> = withContext(dispatchers.io) {
-        val row = notes.byId(note.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        row.audioPath?.let { fileStore.deleteFile(it) }
-        runCatching { notes.delete(row.id) }
+        if (notes.byId(note.value) == null) return@withContext OsResult.failure(OsError.NotFound)
+        runCatching { notes.markDeleted(note.value, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_delete", it)) })
+    }
+
+    /** Shows a deleted note again: the undo of [delete]. */
+    suspend fun restore(note: NoteId): OsResult<Unit> = withContext(dispatchers.io) {
+        if (notes.byId(note.value) == null) return@withContext OsResult.failure(OsError.NotFound)
+        runCatching { notes.unmarkDeleted(note.value) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_restore", it)) })
+    }
+
+    /**
+     * Removes the notes deleted before [cutoff] for good: their rows, and the recordings they name. Returns how many were removed.
+     * Called when a notes screen opens, so an old deletion is cleared the next time the person looks at the notes.
+     */
+    suspend fun purgeDeletedBefore(cutoff: Long): Int = withContext(dispatchers.io) {
+        val gone = notes.deletedBefore(cutoff)
+        gone.forEach { row ->
+            row.audioPath?.let { fileStore.deleteFile(it) }
+            notes.delete(row.id)
+        }
+        gone.size
     }
 }
 

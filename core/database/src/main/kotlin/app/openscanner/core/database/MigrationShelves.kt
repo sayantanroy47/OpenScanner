@@ -6,18 +6,18 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Schema 11 to 12 (M2 phase 6.6, FR-LIB-013 to 017, FR-UX-013): notes, links, people and their assignments, application kits and
- * their checklists, the Home tiles, and `document.sensitive`.
+ * Schema 14 to 15 (M2 phase 6.6, FR-LIB-013 to 017, FR-UX-013, FR-LIB-016): notes, links, people and their assignments, application
+ * kits and their checklists, the Home tiles, `document.sensitive`, the soft-delete of a note, and `document.barcodeFormat`.
  *
- * Written by hand, like [MigrationOrganize], and additive throughout: six new tables and one column with a default, so no existing
+ * Written by hand, like [MigrationSend], and additive throughout: six new tables and two columns, one with a default, so no existing
  * row changes. Each statement is what Room would generate for the entities in `ShelfEntities.kt` and `Entities.kt`, with the same
  * index names, so Room's validation finds exactly what it expects.
  *
- * The statements are the source of truth the device test (`MigrationShelvesTest`) checks against the exported `12.json`.
+ * The statements are the source of truth the device test (`MigrationShelvesTest`) checks against the exported `15.json`.
  */
 object MigrationShelves {
     val statements: List<String> = listOf(
-        // document_note (FR-LIB-014)
+        // document_note (FR-LIB-014). `deletedAt` is the soft delete that makes a deleted note undoable until it is purged.
         """
         CREATE TABLE IF NOT EXISTS `document_note` (
             `id` TEXT NOT NULL,
@@ -28,6 +28,7 @@ object MigrationShelves {
             `durationMs` INTEGER,
             `createdAt` INTEGER NOT NULL,
             `updatedAt` INTEGER NOT NULL,
+            `deletedAt` INTEGER,
             PRIMARY KEY(`id`),
             FOREIGN KEY(`documentId`) REFERENCES `document`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
         )
@@ -118,11 +119,14 @@ object MigrationShelves {
 
         // document.sensitive (FR-LIB-016): every existing row is not sensitive.
         "ALTER TABLE `document` ADD COLUMN `sensitive` INTEGER NOT NULL DEFAULT 0",
+        // document.barcodeFormat (FR-LIB-016): the symbology the reader reported for `barcode`, or null for a row captured before
+        // this column, which the card redraw reads by the text's shape instead.
+        "ALTER TABLE `document` ADD COLUMN `barcodeFormat` TEXT DEFAULT NULL",
     )
 }
 
-/** The migration from schema 11 to 12. Registered in `DatabaseFactory`. */
-object MIGRATION_11_12 : Migration(11, 12) {
+/** The migration from schema 14 to 15. Registered in `DatabaseFactory`. */
+object MIGRATION_14_15 : Migration(14, 15) {
     override suspend fun migrate(connection: SQLiteConnection) {
         MigrationShelves.statements.forEach { connection.execSQL(it) }
     }

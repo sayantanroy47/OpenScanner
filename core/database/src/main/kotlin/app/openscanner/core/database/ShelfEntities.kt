@@ -34,6 +34,11 @@ data class NoteEntity(
     @ColumnInfo(name = "durationMs") val durationMs: Long?,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+    /**
+     * When the note was deleted, or null while it is kept. A deleted note is hidden at once and can be restored by its undo until
+     * it is purged (schema 15): the recording is removed only by that purge, so an undo never finds its audio gone.
+     */
+    @ColumnInfo(name = "deletedAt") val deletedAt: Long? = null,
 )
 
 /**

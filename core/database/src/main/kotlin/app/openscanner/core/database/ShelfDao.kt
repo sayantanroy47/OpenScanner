@@ -78,22 +78,32 @@ interface CardDao {
  */
 @Dao
 interface NoteDao {
-    /** The notes on one document, oldest first, so a list reads in the order the person made them. */
-    @Query("SELECT * FROM document_note WHERE documentId = :documentId ORDER BY createdAt ASC, id ASC")
+    /** The kept notes on one document, oldest first, so a list reads in the order the person made them. */
+    @Query(
+        "SELECT * FROM document_note WHERE documentId = :documentId AND deletedAt IS NULL ORDER BY createdAt ASC, id ASC",
+    )
     fun observeOf(documentId: String): Flow<List<NoteEntity>>
 
     @Query("SELECT * FROM document_note WHERE id = :id")
     suspend fun byId(id: String): NoteEntity?
-
-    /** Every audio path a document's voice notes name, so the storage manager can count them without listing folders. */
-    @Query("SELECT audioPath FROM document_note WHERE documentId = :documentId AND audioPath IS NOT NULL")
-    suspend fun audioPathsOf(documentId: String): List<String>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(note: NoteEntity)
 
     @Update
     suspend fun update(note: NoteEntity)
+
+    /** Hides a note and keeps its row and recording, so the undo can bring it back (schema 15). */
+    @Query("UPDATE document_note SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun markDeleted(id: String, deletedAt: Long)
+
+    /** Shows a deleted note again: the undo of [markDeleted]. */
+    @Query("UPDATE document_note SET deletedAt = NULL WHERE id = :id")
+    suspend fun unmarkDeleted(id: String)
+
+    /** Deleted notes that were deleted before [cutoff]: the ones no undo can reach any more, to be removed with their recordings. */
+    @Query("SELECT * FROM document_note WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")
+    suspend fun deletedBefore(cutoff: Long): List<NoteEntity>
 
     @Query("DELETE FROM document_note WHERE id = :id")
     suspend fun delete(id: String)

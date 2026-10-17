@@ -30,7 +30,7 @@ class MigrationShelvesTest {
 
     @Test
     fun migrate11To12KeepsEveryDocumentAndAddsTheShelfTables() {
-        val before = helper.createDatabase(11)
+        val before = helper.createDatabase(14)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, folderId) " +
@@ -38,12 +38,13 @@ class MigrationShelvesTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(12, true, MIGRATION_11_12)
+        val after = helper.runMigrationsAndValidate(15, true, MIGRATION_14_15)
 
-        after.prepare("SELECT title, sensitive FROM document WHERE id = 'card1'").use { row ->
+        after.prepare("SELECT title, sensitive, barcodeFormat FROM document WHERE id = 'card1'").use { row ->
             assertTrue(row.step())
             assertEquals("Loyalty", row.getText(0))
             assertEquals(0L, row.getLong(1))
+            assertTrue(row.isNull(2))
         }
         listOf("document_note", "document_link", "person", "document_person", "kit", "kit_item", "home_tile").forEach { table ->
             after.prepare("SELECT COUNT(*) FROM `$table`").use { count ->
@@ -55,14 +56,14 @@ class MigrationShelvesTest {
 
     @Test
     fun removingADocumentLeavesTheKitLineEmptyAndKeepsTheLine() {
-        val before = helper.createDatabase(11)
+        val before = helper.createDatabase(14)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, folderId) " +
                 "VALUES ('d1', 'SCAN', 'Passport', 'passport', NULL, 2, 10, 0, NULL, 'passport', 'IDLE', 1, 2, NULL, 0, NULL)",
         )
         before.close()
-        val migrated = helper.runMigrationsAndValidate(12, true, MIGRATION_11_12)
+        val migrated = helper.runMigrationsAndValidate(15, true, MIGRATION_14_15)
         migrated.execSQL("INSERT INTO kit (id, name, template, sizeCapBytes, createdAt, updatedAt) VALUES ('k1', 'Visa', NULL, NULL, 1, 1)")
         migrated.execSQL(
             "INSERT INTO kit_item (id, kitId, label, templateKey, documentId, position, capBytes) " +
@@ -78,15 +79,36 @@ class MigrationShelvesTest {
     }
 
     @Test
+    fun aDeletedNoteStaysInTheTableUntilItIsPurged() {
+        val before = helper.createDatabase(14)
+        before.execSQL(
+            "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
+                "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, folderId) " +
+                "VALUES ('d3', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 2, NULL, 0, NULL)",
+        )
+        before.close()
+        val migrated = helper.runMigrationsAndValidate(15, true, MIGRATION_14_15)
+        migrated.execSQL(
+            "INSERT INTO document_note (id, documentId, kind, body, audioPath, durationMs, createdAt, updatedAt, deletedAt) " +
+                "VALUES ('n1', 'd3', 'TEXT', 'words', NULL, NULL, 1, 1, 50)",
+        )
+
+        migrated.prepare("SELECT COUNT(*) FROM document_note WHERE deletedAt IS NOT NULL").use { row ->
+            assertTrue(row.step())
+            assertEquals(1L, row.getLong(0))
+        }
+    }
+
+    @Test
     fun aPersonAssignmentGoesWithItsPersonAndKeepsItsDocument() {
-        val before = helper.createDatabase(11)
+        val before = helper.createDatabase(14)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft, folderId) " +
                 "VALUES ('d2', 'SCAN', 'Car insurance', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 2, NULL, 0, NULL)",
         )
         before.close()
-        val migrated = helper.runMigrationsAndValidate(12, true, MIGRATION_11_12)
+        val migrated = helper.runMigrationsAndValidate(15, true, MIGRATION_14_15)
         migrated.execSQL("INSERT INTO person (id, kind, name, createdAt, updatedAt) VALUES ('p1', 'vehicle', 'Car', 1, 1)")
         migrated.execSQL("INSERT INTO document_person (documentId, personId, expiresAt, createdAt) VALUES ('d2', 'p1', 99, 1)")
         migrated.execSQL("DELETE FROM person WHERE id = 'p1'")

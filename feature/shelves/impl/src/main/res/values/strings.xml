@@ -140,11 +140,13 @@
     <string name="os_feature_shelves_impl_notes_play">Play voice note</string>
     <string name="os_feature_shelves_impl_notes_stop_playing">Stop playing</string>
     <string name="os_feature_shelves_impl_notes_delete">Delete note</string>
-    <string name="os_feature_shelves_impl_notes_delete_title">Delete this note?</string>
-    <string name="os_feature_shelves_impl_notes_delete_message">A deleted note, and a voice note\'s recording, cannot be brought back.</string>
-    <string name="os_feature_shelves_impl_notes_delete_confirm">Delete</string>
     <string name="os_feature_shelves_impl_notes_linked">Linked documents</string>
     <string name="os_feature_shelves_impl_notes_linked_row">%1$d pages</string>
     <string name="os_feature_shelves_impl_notes_unlink">Unlink</string>
     <string name="os_feature_shelves_impl_notes_link_more">Link another document</string>
+    <string name="os_feature_shelves_impl_notes_edit">Edit note</string>
+    <string name="os_feature_shelves_impl_notes_edit_hint">Change the note</string>
+    <string name="os_feature_shelves_impl_notes_save_edit">Save</string>
+    <string name="os_feature_shelves_impl_notes_edited">Note changed</string>
+    <string name="os_feature_shelves_impl_notes_deleted">Note deleted</string>
 </resources>

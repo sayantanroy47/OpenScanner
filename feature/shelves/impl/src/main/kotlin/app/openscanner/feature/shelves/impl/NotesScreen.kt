@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.item
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +41,14 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentNote
 import app.openscanner.core.model.NoteId
 import app.openscanner.core.model.NoteKind
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import java.util.Locale
@@ -55,7 +57,8 @@ import java.util.Locale
  * One document's notes (M2 6.6, FR-LIB-014): typed notes, voice notes, and the documents it is linked to.
  *
  * The microphone is asked for the first time a voice note is recorded, never before. A voice note is recorded, stopped, and kept; it plays
- * back on the same screen. Deleting a note asks first, because nothing brings a deleted recording back.
+ * back on the same screen. An edit or a delete offers an Undo on the snackbar; a deleted voice note's recording is kept until the undo
+ * window has passed.
  */
 @Composable
 fun NotesScreen(
@@ -63,6 +66,7 @@ fun NotesScreen(
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
+    undoHost: UndoHost? = LocalUndoHost.current,
 ) {
     val viewModel = osAssistedViewModel<NotesViewModel>(
         key = "notes-${documentId.value}",
@@ -74,8 +78,6 @@ fun NotesScreen(
     val player = remember { VoicePlayer() }
     var recording by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<NoteId?>(null) }
-    var pendingDelete by remember { mutableStateOf<NoteId?>(null) }
-    var draft by remember { mutableStateOf("") }
     var micDenied by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -83,6 +85,17 @@ fun NotesScreen(
             recorder.cancel()
             player.stop()
         }
+    }
+
+    // The undo snackbar for the last edit or delete, offered once and then dismissed (the library's pattern).
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val editedMessage = stringResource(R.string.os_feature_shelves_impl_notes_edited)
+    val deletedMessage = stringResource(R.string.os_feature_shelves_impl_notes_deleted)
+    LaunchedEffect(state.lastChange) {
+        val change = state.lastChange ?: return@LaunchedEffect
+        val message = if (change is NotesChange.Deleted) deletedMessage else editedMessage
+        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(NotesAction.UndoLastChange) }
+        viewModel.onAction(NotesAction.DismissChange)
     }
 
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -115,134 +128,208 @@ fun NotesScreen(
             )
         },
     ) { contentModifier ->
-        LazyColumn(contentModifier) {
-            item {
-                OsBanner(visible = state.failed) {
-                    Text(
-                        text = stringResource(R.string.os_feature_shelves_impl_error_generic),
-                        modifier = Modifier.padding(16.dp),
-                    )
+        NotesContent(
+            state = state,
+            recording = recording,
+            micDenied = micDenied,
+            playingId = playing,
+            onAddText = { viewModel.onAction(NotesAction.AddText(it)) },
+            onEditText = { note, body -> viewModel.onAction(NotesAction.EditText(note, body)) },
+            onDeleteNote = { note ->
+                if (playing == note) {
+                    player.stop()
+                    playing = null
                 }
-                if (micDenied) {
-                    Text(
-                        text = stringResource(R.string.os_feature_shelves_impl_notes_mic_denied),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OsTheme.colors.warning,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        minLines = 2,
-                        label = { Text(stringResource(R.string.os_feature_shelves_impl_notes_hint)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row {
-                        OsPrimaryButton(
-                            text = stringResource(R.string.os_feature_shelves_impl_notes_add_text),
-                            enabled = draft.isNotBlank(),
-                            onClick = {
-                                viewModel.onAction(NotesAction.AddText(draft))
-                                draft = ""
-                            },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        OsSecondaryButton(
-                            text = stringResource(
-                                if (recording) R.string.os_feature_shelves_impl_notes_stop else R.string.os_feature_shelves_impl_notes_record,
-                            ),
-                            onClick = toggleRecording,
-                        )
+                viewModel.onAction(NotesAction.DeleteNote(note))
+            },
+            onToggleRecording = toggleRecording,
+            onPlay = { note ->
+                note.audioPath?.let { path ->
+                    if (playing == note.id) {
+                        player.stop()
+                        playing = null
+                    } else {
+                        player.play(path) { playing = null }
+                        playing = note.id
                     }
                 }
+            },
+            onUnlink = { viewModel.onAction(NotesAction.Unlink(it)) },
+            onLink = { viewModel.onAction(NotesAction.Link(it)) },
+            onOpenDocument = onOpenDocument,
+            modifier = contentModifier,
+        )
+    }
+}
+
+/**
+ * The notes screen's body, given its state as a value, so the screenshot tests draw it without a ViewModel, a recorder or a player.
+ *
+ * The draft, the note being edited and the note waiting for its delete confirmation are this body's own, because nothing outside the
+ * screen needs them.
+ */
+@Composable
+internal fun NotesContent(
+    state: NotesUiState,
+    recording: Boolean,
+    micDenied: Boolean,
+    playingId: NoteId?,
+    onAddText: (String) -> Unit,
+    onEditText: (NoteId, String) -> Unit,
+    onDeleteNote: (NoteId) -> Unit,
+    onToggleRecording: () -> Unit,
+    onPlay: (DocumentNote) -> Unit,
+    onUnlink: (DocumentId) -> Unit,
+    onLink: (DocumentId) -> Unit,
+    onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draft by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<NoteId?>(null) }
+    var editDraft by remember { mutableStateOf("") }
+
+    LazyColumn(modifier) {
+        item {
+            OsBanner(visible = state.failed) {
+                Text(
+                    text = stringResource(R.string.os_feature_shelves_impl_error_generic),
+                    modifier = Modifier.padding(16.dp),
+                )
             }
-            item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_heading)) }
-            if (state.loaded && state.notes.isEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.os_feature_shelves_impl_notes_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OsTheme.colors.inkMuted,
-                        modifier = Modifier.padding(horizontal = 22.dp),
+            if (micDenied) {
+                Text(
+                    text = stringResource(R.string.os_feature_shelves_impl_notes_mic_denied),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.warning,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                )
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    minLines = 2,
+                    label = { Text(stringResource(R.string.os_feature_shelves_impl_notes_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_shelves_impl_notes_add_text),
+                        enabled = draft.isNotBlank(),
+                        onClick = {
+                            onAddText(draft)
+                            draft = ""
+                        },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OsSecondaryButton(
+                        text = stringResource(
+                            if (recording) R.string.os_feature_shelves_impl_notes_stop else R.string.os_feature_shelves_impl_notes_record,
+                        ),
+                        onClick = onToggleRecording,
                     )
                 }
             }
-            items(state.notes, key = { it.id.value }) { note ->
+        }
+        item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_heading)) }
+        if (state.loaded && state.notes.isEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.os_feature_shelves_impl_notes_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(horizontal = 22.dp),
+                )
+            }
+        }
+        items(state.notes, key = { it.id.value }) { note ->
+            if (editing == note.id) {
+                EditRow(
+                    draft = editDraft,
+                    onDraft = { editDraft = it },
+                    onSave = {
+                        onEditText(note.id, editDraft)
+                        editing = null
+                    },
+                    onCancel = { editing = null },
+                )
+            } else {
                 NoteRow(
                     note = note,
-                    isPlaying = playing == note.id,
-                    onPlay = {
-                        note.audioPath?.let { path ->
-                            if (playing == note.id) {
-                                player.stop()
-                                playing = null
-                            } else {
-                                player.play(path) { playing = null }
-                                playing = note.id
-                            }
+                    isPlaying = playingId == note.id,
+                    onPlay = { onPlay(note) },
+                    onEdit = if (note.kind == NoteKind.TEXT) {
+                        {
+                            editDraft = note.body.orEmpty()
+                            editing = note.id
                         }
+                    } else {
+                        null
                     },
-                    onDelete = { pendingDelete = note.id },
+                    onDelete = { onDeleteNote(note.id) },
                 )
             }
-            item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_linked)) }
-            items(state.linked, key = { it.id.value }) { linked ->
-                OsListRow(
-                    title = linked.title,
-                    subtitle = stringResource(R.string.os_feature_shelves_impl_notes_linked_row, linked.pageCount),
-                    leading = OsIcons.Page,
-                    trailing = {
-                        OsIconButton(
-                            icon = OsIcons.Remove,
-                            contentDescription = stringResource(R.string.os_feature_shelves_impl_notes_unlink),
-                            onClick = { viewModel.onAction(NotesAction.Unlink(linked.id)) },
-                        )
-                    },
-                    onClick = { onOpenDocument(linked.id) },
-                )
-            }
-            item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_link_more)) }
-            items(state.linkable, key = { it.id.value }) { candidate ->
-                OsListRow(
-                    title = candidate.title,
-                    leading = OsIcons.Add,
-                    onClick = { viewModel.onAction(NotesAction.Link(candidate.id)) },
-                )
-            }
-            item { Spacer(Modifier.height(24.dp)) }
         }
+        item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_linked)) }
+        items(state.linked, key = { it.id.value }) { linked ->
+            OsListRow(
+                title = linked.title,
+                subtitle = stringResource(R.string.os_feature_shelves_impl_notes_linked_row, linked.pageCount),
+                leading = OsIcons.Page,
+                trailing = {
+                    OsIconButton(
+                        icon = OsIcons.Remove,
+                        contentDescription = stringResource(R.string.os_feature_shelves_impl_notes_unlink),
+                        onClick = { onUnlink(linked.id) },
+                    )
+                },
+                onClick = { onOpenDocument(linked.id) },
+            )
+        }
+        item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_link_more)) }
+        items(state.linkable, key = { it.id.value }) { candidate ->
+            OsListRow(
+                title = candidate.title,
+                leading = OsIcons.Add,
+                onClick = { onLink(candidate.id) },
+            )
+        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 
-    pendingDelete?.let { note ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.os_feature_shelves_impl_notes_delete_title)) },
-            text = { Text(stringResource(R.string.os_feature_shelves_impl_notes_delete_message)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_notes_delete_confirm),
-                    onClick = {
-                        pendingDelete = null
-                        if (playing == note) {
-                            player.stop()
-                            playing = null
-                        }
-                        viewModel.onAction(NotesAction.DeleteNote(note))
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_cancel),
-                    onClick = { pendingDelete = null },
-                )
-            },
+}
+
+@Composable
+private fun EditRow(
+    draft: String,
+    onDraft: (String) -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = onDraft,
+            minLines = 2,
+            label = { Text(stringResource(R.string.os_feature_shelves_impl_notes_edit_hint)) },
+            modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(8.dp))
+        Row {
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_shelves_impl_notes_save_edit),
+                enabled = draft.isNotBlank(),
+                onClick = onSave,
+            )
+            Spacer(Modifier.width(8.dp))
+            OsTextButton(
+                text = stringResource(R.string.os_feature_shelves_impl_cancel),
+                onClick = onCancel,
+            )
+        }
     }
 }
 
@@ -251,6 +338,7 @@ private fun NoteRow(
     note: DocumentNote,
     isPlaying: Boolean,
     onPlay: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
     val date = formatDay(note.createdAt)
@@ -260,11 +348,20 @@ private fun NoteRow(
             subtitle = date,
             leading = OsIcons.Edit,
             trailing = {
-                OsIconButton(
-                    icon = OsIcons.Delete,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_notes_delete),
-                    onClick = onDelete,
-                )
+                Row {
+                    if (onEdit != null) {
+                        OsIconButton(
+                            icon = OsIcons.Edit,
+                            contentDescription = stringResource(R.string.os_feature_shelves_impl_notes_edit),
+                            onClick = onEdit,
+                        )
+                    }
+                    OsIconButton(
+                        icon = OsIcons.Delete,
+                        contentDescription = stringResource(R.string.os_feature_shelves_impl_notes_delete),
+                        onClick = onDelete,
+                    )
+                }
             },
         )
 

@@ -100,7 +100,9 @@ class CardViewModel(
         failed,
     ) { document, shown, locked, broken ->
         val text = document?.barcode?.takeIf { it.isNotBlank() }
-        val code = text?.let { BarcodeEncoder.encodeAuto(it) }
+        // The symbology the reader reported when the code was read is used when this build can draw it (schema 15).
+        val symbology = BarcodeEncoder.symbologyNamed(document?.barcodeFormat)
+        val code = text?.let { BarcodeEncoder.encodeAuto(it, symbology) }
         CardUiState(
             loaded = true,
             document = document,
