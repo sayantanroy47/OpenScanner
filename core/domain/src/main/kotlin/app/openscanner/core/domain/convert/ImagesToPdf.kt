@@ -95,6 +95,9 @@ enum class ConversionFailure {
 
     /** The web page could not be fetched because the person's approval did not reach the request. */
     WEB_REFUSED,
+
+    /** The pages have no text to read: a PDF with no text layer, or a document never recognised. Making it searchable comes first (M5 5.3). */
+    NO_TEXT,
 }
 
 /** A conversion that could not finish. */

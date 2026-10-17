@@ -112,13 +112,36 @@ enum class ExportFormat(val id: String, val extension: String, val mimeType: Str
 
     /** The original pages and their signed record, for anyone to check (M1 1.23-03). */
     EVIDENCE("evidence", "zip", "application/zip"),
+
+    /** A Word document that keeps the layout: headings, lists, tables and pictures (M5 5.3, FR-CNV-006). */
+    DOCX("docx", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+
+    /** A deck with one slide per page, each block where it was on the page (M5 5.3, FR-CNV-008). */
+    PPTX("pptx", "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+
+    /** A web page of the structure, with its pictures inside it (M5 5.3, FR-CNV-009). */
+    HTML("html", "html", "text/html"),
+
+    /** A Markdown note with YAML frontmatter for Obsidian, zipped with its pictures (M5 5.3, FR-CNV-009). */
+    MARKDOWN("markdown", "zip", "application/zip"),
+
+    /** The structured text of the pages as JSON, for a program to read (M5 5.3, FR-CNV-009). */
+    JSON("json", "json", "application/json"),
+
+    /** A reflowable EPUB 3 book with a table of contents from the headings (M5 5.3, FR-CNV-010). */
+    EPUB("epub", "epub", "application/epub+zip"),
     ;
 
-    val isArchive: Boolean get() = this == ZIP
+    val isArchive: Boolean get() = this == ZIP || this == MARKDOWN
     val isImage: Boolean get() = this == JPG || this == LONG_IMAGE
+
+    /** True for the formats the office writers make from a page's layout (M5 5.3). */
+    val isOffice: Boolean get() = this in OFFICE_FORMATS
 
     companion object {
         fun fromId(id: String): ExportFormat = entries.firstOrNull { it.id == id } ?: PDF
+
+        private val OFFICE_FORMATS: Set<ExportFormat> = setOf(DOCX, PPTX, HTML, MARKDOWN, JSON, EPUB)
     }
 }
 
