@@ -97,6 +97,8 @@ import java.io.File
 fun ShareScreen(
     documentId: DocumentId,
     onDismiss: () -> Unit,
+    /** Opens the recipe list for this document: the person picks a saved recipe and runs it on the shared file (FR-WFL-003). */
+    onRunRecipe: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
     /** Opens the system's chooser as soon as the default file is ready (the review's Share); the sheet stays behind it. */
     quick: Boolean = false,
@@ -362,6 +364,11 @@ fun ShareScreen(
                         },
                     )
                 }
+                // A recipe runs on the shared file as a batch, the same as one chosen from the library's selection.
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_run_recipe),
+                    onClick = { onRunRecipe(documentId) },
+                )
                 SendTargetsRow(
                     documentId = documentId,
                     document = state.document,

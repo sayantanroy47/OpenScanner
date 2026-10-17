@@ -52,6 +52,7 @@
     <string name="os_feature_sendto_impl_preset_save_confirm">Save</string>
     <string name="os_feature_sendto_impl_saved">Saved to your folder.</string>
     <string name="os_feature_sendto_impl_change_folder">Change save folder</string>
+    <string name="os_feature_sendto_impl_run_recipe">Run a recipe</string>
     <string name="os_feature_sendto_impl_too_many_pages">A long image holds up to 25 pages. Choose a page range, or another format.</string>
     <string name="os_feature_sendto_impl_too_large">These pages would make a picture too large to build. Choose fewer pages, or another format.</string>
     <string name="os_feature_sendto_impl_no_text">None of these pages has recognised text yet.</string>
