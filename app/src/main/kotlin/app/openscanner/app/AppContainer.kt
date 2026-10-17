@@ -124,6 +124,7 @@ import app.openscanner.core.domain.ocr.OcrBackfill
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrBackfillWorker
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.ops.BlurOp
 import app.openscanner.core.domain.ops.ColorDropoutOp
 import app.openscanner.core.domain.ops.DewarpOp
 import app.openscanner.core.domain.ops.FadedRestoreOp
@@ -1004,6 +1005,7 @@ class AppContainer(
                 GridRemovalOp(),
                 NormalizePageOp(),
                 InpaintOp(),
+                BlurOp(),
                 StampOp(),
             ),
         )

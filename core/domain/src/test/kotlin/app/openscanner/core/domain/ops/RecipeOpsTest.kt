@@ -172,6 +172,25 @@ class RecipeOpsTest {
         assertThat(old.opVersions(doesNot)).isEmpty()
     }
 
+    // ---- the blur brush's stage (FR-EDT-018) --------------------------------------------------------------------------
+
+    @Test
+    fun the_blur_brush_runs_in_the_late_step_only_and_its_version_is_part_of_the_render_key() = runTest {
+        val registry = OpRegistry(listOf(BlurOp()))
+        val stroke = BrushStroke(200, listOf(500 to 500))
+        val recipe = Recipe(ops = listOf(BlurOp.SCHEMA.op(mapOf(BlurOp.PATHS to BrushPaths.encode(listOf(stroke))))))
+        val early = RecipeOpStep(registry, RawCodec)
+        val late = RecipeOpStep(registry, RawCodec, stage = OpStage.LATE)
+
+        val earlyResult = early.process(StepInput(picture(100), page, recipe)).getOrNull()!!
+        val lateResult = late.process(StepInput(picture(100), page, recipe)).getOrNull()!!
+
+        assertThat(earlyResult.engines).isEmpty()
+        assertThat(lateResult.engines).containsExactly("op:blur", BlurOp().engineVersion)
+        assertThat(early.versionsFor(recipe)).isEmpty()
+        assertThat(late.versionsFor(recipe)).containsExactly("op:blur", BlurOp().engineVersion)
+    }
+
     // ---- the codec ---------------------------------------------------------------------------------------------------
 
     @Test

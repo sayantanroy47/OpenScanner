@@ -12,6 +12,8 @@ import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.imaging.detect
+import app.openscanner.core.domain.ops.BlurMode
+import app.openscanner.core.domain.ops.BlurOp
 import app.openscanner.core.domain.ops.BrushPaths
 import app.openscanner.core.domain.ops.BrushStroke
 import app.openscanner.core.domain.ops.ColorDropoutOp
@@ -64,6 +66,9 @@ enum class ReviewMode {
 
     /** The render, with a brush to rub out what should not be on the page (M1 1.19-02). */
     ERASE,
+
+    /** The render, with a brush that pixelates or blurs what it covers, so it cannot be read (FR-EDT-018). */
+    BLUR,
 }
 
 /**
@@ -120,6 +125,12 @@ data class ReviewUiState(
     /** The size of the picture the eraser draws on, which is what its strokes are measured against. */
     val resultWidth: Int = 0,
     val resultHeight: Int = 0,
+    /** The strokes rubbed so far in the blur brush, not yet applied (FR-EDT-018). */
+    val blurStrokes: List<BrushStroke> = emptyList(),
+    /** Pixelate or blur: what the page's blur operation does to every one of its strokes (FR-EDT-018). */
+    val blurMode: BlurMode = BlurMode.PIXELATE,
+    /** 0 to 1: how strong the page's blur operation is (FR-EDT-018). */
+    val blurStrength: Float = BlurOp.DEFAULT_STRENGTH,
 ) {
     /** The ids of the clean-up operations the current page has on. */
     val opIds: Set<String> get() = currentPage?.recipe?.ops?.map { it.op }?.toSet().orEmpty()
@@ -129,6 +140,11 @@ data class ReviewUiState(
         get() = currentPage?.recipe?.ops?.associate { it.op to it.parameters }.orEmpty()
 
     val isErasing: Boolean get() = mode == ReviewMode.ERASE
+
+    val isBlurring: Boolean get() = mode == ReviewMode.BLUR
+
+    /** True while one of the brushes (the eraser or the blur brush) is on: the page's own controls wait until it is done. */
+    val isBrushing: Boolean get() = isErasing || isBlurring
 
     /**
      * True when the text on this page was read badly enough to suggest taking it again (M1 1.21-01): its grade is C or D and
@@ -176,6 +192,24 @@ sealed interface ReviewAction {
     data class SetWand(val on: Boolean) : ReviewAction
 
     data object ClearStrokes : ReviewAction
+
+    /** Opens the blur brush on the render; the page's blur settings are read from its operation (FR-EDT-018). */
+    data object EnterBlur : ReviewAction
+
+    data class AddBlurStroke(val stroke: BrushStroke) : ReviewAction
+
+    data object UndoBlurStroke : ReviewAction
+
+    data object ClearBlurStrokes : ReviewAction
+
+    data class SetBlurMode(val mode: BlurMode) : ReviewAction
+
+    data class SetBlurStrength(val strength: Float) : ReviewAction
+
+    /** Keeps what was blurred: the strokes join the page's blur operation and the page is rendered again. */
+    data object ApplyBlur : ReviewAction
+
+    data object CancelBlur : ReviewAction
 
     data class SetBrushRadius(val radius: Int) : ReviewAction
 
@@ -394,7 +428,7 @@ class ReviewViewModel(
             }
 
             ReviewAction.EnterErase -> {
-                state.update { it.withoutStrokes().copy(mode = ReviewMode.ERASE) }
+                state.update { it.withoutStrokes().copy(mode = ReviewMode.ERASE, messageKey = null) }
             }
 
             is ReviewAction.AddStroke -> {
@@ -446,21 +480,51 @@ class ReviewViewModel(
             }
 
             ReviewAction.ApplyErase -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
-                    val strokes = state.value.eraserStrokes
-                    state.update { it.withoutStrokes().copy(mode = ReviewMode.RESULT) }
-                    if (strokes.isEmpty()) return@launch
-                    // What was rubbed out before stays rubbed out: the new strokes join the old.
-                    val earlier = page.recipe.ops.firstOrNull { it.op == RecipeOpIds.INPAINT }
-                    val before = earlier?.parameters?.get(InpaintOp.PATHS)
-                    val joined = BrushPaths.decode(before.orEmpty()) + strokes
-                    val op = InpaintOp.SCHEMA.op(mapOf(InpaintOp.PATHS to BrushPaths.encode(joined)))
-                    val token = operations.setOp(page.id, RecipeOpIds.INPAINT, op).getOrNull() ?: return@launch
-                    refreshPage(page.id)
-                    state.update { it.copy(undo = token) }
-                    applyPage(state.value.currentPage, render = true)
+                viewModelScope.launch { applyErase() }
+            }
+
+            ReviewAction.EnterBlur -> {
+                state.update { current ->
+                    // The page's own blur settings are the starting point, so a second visit changes what the first one made.
+                    val existing = current.currentPage?.recipe?.ops?.firstOrNull { it.op == RecipeOpIds.BLUR }
+                    val settled = BlurOp.SCHEMA.normalise(existing?.parameters.orEmpty())
+                    current.withoutBlur().copy(
+                        mode = ReviewMode.BLUR,
+                        blurMode = BlurMode.fromId(settled.getValue(BlurOp.MODE)),
+                        blurStrength = settled.getValue(BlurOp.STRENGTH).toFloat(),
+                        messageKey = null,
+                    )
                 }
+            }
+
+            is ReviewAction.AddBlurStroke -> {
+                state.update { it.copy(blurStrokes = it.blurStrokes + action.stroke) }
+            }
+
+            ReviewAction.UndoBlurStroke -> {
+                state.update { it.copy(blurStrokes = it.blurStrokes.dropLast(1)) }
+            }
+
+            ReviewAction.ClearBlurStrokes -> {
+                state.update { it.withoutBlur() }
+            }
+
+            is ReviewAction.SetBlurMode -> {
+                state.update { it.copy(blurMode = action.mode) }
+            }
+
+            is ReviewAction.SetBlurStrength -> {
+                state.update {
+                    it.copy(blurStrength = action.strength.coerceIn(BlurOp.MIN_STRENGTH, BlurOp.MAX_STRENGTH))
+                }
+            }
+
+            ReviewAction.ApplyBlur -> {
+                viewModelScope.launch { applyBlur() }
+            }
+
+            ReviewAction.CancelBlur -> {
+                state.update { it.withoutBlur().copy(mode = ReviewMode.RESULT, messageKey = null) }
             }
 
             ReviewAction.Render -> {
@@ -535,6 +599,74 @@ class ReviewViewModel(
                 state.update { it.copy(messageKey = null) }
             }
         }
+    }
+
+    /**
+     * Keeps the eraser's strokes: they join what the page's eraser operation already rubbed out, and the page is rendered again.
+     *
+     * A recipe entry holds a bounded amount of text. When the joined strokes would not fit they stay on screen with a message,
+     * rather than being written and then read back as nothing, which would lose every stroke the page had.
+     */
+    private suspend fun applyErase() {
+        val page = state.value.currentPage ?: return
+        val strokes = state.value.eraserStrokes
+        if (strokes.isEmpty()) {
+            state.update { it.withoutStrokes().copy(mode = ReviewMode.RESULT) }
+            return
+        }
+        // What was rubbed out before stays rubbed out: the new strokes join the old.
+        val earlier = page.recipe.ops.firstOrNull { it.op == RecipeOpIds.INPAINT }
+        val before = earlier?.parameters?.get(InpaintOp.PATHS)
+        val joined = BrushPaths.encode(BrushPaths.decode(before.orEmpty()) + strokes)
+        if (joined.length > BrushPaths.MAX_LENGTH) {
+            state.update { it.copy(messageKey = ERROR_BRUSH_FULL) }
+            return
+        }
+        val op = InpaintOp.SCHEMA.op(mapOf(InpaintOp.PATHS to joined))
+        val token = operations.setOp(page.id, RecipeOpIds.INPAINT, op).getOrNull()
+        if (token == null) {
+            state.update { it.copy(messageKey = "error_recipe_write") }
+            return
+        }
+        state.update { it.withoutStrokes().copy(mode = ReviewMode.RESULT) }
+        refreshPage(page.id)
+        state.update { it.copy(undo = token) }
+        applyPage(state.value.currentPage, render = true)
+    }
+
+    /**
+     * Keeps the blur brush's strokes: they join the page's blur operation, which takes the mode and the strength on screen
+     * for every stroke it holds. The length check and the failure path are [applyErase]'s: strokes stay on screen if not kept.
+     */
+    private suspend fun applyBlur() {
+        val page = state.value.currentPage ?: return
+        val pending = state.value
+        if (pending.blurStrokes.isEmpty()) {
+            state.update { it.withoutBlur().copy(mode = ReviewMode.RESULT) }
+            return
+        }
+        val earlier = page.recipe.ops.firstOrNull { it.op == RecipeOpIds.BLUR }?.parameters?.get(BlurOp.PATHS)
+        val joined = BrushPaths.encode(BrushPaths.decode(earlier.orEmpty()) + pending.blurStrokes)
+        if (joined.length > BrushPaths.MAX_LENGTH) {
+            state.update { it.copy(messageKey = ERROR_BRUSH_FULL) }
+            return
+        }
+        val op = BlurOp.SCHEMA.op(
+            mapOf(
+                BlurOp.PATHS to joined,
+                BlurOp.MODE to pending.blurMode.id,
+                BlurOp.STRENGTH to pending.blurStrength.toString(),
+            ),
+        )
+        val token = operations.setOp(page.id, RecipeOpIds.BLUR, op).getOrNull()
+        if (token == null) {
+            state.update { it.copy(messageKey = "error_recipe_write") }
+            return
+        }
+        state.update { it.withoutBlur().copy(mode = ReviewMode.RESULT) }
+        refreshPage(page.id)
+        state.update { it.copy(undo = token) }
+        applyPage(state.value.currentPage, render = true)
     }
 
     /** Runs the detector on the original so Auto and corner snapping have something to offer. */
@@ -700,6 +832,11 @@ private fun ReviewUiState.withStrokes(strokes: List<BrushStroke>) =
 
 private fun ReviewUiState.withoutStrokes() = copy(eraserStrokes = emptyList(), eraserGroups = emptyList())
 
+private fun ReviewUiState.withoutBlur() = copy(blurStrokes = emptyList())
+
+/** The message key shown when the brush's strokes would not fit in the page's recipe; see [ReviewViewModel.applyErase]. */
+internal const val ERROR_BRUSH_FULL = "error_brush_full"
+
 /**
  * What the magic wand selects at ([x], [y]) in thousandths of the rendered page at [path] (M1 1.19-02). The page is read a
  * few hundred pixels across: the wand's strokes are as coarse as its bands, so more detail would only cost memory.
@@ -734,6 +871,7 @@ private fun cleanUpSchema(opId: String): OpSchema? = when (opId) {
     RecipeOpIds.GRID_REMOVAL -> GridRemovalOp.SCHEMA
     RecipeOpIds.NORMALIZE_PAGE -> NormalizePageOp.SCHEMA
     RecipeOpIds.INPAINT -> InpaintOp.SCHEMA
+    RecipeOpIds.BLUR -> BlurOp.SCHEMA
     else -> null
 }
 
@@ -741,3 +879,8 @@ private fun cleanUpSchema(opId: String): OpSchema? = when (opId) {
 const val BRUSH_SMALL = 10
 const val BRUSH_MEDIUM = 25
 const val BRUSH_LARGE = 50
+
+/** The blur strengths the editor offers, 0 to 1: light, medium and strong (FR-EDT-018). */
+const val BLUR_LIGHT = 0.25f
+const val BLUR_MEDIUM = 0.5f
+const val BLUR_STRONG = 1f

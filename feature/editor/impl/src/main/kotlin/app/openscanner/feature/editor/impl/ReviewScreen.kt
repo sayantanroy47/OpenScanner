@@ -76,6 +76,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.document.UndoToken
+import app.openscanner.core.domain.ops.BlurMode
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FilterIds
@@ -144,6 +145,8 @@ fun ReviewScreen(
                     R.string.os_feature_editor_impl_crop_title
                 } else if (state.isErasing) {
                     R.string.os_feature_editor_impl_erase_title
+                } else if (state.isBlurring) {
+                    R.string.os_feature_editor_impl_blur_title
                 } else {
                     R.string.os_feature_editor_impl_review_title
                 },
@@ -172,6 +175,13 @@ fun ReviewScreen(
                             onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
                         )
 
+                        state.isBlurring -> OsTextButton(
+                            text = stringResource(R.string.os_feature_editor_impl_done),
+                            color = OsTheme.colors.ink,
+                            enabled = state.blurStrokes.isNotEmpty(),
+                            onClick = { viewModel.onAction(ReviewAction.ApplyBlur) },
+                        )
+
                         // The board's Reset: back to the look the page arrived with.
                         !state.adjustments.isDefault || state.ops.isNotEmpty() -> OsTextButton(
                             text = stringResource(R.string.os_feature_editor_impl_reset),
@@ -181,7 +191,7 @@ fun ReviewScreen(
                             },
                         )
                     }
-                    if (onShare != null && state.hasPages && !state.isCropping && !state.isErasing) {
+                    if (onShare != null && state.hasPages && !state.isCropping && !state.isBrushing) {
                         OsIconButton(
                             icon = OsIcons.Share,
                             contentDescription = stringResource(R.string.os_feature_editor_impl_share),
@@ -228,6 +238,19 @@ fun ReviewScreen(
                     )
                 }
 
+                state.isBlurring -> {
+                    EraserSurface(
+                        imagePath = state.resultPath ?: state.originalPath,
+                        imageWidth = state.resultWidth,
+                        imageHeight = state.resultHeight,
+                        strokes = state.blurStrokes,
+                        brushRadius = state.brushRadius,
+                        onStroke = { viewModel.onAction(ReviewAction.AddBlurStroke(it)) },
+                        modifier = Modifier.fillMaxSize(),
+                        shade = OsTheme.colors.accent.copy(alpha = BLUR_SHADE_ALPHA),
+                    )
+                }
+
                 else -> {
                     ResultImage(
                         path = state.resultPath ?: state.originalPath,
@@ -250,7 +273,7 @@ fun ReviewScreen(
                     gapSize = 0.dp,
                 )
             }
-            if (state.retakeSuggested && !state.isCropping && !state.isErasing) {
+            if (state.retakeSuggested && !state.isCropping && !state.isBrushing) {
                 RetakeNotice(
                     grade = state.quality?.grade?.name.orEmpty(),
                     onRetake = { state.currentPage?.let { onRetake(it.id) } },
@@ -264,6 +287,8 @@ fun ReviewScreen(
             CropToolbar(state = state, onAction = viewModel::onAction)
         } else if (state.isErasing) {
             EraserToolbar(state = state, onAction = viewModel::onAction)
+        } else if (state.isBlurring) {
+            BlurToolbar(state = state, onAction = viewModel::onAction)
         } else if (state.hasPages) {
             PageStrip(state = state, onAction = viewModel::onAction, onAddPages = onAddPages)
             // The tools scroll inside a capped band, so the page above keeps most of the screen: with the sliders open it is
@@ -286,6 +311,10 @@ fun ReviewScreen(
                     onErase = {
                         moreOpen = false
                         viewModel.onAction(ReviewAction.EnterErase)
+                    },
+                    onBlur = {
+                        moreOpen = false
+                        viewModel.onAction(ReviewAction.EnterBlur)
                     },
                     showTools = moreOpen,
                 )
@@ -387,6 +416,7 @@ private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 4.dp),
         )
+        BrushMessage(state.messageKey)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -433,6 +463,101 @@ private fun EraserToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit
 private fun brush(onAction: (ReviewAction) -> Unit, radius: Int) {
     onAction(ReviewAction.SetWand(false))
     onAction(ReviewAction.SetBrushRadius(radius))
+}
+
+/**
+ * The blur brush's controls (FR-EDT-018): pixelate or blur, how strong, how big the brush is, take back the last stroke, clear
+ * them, or leave. The mode and the strength belong to the whole blur on the page, so they apply to every stroke it holds.
+ */
+@Composable
+private fun BlurToolbar(state: ReviewUiState, onAction: (ReviewAction) -> Unit) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_editor_impl_blur_hint),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        BrushMessage(state.messageKey)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_pixelate),
+                selected = state.blurMode == BlurMode.PIXELATE,
+                onClick = { onAction(ReviewAction.SetBlurMode(BlurMode.PIXELATE)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_soften),
+                selected = state.blurMode == BlurMode.BLUR,
+                onClick = { onAction(ReviewAction.SetBlurMode(BlurMode.BLUR)) },
+            )
+            Text(
+                text = stringResource(R.string.os_feature_editor_impl_blur_strength),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_light),
+                selected = state.blurStrength == BLUR_LIGHT,
+                onClick = { onAction(ReviewAction.SetBlurStrength(BLUR_LIGHT)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_medium),
+                selected = state.blurStrength == BLUR_MEDIUM,
+                onClick = { onAction(ReviewAction.SetBlurStrength(BLUR_MEDIUM)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_strong),
+                selected = state.blurStrength == BLUR_STRONG,
+                onClick = { onAction(ReviewAction.SetBlurStrength(BLUR_STRONG)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_small),
+                selected = state.brushRadius == BRUSH_SMALL,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_SMALL)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_medium),
+                selected = state.brushRadius == BRUSH_MEDIUM,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_MEDIUM)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_brush_large),
+                selected = state.brushRadius == BRUSH_LARGE,
+                onClick = { onAction(ReviewAction.SetBrushRadius(BRUSH_LARGE)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_undo_stroke),
+                enabled = state.blurStrokes.isNotEmpty(),
+                onClick = { onAction(ReviewAction.UndoBlurStroke) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_clear),
+                enabled = state.blurStrokes.isNotEmpty(),
+                onClick = { onAction(ReviewAction.ClearBlurStrokes) },
+            )
+            OsChip(
+                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_cancel),
+                onClick = { onAction(ReviewAction.CancelBlur) },
+            )
+        }
+    }
+}
+
+/** A brush that could not keep its strokes says so on its own toolbar: the page's bar is not shown while a brush is on. */
+@Composable
+private fun BrushMessage(key: String?) {
+    if (key != null) {
+        Text(
+            text = stringResource(messageFor(key)),
+            color = OsTheme.colors.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+    }
 }
 
 /**
@@ -904,6 +1029,7 @@ private fun messageFor(key: String): Int = when (key) {
     "error_recipe_write" -> R.string.os_feature_editor_impl_error_save
     "error_render_failed" -> R.string.os_feature_editor_impl_error_render
     "error_delete_failed" -> R.string.os_feature_editor_impl_error_delete
+    ERROR_BRUSH_FULL -> R.string.os_feature_editor_impl_error_brush_full
     else -> R.string.os_feature_editor_impl_crop_hint
 }
 
@@ -948,3 +1074,6 @@ private const val REVEAL_OVERSHOOT = 1.3f
 
 /** The most of the screen's height the filters, sliders and More panel may take; they scroll inside it. */
 private const val TOOLS_SHARE = 0.4f
+
+/** How much of the accent a blur stroke's band covers the page with, so the picture under it still shows. */
+private const val BLUR_SHADE_ALPHA = 0.45f

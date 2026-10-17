@@ -50,6 +50,8 @@ internal fun EraserSurface(
     modifier: Modifier = Modifier,
     wand: Boolean = false,
     onWand: (Pair<Int, Int>) -> Unit = {},
+    /** The colour of the band a stroke paints; the eraser's translucent red when null, so the blur brush can differ. */
+    shade: Color? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The stroke in progress, in the view's own pixels, drawn as the finger moves.
@@ -89,11 +91,11 @@ internal fun EraserSurface(
         ) {
             val width = frame.width.takeIf { it > 0f } ?: return@Canvas
             // What has been rubbed so far, and what is being rubbed now, as a translucent band of the brush's width.
-            val shade = Color(SHADE)
+            val band = shade ?: Color(SHADE)
             for (stroke in strokes) {
-                drawBrush(stroke.points.map { frame.toView(it) }, stroke.radius * width / BrushPaths.THOUSAND, shade)
+                drawBrush(stroke.points.map { frame.toView(it) }, stroke.radius * width / BrushPaths.THOUSAND, band)
             }
-            drawBrush(live, brushRadius * width / BrushPaths.THOUSAND, shade)
+            drawBrush(live, brushRadius * width / BrushPaths.THOUSAND, band)
         }
     }
 }

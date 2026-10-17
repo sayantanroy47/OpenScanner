@@ -77,6 +77,7 @@ fun EnhancePanel(
     ops: Map<String, Map<String, String>> = emptyMap(),
     onOpChange: (opId: String, parameters: Map<String, String>?) -> Unit = { _, _ -> },
     onErase: () -> Unit = {},
+    onBlur: () -> Unit = {},
     /** The page's own thumbnail, shown on a tile until that filter's swatch has been made. */
     placeholder: String? = null,
     /** The rendered page while Auto is its look, so the Auto tile shows what Auto chose rather than the raw capture. */
@@ -161,7 +162,7 @@ fun EnhancePanel(
             }
         }
 
-        CleanUpChips(ops = ops, onOpChange = onOpChange, onErase = onErase)
+        CleanUpChips(ops = ops, onOpChange = onOpChange, onErase = onErase, onBlur = onBlur)
         ops[RecipeOpIds.DEWARP]?.let { dewarp ->
             CurveControls(parameters = dewarp, onChange = { onOpChange(RecipeOpIds.DEWARP, it) })
         }
@@ -408,6 +409,7 @@ private fun CleanUpChips(
     ops: Map<String, Map<String, String>>,
     onOpChange: (String, Map<String, String>?) -> Unit,
     onErase: () -> Unit,
+    onBlur: () -> Unit,
 ) {
     fun toggle(id: String, on: Map<String, String> = emptyMap()) = onOpChange(id, if (id in ops) null else on)
 
@@ -479,6 +481,17 @@ private fun CleanUpChips(
             OsChip(
                 text = stringResource(R.string.os_feature_editor_impl_erase_undo_all),
                 onClick = { onOpChange(RecipeOpIds.INPAINT, null) },
+            )
+        }
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_blur),
+            selected = RecipeOpIds.BLUR in ops,
+            onClick = onBlur,
+        )
+        if (RecipeOpIds.BLUR in ops) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_undo_all),
+                onClick = { onOpChange(RecipeOpIds.BLUR, null) },
             )
         }
     }

@@ -98,6 +98,26 @@ class ReviewScreenshotTest(
         screenshot.capture("review_eraser")
     }
 
+    /** The blur brush with one stroke over the page, pixelated, and its toolbar (FR-EDT-018). Baselines are not recorded here. */
+    @Test
+    fun reviewBlur() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterBlur)
+        created!!.onAction(ReviewAction.SetBlurMode(app.openscanner.core.domain.ops.BlurMode.PIXELATE))
+        created!!.onAction(
+            ReviewAction.AddBlurStroke(
+                app.openscanner.core.domain.ops.BrushStroke(
+                    30,
+                    listOf(
+                        200 to 300, 600 to 340,
+                        800 to 320,
+                    ),
+                ),
+            ),
+        )
+        screenshot.capture("review_blur")
+    }
+
     @Test
     fun reviewEditor() = reviewEditor(capture = true)
 

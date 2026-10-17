@@ -59,19 +59,12 @@ class PageOperations(
                 rotation = ((recipe.rotation + degrees) % FULL_TURN + FULL_TURN) % FULL_TURN,
                 // A turn the user made is theirs: the orientation model must never turn the page back.
                 rotationSource = RotationSource.USER,
-                ops = recipe.ops.map { op ->
-                    if (op.op ==
-                        RecipeOpIds.INPAINT
-                    )
-                        turnedErase(op, degrees, aspect)
-                    else
-                        op
-                },
+                ops = recipe.ops.map { op -> if (op.op in BRUSH_OPS) turnedBrush(op, degrees, aspect) else op },
             )
         }
     }
 
-    private fun turnedErase(op: RecipeOp, degrees: Int, aspect: Float): RecipeOp {
+    private fun turnedBrush(op: RecipeOp, degrees: Int, aspect: Float): RecipeOp {
         val paths = op.parameters[InpaintOp.PATHS] ?: return op
         val turned = BrushPaths.turned(BrushPaths.decode(paths), degrees, aspect)
         return op.copy(parameters = op.parameters + (InpaintOp.PATHS to BrushPaths.encode(turned)))
@@ -120,8 +113,8 @@ class PageOperations(
             val pageOps = if (ops == null) {
                 page.recipe.ops
             } else {
-                ops.filter { it.op != RecipeOpIds.INPAINT } +
-                    page.recipe.ops.filter { it.op == RecipeOpIds.INPAINT }
+                ops.filterNot { it.op in BRUSH_OPS } +
+                    page.recipe.ops.filter { it.op in BRUSH_OPS }
             }
             val next = page.recipe.copy(filter = filter, adjust = adjust, ops = pageOps)
             repository.updateRecipe(page.id, next).errorOrNull()
@@ -201,3 +194,6 @@ class PageOperations(
 }
 
 private const val FULL_TURN = 360
+
+/** The operations whose strokes belong to the picture they were drawn on, so they turn with it and stay with their page. */
+private val BRUSH_OPS = setOf(RecipeOpIds.INPAINT, RecipeOpIds.BLUR)
