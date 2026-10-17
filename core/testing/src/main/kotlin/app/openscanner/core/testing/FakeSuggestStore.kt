@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.core.domain.suggest
+package app.openscanner.core.testing
 
 import app.openscanner.core.database.AiChangeDao
 import app.openscanner.core.database.AiChangeEntity
@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
  * [issuers] stands in for the `extracted_field` rows of every document, which the correspondent queries read; the test supplies
  * them from the extracted-field repository so both sides agree.
  */
-internal class FakeSuggestStore(
+class FakeSuggestStore(
     private val issuers: suspend () -> List<IssuerValueRow> = { emptyList() },
 ) {
     private val revision = MutableStateFlow(0)

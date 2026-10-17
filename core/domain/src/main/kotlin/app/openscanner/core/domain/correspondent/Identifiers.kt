@@ -55,9 +55,7 @@ object Iban {
 }
 
 /** A tax identifier read from a labelled place in the text. [kind] says which format matched. */
-data class FoundTaxId(val kind: Kind, val value: String) {
-    enum class Kind { EU_VAT, GERMAN_VAT, INDIAN_GST, US_EIN }
-}
+data class FoundTaxId(val kind: TaxIdChecks.Kind, val value: String)
 
 /**
  * Tax IDs (VAT, GST, EIN) read from the text, where a label names them (FR-AI-006).
@@ -72,8 +70,7 @@ object TaxIds {
             """\s*(?:no\.?|nr\.?|number|num\.?|id|#)?\s*[:#.]?\s*([A-Za-z0-9][A-Za-z0-9 ./-]{4,20}[A-Za-z0-9])""",
     )
 
-    private val EU_VAT = Regex("""(AT|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|GB|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)[A-Z0-9]{8,12}""")
-    private val GERMAN_VAT = Regex("""DE\d{9}""")
+    private val VAT_SHAPE = Regex("""(DE|FR|IT|ES|NL|BE|GB)[0-9A-Z]{8,13}""")
     private val GSTIN = Regex("""\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]""")
     private val EIN = Regex("""\d{2}-?\d{7}""")
 
@@ -93,10 +90,10 @@ object TaxIds {
     }
 
     private fun classify(label: String, value: String): FoundTaxId? = when {
-        GERMAN_VAT.matches(value) -> FoundTaxId(FoundTaxId.Kind.GERMAN_VAT, value)
-        EU_VAT.matches(value) -> FoundTaxId(FoundTaxId.Kind.EU_VAT, value)
-        GSTIN.matches(value) -> FoundTaxId(FoundTaxId.Kind.INDIAN_GST, value)
-        label.contains("ein") && EIN.matches(value) -> FoundTaxId(FoundTaxId.Kind.US_EIN, value.replace("-", ""))
+        VAT_SHAPE.matches(value) -> TaxIdChecks.vat(value)?.let { FoundTaxId(it, value) }
+        GSTIN.matches(value) && TaxIdChecks.gstin(value) -> FoundTaxId(TaxIdChecks.Kind.INDIAN_GST, value)
+        label.contains("ein") && EIN.matches(value) && TaxIdChecks.usEinPrefixValid(value.replace("-", "")) ->
+            FoundTaxId(TaxIdChecks.Kind.US_EIN, value.replace("-", ""))
         else -> null
     }
 }

@@ -51,33 +51,48 @@ class IdentifiersTest {
     }
 
     @Test
-    fun `a labelled EU VAT number is found with its kind`() {
-        val found = TaxIds.find("Invoice. VAT No: DE123456789 Net 100")
-        assertThat(found).containsExactly(FoundTaxId(FoundTaxId.Kind.GERMAN_VAT, "DE123456789"))
+    fun `a labelled German VAT number with a correct check digit is found with its kind`() {
+        val found = TaxIds.find("Invoice. VAT No: DE136695976 Net 100")
+        assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.GERMAN_VAT, "DE136695976"))
     }
 
     @Test
     fun `a labelled number with spaces inside it is joined before it is checked`() {
-        val found = TaxIds.find("USt-IdNr. DE 123 456 789")
-        assertThat(found).containsExactly(FoundTaxId(FoundTaxId.Kind.GERMAN_VAT, "DE123456789"))
+        val found = TaxIds.find("USt-IdNr. DE 136 695 976")
+        assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.GERMAN_VAT, "DE136695976"))
     }
 
     @Test
-    fun `a non-German EU VAT number is found by its country prefix`() {
-        val found = TaxIds.find("VAT: GB123456789")
-        assertThat(found.single().kind).isEqualTo(FoundTaxId.Kind.EU_VAT)
+    fun `a labelled UK VAT number is found by its country prefix when its check passes`() {
+        val found = TaxIds.find("VAT: GB999999973")
+        assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.GB_VAT, "GB999999973"))
+    }
+
+    @Test
+    fun `a labelled German VAT number with a wrong check digit is not kept`() {
+        assertThat(TaxIds.find("VAT No: DE123456789")).isEmpty()
+    }
+
+    @Test
+    fun `an EU VAT number of a country with no published check is not kept, because it cannot be verified`() {
+        assertThat(TaxIds.find("VAT: AT12345678")).isEmpty()
     }
 
     @Test
     fun `an Indian GSTIN with its fifteen-character layout is found`() {
         val found = TaxIds.find("GSTIN: 27AAPFU0939F1ZV")
-        assertThat(found).containsExactly(FoundTaxId(FoundTaxId.Kind.INDIAN_GST, "27AAPFU0939F1ZV"))
+        assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.INDIAN_GST, "27AAPFU0939F1ZV"))
     }
 
     @Test
     fun `a US EIN is found only under its label, and is kept without the dash`() {
-        assertThat(TaxIds.find("EIN 12-3456789")).containsExactly(FoundTaxId(FoundTaxId.Kind.US_EIN, "123456789"))
+        assertThat(TaxIds.find("EIN 12-3456789")).containsExactly(FoundTaxId(TaxIdChecks.Kind.US_EIN, "123456789"))
         assertThat(TaxIds.find("Order 12-3456789")).isEmpty()
+    }
+
+    @Test
+    fun `an EIN whose prefix the IRS does not assign is not kept`() {
+        assertThat(TaxIds.find("EIN 07-1234567")).isEmpty()
     }
 
     @Test

@@ -141,9 +141,9 @@ class SuggestionSourcesTest {
 
     @Test
     fun `a tax ID that a correspondent holds names it the same way an IBAN does`() = runTest {
-        val acme = world.correspondents.ensure("Acme GmbH", taxId = "DE123456789")!!
+        val acme = world.correspondents.ensure("Acme GmbH", taxId = "DE136695976")!!
         val proposals = CorrespondentSuggestions(world.correspondents).propose(
-            facts(pages = page("Invoice. VAT No: DE123456789 Net 100")),
+            facts(pages = page("Invoice. VAT No: DE136695976 Net 100")),
         )
         assertThat(proposals.single().targetId).isEqualTo(acme.id)
         assertThat(proposals.single().reason.code).isEqualTo(Reason.IDENTIFIER_TAX_ID)

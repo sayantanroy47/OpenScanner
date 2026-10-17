@@ -17,6 +17,7 @@ import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSuggestStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.ocr.OcrLine
