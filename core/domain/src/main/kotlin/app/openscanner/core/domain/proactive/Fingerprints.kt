@@ -37,8 +37,9 @@ object GreyGrid {
 }
 
 /**
- * The difference hash of a page's picture (M6 6.3, FR-AI-016): 64 bits, one for each place where a cell is lighter than the cell
- * to its right, on a nine by eight grid. Two scans of the same page differ in a few bits; two different pages differ in about half.
+ * The difference hash of a page's picture (M6 6.3, FR-AI-016): 64 bits, one for each cell that is lighter than the cell to its right,
+ * taken on a nine by nine grid, so eight comparisons on each of eight rows. Two scans of the same page differ in a few bits; two
+ * different pages differ in about half.
  * It is not changed by a brighter or darker scan, because only the differences between neighbouring cells are kept.
  */
 object PerceptualHash {
@@ -78,6 +79,12 @@ object BlankPages {
     /** The most ink, as a fraction of the middle of the page, that a blank page may have. */
     const val MAX_INK_FRACTION: Double = 0.002
 
+    /**
+     * The least grey the paper may be and still be paper. A page that is dark all over is a photograph or a frame, not a sheet
+     * someone forgot to write on, so it is never blank.
+     */
+    const val MIN_PAPER_GREY: Int = 150
+
     private const val COLUMNS = 96
     private const val ROWS = 128
     private const val MARGIN = 0.06
@@ -92,6 +99,7 @@ object BlankPages {
         val middle = ArrayList<Int>((right - left) * (bottom - top))
         for (row in top until bottom) for (column in left until right) middle += grid[row * COLUMNS + column]
         val paper = middle.sorted()[middle.size / 2]
+        if (paper < MIN_PAPER_GREY) return false
         val ink = middle.count { kotlin.math.abs(it - paper) > INK_DIFFERENCE }
         return ink.toDouble() / middle.size < MAX_INK_FRACTION
     }
