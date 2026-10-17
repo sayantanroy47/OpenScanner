@@ -44,6 +44,7 @@ import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.PdfToOffice
 import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.core.domain.document.DocumentActions
@@ -368,6 +369,10 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfToImages(container: AppContainer): PdfToImages = container.pdfToImages
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfToOffice(container: AppContainer): PdfToOffice = container.pdfToOffice
 
     @Provides
     @SingleIn(AppScope::class)

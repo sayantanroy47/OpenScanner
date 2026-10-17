@@ -59,6 +59,8 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.export.EvidenceZipExporter
+import app.openscanner.core.domain.export.Exporter
+import app.openscanner.core.domain.export.OfficeExporter
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExporterRegistry
@@ -88,12 +90,15 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
 import app.openscanner.core.designsystem.theme.bundledBodyTypeface
+import app.openscanner.core.domain.convert.AndroidFigureCropper
 import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.EgressWebTransport
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.OfficeDocumentBuilder
+import app.openscanner.core.domain.convert.PdfToOffice
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.importing.ImportJob
@@ -218,6 +223,7 @@ import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.RecognizerRegistry
+import app.openscanner.engine.ocr.layout.toLayoutPage
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
@@ -830,8 +836,26 @@ class AppContainer(
                 TableExporter(ExportFormat.CSV, dispatchers, tablesOf = ::tablesOfPage),
                 // The originals and their signed record, for anyone to check (M1 1.23-03).
                 EvidenceZipExporter(evidenceService, dispatchers),
-            ),
+            ) + officeExporters(),
         )
+    }
+
+    /**
+     * A library document as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3, FR-CNV-006, 008, 009, 010). The text is what
+     * the pipeline recognised on each page, laid out by the same analyser for every format.
+     */
+    private fun officeExporters(): List<Exporter> = ExportFormat.entries.filter { it.isOffice }.map { format ->
+        OfficeExporter(format, dispatchers, officeDocumentBuilder) { document, index ->
+            documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.readRecorded(it) }?.toLayoutPage()
+        }
+    }
+
+    /** The one builder every office document is made with: its figures are cut from page pictures on the platform codec (M5 5.3). */
+    val officeDocumentBuilder: OfficeDocumentBuilder by lazy { OfficeDocumentBuilder(AndroidFigureCropper()) }
+
+    /** A PDF's pages as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3, FR-CNV-006, 008, 009, 010). */
+    val pdfToOffice: PdfToOffice by lazy {
+        PdfToOffice(documentRasterizer, isolatedPdfEngine, officeDocumentBuilder, dispatchers)
     }
 
     private suspend fun tablesOfPage(document: Document, index: Int): List<Table> =

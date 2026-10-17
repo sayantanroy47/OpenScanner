@@ -267,6 +267,10 @@ data object ImagesToPdfRoute : NavKey
 @Serializable
 data object PdfToImagesRoute : NavKey
 
+/** PDF to Office: pick a PDF and save its text and layout as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3). */
+@Serializable
+data object PdfToOfficeRoute : NavKey
+
 /** Archival images: pick a PDF and save its pages losslessly, one PNG per page or one multi-page TIFF (FR-CNV-013). */
 @Serializable
 data object ArchivalImagesRoute : NavKey
