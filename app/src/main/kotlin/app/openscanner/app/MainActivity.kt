@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.common.CrashConsent
@@ -45,6 +45,7 @@ import app.openscanner.core.navigation.OnboardingRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.KeyEventDispatcher
 import app.openscanner.core.ui.LocalKeyEventDispatcher
+import app.openscanner.feature.applock.impl.WindowSecurityEffect
 
 /**
  * The single activity (ARD 6).
@@ -53,7 +54,7 @@ import app.openscanner.core.ui.LocalKeyEventDispatcher
  * settings plus the device state, and hosts the navigation display. Nothing else: screens are
  * contributed by their features.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     /** Where the app was asked to open, by the share target, a shortcut, the tile or the home-screen icon; consumed once. */
     private var pendingRoute by mutableStateOf<NavKey?>(null)
 
@@ -209,6 +210,9 @@ private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching 
 /** The app's entry composable: the navigation host with the shell around it. */
 @Composable
 private fun OpenScannerApp(container: AppContainer, modifier: Modifier = Modifier) {
+    // The window's screenshot, recents and secure-flag policy follows the lock and the Settings switch, live (FR-SEC-004, FR-SEC-006).
+    val security by container.appLockController.securitySettings.collectAsStateWithLifecycle()
+    WindowSecurityEffect(security)
     val backStack = rememberAppBackStack(LibraryRoute)
     app.openscanner.app.shell.OpenScannerShell(
         container = container,

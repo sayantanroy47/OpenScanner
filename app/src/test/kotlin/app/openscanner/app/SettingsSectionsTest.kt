@@ -99,9 +99,9 @@ class SettingsSectionsTest {
                 "change when a module is added. Orders: ${all.map { "${it.id}=${it.order}" }}",
         )
         assertEquals(
-            listOf(100, 150, 200, 210, 250, 900),
+            listOf(100, 150, 200, 210, 220, 250, 900),
             orders.sorted(),
-            "The board's own order (SettingsLight, `gen.js`) is Scanning, Text recognition, Appearance, Privacy, " +
+            "The board's own order (SettingsLight, `gen.js`) is Scanning, Text recognition, Appearance, Privacy, Privacy and security, " +
                 "This phone, About. The shell reserves 0-99 for itself.",
         )
     }
