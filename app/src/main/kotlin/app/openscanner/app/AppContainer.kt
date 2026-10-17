@@ -20,6 +20,7 @@ import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
@@ -155,6 +156,8 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
@@ -542,6 +545,14 @@ class AppContainer(
     val pdfViewStateRepository: PdfViewStateRepository by lazy {
         PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
     }
+
+    /** The signature library and the placements waiting for finalising (M3 3.4, FR-SIG-002 and FR-SIG-004). */
+    val signatureRepository: SignatureRepository by lazy {
+        SignatureRepository(database.signatureDao(), secretStore, dispatchers)
+    }
+
+    /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004): an incremental save on a copy, replacing the original last. */
+    val pdfOverlayWriter: PdfOverlayWriter by lazy { MuPdfOverlayWriter(dispatchers) }
 
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()

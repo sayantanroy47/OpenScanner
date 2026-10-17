@@ -17,6 +17,7 @@ import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
 import android.content.Context
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
@@ -58,6 +59,8 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.ImageImporter
+import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
@@ -196,6 +199,21 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
+    /** The signature library and the pending placements (M3 3.4, FR-SIG-002 and FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun signatureRepository(container: AppContainer): SignatureRepository = container.signatureRepository
+
+    /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfOverlayWriter(container: AppContainer): PdfOverlayWriter = container.pdfOverlayWriter
+
+    /** Brings a picture file in as an upright JPEG, for a signature photographed or imported (M3 3.4, FR-SIG-001). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun imageImporter(container: AppContainer): ImageImporter = container.imageImporter
 
     @Provides
     @SingleIn(AppScope::class)
