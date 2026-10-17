@@ -79,15 +79,15 @@ object QueryParser {
 
     /** The order matters: a longer phrase is tried before the shorter words inside it. */
     private val matchers: List<(Scan, Int) -> Match?> = listOf(
-        ::relativeSpan,
-        ::thisOrLastUnit,
-        ::dayWord,
-        ::yearPhrase,
-        ::monthPhrase,
-        ::amountBetween,
-        ::amountBound,
-        ::documentType,
-        ::pinnedWord,
+        this::relativeSpan,
+        this::thisOrLastUnit,
+        this::dayWord,
+        this::yearPhrase,
+        this::monthPhrase,
+        this::amountBetween,
+        this::amountBound,
+        this::documentType,
+        this::pinnedWord,
     )
 
     /** "last 7 days", "past 2 months": the N days, weeks, months or years up to and including today. */
