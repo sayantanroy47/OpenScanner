@@ -312,6 +312,7 @@ private fun FailureMessage(failure: ViewerFailure, onBack: () -> Unit) {
         ViewerFailure.PASSWORD -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_password)
         ViewerFailure.UNREADABLE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unreadable)
         ViewerFailure.NO_PAGES -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_pages)
+        ViewerFailure.UNSAFE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unsafe)
     }
     OsEmptyState(
         title = stringResource(ViewerR.string.os_feature_viewer_impl_failure_title),

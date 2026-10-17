@@ -147,6 +147,7 @@ class PdfViewerViewModelTest {
             PdfOpenFailure.PASSWORD_REQUIRED to ViewerFailure.PASSWORD,
             PdfOpenFailure.UNREADABLE to ViewerFailure.UNREADABLE,
             PdfOpenFailure.NO_PAGES to ViewerFailure.NO_PAGES,
+            PdfOpenFailure.UNSAFE to ViewerFailure.UNSAFE,
         )
         for ((reason, failure) in expected) {
             val model = viewModel(engine = FakeEngine(refuse = reason))

@@ -159,6 +159,7 @@ class PdfViewerViewModel(
                 PdfOpenFailure.PASSWORD_REQUIRED -> ViewerFailure.PASSWORD
                 PdfOpenFailure.UNREADABLE -> ViewerFailure.UNREADABLE
                 PdfOpenFailure.NO_PAGES -> ViewerFailure.NO_PAGES
+                PdfOpenFailure.UNSAFE -> ViewerFailure.UNSAFE
             }
             mutable.update { it.copy(loading = false, failure = failure) }
             return

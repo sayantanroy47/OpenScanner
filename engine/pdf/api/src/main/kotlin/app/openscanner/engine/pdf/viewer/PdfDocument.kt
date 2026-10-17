@@ -29,6 +29,12 @@ enum class PdfOpenFailure {
 
     /** The file reads as a PDF and has no pages. */
     NO_PAGES,
+
+    /**
+     * The parser stopped while reading the file, or stopped answering, so the file could not be opened safely (FR-SEC-013). The
+     * app is unaffected: the parser ran in its own process, which has been stopped and will start again for the next file.
+     */
+    UNSAFE,
 }
 
 /**
