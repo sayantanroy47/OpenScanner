@@ -20,6 +20,10 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.money.ExpenseRepository
+import app.openscanner.core.data.money.FinancialReadRepository
+import app.openscanner.core.data.money.WarrantyRepository
+import app.openscanner.core.domain.money.MoneyActions
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.data.note.LinkRepository
@@ -448,6 +452,23 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun documentFieldsRepository(container: AppContainer): DocumentFieldsRepository =
         container.documentFieldsRepository
+
+    /** The expense ledger, the warranties, what was read from financial paper and the money use cases (M2 6.2). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun expenseRepository(container: AppContainer): ExpenseRepository = container.expenseRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun warrantyRepository(container: AppContainer): WarrantyRepository = container.warrantyRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun financialReadRepository(container: AppContainer): FinancialReadRepository = container.financialReadRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun moneyActions(container: AppContainer): MoneyActions = container.moneyActions
 
     /** The folder tree, tags and the bulk organising actions (M2 2.1): the library's organise screens take these. */
     @Provides

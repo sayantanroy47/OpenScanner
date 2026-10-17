@@ -26,6 +26,14 @@ import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.money.ExpenseRepository
+import app.openscanner.core.data.money.FinancialReadRepository
+import app.openscanner.core.data.money.WarrantyRepository
+import app.openscanner.core.domain.money.MoneyActions
+
+import app.openscanner.engine.pdf.PdfEmbeddedFiles
+import app.openscanner.engine.pdf.mupdf.MuPdfEmbeddedFiles
+import app.openscanner.engine.pdf.mupdf.MuPdfReportWriter
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.data.note.LinkRepository
@@ -141,7 +149,6 @@ import app.openscanner.core.domain.suggest.HeldRuleActions
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
-import app.openscanner.core.model.PageId
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.domain.correspondent.LogoHash
 import kotlinx.coroutines.flow.first
@@ -213,7 +220,6 @@ import app.openscanner.core.security.KeystoreSecretVault
 import app.openscanner.core.security.SecretVault
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.feature.sendto.impl.UploadWorker
-import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
 import app.openscanner.core.security.PackSideloader
@@ -365,6 +371,36 @@ class AppContainer(
     /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
     val tagRepository: TagRepository by lazy {
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** The expense ledger, the warranties and what was read from financial paper (M2 6.2, FR-AI-008 to FR-AI-013). */
+    val expenseRepository: ExpenseRepository by lazy {
+        ExpenseRepository(expenses = database.expenseDao(), dispatchers = dispatchers)
+    }
+
+    val warrantyRepository: WarrantyRepository by lazy {
+        WarrantyRepository(warranties = database.warrantyDao(), dispatchers = dispatchers)
+    }
+
+    val financialReadRepository: FinancialReadRepository by lazy {
+        FinancialReadRepository(reads = database.financialReadDao(), dispatchers = dispatchers)
+    }
+
+    /** The files a PDF carries, read by MuPDF: how an e-invoice inside a PDF is found (M2 6.2, FR-CNV-015). */
+    val pdfEmbeddedFiles: PdfEmbeddedFiles by lazy { MuPdfEmbeddedFiles(dispatchers) }
+
+    /** The money use cases: reading receipts and e-invoices, and writing reports and claim packs (M2 6.2). */
+    val moneyActions: MoneyActions by lazy {
+        MoneyActions(
+            documents = documentRepository,
+            ocr = ocrJob,
+            reads = financialReadRepository,
+            exports = exportDocument,
+            pdfWriter = MuPdfReportWriter(pdfExporter, dispatchers),
+            embeddedFiles = pdfEmbeddedFiles,
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+        )
     }
 
     /** Notes and voice notes on a document (M2 6.6, FR-LIB-014). */

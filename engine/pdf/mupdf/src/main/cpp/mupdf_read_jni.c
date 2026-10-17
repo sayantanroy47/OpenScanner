@@ -382,6 +382,85 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     return result;
 }
 
+// The bytes of one embedded file, and its name and media type, read from the EmbeddedFiles tree (M2 6.2-02, FR-CNV-015).
+// MuPDF decodes the stream (its filters are applied), so the bytes are the file as the producer attached it. Returns NULL when the
+// entry has no stream or cannot be read; *name is set to the tree's key and *media to the stream's /Subtype, or to "".
+static fz_buffer *load_embedded(PdfReader *r, pdf_obj *tree, int index, const char **name, const char **media) {
+    fz_buffer *buffer = NULL;
+    fz_var(buffer);
+    fz_try(r->ctx) {
+        pdf_obj *key = pdf_dict_get_key(r->ctx, tree, index);
+        pdf_obj *spec = pdf_dict_get_val(r->ctx, tree, index);
+        *name = pdf_to_text_string(r->ctx, key);
+        if (spec != NULL) {
+            pdf_obj *embedded = pdf_dict_get(r->ctx, spec, PDF_NAME(EF));
+            pdf_obj *stream = embedded != NULL ? pdf_dict_get(r->ctx, embedded, PDF_NAME(F)) : NULL;
+            if (stream != NULL) {
+                buffer = pdf_load_stream(r->ctx, stream);
+                pdf_obj *subtype = pdf_dict_get(r->ctx, stream, PDF_NAME(Subtype));
+                *media = subtype != NULL ? pdf_to_name(r->ctx, subtype) : "";
+            }
+        }
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        fz_drop_buffer(r->ctx, buffer);
+        buffer = NULL;
+    }
+    return buffer;
+}
+
+// Every file in the PDF's EmbeddedFiles tree, flattened as Object[]: for each file its name (String), its media type (String, empty
+// when the stream has none) and its bytes (byte[]). A PDF with no tree, or one that cannot be read, gives an empty array.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_embeddedFiles(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return (*env)->NewObjectArray(env, 0, object_class, NULL);
+
+    pdf_document *pdoc = NULL;
+    pdf_obj *tree = NULL;
+    int count = 0;
+    fz_var(pdoc);
+    fz_var(tree);
+    fz_try(r->ctx) {
+        pdoc = pdf_specifics(r->ctx, r->doc);
+        if (pdoc != NULL) tree = pdf_load_name_tree(r->ctx, pdoc, PDF_NAME(EmbeddedFiles));
+        if (tree != NULL) count = pdf_dict_len(r->ctx, tree);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        count = 0;
+    }
+
+    jobjectArray out = (*env)->NewObjectArray(env, count * 3, object_class, NULL);
+    for (int i = 0; i < count; i++) {
+        const char *name = NULL;
+        const char *media = "";
+        fz_buffer *buffer = load_embedded(r, tree, i, &name, &media);
+        if (buffer == NULL || name == NULL) {
+            fz_drop_buffer(r->ctx, buffer);
+            continue;
+        }
+        unsigned char *data = NULL;
+        size_t size = fz_buffer_storage(r->ctx, buffer, &data);
+        jbyteArray bytes = (*env)->NewByteArray(env, (jsize)size);
+        (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)size, (const jbyte *)data);
+        jstring jname = (*env)->NewStringUTF(env, name);
+        jstring jmedia = (*env)->NewStringUTF(env, media);
+        (*env)->SetObjectArrayElement(env, out, i * 3, jname);
+        (*env)->SetObjectArrayElement(env, out, i * 3 + 1, jmedia);
+        (*env)->SetObjectArrayElement(env, out, i * 3 + 2, bytes);
+        (*env)->DeleteLocalRef(env, jname);
+        (*env)->DeleteLocalRef(env, jmedia);
+        (*env)->DeleteLocalRef(env, bytes);
+        fz_drop_buffer(r->ctx, buffer);
+    }
+    if (tree != NULL) pdf_drop_obj(r->ctx, tree);
+    return out;
+}
+
 // Page `index` drawn at `dpi` as raw 8-bit RGB, three bytes a pixel, rows from the top, with no encoding in between. The
 // archival path (lossless PNG, TIFF) reads these pixels: a JPEG of the page would already have lost what it keeps. The long
 // side is capped at `maxEdge` pixels, or not at all when `maxEdge` is 0. Returns Object[]{byte[], int width, int height},

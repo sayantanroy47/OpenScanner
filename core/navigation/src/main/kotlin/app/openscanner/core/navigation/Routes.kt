@@ -190,6 +190,37 @@ data class SmartFolderRoute(val folderId: String) : NavKey
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
 
+/** The expense ledger: what was paid, where, when, in which currency and under which category (M2 6.2, FR-AI-012). */
+@Serializable
+data object LedgerRoute : NavKey
+
+/** The expense report: a date range and categories, with totals, and CSV, XLSX or PDF export (M2 6.2, FR-AI-012). */
+@Serializable
+data object ExpenseReportRoute : NavKey
+
+/** One ledger entry to add or change. [documentId] prefills a new entry from that document's read (M2 6.2, FR-AI-012). */
+@Serializable
+data class ExpenseRoute(val entryId: String? = null, val documentId: String? = null) : NavKey
+
+/** The warranty tracker's list of products (M2 6.2, FR-AI-013). */
+@Serializable
+data object WarrantiesRoute : NavKey
+
+/** One warranty to add or change, with its expiry, its reminder and its claim pack (M2 6.2, FR-AI-013). */
+@Serializable
+data class WarrantyRoute(val warrantyId: String? = null) : NavKey
+
+/**
+ * What was read from a receipt or an invoice: its values, its checks and the ledger entry it suggests (M2 6.2, FR-AI-008). A null
+ * [documentId] asks the person which document to read.
+ */
+@Serializable
+data class ReceiptReadRoute(val documentId: String? = null) : NavKey
+
+/** An e-invoice file the person chose, read and checked (M2 6.2, FR-CNV-015). [path] is the copy the app made of the file. */
+@Serializable
+data class InvoiceFileRoute(val path: String) : NavKey
+
 /** The IDs & Cards shelf: the cards, with barcodes to show at a till (M2 6.6, FR-LIB-016). */
 @Serializable
 data object ShelfRoute : NavKey

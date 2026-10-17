@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The ledger (M2 6.2-03, FR-AI-012) -->
+    <string name="os_feature_money_impl_ledger_title">Expenses</string>
+    <string name="os_feature_money_impl_ledger_subtitle">What you paid, where and when</string>
+    <string name="os_feature_money_impl_action_add">Add an entry</string>
+    <string name="os_feature_money_impl_action_read">Read a receipt</string>
+    <string name="os_feature_money_impl_action_invoice">Open an e-invoice</string>
+    <string name="os_feature_money_impl_action_report">Report</string>
+    <string name="os_feature_money_impl_action_warranties">Warranties</string>
+    <string name="os_feature_money_impl_period_month">This month</string>
+    <string name="os_feature_money_impl_period_quarter">Last 3 months</string>
+    <string name="os_feature_money_impl_period_year">This year</string>
+    <string name="os_feature_money_impl_category_all">All</string>
+    <string name="os_feature_money_impl_empty_title">Nothing in this period</string>
+    <string name="os_feature_money_impl_empty_message">Entries you add, or read from a receipt, appear here.</string>
+    <string name="os_feature_money_impl_totals">Total</string>
+    <string name="os_feature_money_impl_count">%1$d entries</string>
+    <string name="os_feature_money_impl_undo">Undo</string>
+    <string name="os_feature_money_impl_deleted">Entry deleted</string>
+    <string name="os_feature_money_impl_back">Back</string>
+    <string name="os_feature_money_impl_save">Save</string>
+    <string name="os_feature_money_impl_delete">Delete</string>
+
+    <!-- Categories -->
+    <string name="os_feature_money_impl_category_travel">Travel</string>
+    <string name="os_feature_money_impl_category_meals">Meals</string>
+    <string name="os_feature_money_impl_category_office">Office</string>
+    <string name="os_feature_money_impl_category_utilities">Utilities</string>
+    <string name="os_feature_money_impl_category_health">Health</string>
+    <string name="os_feature_money_impl_category_other">Other</string>
+    <string name="os_feature_money_impl_category_none">No category</string>
+    <string name="os_feature_money_impl_category_name_hint">Category name</string>
+    <string name="os_feature_money_impl_category_add">Add</string>
+
+    <!-- The entry form -->
+    <string name="os_feature_money_impl_form_new_title">New entry</string>
+    <string name="os_feature_money_impl_form_edit_title">Entry</string>
+    <string name="os_feature_money_impl_field_vendor">Vendor</string>
+    <string name="os_feature_money_impl_field_date">Date (yyyy-mm-dd)</string>
+    <string name="os_feature_money_impl_field_category">Category</string>
+    <string name="os_feature_money_impl_field_amount">Amount</string>
+    <string name="os_feature_money_impl_field_currency">Currency</string>
+    <string name="os_feature_money_impl_field_tax">Tax (optional)</string>
+    <string name="os_feature_money_impl_field_note">Note</string>
+    <string name="os_feature_money_impl_prefilled">Read from the receipt\'s text. Check it before you save.</string>
+    <string name="os_feature_money_impl_problem_vendor">Enter a vendor or a note.</string>
+    <string name="os_feature_money_impl_problem_date">Enter the date as yyyy-mm-dd.</string>
+    <string name="os_feature_money_impl_problem_amount">Enter an amount in this currency.</string>
+    <string name="os_feature_money_impl_problem_currency">Enter a three-letter currency code.</string>
+    <string name="os_feature_money_impl_problem_tax">Enter the tax as an amount, or leave it empty.</string>
+    <string name="os_feature_money_impl_problem_category">That category name is empty or already in use.</string>
+    <string name="os_feature_money_impl_problem_not_found">This entry is no longer there.</string>
+    <string name="os_feature_money_impl_problem_storage">Nothing was saved. Try again.</string>
+
+    <!-- The expense report (M2 6.2-04, FR-AI-012) -->
+    <string name="os_feature_money_impl_report_title">Expense report</string>
+    <string name="os_feature_money_impl_report_limit">Categories</string>
+    <string name="os_feature_money_impl_report_all">All categories</string>
+    <string name="os_feature_money_impl_report_range">%1$s to %2$s</string>
+    <string name="os_feature_money_impl_report_export">Export</string>
+    <string name="os_feature_money_impl_export_csv">CSV</string>
+    <string name="os_feature_money_impl_export_xlsx">XLSX</string>
+    <string name="os_feature_money_impl_export_pdf">PDF</string>
+    <string name="os_feature_money_impl_export_ready">Report ready</string>
+    <string name="os_feature_money_impl_export_share">Share</string>
+    <string name="os_feature_money_impl_export_failed">The report could not be written.</string>
+    <string name="os_feature_money_impl_report_empty">No entries in this period.</string>
+    <string name="os_feature_money_impl_report_busy">Writing the report</string>
+
+    <!-- Warranties (M2 6.2-05, FR-AI-013) -->
+    <string name="os_feature_money_impl_warranties_title">Warranties</string>
+    <string name="os_feature_money_impl_warranties_empty_title">No warranties yet</string>
+    <string name="os_feature_money_impl_warranties_empty_message">Add a product to see when its cover ends.</string>
+    <string name="os_feature_money_impl_warranty_new">New warranty</string>
+    <string name="os_feature_money_impl_warranty_edit">Warranty</string>
+    <string name="os_feature_money_impl_warranty_product">Product</string>
+    <string name="os_feature_money_impl_warranty_model">Model</string>
+    <string name="os_feature_money_impl_warranty_serial">Serial number</string>
+    <string name="os_feature_money_impl_warranty_purchased">Purchase date</string>
+    <string name="os_feature_money_impl_warranty_months">Cover, in months</string>
+    <string name="os_feature_money_impl_warranty_expires">Cover ends %1$s</string>
+    <string name="os_feature_money_impl_status_active">Covered</string>
+    <string name="os_feature_money_impl_status_soon">Ends soon</string>
+    <string name="os_feature_money_impl_status_expired">Expired</string>
+    <string name="os_feature_money_impl_warranty_remind">Add the end date to the calendar</string>
+    <string name="os_feature_money_impl_warranty_pack">Make the claim pack</string>
+    <string name="os_feature_money_impl_warranty_pack_ready">Claim pack ready</string>
+    <string name="os_feature_money_impl_warranty_link_receipt">Receipt</string>
+    <string name="os_feature_money_impl_warranty_link_photo">Product photo</string>
+    <string name="os_feature_money_impl_link_none">Not linked</string>
+    <string name="os_feature_money_impl_link_choose">Choose</string>
+    <string name="os_feature_money_impl_link_remove">Remove</string>
+    <string name="os_feature_money_impl_pick_title">Choose a document</string>
+    <string name="os_feature_money_impl_pick_empty">No documents in the library yet.</string>
+    <string name="os_feature_money_impl_problem_product">Enter the product\'s name.</string>
+    <string name="os_feature_money_impl_problem_purchased_on">Enter the purchase date as yyyy-mm-dd.</string>
+    <string name="os_feature_money_impl_problem_future_date">The purchase date cannot be in the future.</string>
+    <string name="os_feature_money_impl_problem_months">Enter a cover between 1 and 600 months.</string>
+    <string name="os_feature_money_impl_problem_pack">The claim pack could not be written.</string>
+
+    <!-- The receipt and e-invoice reader (M2 6.2-01, 6.2-02, FR-AI-008, FR-AI-009, FR-CNV-015) -->
+    <string name="os_feature_money_impl_read_title">Receipt</string>
+    <string name="os_feature_money_impl_invoice_title">E-invoice</string>
+    <string name="os_feature_money_impl_source_ocr">Read from the text</string>
+    <string name="os_feature_money_impl_source_upi">UPI payment code</string>
+    <string name="os_feature_money_impl_source_epc">SEPA payment code</string>
+    <string name="os_feature_money_impl_source_swiss">Swiss QR-bill</string>
+    <string name="os_feature_money_impl_source_einvoice">E-invoice</string>
+    <string name="os_feature_money_impl_profile">Profile: %1$s</string>
+    <string name="os_feature_money_impl_flagged">Some numbers do not add up. Check them before you add this.</string>
+    <string name="os_feature_money_impl_file">Add to the ledger</string>
+    <string name="os_feature_money_impl_filed">Added to the ledger</string>
+    <string name="os_feature_money_impl_edit_first">Edit first</string>
+    <string name="os_feature_money_impl_open_ledger">Open the ledger</string>
+    <string name="os_feature_money_impl_choose_another">Choose another document</string>
+    <string name="os_feature_money_impl_read_again">Read again</string>
+    <string name="os_feature_money_impl_read_problem_not_invoice">This file holds no e-invoice this app can read.</string>
+    <string name="os_feature_money_impl_read_problem_no_document">This document could not be read.</string>
+    <string name="os_feature_money_impl_read_problem_no_total">No total was found. Enter the amount in an entry instead.</string>
+    <string name="os_feature_money_impl_read_problem_storage">The entry could not be added.</string>
+    <string name="os_feature_money_impl_read_nothing">Nothing was read from this document yet.</string>
+    <string name="os_feature_money_impl_read_field_number">Number</string>
+    <string name="os_feature_money_impl_read_field_vendor">Vendor</string>
+    <string name="os_feature_money_impl_read_field_buyer">Buyer</string>
+    <string name="os_feature_money_impl_read_field_payee">Payee account</string>
+    <string name="os_feature_money_impl_read_field_date">Date</string>
+    <string name="os_feature_money_impl_read_field_due">Due</string>
+    <string name="os_feature_money_impl_read_field_currency">Currency</string>
+    <string name="os_feature_money_impl_read_field_total">Total</string>
+    <string name="os_feature_money_impl_read_field_subtotal">Before tax</string>
+    <string name="os_feature_money_impl_read_field_tax">Tax</string>
+    <string name="os_feature_money_impl_read_items">Items</string>
+    <string name="os_feature_money_impl_read_checks">Checks</string>
+    <string name="os_feature_money_impl_check_passed">Passed</string>
+    <string name="os_feature_money_impl_check_failed">Does not add up</string>
+    <string name="os_feature_money_impl_check_lines_sum">The items add up</string>
+    <string name="os_feature_money_impl_check_total_adds_up">Before tax plus tax is the total</string>
+    <string name="os_feature_money_impl_check_tax_breakdown">The tax breakdown adds up</string>
+    <string name="os_feature_money_impl_check_required">%1$s is present</string>
+    <string name="os_feature_money_impl_check_required_total">Total</string>
+    <string name="os_feature_money_impl_check_required_date">Date</string>
+    <string name="os_feature_money_impl_check_required_vendor">Vendor</string>
+    <string name="os_feature_money_impl_check_required_number">Number</string>
+    <string name="os_feature_money_impl_check_required_issued">Issue date</string>
+    <string name="os_feature_money_impl_check_required_currency">Currency</string>
+    <string name="os_feature_money_impl_check_required_seller">Seller</string>
+    <string name="os_feature_money_impl_check_required_buyer">Buyer</string>
+    <string name="os_feature_money_impl_check_required_grand_total">Total with tax</string>
+    <string name="os_feature_money_impl_check_required_amount_due">Amount due</string>
+    <string name="os_feature_money_impl_check_required_buyer_reference">Buyer reference</string>
+
+    <!-- The claim sheet and report PDFs (words written into the PDF; FR-AI-012, FR-AI-013) -->
+    <string name="os_feature_money_impl_pdf_report_heading">Expense report</string>
+    <string name="os_feature_money_impl_pdf_period">Period</string>
+    <string name="os_feature_money_impl_pdf_entries">Entries</string>
+    <string name="os_feature_money_impl_pdf_totals">Total</string>
+    <string name="os_feature_money_impl_pdf_date">Date</string>
+    <string name="os_feature_money_impl_pdf_vendor">Vendor</string>
+    <string name="os_feature_money_impl_pdf_category">Category</string>
+    <string name="os_feature_money_impl_pdf_amount">Amount</string>
+    <string name="os_feature_money_impl_pdf_warranty_heading">Warranty claim</string>
+    <string name="os_feature_money_impl_pdf_product">Product</string>
+    <string name="os_feature_money_impl_pdf_model">Model</string>
+    <string name="os_feature_money_impl_pdf_serial">Serial number</string>
+    <string name="os_feature_money_impl_pdf_purchased">Purchase date</string>
+    <string name="os_feature_money_impl_pdf_months">Cover, in months</string>
+    <string name="os_feature_money_impl_pdf_expires">Cover ends</string>
+    <string name="os_feature_money_impl_pdf_status">Status</string>
+    <string name="os_feature_money_impl_pdf_status_active">Covered</string>
+    <string name="os_feature_money_impl_pdf_status_soon">Ends soon</string>
+    <string name="os_feature_money_impl_pdf_status_expired">Expired</string>
+    <string name="os_feature_money_impl_pdf_item">Item</string>
+    <string name="os_feature_money_impl_pdf_detail">Detail</string>
+    <string name="os_feature_money_impl_pdf_receipt">Receipt</string>
+    <string name="os_feature_money_impl_pdf_photo">Product photo</string>
+    <string name="os_feature_money_impl_pdf_linked">In the pack</string>
+    <string name="os_feature_money_impl_pdf_not_linked">Not linked</string>
+    <string name="os_feature_money_impl_pdf_generated">Made on</string>
+    <string name="os_feature_money_impl_pdf_receipts">Receipts</string>
+    <string name="os_feature_money_impl_report_receipts">Include the receipts</string>
+    <string name="os_feature_money_impl_source_gst">GST e-invoice QR</string>
+    <string name="os_feature_money_impl_signature_not_checked">The signature of this code was not checked by this app.</string>
+    <string name="os_feature_money_impl_read_field_irn">IRN</string>
+    <string name="os_feature_money_impl_read_field_seller_tax">Seller tax number</string>
+    <string name="os_feature_money_impl_read_field_buyer_tax">Buyer tax number</string>
+    <string name="os_feature_money_impl_check_identifier_format">The tax number and IRN have the right shape</string>
+    <!-- The entries in the Tools hub (M2 6.2, FR-AI-008, FR-AI-012, FR-AI-013) -->
+    <string name="os_feature_money_impl_tool_report_subtitle">Totals by category, as CSV, XLSX or PDF</string>
+    <string name="os_feature_money_impl_tool_warranties_subtitle">When each product\'s cover ends, and its claim pack</string>
+    <string name="os_feature_money_impl_tool_read_subtitle">Totals, tax and line items from a receipt or invoice</string>
+</resources>

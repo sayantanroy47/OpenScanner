@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.money.impl
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.ChipTone
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSectionHeader
+import app.openscanner.core.designsystem.component.OsSnackbarHost
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.ui.OsScreen
+
+/** The words a form problem is shown with. */
+internal fun problemRes(problem: FormProblem): Int = when (problem) {
+    FormProblem.VENDOR -> R.string.os_feature_money_impl_problem_vendor
+    FormProblem.DATE -> R.string.os_feature_money_impl_problem_date
+    FormProblem.AMOUNT -> R.string.os_feature_money_impl_problem_amount
+    FormProblem.CURRENCY -> R.string.os_feature_money_impl_problem_currency
+    FormProblem.TAX -> R.string.os_feature_money_impl_problem_tax
+    FormProblem.CATEGORY -> R.string.os_feature_money_impl_problem_category
+    FormProblem.NOT_FOUND -> R.string.os_feature_money_impl_problem_not_found
+    FormProblem.STORAGE -> R.string.os_feature_money_impl_problem_storage
+}
+
+/**
+ * The add and change form of one ledger entry (M2 6.2-03, FR-AI-012).
+ *
+ * A form opened from a document says it was read from the receipt's text, and nothing is written until Save. A delete is undone from a
+ * snackbar here; if the snackbar is left alone, the delete stands and the screen closes.
+ */
+@Composable
+fun ExpenseEditorScreen(
+    viewModel: ExpenseEditorViewModel,
+    onDone: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val hostState = remember { SnackbarHostState() }
+    val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
+    val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
+    var newCategory by remember { mutableStateOf("") }
+
+    LaunchedEffect(state.saved) {
+        if (state.saved) onDone()
+    }
+    LaunchedEffect(state.deleted) {
+        if (state.deleted != null) {
+            val result = hostState.showSnackbar(message = deletedMessage, actionLabel = undoLabel)
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete() else onDone()
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        OsScreen(
+            title = stringResource(
+                if (state.isNew) R.string.os_feature_money_impl_form_new_title else R.string.os_feature_money_impl_form_edit_title,
+            ),
+        ) { modifier ->
+            Column(
+                modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.prefilled) {
+                    Text(
+                        text = stringResource(R.string.os_feature_money_impl_prefilled),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                EntryField(
+                    value = state.vendor,
+                    label = R.string.os_feature_money_impl_field_vendor,
+                    onChange = { viewModel.onField(ExpenseField.VENDOR, it) },
+                )
+                EntryField(
+                    value = state.date,
+                    label = R.string.os_feature_money_impl_field_date,
+                    onChange = { viewModel.onField(ExpenseField.DATE, it) },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EntryField(
+                        value = state.amount,
+                        label = R.string.os_feature_money_impl_field_amount,
+                        keyboard = KeyboardType.Decimal,
+                        onChange = { viewModel.onField(ExpenseField.AMOUNT, it) },
+                        modifier = Modifier.weight(2f),
+                    )
+                    EntryField(
+                        value = state.currency,
+                        label = R.string.os_feature_money_impl_field_currency,
+                        onChange = { viewModel.onField(ExpenseField.CURRENCY, it) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                EntryField(
+                    value = state.tax,
+                    label = R.string.os_feature_money_impl_field_tax,
+                    keyboard = KeyboardType.Decimal,
+                    onChange = { viewModel.onField(ExpenseField.TAX, it) },
+                )
+
+                OsSectionHeader(text = stringResource(R.string.os_feature_money_impl_field_category))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_money_impl_category_none),
+                        selected = state.categoryId == null,
+                        onClick = { viewModel.pickCategory(null) },
+                        tone = ChipTone.INK,
+                    )
+                    state.categories.forEach { category ->
+                        OsChip(
+                            text = categoryLabel(category),
+                            selected = state.categoryId == category.id,
+                            onClick = { viewModel.pickCategory(category.id) },
+                            tone = ChipTone.INK,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newCategory,
+                        onValueChange = { newCategory = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.os_feature_money_impl_category_name_hint)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_money_impl_category_add),
+                        enabled = newCategory.isNotBlank(),
+                        onClick = {
+                            viewModel.addCategory(newCategory)
+                            newCategory = ""
+                        },
+                    )
+                }
+
+                EntryField(
+                    value = state.note,
+                    label = R.string.os_feature_money_impl_field_note,
+                    onChange = { viewModel.onField(ExpenseField.NOTE, it) },
+                )
+
+                state.problem?.let { problem ->
+                    Text(
+                        text = stringResource(problemRes(problem)),
+                        color = OsTheme.colors.accent,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_money_impl_save),
+                    onClick = { viewModel.save() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                if (!state.isNew) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_money_impl_delete),
+                        onClick = { viewModel.delete() },
+                    )
+                }
+            }
+        }
+        OsSnackbarHost(hostState, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** One text field of the form, labelled, with the keyboard the value needs. */
+@Composable
+private fun EntryField(
+    value: String,
+    label: Int,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    keyboard: KeyboardType = KeyboardType.Text,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        label = { Text(stringResource(label)) },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        modifier = modifier.fillMaxWidth(),
+    )
+}

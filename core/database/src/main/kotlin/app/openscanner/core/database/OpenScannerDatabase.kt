@@ -43,6 +43,12 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The expense ledger's categories and entries (M2 6.2, FR-AI-012), warranties (FR-AI-013) and what was read from financial
+        // paper (FR-AI-008, FR-AI-009). Schema 20, by MIGRATION_19_20, see MigrationMoney.kt.
+        ExpenseCategoryEntity::class,
+        ExpenseEntryEntity::class,
+        WarrantyEntity::class,
+        FinancialReadEntity::class,
         // Notes, voice notes and links, people and their assignments, kits and their checklists, and the Home tiles (M2 6.6,
         // schema 21, by MIGRATION_20_21). See ShelfEntities.kt.
         NoteEntity::class,
@@ -164,6 +170,11 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun proactiveDao(): ProactiveDao
 
+    abstract fun expenseDao(): ExpenseDao
+
+    abstract fun warrantyDao(): WarrantyDao
+
+    abstract fun financialReadDao(): FinancialReadDao
     abstract fun recipeDao(): RecipeDao
 
     abstract fun suggestionDao(): SuggestionDao
@@ -249,7 +260,7 @@ object DatabaseFactory {
             // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
             // 17 -> 18 (M6 6.1): registered by its phase. See MigrationSuggestions.kt.
             // 18 -> 19 (M4 4.4): the trim-margins flag on `pdf_view_state`. Hand-written, see MigrationViewerPro.kt.
-            // 19 -> 20 (M6 6.2): registered by its phase, before the 6.6 line below.
+            // 19 -> 20 (M2 6.2): the expense ledger, warranties and financial reads. Hand-written, see MigrationMoney.kt.
             // 20 -> 21 (M2 6.6): notes, links, people, kits, Home tiles, `document.sensitive`, the barcode symbology and
             // the note soft delete. See MigrationShelves.kt.
             // 21 -> 22 (M3 3.4): the signature library and pending placements. See MigrationSignatures.kt. Last, by the owner's numbering.
@@ -264,6 +275,7 @@ object DatabaseFactory {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_18_19,
+                MIGRATION_19_20,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
                 // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
