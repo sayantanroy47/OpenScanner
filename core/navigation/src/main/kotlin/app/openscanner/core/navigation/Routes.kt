@@ -107,7 +107,15 @@ data class PageViewerRoute(val documentId: String, val pageId: String, val query
  * watch it - and the screen goes straight to its progress.
  */
 @Serializable
-data class ImportRoute(val target: String? = null, val workId: String? = null) : NavKey
+data class ImportRoute(
+    val target: String? = null,
+    val workId: String? = null,
+    /**
+     * Content URIs dropped onto a screen (FR-UX-014), as strings. The import starts with them already chosen, exactly as if they had
+     * been picked. They carry the drop's read grant, which lasts as long as the activity.
+     */
+    val dropped: List<String> = emptyList(),
+) : NavKey
 
 /**
  * What is about to go back to the app that asked for a scan, with its size and "Fit under X" (M1 1.13-05).

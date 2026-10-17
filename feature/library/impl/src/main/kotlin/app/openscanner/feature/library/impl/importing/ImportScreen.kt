@@ -20,7 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,12 +64,19 @@ fun ImportScreen(
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
+    /** Content URIs dropped onto the screen that opened this import (FR-UX-014), chosen at once as if picked. */
+    dropped: List<String> = emptyList(),
 ) {
     val viewModel = osAssistedViewModel<ImportViewModel>(
         key = "import-${target?.value}-$workId",
         extras = extrasOf(target, workId),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // The view model takes a pick only while it is still choosing, so a screen that is rebuilt does not import the drop twice.
+    LaunchedEffect(Unit) {
+        if (dropped.isNotEmpty()) viewModel.onAction(ImportAction.Picked(dropped.map(Uri::parse)))
+    }
 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         viewModel.onAction(ImportAction.Picked(uris))

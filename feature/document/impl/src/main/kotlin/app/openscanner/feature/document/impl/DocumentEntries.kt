@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -26,6 +29,7 @@ import app.openscanner.core.navigation.VerifyRoute
 import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.feature.document.impl.evidence.VerifyScreen
 import app.openscanner.feature.document.impl.table.TableScreen
 import app.openscanner.feature.document.impl.viewer.PageViewerScreen
@@ -77,21 +81,29 @@ class DocumentEntries(
             ) {
                 // Scoped so the library card's cover can land on the first page (idea board 25).
                 NavScoped {
-                    DocumentScreenHost(
-                        documentId = DocumentId(route.documentId),
-                        // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
-                        onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
-                        onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-                        // The page id is the *screen's* to supply — it is the one that knows which page the user is
-                        // looking at — so this lambda receives it rather than inventing one.
-                        onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
-                        onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
-                        onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
-                        onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
-                        onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
-                        onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
-                        onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
-                    )
+                    // A PDF or picture dropped on the open document is inserted into it, as "Insert from file" does (FR-UX-014).
+                    OsFileDropTarget(
+                        onDrop = { uris ->
+                            navigator.goTo(ImportRoute(target = route.documentId, dropped = uris.map(Uri::toString)))
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        DocumentScreenHost(
+                            documentId = DocumentId(route.documentId),
+                            // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
+                            onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                            onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                            // The page id is the *screen's* to supply — it is the one that knows which page the user is
+                            // looking at — so this lambda receives it rather than inventing one.
+                            onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
+                            onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
+                            onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
+                            onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
+                            onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
+                            onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
+                            onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                        )
+                    }
                 }
             }
         }
