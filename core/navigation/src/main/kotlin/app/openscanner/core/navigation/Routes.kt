@@ -168,6 +168,10 @@ data object ImagesToPdfRoute : NavKey
 @Serializable
 data object PdfToImagesRoute : NavKey
 
+/** Archival images: pick a PDF and save its pages losslessly, one PNG per page or one multi-page TIFF (FR-CNV-013). */
+@Serializable
+data object ArchivalImagesRoute : NavKey
+
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
