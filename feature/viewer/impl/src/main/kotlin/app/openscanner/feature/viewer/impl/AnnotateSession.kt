@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
@@ -58,6 +59,12 @@ internal class AnnotateSession(
     /** The characters of each page, read once for text markup. Only the queue touches it. */
     private val characters = HashMap<Int, PdfTextQuads>()
 
+    /**
+     * The pictures of the image stamps this session wrote, by object number. A stamp read back from the file has no picture here,
+     * so a removal of one is refused: an undo could not put its picture back.
+     */
+    private val pictures = HashMap<Int, PdfImage>()
+
     /** The ink stroke being drawn, and whether its pen is a stylus. Only the queue touches them. */
     private var stroke: InkStroke? = null
     private var strokeStylus = false
@@ -81,20 +88,31 @@ internal class AnnotateSession(
         }
     }
 
+    /**
+     * Every action that reads or changes the drawing goes through the queue, in the order it was sent: a tool chosen after a
+     * stroke was released must not change how that release is written. Only what touches nothing else is applied at once.
+     */
     fun onAction(action: AnnotateAction) {
         when (action) {
             is AnnotateAction.Activate -> send { activate(action.on) }
-            is AnnotateAction.SelectTool -> selectTool(action.tool)
-            is AnnotateAction.SetColor -> setColor(action.color)
-            is AnnotateAction.SetWidth -> setWidth(action.width)
+            is AnnotateAction.SelectTool -> send { selectTool(action.tool) }
+            is AnnotateAction.SetColor -> send { setColor(action.color) }
+            is AnnotateAction.SetWidth -> send { setWidth(action.width) }
+            is AnnotateAction.SetOpacity -> send { setOpacity(action.opacity) }
+            is AnnotateAction.SetFill -> send { setFill(action.color) }
             AnnotateAction.ToggleFingerDraws -> mutable.update { it.copy(fingerDraws = !it.fingerDraws) }
+            AnnotateAction.FinishShape -> send { finishPoly() }
+            AnnotateAction.SaveFavourite -> send { saveFavourite() }
+            is AnnotateAction.UseFavourite -> send { useFavourite(action.index) }
+            is AnnotateAction.RemoveFavourite -> send { removeFavourite(action.index) }
+            is AnnotateAction.PictureChosen -> send { pictureChosen(action.picture) }
             is AnnotateAction.Press -> send { press(action) }
             is AnnotateAction.Drag -> send { drag(action) }
             is AnnotateAction.Release -> send { release(action) }
             is AnnotateAction.Select -> send { select(action.page, action.id) }
             is AnnotateAction.ShowList -> send { showList(action.show) }
             AnnotateAction.DeleteSelection -> send { deleteSelection() }
-            AnnotateAction.EditSelection -> editSelection()
+            AnnotateAction.EditSelection -> send { editSelection() }
             is AnnotateAction.TextChanged -> mutable.update { s -> s.copy(pending = s.pending?.copy(text = action.text)) }
             AnnotateAction.ConfirmText -> send { confirmText() }
             AnnotateAction.DismissText -> mutable.update { it.copy(pending = null) }
@@ -129,6 +147,7 @@ internal class AnnotateSession(
             it.copy(
                 active = false,
                 draft = null,
+                settling = null,
                 pending = null,
                 selection = null,
                 listOpen = false,
@@ -144,9 +163,12 @@ internal class AnnotateSession(
         mutable.update {
             it.copy(
                 tool = tool,
+                opacity = tool.opacity,
                 draft = null,
                 pending = null,
+                settling = null,
                 selection = if (tool == AnnotateTool.SELECT) it.selection else null,
+                picture = if (tool == AnnotateTool.IMAGE) it.picture else null,
             )
         }
         stroke = null
@@ -154,17 +176,62 @@ internal class AnnotateSession(
         markupAnchor = null
     }
 
-    private fun setColor(color: PdfColor) {
-        remember(color = color, width = null)
-        mutable.update { it.copy(color = color) }
-        if (mutable.value.selection != null) send { restyle { it.copy(color = color) } }
+    private suspend fun setOpacity(opacity: Float) {
+        val value = opacity.coerceIn(MIN_OPACITY, 1f)
+        mutable.update { it.copy(opacity = value) }
+        if (mutable.value.selection != null) restyle { it.copy(opacity = value) }
     }
 
-    private fun setWidth(width: Float) {
+    private suspend fun setFill(color: PdfColor?) {
+        mutable.update { it.copy(fill = color) }
+        val selected = mutable.value.selection ?: return
+        if (selected.kind in AnnotateTool.CLOSED_KINDS) restyle { it.copy(fill = color) }
+    }
+
+    private fun pictureChosen(picture: PdfImage?) {
+        mutable.update {
+            it.copy(
+                picture = picture,
+                message = if (picture == null) AnnotateMessage.PICTURE_UNREADABLE else it.message,
+            )
+        }
+    }
+
+    /** Saves the style in use as a favourite, most recently saved first. A tool that writes nothing has no style to save. */
+    private fun saveFavourite() {
+        val s = mutable.value
+        if (s.tool.kind == null || s.tool.kind == AnnotationKind.STAMP) return
+        val next = s.recent.withFavourite(PenPreset(s.tool, s.color, s.width, s.opacity, s.fill))
+        mutable.update { it.copy(recent = next) }
+        onStylesChanged(next)
+    }
+
+    /** Chooses a favourite: its tool, colour, width, opacity and fill come back together. */
+    private fun useFavourite(index: Int) {
+        val preset = mutable.value.recent.favourites.getOrNull(index) ?: return
+        selectTool(preset.tool)
+        mutable.update { it.copy(color = preset.color, width = preset.width, opacity = preset.opacity, fill = preset.fill) }
+        remember(color = preset.color, width = preset.width)
+    }
+
+    private fun removeFavourite(index: Int) {
+        val next = mutable.value.recent.withoutFavourite(index)
+        if (next == mutable.value.recent) return
+        mutable.update { it.copy(recent = next) }
+        onStylesChanged(next)
+    }
+
+    private suspend fun setColor(color: PdfColor) {
+        remember(color = color, width = null)
+        mutable.update { it.copy(color = color) }
+        if (mutable.value.selection != null) restyle { it.copy(color = color) }
+    }
+
+    private suspend fun setWidth(width: Float) {
         remember(color = null, width = width)
         mutable.update { it.copy(width = width) }
         if (mutable.value.selection != null) {
-            send { restyle { if (it.kind in BORDERED_KINDS) it.copy(borderWidth = width) else it } }
+            restyle { if (it.kind in BORDERED_KINDS) it.copy(borderWidth = width) else it }
         }
     }
 
@@ -186,6 +253,8 @@ internal class AnnotateSession(
         if (!s.active || action.page !in 0 until pageCount) return
         val tool = s.tool
         gestureStart = action.point
+        // A new gesture replaces the one that was just written and is still on screen.
+        mutable.update { it.copy(settling = null) }
         when (tool.gesture) {
             AnnotateGesture.FREEHAND -> {
                 val ink = InkStroke()
@@ -193,7 +262,7 @@ internal class AnnotateSession(
                 stroke = ink
                 strokeStylus = action.stylus
                 mutable.update {
-                    it.copy(draft = AnnotateDraft.Ink(action.page, ink.points(), it.width, tool.opacity))
+                    it.copy(draft = AnnotateDraft.Ink(action.page, ink.points(), it.width, it.opacity))
                 }
             }
             AnnotateGesture.DRAG_SHAPE, AnnotateGesture.DRAG_OR_TAP -> {
@@ -210,7 +279,7 @@ internal class AnnotateSession(
             }
             AnnotateGesture.ERASE -> eraseAt(action.page, action.point)
             AnnotateGesture.SELECT -> pressSelect(action)
-            AnnotateGesture.TAP -> Unit
+            AnnotateGesture.TAP, AnnotateGesture.POLY, AnnotateGesture.PLACE_IMAGE -> Unit
         }
     }
 
@@ -238,27 +307,113 @@ internal class AnnotateSession(
             }
             is AnnotateDraft.Moving -> draft.copy(dx = action.point.x - start.x, dy = action.point.y - start.y)
             is AnnotateDraft.Resizing -> draft.copy(rect = AnnotateGeometry.resizedTo(draft.rect, action.point))
+            // A polygon grows by taps, not by drags: a drag over it changes nothing.
+            is AnnotateDraft.Poly -> draft
         }
         mutable.update { it.copy(draft = next) }
     }
 
     private suspend fun release(action: AnnotateAction.Release) {
         val s = mutable.value
+        when (s.tool.gesture) {
+            AnnotateGesture.POLY -> return tapVertex(action)
+            AnnotateGesture.PLACE_IMAGE -> return placePicture(action)
+            else -> Unit
+        }
         val draft = s.draft
         val ink = stroke
         val stylus = strokeStylus
         stroke = null
         gestureStart = null
         markupAnchor = null
-        mutable.update { it.copy(draft = null) }
+        // A committed stroke or shape stays on screen until the page is drawn again from the file (see [AnnotateUi.settling]).
+        val settles = when (draft) {
+            is AnnotateDraft.Ink, is AnnotateDraft.Markup -> true
+            is AnnotateDraft.Shape -> draft.kind != AnnotationKind.FREE_TEXT
+            else -> false
+        }
+        mutable.update { it.copy(draft = null, settling = if (settles) draft else null) }
         when (draft) {
             is AnnotateDraft.Ink -> commitInk(draft, ink?.meanPressure() ?: 1f, stylus)
             is AnnotateDraft.Shape -> commitShape(draft.copy(to = action.point))
             is AnnotateDraft.Markup -> commitMarkup(draft)
             is AnnotateDraft.Moving -> commitMove(draft)
             is AnnotateDraft.Resizing -> commitResize(draft)
+            // A polygon is built by taps (see tapVertex), so its drag never gets this far.
+            is AnnotateDraft.Poly -> Unit
             null -> if (s.tool.gesture == AnnotateGesture.TAP) placeNote(action.page, action.point)
         }
+    }
+
+    /**
+     * A tap with a polyline or polygon tool: it starts the shape, or adds a vertex. A polygon with three or more vertices closes
+     * when the tap lands on its first vertex. A tap on another page starts a new shape, since a shape lives on one page.
+     */
+    private suspend fun tapVertex(action: AnnotateAction.Release) {
+        val s = mutable.value
+        val kind = s.tool.kind ?: return
+        val current = s.draft as? AnnotateDraft.Poly
+        if (current == null || current.page != action.page) {
+            mutable.update { it.copy(draft = AnnotateDraft.Poly(action.page, kind, listOf(action.point)), settling = null) }
+            return
+        }
+        val first = current.vertices.first()
+        if (kind == AnnotationKind.POLYGON && current.vertices.size >= MIN_POLYGON_VERTICES &&
+            AnnotateGeometry.distance(action.point, first) <= AnnotateGeometry.TOUCH_SLOP
+        ) {
+            commitPoly(current)
+            return
+        }
+        mutable.update { it.copy(draft = current.copy(vertices = current.vertices + action.point)) }
+    }
+
+    /** Finishes the polyline or polygon being built, if it has enough vertices to be a line or an area. */
+    private suspend fun finishPoly() {
+        val current = mutable.value.draft as? AnnotateDraft.Poly ?: return
+        commitPoly(current)
+    }
+
+    private suspend fun commitPoly(draft: AnnotateDraft.Poly) {
+        val minimum = if (draft.kind == AnnotationKind.POLYGON) MIN_POLYGON_VERTICES else MIN_POLYLINE_VERTICES
+        if (draft.vertices.size < minimum) {
+            mutable.update { it.copy(draft = null) }
+            return
+        }
+        val s = mutable.value
+        val width = s.width
+        val color = s.color
+        mutable.update { it.copy(draft = null, settling = draft) }
+        addAnnotation(
+            PdfAnnotation(
+                id = 0,
+                page = draft.page,
+                kind = draft.kind,
+                rect = AnnotateGeometry.padded(AnnotateGeometry.boundsOfPoints(draft.vertices), width / 2f + 4f),
+                color = color,
+                opacity = s.opacity,
+                borderWidth = width,
+                fill = if (draft.kind == AnnotationKind.POLYGON) s.fill else null,
+                vertices = draft.vertices,
+            ),
+        )
+        remember(color = color, width = width)
+    }
+
+    /** A tap with the image tool: the picture chosen from the photo picker is placed with its top-left corner at the tap. */
+    private suspend fun placePicture(action: AnnotateAction.Release) {
+        val s = mutable.value
+        val picture = s.picture ?: return
+        val height = AnnotateTool.PICTURE_WIDTH / picture.aspect
+        addAnnotation(
+            PdfAnnotation(
+                id = 0,
+                page = action.page,
+                kind = AnnotationKind.STAMP,
+                rect = AnnotateGeometry.boxAt(action.point, AnnotateTool.PICTURE_WIDTH, height),
+                opacity = s.opacity,
+                image = picture,
+            ),
+        )
     }
 
     /** A press on the page with the select tool: a resize handle of the selection, an annotation to move, or nothing. */
@@ -336,6 +491,7 @@ internal class AnnotateSession(
                         kind = AnnotationKind.LINE,
                         rect = AnnotateGeometry.padded(AnnotateGeometry.boundsOfPoints(ends), width / 2f + 4f),
                         color = color,
+                        opacity = mutable.value.opacity,
                         borderWidth = width,
                         vertices = ends,
                         lineEnding = tool.lineEnding,
@@ -354,7 +510,9 @@ internal class AnnotateSession(
                         kind = draft.kind,
                         rect = box,
                         color = color,
+                        opacity = mutable.value.opacity,
                         borderWidth = width,
+                        fill = mutable.value.fill,
                     ),
                 )
                 remember(color = color, width = width)
@@ -373,7 +531,7 @@ internal class AnnotateSession(
                 kind = draft.kind,
                 rect = AnnotateGeometry.boundsOfPoints(draft.quads.flatMap { cornersOf(it) }),
                 color = color,
-                opacity = mutable.value.tool.opacity,
+                opacity = mutable.value.opacity,
                 quads = draft.quads,
             ),
         )
@@ -403,8 +561,9 @@ internal class AnnotateSession(
             refuse()
             return null
         }
+        written.image?.let { pictures[written.id] = it }
         history.record(AnnotateEdit(annotation.page, before = null, after = written, liveId = written.id))
-        afterWrite(annotation.page, selection = null)
+        afterWrite(annotation.page, selection = null, keepSettling = true)
         return written
     }
 
@@ -434,6 +593,7 @@ internal class AnnotateSession(
 
     private suspend fun eraseAt(page: Int, point: PdfPoint) {
         val hit = AnnotateGeometry.topmostAt(annotationsOf(page), point) ?: return
+        if (!removable(hit)) return
         if (!document.remove(page, hit.id)) {
             refuse()
             return
@@ -443,8 +603,16 @@ internal class AnnotateSession(
         afterWrite(page, selection = if (selection?.id == hit.id) null else selection)
     }
 
+    /** Whether [annotation] may be removed: a picture whose bytes are not in memory could not be put back by an undo. */
+    private fun removable(annotation: PdfAnnotation): Boolean {
+        if (annotation.kind != AnnotationKind.STAMP || annotation.image != null) return true
+        mutable.update { it.copy(message = AnnotateMessage.STAMP_NOT_REMOVABLE) }
+        return false
+    }
+
     private suspend fun deleteSelection() {
         val selected = mutable.value.selection ?: return
+        if (!removable(selected)) return
         if (!document.remove(selected.page, selected.id)) {
             refuse()
             return
@@ -523,6 +691,7 @@ internal class AnnotateSession(
             return
         }
         history.undone()
+        mutable.update { it.copy(settling = null) }
         afterWrite(edit.page, selection = null)
     }
 
@@ -538,6 +707,7 @@ internal class AnnotateSession(
             return
         }
         history.redone()
+        mutable.update { it.copy(settling = null) }
         afterWrite(edit.page, selection = null)
     }
 
@@ -555,6 +725,7 @@ internal class AnnotateSession(
         if (edit.liveId == 0) {
             val written = document.add(target)
             edit.liveId = written.id
+            target.image?.let { pictures[written.id] = it }
             return true
         }
         return document.update(target.withId(edit.liveId))
@@ -578,7 +749,7 @@ internal class AnnotateSession(
     }
 
     /** After a write to [page]: the page is read again, and the undo state and the unsaved flag follow the change. */
-    private suspend fun afterWrite(page: Int, selection: PdfAnnotation?) {
+    private suspend fun afterWrite(page: Int, selection: PdfAnnotation?, keepSettling: Boolean = false) {
         pages.remove(page)
         onPageWritten(page)
         mutable.update {
@@ -588,20 +759,24 @@ internal class AnnotateSession(
                 canRedo = history.canRedo,
                 unsaved = true,
                 message = null,
+                // An added annotation stays on screen until the next gesture, so the page is never blank while it is drawn again.
+                settling = if (keepSettling) it.settling else null,
             )
         }
         if (mutable.value.listOpen) refreshList()
     }
 
     private fun refuse() {
-        mutable.update { it.copy(message = AnnotateMessage.WRITE_REFUSED) }
+        mutable.update { it.copy(message = AnnotateMessage.WRITE_REFUSED, settling = null) }
     }
 
     // ---- Reads, cached per page ----
 
     private suspend fun annotationsOf(page: Int): List<PdfAnnotation> {
         pages[page]?.let { return it }
-        val read = document.annotations(page)
+        val read = document.annotations(page).map { annotation ->
+            if (annotation.kind == AnnotationKind.STAMP) annotation.copy(image = pictures[annotation.id]) else annotation
+        }
         pages[page] = read
         return read
     }
@@ -623,6 +798,13 @@ internal class AnnotateSession(
 
         /** The offset that turns a tap with the pen into a two-point dot. */
         private const val DOT_OFFSET = 0.5f
+
+        /** The least opacity a person can choose: an annotation that is almost invisible is not an annotation anyone can find. */
+        private const val MIN_OPACITY = 0.1f
+
+        /** The fewest vertices a polyline is, and a polygon is. */
+        private const val MIN_POLYLINE_VERTICES = 2
+        private const val MIN_POLYGON_VERTICES = 3
 
         /** A text box's font follows the chosen width: 4 points of text a point of width, between 8 and 36. */
         private const val FONT_SIZE_PER_WIDTH = 4f

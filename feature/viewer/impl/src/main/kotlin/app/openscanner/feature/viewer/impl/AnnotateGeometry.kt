@@ -84,7 +84,7 @@ internal object AnnotateGeometry {
             AnnotationKind.ELLIPSE -> withinEllipse(padded(annotation.rect, slop), point)
             AnnotationKind.HIGHLIGHT, AnnotationKind.UNDERLINE, AnnotationKind.SQUIGGLY, AnnotationKind.STRIKE_OUT ->
                 annotation.quads.any { contains(padded(it.bounds(), slop), point) }
-            AnnotationKind.NOTE, AnnotationKind.FREE_TEXT, AnnotationKind.RECTANGLE ->
+            AnnotationKind.NOTE, AnnotationKind.FREE_TEXT, AnnotationKind.RECTANGLE, AnnotationKind.STAMP ->
                 contains(padded(annotation.rect, slop), point)
         }
     }

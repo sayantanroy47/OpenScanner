@@ -5,6 +5,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
+import app.openscanner.core.datastore.annotation.PenPresetSettings
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.annot.PdfColor
@@ -62,15 +63,36 @@ class DocumentViewerLibrary(
 internal fun AnnotationStyleSettings.toRecentStyles(): RecentStyles {
     val colors = this.colors.mapNotNull { colorFromHex(it) }.distinct().take(RecentStyles.MAX_COLORS)
     val widths = this.widths.filter { it > 0f && it.isFinite() }.distinct().take(RecentStyles.MAX_WIDTHS)
+    val favourites = this.favourites.mapNotNull { presetFromSettings(it) }.distinct().take(RecentStyles.MAX_FAVOURITES)
     return RecentStyles(
         colors = colors.ifEmpty { RecentStyles.DEFAULT_COLORS },
         widths = widths.ifEmpty { RecentStyles.DEFAULT_WIDTHS },
+        favourites = favourites,
     )
 }
 
 internal fun RecentStyles.toSettings(): AnnotationStyleSettings = AnnotationStyleSettings(
     colors = colors.map { hexOf(it) },
     widths = widths,
+    favourites = favourites.map { presetToSettings(it) },
+)
+
+/** A saved preset as the viewer reads it: null when its tool, colour, width or opacity is not one the viewer can use. */
+internal fun presetFromSettings(saved: PenPresetSettings): PenPreset? {
+    val tool = runCatching { AnnotateTool.valueOf(saved.tool) }.getOrNull() ?: return null
+    val color = colorFromHex(saved.color) ?: return null
+    if (!(saved.width > 0f && saved.width.isFinite())) return null
+    if (!(saved.opacity in 0f..1f)) return null
+    val fill = saved.fill?.let { colorFromHex(it) ?: return null }
+    return PenPreset(tool, color, saved.width, saved.opacity, fill)
+}
+
+internal fun presetToSettings(preset: PenPreset): PenPresetSettings = PenPresetSettings(
+    tool = preset.tool.name,
+    color = hexOf(preset.color),
+    width = preset.width,
+    opacity = preset.opacity,
+    fill = preset.fill?.let { hexOf(it) },
 )
 
 /** `RRGGBB` as a colour, or null when the text is not six hexadecimal digits. */

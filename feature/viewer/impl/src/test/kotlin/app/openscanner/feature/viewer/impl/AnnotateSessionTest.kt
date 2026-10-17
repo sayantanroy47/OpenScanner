@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfTextQuads
@@ -599,5 +600,260 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(60f, 60f)))
         advanceUntilIdle()
         assertThat(h.document.on(0)).isEmpty()
+    }
+
+    private fun AnnotateSession.tap(page: Int, x: Float, y: Float) {
+        onAction(AnnotateAction.Release(page, PdfPoint(x, y)))
+    }
+
+    @Test
+    fun taps_with_the_polyline_tool_add_vertices_and_finish_writes_the_line() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.POLYLINE)
+        h.session.tap(0, 10f, 10f)
+        h.session.tap(0, 50f, 10f)
+        h.session.tap(0, 50f, 40f)
+        h.session.onAction(AnnotateAction.FinishShape)
+        advanceUntilIdle()
+        val line = h.document.on(0).single()
+        assertThat(line.kind).isEqualTo(AnnotationKind.POLYLINE)
+        assertThat(line.vertices).containsExactly(PdfPoint(10f, 10f), PdfPoint(50f, 10f), PdfPoint(50f, 40f)).inOrder()
+        assertThat(line.fill).isNull()
+    }
+
+    @Test
+    fun a_polygon_closes_when_its_first_vertex_is_tapped_again() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.POLYGON)
+        h.session.tap(0, 10f, 10f)
+        h.session.tap(0, 60f, 10f)
+        h.session.tap(0, 60f, 60f)
+        h.session.tap(0, 10f, 10f)
+        advanceUntilIdle()
+        val polygon = h.document.on(0).single()
+        assertThat(polygon.kind).isEqualTo(AnnotationKind.POLYGON)
+        assertThat(polygon.vertices).hasSize(3)
+        assertThat(h.session.state.value.draft).isNull()
+    }
+
+    @Test
+    fun a_polygon_finished_with_two_vertices_is_not_written() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.POLYGON)
+        h.session.tap(0, 10f, 10f)
+        h.session.tap(0, 60f, 10f)
+        h.session.onAction(AnnotateAction.FinishShape)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.draft).isNull()
+    }
+
+    @Test
+    fun a_polygon_takes_the_fill_that_is_chosen_and_a_line_never_does() = runTest {
+        val h = harness()
+        h.session.on()
+        val red = PdfColor(1f, 0f, 0f)
+        h.session.onAction(AnnotateAction.SetFill(red))
+        h.session.tool(AnnotateTool.POLYGON)
+        h.session.tap(0, 10f, 10f)
+        h.session.tap(0, 60f, 10f)
+        h.session.tap(0, 60f, 60f)
+        h.session.tap(0, 10f, 10f)
+        h.session.tool(AnnotateTool.LINE)
+        h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(160f, 140f))
+        advanceUntilIdle()
+        val polygon = h.document.on(0).first { it.kind == AnnotationKind.POLYGON }
+        assertThat(polygon.fill).isEqualTo(red)
+        assertThat(h.document.on(0).first { it.kind == AnnotationKind.LINE }.fill).isNull()
+    }
+
+    @Test
+    fun a_fill_chosen_for_a_selected_box_is_recorded_as_a_change_to_it() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(200f, 180f))
+        h.session.tool(AnnotateTool.SELECT)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(150f, 140f), 1f, stylus = true))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
+        val blue = PdfColor(0f, 0f, 1f)
+        h.session.onAction(AnnotateAction.SetFill(blue))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().fill).isEqualTo(blue)
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().fill).isNull()
+    }
+
+    @Test
+    fun the_opacity_chosen_is_written_with_new_annotations() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetOpacity(0.5f))
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().opacity).isWithin(1e-6f).of(0.5f)
+    }
+
+    @Test
+    fun an_opacity_below_the_least_a_person_can_choose_is_raised_to_it() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetOpacity(0f))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.opacity).isWithin(1e-6f).of(0.1f)
+    }
+
+    @Test
+    fun choosing_a_tool_starts_at_its_own_opacity() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.SetOpacity(0.5f))
+        h.session.tool(AnnotateTool.HIGHLIGHT)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.opacity).isWithin(1e-6f).of(AnnotateTool.HIGHLIGHT_OPACITY)
+    }
+
+    @Test
+    fun saving_a_favourite_keeps_the_style_in_use_and_hands_it_to_the_owner() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        val red = PdfColor(1f, 0f, 0f)
+        h.session.onAction(AnnotateAction.SetColor(red))
+        h.session.onAction(AnnotateAction.SetWidth(6f))
+        h.session.onAction(AnnotateAction.SetOpacity(0.5f))
+        h.session.onAction(AnnotateAction.SaveFavourite)
+        advanceUntilIdle()
+        val saved = h.session.state.value.recent.favourites
+        assertThat(saved).containsExactly(PenPreset(AnnotateTool.INK, red, 6f, 0.5f, null))
+        assertThat(h.styles.last().favourites).isEqualTo(saved)
+    }
+
+    @Test
+    fun a_favourite_restores_its_tool_colour_width_opacity_and_fill_together() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        val blue = PdfColor(0f, 0f, 1f)
+        h.session.onAction(AnnotateAction.SetColor(blue))
+        h.session.onAction(AnnotateAction.SetWidth(3f))
+        h.session.onAction(AnnotateAction.SetOpacity(0.75f))
+        h.session.onAction(AnnotateAction.SetFill(blue))
+        h.session.onAction(AnnotateAction.SaveFavourite)
+        h.session.tool(AnnotateTool.SELECT)
+        h.session.onAction(AnnotateAction.UseFavourite(0))
+        advanceUntilIdle()
+        val ui = h.session.state.value
+        assertThat(ui.tool).isEqualTo(AnnotateTool.RECTANGLE)
+        assertThat(ui.color).isEqualTo(blue)
+        assertThat(ui.width).isWithin(1e-6f).of(3f)
+        assertThat(ui.opacity).isWithin(1e-6f).of(0.75f)
+        assertThat(ui.fill).isEqualTo(blue)
+    }
+
+    @Test
+    fun a_removed_favourite_is_gone_and_the_change_is_kept() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        h.session.onAction(AnnotateAction.SaveFavourite)
+        h.session.onAction(AnnotateAction.RemoveFavourite(0))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.recent.favourites).isEmpty()
+        assertThat(h.styles.last().favourites).isEmpty()
+    }
+
+    @Test
+    fun a_picture_is_placed_as_a_stamp_with_its_top_left_at_the_tap_and_its_own_shape() = runTest {
+        val h = harness()
+        h.session.on()
+        val picture = PdfImage(byteArrayOf(1, 2, 3), 2f)
+        h.session.onAction(AnnotateAction.PictureChosen(picture))
+        h.session.tool(AnnotateTool.IMAGE)
+        h.session.tap(0, 40f, 50f)
+        advanceUntilIdle()
+        val stamp = h.document.on(0).single()
+        assertThat(stamp.kind).isEqualTo(AnnotationKind.STAMP)
+        assertThat(stamp.rect).isEqualTo(PdfRect(40f, 50f, 40f + AnnotateTool.PICTURE_WIDTH, 50f + AnnotateTool.PICTURE_WIDTH / 2f))
+        assertThat(stamp.image).isSameInstanceAs(picture)
+    }
+
+    @Test
+    fun the_image_tool_with_no_picture_chosen_writes_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.IMAGE)
+        h.session.tap(0, 40f, 50f)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+    }
+
+    @Test
+    fun a_placed_picture_comes_back_with_its_bytes_when_the_placement_is_redone() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.PictureChosen(PdfImage(byteArrayOf(9), 1f)))
+        h.session.tool(AnnotateTool.IMAGE)
+        h.session.tap(0, 40f, 50f)
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).isEmpty()
+        h.session.onAction(AnnotateAction.Redo)
+        advanceUntilIdle()
+        assertThat(h.document.on(0).single().image).isNotNull()
+    }
+
+    @Test
+    fun a_picture_from_an_earlier_session_is_not_removed_here_because_its_undo_could_not_restore_it() = runTest {
+        val stamp = PdfAnnotation(id = 7, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(10f, 10f, 170f, 90f))
+        val h = harness(FakeAnnotations(pages = mutableMapOf(0 to mutableListOf(stamp))))
+        h.session.on()
+        h.session.tool(AnnotateTool.SELECT)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 50f), 1f, stylus = true))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 50f)))
+        h.session.onAction(AnnotateAction.DeleteSelection)
+        advanceUntilIdle()
+        assertThat(h.document.on(0)).hasSize(1)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.STAMP_NOT_REMOVABLE)
+    }
+
+    @Test
+    fun a_picture_that_could_not_be_read_says_so() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.PictureChosen(null))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.PICTURE_UNREADABLE)
+    }
+
+    @Test
+    fun a_released_stroke_stays_on_screen_until_the_next_gesture_starts() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.settling).isInstanceOf(AnnotateDraft.Ink::class.java)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(70f, 70f), 1f, stylus = true))
+        advanceUntilIdle()
+        assertThat(h.session.state.value.settling).isNull()
+    }
+
+    @Test
+    fun undo_takes_the_settled_stroke_off_screen_at_once() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
+        advanceUntilIdle()
+        h.session.onAction(AnnotateAction.Undo)
+        advanceUntilIdle()
+        assertThat(h.session.state.value.settling).isNull()
     }
 }

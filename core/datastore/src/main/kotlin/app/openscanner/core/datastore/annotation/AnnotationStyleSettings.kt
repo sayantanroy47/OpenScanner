@@ -16,6 +16,8 @@ data class AnnotationStyleSettings(
     val colors: List<String> = DEFAULT_COLORS,
     /** The most recent stroke width first, at most three. */
     val widths: List<Float> = DEFAULT_WIDTHS,
+    /** The favourite pens and presets, most recently saved first, at most eight. */
+    val favourites: List<PenPresetSettings> = emptyList(),
 ) {
     companion object {
         val DEFAULT_COLORS: List<String> = listOf("1C1A17", "FFD633", "D93029", "2168D3", "2E9A4F", "8C8C8C")
@@ -24,3 +26,16 @@ data class AnnotationStyleSettings(
         val Default = AnnotationStyleSettings()
     }
 }
+
+/**
+ * One favourite pen or preset. [tool] is the name of the viewer's tool, and [color] and [fill] are `RRGGBB` hex; a value the
+ * viewer cannot read is dropped by the viewer, so a newer build's tool name never breaks an older one.
+ */
+@Serializable
+data class PenPresetSettings(
+    val tool: String,
+    val color: String,
+    val width: Float,
+    val opacity: Float = 1f,
+    val fill: String? = null,
+)

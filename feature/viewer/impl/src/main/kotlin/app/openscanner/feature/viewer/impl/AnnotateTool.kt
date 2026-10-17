@@ -15,7 +15,7 @@ enum class AnnotateTool(
     val kind: AnnotationKind?,
     /** The line ending a line made with the tool gets: an arrow for the arrow tool, none otherwise. */
     val lineEnding: PdfLineEnding = PdfLineEnding.NONE,
-    /** The opacity the tool writes: a freehand highlighter lays a translucent colour over the page. */
+    /** The opacity a tool starts at when it is chosen: a highlighter lays a translucent colour over the page. The person can change it. */
     val opacity: Float = 1f,
 ) {
     HIGHLIGHT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.HIGHLIGHT, opacity = HIGHLIGHT_OPACITY),
@@ -28,8 +28,11 @@ enum class AnnotateTool(
     ELLIPSE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.ELLIPSE),
     LINE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINE),
     ARROW(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINE, lineEnding = PdfLineEnding.OPEN_ARROW),
+    POLYLINE(AnnotateGesture.POLY, AnnotationKind.POLYLINE),
+    POLYGON(AnnotateGesture.POLY, AnnotationKind.POLYGON),
     NOTE(AnnotateGesture.TAP, AnnotationKind.NOTE),
     TEXT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT),
+    IMAGE(AnnotateGesture.PLACE_IMAGE, AnnotationKind.STAMP),
     ERASER(AnnotateGesture.ERASE, null),
     SELECT(AnnotateGesture.SELECT, null),
     ;
@@ -40,6 +43,9 @@ enum class AnnotateTool(
     /** True when the tool writes a shape the person can resize once it is drawn. */
     val isResizable: Boolean get() = kind in RESIZABLE_KINDS
 
+    /** True when the tool writes a closed shape, which can take a fill. */
+    val isClosedShape: Boolean get() = kind in CLOSED_KINDS
+
     companion object {
         /** How much a freehand highlighter lets the page show through. */
         const val HIGHLIGHT_OPACITY: Float = 0.4f
@@ -49,6 +55,12 @@ enum class AnnotateTool(
 
         /** The kinds a person can drag to a new size. */
         val RESIZABLE_KINDS: Set<AnnotationKind> = setOf(AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE, AnnotationKind.FREE_TEXT)
+
+        /** The shapes that enclose an area, and so can be filled. */
+        val CLOSED_KINDS: Set<AnnotationKind> = setOf(AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE, AnnotationKind.POLYGON)
+
+        /** The width a picture is placed at, in points; its height follows its shape. */
+        const val PICTURE_WIDTH: Float = 160f
     }
 }
 
@@ -74,4 +86,10 @@ enum class AnnotateGesture {
 
     /** Tap to select an annotation, drag it to move it, or drag its corner to resize it. */
     SELECT,
+
+    /** Each tap adds a vertex; a polygon closes when the person taps its first vertex, and either one is finished by a button. */
+    POLY,
+
+    /** Tap where a picture chosen from the photo picker goes. */
+    PLACE_IMAGE,
 }

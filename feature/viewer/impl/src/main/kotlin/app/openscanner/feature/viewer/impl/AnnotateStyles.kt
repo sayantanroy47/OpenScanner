@@ -4,6 +4,18 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.engine.pdf.annot.PdfColor
 
 /**
+ * A favourite pen or preset (M3 3.3, FR-ANN-005): a tool with the colour, width, opacity and fill it was saved with. Choosing it
+ * sets all of them at once. Two presets with the same content are the same favourite.
+ */
+internal data class PenPreset(
+    val tool: AnnotateTool,
+    val color: PdfColor,
+    val width: Float,
+    val opacity: Float,
+    val fill: PdfColor?,
+)
+
+/**
  * The colours and stroke widths the person used last (M3 3.3, FR-ANN-005: recent colours, the last six; widths remembered).
  *
  * The lists are most recent first, with no repeats, and never longer than their limit. The first colours are the palette the
@@ -12,6 +24,8 @@ import app.openscanner.engine.pdf.annot.PdfColor
 internal data class RecentStyles(
     val colors: List<PdfColor> = DEFAULT_COLORS,
     val widths: List<Float> = DEFAULT_WIDTHS,
+    /** The favourite pens and presets the person saved, most recently saved first. */
+    val favourites: List<PenPreset> = emptyList(),
 ) {
     /** The same styles with [color] used most recently. */
     fun withColor(color: PdfColor): RecentStyles =
@@ -21,12 +35,23 @@ internal data class RecentStyles(
     fun withWidth(width: Float): RecentStyles =
         copy(widths = (listOf(width) + widths.filterNot { it == width }).take(MAX_WIDTHS))
 
+    /** The same styles with [preset] saved as a favourite. A favourite already saved moves to the front rather than repeating. */
+    fun withFavourite(preset: PenPreset): RecentStyles =
+        copy(favourites = (listOf(preset) + favourites.filterNot { it == preset }).take(MAX_FAVOURITES))
+
+    /** The same styles without the favourite at [index]; an index that is not there changes nothing. */
+    fun withoutFavourite(index: Int): RecentStyles =
+        if (index !in favourites.indices) this else copy(favourites = favourites.filterIndexed { i, _ -> i != index })
+
     companion object {
         /** How many colours are remembered: the last six (FR-ANN-005). */
         const val MAX_COLORS: Int = 6
 
         /** How many widths are remembered. */
         const val MAX_WIDTHS: Int = 3
+
+        /** How many favourite pens and presets are kept. */
+        const val MAX_FAVOURITES: Int = 8
 
         /** The widths a pen starts at, in points: a fine line, a regular one and a bold one. */
         val DEFAULT_WIDTHS: List<Float> = listOf(1.5f, 3f, 6f)

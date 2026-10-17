@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.viewer.PdfRect
@@ -15,7 +16,15 @@ data class AnnotateUi(
     val tool: AnnotateTool = AnnotateTool.HIGHLIGHT,
     val color: PdfColor = RecentStyles.DEFAULT_COLORS.first(),
     val width: Float = RecentStyles.DEFAULT_WIDTHS[1],
+    /** The opacity new annotations are written with, from 0.1 to 1. A tool starts at its own opacity when it is chosen. */
+    val opacity: Float = 1f,
+    /** The fill of new closed shapes, or null for none. */
+    val fill: PdfColor? = null,
     val recent: RecentStyles = RecentStyles(),
+    /** A picture chosen for the image tool, waiting for a tap on the page to be placed. */
+    val picture: PdfImage? = null,
+    /** The gesture that has just been released and is waiting for the page to be drawn again from the file. */
+    val settling: AnnotateDraft? = null,
     /** Whether a finger draws as well as the stylus. Off, a finger still scrolls and zooms. */
     val fingerDraws: Boolean = false,
     /** The selected annotation as it is stored, or null. */
@@ -52,6 +61,9 @@ sealed interface AnnotateDraft {
 
     /** The selected annotation being resized to [rect]. */
     data class Resizing(override val page: Int, val annotation: PdfAnnotation, val rect: PdfRect) : AnnotateDraft
+
+    /** A polyline or polygon being built, one vertex a tap. */
+    data class Poly(override val page: Int, val kind: AnnotationKind, val vertices: List<PdfPoint>) : AnnotateDraft
 }
 
 /** Text being written: a new sticky note or text box at [rect], or the contents of an annotation being edited ([editing]). */
@@ -69,7 +81,14 @@ sealed interface AnnotateAction {
     data class SelectTool(val tool: AnnotateTool) : AnnotateAction
     data class SetColor(val color: PdfColor) : AnnotateAction
     data class SetWidth(val width: Float) : AnnotateAction
+    data class SetOpacity(val opacity: Float) : AnnotateAction
+    data class SetFill(val color: PdfColor?) : AnnotateAction
     data object ToggleFingerDraws : AnnotateAction
+    data object FinishShape : AnnotateAction
+    data object SaveFavourite : AnnotateAction
+    data class UseFavourite(val index: Int) : AnnotateAction
+    data class RemoveFavourite(val index: Int) : AnnotateAction
+    data class PictureChosen(val picture: PdfImage?) : AnnotateAction
 
     /** A pointer went down on [page] at [point], with its [pressure] and whether it is a stylus. */
     data class Press(val page: Int, val point: PdfPoint, val pressure: Float, val stylus: Boolean) : AnnotateAction
@@ -94,4 +113,8 @@ enum class AnnotateMessage {
     SAVE_FAILED,
     WRITE_REFUSED,
     NOTHING_TO_SAVE,
+
+    /** A picture from an earlier session cannot be removed: its picture is not in memory to put back if the removal is undone. */
+    STAMP_NOT_REMOVABLE,
+    PICTURE_UNREADABLE,
 }
