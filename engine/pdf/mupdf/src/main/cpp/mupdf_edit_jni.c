@@ -1582,7 +1582,9 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setDi
 static void collect_images(EditSession *s, pdf_obj *resources, int depth) {
     fz_context *ctx = s->ctx;
     if (resources == NULL || depth > OS_MAX_FORM_DEPTH) return;
-    pdf_obj *xobjects = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, resources, "XObject"));
+    pdf_obj *xobjects_entry = pdf_dict_gets(ctx, resources, "XObject");
+    if (xobjects_entry == NULL) return;
+    pdf_obj *xobjects = pdf_resolve_indirect(ctx, xobjects_entry);
     if (xobjects == NULL || !pdf_is_dict(ctx, xobjects)) return;
     int count = pdf_dict_len(ctx, xobjects);
     for (int i = 0; i < count; i++) {
