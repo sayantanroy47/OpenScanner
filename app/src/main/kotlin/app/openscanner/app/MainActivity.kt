@@ -49,9 +49,7 @@ import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.KeyEventDispatcher
 import app.openscanner.core.ui.LocalKeyEventDispatcher
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
-import app.openscanner.core.ui.keyboard.OsShortcut
-import app.openscanner.core.ui.keyboard.OsShortcutMap
-import app.openscanner.core.ui.keyboard.ShortcutDispatcher
+import app.openscanner.core.ui.keyboard.ShortcutRouter
 
 /**
  * The single activity (ARD 6).
@@ -70,8 +68,14 @@ class MainActivity : ComponentActivity() {
     /** The volume keys and the like, offered to the screen that wants them (M1 1.13-04). */
     private val keys = KeyEventDispatcher()
 
-    /** The hardware shortcuts (FR-UX-008); screens and the shell claim the ones they act on, see [handleShortcut]. */
-    private val shortcuts = ShortcutDispatcher()
+    /**
+     * The hardware shortcuts (FR-UX-008): the screens that claim them answer; the routing is shared with
+     * ScanForResultActivity.
+     */
+    private val shortcuts = ShortcutRouter(
+        canGoBack = { (application as OpenScannerApplication).container.navigator.canGoBack },
+        back = { onBackPressedDispatcher.onBackPressed() },
+    )
 
     /** True when a crash report is waiting that the person has not been shown, and they still allow reports. */
     private fun crashReportToOffer(): Boolean =
@@ -98,33 +102,13 @@ class MainActivity : ComponentActivity() {
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (event?.repeatCount == 0 && keys.dispatch(keyCode)) return true
-        val shortcut = event?.takeIf { it.repeatCount == 0 }?.let {
-            OsShortcutMap.resolve(
-                keyCode = keyCode,
-                ctrl = it.isCtrlPressed,
-                shift = it.isShiftPressed,
-                alt = it.isAltPressed,
-                meta = it.isMetaPressed,
-            )
-        }
-        if (shortcut != null && handleShortcut(shortcut)) return true
+        if (shortcuts.onKeyDown(keyCode, event)) return true
         return super.onKeyDown(keyCode, event)
     }
 
     /**
-     * Answers one shortcut. Escape is the system back, so it goes through the back dispatcher (every `BackHandler` sees
-     * it) and only when there is somewhere to go: it never closes the app from the library.
-     */
-    private fun handleShortcut(shortcut: OsShortcut): Boolean {
-        if (shortcut != OsShortcut.BACK) return shortcuts.dispatch(shortcut)
-        if (!(application as OpenScannerApplication).container.navigator.canGoBack) return false
-        onBackPressedDispatcher.onBackPressed()
-        return true
-    }
-
-    /**
-     * The list the system shows for Meta+/ (Ctrl+/ on ChromeOS and DeX) under "Keyboard shortcuts" (FR-UX-008). The
-      * chords are the ones answered by the shell and by [handleShortcut]; a chord listed here and not answered would be
+      * The list the system shows for Meta+/ (Ctrl+/ on ChromeOS and DeX) under "Keyboard shortcuts" (FR-UX-008). The
+      * chords are the ones answered by the shell and by [ShortcutRouter]; a chord listed here and not answered would be
       * a lie.
      */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
@@ -212,7 +196,7 @@ class MainActivity : ComponentActivity() {
                 }
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalKeyEventDispatcher provides keys,
-                    LocalShortcutDispatcher provides shortcuts,
+                    LocalShortcutDispatcher provides shortcuts.dispatcher,
                 ) {
                     OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
                 }

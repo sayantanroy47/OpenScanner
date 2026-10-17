@@ -102,3 +102,38 @@ fun OnShortcut(shortcut: OsShortcut, handler: () -> Boolean) {
         onDispose { remove?.invoke() }
     }
 }
+
+/**
+ * Answers the hardware keys an activity's focused views did not use (FR-UX-008). An activity forwards its `onKeyDown`
+ * here and provides [dispatcher] to its composition (see [LocalShortcutDispatcher]), so every activity that hosts the
+ * shell answers the same chords. Escape is the system back: it goes to [back] only when [canGoBack] says there is
+ * somewhere to go, so it never closes the app from a root screen.
+ */
+class ShortcutRouter(
+    private val canGoBack: () -> Boolean,
+    private val back: () -> Unit,
+) {
+    /** The claims of the screens in this activity's composition. */
+    val dispatcher = ShortcutDispatcher()
+
+    /** True when the key was one of the app's chords and was answered. A held key does not repeat a shortcut. */
+    fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event == null || event.repeatCount != 0) return false
+        val shortcut = OsShortcutMap.resolve(
+            keyCode = keyCode,
+            ctrl = event.isCtrlPressed,
+            shift = event.isShiftPressed,
+            alt = event.isAltPressed,
+            meta = event.isMetaPressed,
+        ) ?: return false
+        return handle(shortcut)
+    }
+
+    /** Answers [shortcut]: Escape goes back when there is somewhere to go, and anything else goes to the claims. */
+    fun handle(shortcut: OsShortcut): Boolean {
+        if (shortcut != OsShortcut.BACK) return dispatcher.dispatch(shortcut)
+        if (!canGoBack()) return false
+        back()
+        return true
+    }
+}
