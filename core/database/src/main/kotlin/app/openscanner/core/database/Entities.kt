@@ -248,6 +248,8 @@ data class VersionEntity(
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     /** The snapshot's size in bytes, for the History screen and the retention policy's storage cost (schema 24). */
     @ColumnInfo(name = "sizeBytes", defaultValue = "0") val sizeBytes: Long = 0L,
+    /** `pdf` for a PDF file's copy, `manifest` for a scan document's page list (schema 24). */
+    @ColumnInfo(name = "kind", defaultValue = "'pdf'") val kind: String = "pdf",
 )
 
 /**

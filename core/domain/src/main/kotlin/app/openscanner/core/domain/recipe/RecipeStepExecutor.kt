@@ -18,15 +18,27 @@ interface RecipeStepExecutor {
     /** Null when [params] are usable; otherwise the reason they are not, in words a person can act on. */
     fun validate(params: JsonObject): String?
 
+    /**
+     * True for a step that acts on the published document (send it somewhere) rather than on the working file. Such steps run after
+     * the document has been published, in the order they appear in the recipe, and are given the new document's id.
+     */
+    val afterPublish: Boolean get() = false
+
     /** Runs the step on the working file of the document in [context], with [params] already validated. */
     suspend fun run(context: StepContext, params: JsonObject): StepOutcome
 }
 
-/** What a step is given: the document it runs for, its title so far, and the working file it changes. */
+/**
+ * What a step is given: the document it runs for, its title so far, and the working file it changes.
+ *
+ * [secret] is the password the person typed when the batch started, when the run has one. It is held in memory for that run only:
+ * it is never stored, so a run resumed by a new process has none and a step that needs it fails with its reason instead.
+ */
 data class StepContext(
     val documentId: String,
     val title: String,
     val workFile: File,
+    val secret: String? = null,
 )
 
 /** The outcome of one step. A [Succeeded] step may rename the document; a [Failed] one names why, as a reason key. */

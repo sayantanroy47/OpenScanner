@@ -39,6 +39,9 @@ interface ViewerLibrary {
     /** The PDF file of the document, or null when there is none to read. */
     suspend fun pdfFile(id: DocumentId): File?
 
+    /** Keeps a version of the document's file before a change to it, named for [tool] (FR-LIB-012). False when none could be kept. */
+    suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean
+
     suspend fun viewMode(id: DocumentId): PdfViewMode
 
     suspend fun setViewMode(id: DocumentId, mode: PdfViewMode)
@@ -84,6 +87,9 @@ class DocumentViewerLibrary(
     override suspend fun document(id: DocumentId): Document? = documents.document(id)
 
     override suspend fun pdfFile(id: DocumentId): File? = documents.pdfFile(id)
+
+    override suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean =
+        documents.documentVersions.snapshotPdf(id.value, tool) != null
 
     override suspend fun viewMode(id: DocumentId): PdfViewMode = viewStates.viewMode(id)
 

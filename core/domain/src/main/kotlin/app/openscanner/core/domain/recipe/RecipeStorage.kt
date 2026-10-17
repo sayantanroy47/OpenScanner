@@ -38,6 +38,7 @@ class RoomRecipeRunStore(
                     completedSteps = item.completedSteps,
                     failedStep = item.failedStep,
                     reasonKey = item.reasonKey,
+                    publishedId = item.publishedId,
                 )
             },
         )
@@ -58,6 +59,7 @@ class RoomRecipeRunStore(
                     completedSteps = row.completedSteps,
                     failedStep = row.failedStep,
                     reasonKey = row.reasonKey,
+                    publishedId = row.publishedId,
                 )
             },
         )
@@ -69,6 +71,10 @@ class RoomRecipeRunStore(
 
     override suspend fun recordStep(runId: String, documentId: String, completedSteps: Int, title: String): Unit =
         withContext(dispatchers.io) { dao.setItemProgress(runId, documentId, completedSteps, title) }
+
+    override suspend fun markPublished(runId: String, documentId: String, publishedId: String): Unit = withContext(dispatchers.io) {
+        dao.setItemPublished(runId, documentId, publishedId)
+    }
 
     override suspend fun markDone(runId: String, documentId: String): Unit = withContext(dispatchers.io) {
         dao.setItemState(runId, documentId, RecipeItemState.DONE.name, failedStep = null, reasonKey = null)
@@ -158,12 +164,12 @@ class RecipeFilesOnDisk(
         }
     }
 
-    override suspend fun publish(documentId: String, title: String, workFile: File): Boolean {
+    override suspend fun publish(documentId: String, title: String, workFile: File): String? {
         val pages = when (val opened = editor.inspect(workFile.absolutePath, null)) {
             is PdfOpenResult.Opened -> opened.info.pageCount
-            else -> return false
+            else -> return null
         }
-        return repository.createToolDocument(title, workFile, pages).isSuccess
+        return repository.createToolDocument(title, workFile, pages).getOrNull()?.id?.value
     }
 
     override suspend fun discard(workFile: File) {

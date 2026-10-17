@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.core.domain.versions
+package app.openscanner.core.data.versions
 
 import java.util.concurrent.TimeUnit
 
@@ -7,10 +7,12 @@ import java.util.concurrent.TimeUnit
 data class VersionRecord(
     val id: String,
     val documentId: String,
-    /** The tool that made the snapshot (for example `pdf_edit`, `compress`, `restore`). */
+    /** The tool that made the snapshot (for example `edit-pages`, `compress`, `signature-finalize`, `restore`). */
     val tool: String,
     val createdAt: Long,
     val sizeBytes: Long,
+    /** [DocumentVersions.KIND_PDF] for a PDF file, [DocumentVersions.KIND_MANIFEST] for a scan document's page list. */
+    val kind: String = DocumentVersions.KIND_PDF,
 )
 
 /**
@@ -18,7 +20,8 @@ data class VersionRecord(
  * [keepLast] always stay, and when [maxAgeDays] is set a version older than that is removed too, even within [keepLast]. The
  * newest version is never removed, whatever the settings say.
  *
- * [keepLast] must be at least 1 and [maxAgeDays], when set, at least 1. [DEFAULT] keeps the last ten and no age limit.
+ * [keepLast] must be between 1 and [MAX_KEEP_LAST]; [maxAgeDays], when set, between 1 and [MAX_AGE_DAYS]. [DEFAULT] keeps the last
+ * ten and no age limit.
  */
 data class RetentionPolicy(
     val keepLast: Int = DEFAULT_KEEP_LAST,
@@ -38,10 +41,10 @@ data class RetentionPolicy(
         val newestFirst = versions.sortedByDescending { it.createdAt }
         val newest = newestFirst.first()
         val cutoff = maxAgeDays?.let { now - TimeUnit.DAYS.toMillis(it.toLong()) }
-        return newestFirst
-            .drop(keepLast)
+        val beyondCount = newestFirst.drop(keepLast)
+        val tooOld = if (cutoff == null) emptyList() else newestFirst.take(keepLast).filter { it.createdAt < cutoff }
+        return (beyondCount + tooOld)
             .filter { it.id != newest.id }
-            .plus(newestFirst.take(keepLast).filter { cutoff != null && it.createdAt < cutoff && it.id != newest.id })
             .distinctBy { it.id }
             .sortedBy { it.createdAt }
     }
@@ -53,7 +56,7 @@ data class RetentionPolicy(
 
         val DEFAULT = RetentionPolicy()
 
-        /** The bytes the given versions take. The storage cost the Settings screen shows next to the policy. */
+        /** The bytes the given versions take: the storage cost the Settings screen shows next to the policy. */
         fun storageCost(versions: Collection<VersionRecord>): Long = versions.sumOf { it.sizeBytes }
     }
 }

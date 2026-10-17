@@ -59,4 +59,6 @@ data class RecipeRunItemEntity(
     @ColumnInfo(name = "completedSteps") val completedSteps: Int,
     @ColumnInfo(name = "failedStep") val failedStep: String?,
     @ColumnInfo(name = "reasonKey") val reasonKey: String?,
+    /** The library document the working file became once published; null before that (so a resumed run does not publish twice). */
+    @ColumnInfo(name = "publishedId") val publishedId: String?,
 )

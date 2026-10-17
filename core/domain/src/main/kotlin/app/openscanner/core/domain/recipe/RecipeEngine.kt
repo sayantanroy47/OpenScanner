@@ -23,6 +23,8 @@ data class RecipeItem(
     val completedSteps: Int,
     val failedStep: String? = null,
     val reasonKey: String? = null,
+    /** The library document the working file became, once it is published; null before that. */
+    val publishedId: String? = null,
 )
 
 /** A run as it was persisted: its recipe as JSON, whether every document has been handled, and each document's record. */
@@ -47,6 +49,9 @@ interface RecipeRunStore {
     /** Records that [completedSteps] steps of the document are done, and the title it has so far. */
     suspend fun recordStep(runId: String, documentId: String, completedSteps: Int, title: String)
 
+    /** Records the library document a finished working file became. A resumed run then never publishes the same file twice. */
+    suspend fun markPublished(runId: String, documentId: String, publishedId: String)
+
     suspend fun markDone(runId: String, documentId: String)
 
     suspend fun markFailed(runId: String, documentId: String, failedStep: String?, reasonKey: String)
@@ -62,8 +67,11 @@ interface RecipeFiles {
     /** Copies the source into [workFile]. False when the source cannot be read. */
     suspend fun stage(sourcePath: String, workFile: File): Boolean
 
-    /** Makes the working file a library document titled [title]. False when that fails; the working file is then left in place. */
-    suspend fun publish(documentId: String, title: String, workFile: File): Boolean
+    /**
+     * Makes the working file a new library document titled [title], and returns its id. Null when that fails; the working file is then
+     * left in place.
+     */
+    suspend fun publish(documentId: String, title: String, workFile: File): String?
 
     /** Removes a working file that will not be published. */
     suspend fun discard(workFile: File)
@@ -105,24 +113,35 @@ class RecipeEngine(
         )
     }
 
-    /** Records a run and runs it to the end. [onItem] is told each document's record as it changes. */
+    /**
+     * Records a run and runs it to the end. [onItem] is told each document's record as it changes. [secret] is the password a step needs
+     * (protect), held here for this call only and never written to the store.
+     */
     suspend fun start(
         runId: String,
         recipe: PdfRecipe,
         documents: List<RecipeDocument>,
+        secret: String? = null,
         onItem: suspend (RecipeItem) -> Unit = {},
     ): RecipeRunSummary {
         create(runId, recipe, documents)
-        return execute(runId, onItem)
+        return execute(runId, secret, onItem)
     }
 
-    /** Continues a persisted run from where it stopped, or returns its summary when it has finished. Null when there is no such run. */
-    suspend fun resume(runId: String, onItem: suspend (RecipeItem) -> Unit = {}): RecipeRunSummary? {
+    /**
+     * Continues a persisted run from where it stopped, or returns its summary when it has finished. Null when there is no such run. A
+     * resumed run has no [secret] unless one is given again: a step that needs it then fails with its reason.
+     */
+    suspend fun resume(
+        runId: String,
+        secret: String? = null,
+        onItem: suspend (RecipeItem) -> Unit = {},
+    ): RecipeRunSummary? {
         val persisted = store.load(runId) ?: return null
-        return if (persisted.finished) summary(persisted) else execute(runId, onItem)
+        return if (persisted.finished) summary(persisted) else execute(runId, secret, onItem)
     }
 
-    private suspend fun execute(runId: String, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
+    private suspend fun execute(runId: String, secret: String?, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
         val persisted = store.load(runId) ?: return RecipeRunSummary(runId, emptyList(), finished = false)
         val recipe = when (val imported = PdfRecipeCodec.decode(persisted.recipeJson, registry)) {
             is RecipeImport.Imported -> imported.recipe
@@ -138,62 +157,104 @@ class RecipeEngine(
         }
         for (item in persisted.items) {
             if (item.state == RecipeItemState.DONE || item.state == RecipeItemState.FAILED) continue
-            runItem(runId, recipe, item)
+            runItem(runId, recipe, item, secret)
             onItem(store.load(runId)?.items?.firstOrNull { it.documentId == item.documentId } ?: item)
         }
         store.finish(runId)
         return summary(store.load(runId) ?: persisted)
     }
 
-    private suspend fun runItem(runId: String, recipe: PdfRecipe, item: RecipeItem) {
+    /**
+     * One document: the steps that work on its file, then the publish, then the steps that act on the published document. The steps
+     * are in that order in the recipe: every step whose executor is [RecipeStepExecutor.afterPublish] comes after the publish, and the
+     * rest come before it. Progress is written after each step and after the publish, so a resumed run continues from the step it was on
+     * and does not publish the same file twice.
+     */
+    private suspend fun runItem(runId: String, recipe: PdfRecipe, item: RecipeItem, secret: String?) {
         val work = files.workFile(runId, item.documentId)
         store.markRunning(runId, item.documentId)
-        if (item.completedSteps == 0) {
-            if (!stageOrFail(runId, item, work)) return
-        } else if (!work.isFile) {
-            store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_WORK_FILE_MISSING)
-            return
-        }
+        val firstAfterPublish = recipe.steps.indexOfFirst { registry.executorOrNull(it.type)?.afterPublish == true }
+            .let { if (it < 0) recipe.steps.size else it }
         var title = item.title
-        for (index in item.completedSteps until recipe.steps.size) {
-            val step = recipe.steps[index]
-            val executor = registry.executorOrNull(step.type)
-            if (executor == null) {
-                files.discard(work)
-                store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = REASON_UNKNOWN_STEP)
+        var completed = item.completedSteps
+        var publishedId = item.publishedId
+        if (publishedId == null) {
+            if (completed == 0) {
+                if (!stageOrFail(runId, item, work)) return
+            } else if (!work.isFile) {
+                store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_WORK_FILE_MISSING)
                 return
             }
-            val outcome = try {
-                executor.run(StepContext(item.documentId, title, work), step.params)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (failure: Exception) {
-                StepOutcome.Failed(REASON_STEP_FAILED)
-            }
-            when (outcome) {
-                is StepOutcome.Succeeded -> {
-                    title = outcome.title?.takeIf { it.isNotBlank() } ?: title
-                    store.recordStep(runId, item.documentId, index + 1, title)
+            for (index in completed until firstAfterPublish) {
+                val step = recipe.steps[index]
+                val outcome = runStep(step, StepContext(item.documentId, title, work, secret))
+                when {
+                    outcome == null -> {
+                        files.discard(work)
+                        store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = REASON_UNKNOWN_STEP)
+                        return
+                    }
+                    outcome is StepOutcome.Succeeded -> {
+                        title = outcome.title?.takeIf { it.isNotBlank() } ?: title
+                        completed = index + 1
+                        store.recordStep(runId, item.documentId, completed, title)
+                    }
+                    outcome is StepOutcome.Failed -> {
+                        files.discard(work)
+                        store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = outcome.reasonKey)
+                        return
+                    }
                 }
-                is StepOutcome.Failed -> {
-                    files.discard(work)
-                    store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = outcome.reasonKey)
+            }
+            publishedId = guarded { files.publish(item.documentId, title, work) }
+            if (publishedId == null) {
+                store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
+                return
+            }
+            store.markPublished(runId, item.documentId, publishedId)
+        }
+        val target = publishedId ?: run {
+            store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
+            return
+        }
+        for (index in completed until recipe.steps.size) {
+            val step = recipe.steps[index]
+            val outcome = runStep(step, StepContext(target, title, work, secret))
+            when {
+                outcome == null || outcome is StepOutcome.Failed -> {
+                    // The document is published already: a failed send ends this record, not the document.
+                    val reason = (outcome as? StepOutcome.Failed)?.reasonKey ?: REASON_UNKNOWN_STEP
+                    store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = reason)
                     return
+                }
+                outcome is StepOutcome.Succeeded -> {
+                    completed = index + 1
+                    store.recordStep(runId, item.documentId, completed, title)
                 }
             }
         }
-        val published = try {
-            files.publish(item.documentId, title, work)
+        store.markDone(runId, item.documentId)
+    }
+
+    /** Runs one step. Null when no executor has the step's type; an exception is a failure of the step, not of the batch. */
+    private suspend fun runStep(step: RecipeStep, context: StepContext): StepOutcome? {
+        val executor = registry.executorOrNull(step.type) ?: return null
+        return try {
+            executor.run(context, step.params)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
-            false
+            StepOutcome.Failed(REASON_STEP_FAILED)
         }
-        if (published) {
-            store.markDone(runId, item.documentId)
-        } else {
-            store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
-        }
+    }
+
+    /** A file operation whose exception is a failure, not a stop; a cancellation still stops the run. */
+    private suspend fun <T> guarded(operation: suspend () -> T?): T? = try {
+        operation()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        null
     }
 
     private suspend fun stageOrFail(runId: String, item: RecipeItem, work: File): Boolean {

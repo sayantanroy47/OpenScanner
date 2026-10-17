@@ -131,6 +131,8 @@ class PdfViewerViewModelTest {
 
         override suspend fun pdfFile(id: DocumentId): File? = file
 
+        override suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean = true
+
         override suspend fun viewMode(id: DocumentId): PdfViewMode = mode
 
         override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) {

@@ -3,6 +3,7 @@ package app.openscanner.core.domain.recipe
 
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -208,6 +209,103 @@ class RecipeEngineTest {
         assertThat(first.state).isEqualTo(RecipeItemState.FAILED)
         assertThat(first.reasonKey).isEqualTo(RecipeEngine.REASON_WORK_FILE_MISSING)
         assertThat(summary.items.last().state).isEqualTo(RecipeItemState.DONE)
+    }
+
+    /** A step that acts on the published document: it records the id it was given. */
+    private fun sendStep(sent: MutableList<String>, behaviour: suspend (StepContext) -> StepOutcome = { StepOutcome.Succeeded() }) =
+        object : RecipeStepExecutor by ScriptedStep("send", log) {
+            override val afterPublish: Boolean = true
+
+            override suspend fun run(context: StepContext, params: JsonObject): StepOutcome {
+                sent += context.documentId
+                return behaviour(context)
+            }
+        }
+
+    @Test
+    fun `a step that acts on the published document runs after the publish, with the new document's id`() = runTest {
+        val documents = sourceDocuments(sources, 2)
+        val sent = mutableListOf<String>()
+        val withSend = PdfRecipe("sent", listOf(RecipeStep("a"), RecipeStep("send")))
+
+        val summary = engine(ScriptedStep("a", log), sendStep(sent)).start("run-send", withSend, documents)
+
+        assertThat(summary.succeeded).isEqualTo(2)
+        assertThat(sent).containsExactly("published-doc0", "published-doc1").inOrder()
+        assertThat(files.published.map { it.first }).containsExactly("doc0", "doc1").inOrder()
+    }
+
+    @Test
+    fun `a failed send ends the document's record, but the document stays published`() = runTest {
+        val documents = sourceDocuments(sources, 1)
+        val sent = mutableListOf<String>()
+        val withSend = PdfRecipe("sent", listOf(RecipeStep("a"), RecipeStep("send")))
+
+        val summary = engine(
+            ScriptedStep("a", log),
+            sendStep(sent) { StepOutcome.Failed("recipe_send_no_destination") },
+        ).start("run-send-fail", withSend, documents)
+
+        val item = summary.items.single()
+        assertThat(item.state).isEqualTo(RecipeItemState.FAILED)
+        assertThat(item.failedStep).isEqualTo("send")
+        assertThat(item.publishedId).isEqualTo("published-doc0")
+        assertThat(files.published).hasSize(1)
+    }
+
+    @Test
+    fun `a run killed between the publish and the send resumes without publishing the same file twice`() = runTest {
+        val documents = sourceDocuments(sources, 2)
+        val sent = mutableListOf<String>()
+        val withSend = PdfRecipe("sent", listOf(RecipeStep("a"), RecipeStep("send")))
+        var killed = false
+        val killing = sendStep(sent) {
+            if (it.documentId == "published-doc0" && !killed) {
+                killed = true
+                throw ProcessKilled()
+            }
+            StepOutcome.Succeeded()
+        }
+        var thrown = false
+        try {
+            engine(ScriptedStep("a", log), killing).start("run-pub-kill", withSend, documents)
+        } catch (error: ProcessKilled) {
+            thrown = true
+        }
+        assertThat(thrown).isTrue()
+        val interrupted = store.runs.getValue("run-pub-kill").items.single { it.documentId == "doc0" }
+        assertThat(interrupted.publishedId).isEqualTo("published-doc0")
+        assertThat(interrupted.completedSteps).isEqualTo(1)
+
+        val resumed = engine(ScriptedStep("a", log), sendStep(sent)).resume("run-pub-kill")
+
+        assertThat(resumed!!.succeeded).isEqualTo(2)
+        assertThat(files.published.map { it.first }).containsExactly("doc0", "doc1").inOrder()
+        assertThat(sent.filter { it == "published-doc0" }).hasSize(2)
+    }
+
+    @Test
+    fun `the password a run starts with reaches its steps, and is not kept for a resumed run`() = runTest {
+        val documents = sourceDocuments(sources, 1)
+        val seen = mutableListOf<String?>()
+        var killed = false
+        val probe = ScriptedStep("b", log) {
+            seen += it.secret
+            if (!killed) {
+                killed = true
+                throw ProcessKilled()
+            }
+            StepOutcome.Succeeded()
+        }
+        try {
+            engine(ScriptedStep("a", log), probe, ScriptedStep("c", log)).start("run-secret", recipe, documents, secret = "typed once")
+        } catch (error: ProcessKilled) {
+            // The kill is expected: the run stops at step b, which saw the password the person typed.
+        }
+        engine(ScriptedStep("a", log), probe, ScriptedStep("c", log)).resume("run-secret")
+
+        // After the kill, a new process resumes at step b with no password: it is not kept in the store.
+        assertThat(seen).containsExactly("typed once", null).inOrder()
     }
 
     @Test

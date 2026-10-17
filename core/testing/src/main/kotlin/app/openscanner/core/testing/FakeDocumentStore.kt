@@ -735,6 +735,10 @@ class FakeDocumentStore {
         override suspend fun forDocument(documentId: String): List<VersionEntity> =
             versionEntities.values.filter { it.documentId == documentId }.sortedByDescending { it.createdAt }
 
+        override suspend fun get(id: String): VersionEntity? = versionEntities[id]
+
+        override suspend fun all(): List<VersionEntity> = versionEntities.values.sortedBy { it.createdAt }
+
         override suspend fun insert(version: VersionEntity) {
             versionEntities[version.id] = version
         }

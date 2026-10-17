@@ -28,10 +28,23 @@ object MigrationEditing {
     const val CREATE_RECIPE_RUN_ITEM: String =
         "CREATE TABLE IF NOT EXISTS `recipe_run_item` (`runId` TEXT NOT NULL, `documentId` TEXT NOT NULL, " +
             "`position` INTEGER NOT NULL, `sourcePath` TEXT NOT NULL, `title` TEXT NOT NULL, `state` TEXT NOT NULL, " +
-            "`completedSteps` INTEGER NOT NULL, `failedStep` TEXT, `reasonKey` TEXT, PRIMARY KEY(`runId`, `documentId`), " +
+            "`completedSteps` INTEGER NOT NULL, `failedStep` TEXT, `reasonKey` TEXT, `publishedId` TEXT, " +
+            "PRIMARY KEY(`runId`, `documentId`), " +
             "FOREIGN KEY(`runId`) REFERENCES `recipe_run`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
 
-    val statements: List<String> = listOf(ADD_VERSION_SIZE, CREATE_RECIPE, CREATE_RECIPE_RUN, CREATE_RECIPE_RUN_ITEM)
+    const val ADD_VERSION_KIND: String = "ALTER TABLE `version` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'pdf'"
+
+    /** The scan documents' snapshots were JSON page lists, written as `.json` files; the others are PDF copies. */
+    const val BACKFILL_VERSION_KIND: String = "UPDATE `version` SET `kind` = 'manifest' WHERE `path` LIKE '%.json'"
+
+    val statements: List<String> = listOf(
+        ADD_VERSION_SIZE,
+        ADD_VERSION_KIND,
+        BACKFILL_VERSION_KIND,
+        CREATE_RECIPE,
+        CREATE_RECIPE_RUN,
+        CREATE_RECIPE_RUN_ITEM,
+    )
 }
 
 /** The migration from schema 23 to 24. Registered last in `OpenScannerDatabase`'s `addMigrations`. */

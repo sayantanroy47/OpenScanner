@@ -153,6 +153,63 @@ class RecipeStepsTest {
         assertThat(outcome).isEqualTo(StepOutcome.Failed(RenameStepExecutor.REASON_NO_NAME))
     }
 
+    @Test
+    fun `protect writes the file encrypted with the run's password, and the permissions the recipe names`() = runTest {
+        val editor = ScriptedEditor(pages = 2)
+        val work = File(createTempDirectory("protect").toFile(), "doc.pdf").apply { writeText("PDF") }
+
+        val outcome = ProtectStepExecutor(editor).run(
+            StepContext("doc", "Doc", work, secret = "correct horse"),
+            params("print" to true, "copy" to false, "modify" to true),
+        )
+
+        assertThat(outcome).isEqualTo(StepOutcome.Succeeded())
+        val protection = editor.assemblies.single().protection
+        assertThat(protection?.userPassword).isEqualTo("correct horse")
+        assertThat(protection?.ownerPassword).isEqualTo("correct horse")
+        assertThat(protection?.permissions?.print).isTrue()
+        assertThat(protection?.permissions?.copy).isFalse()
+        assertThat(protection?.permissions?.modify).isTrue()
+        assertThat(protection?.permissions?.annotate).isFalse()
+    }
+
+    @Test
+    fun `protect fails with a reason, and writes nothing, when the run has no password`() = runTest {
+        val editor = ScriptedEditor()
+        val work = File(createTempDirectory("protect-none").toFile(), "doc.pdf").apply { writeText("PDF") }
+
+        val outcome = ProtectStepExecutor(editor).run(StepContext("doc", "Doc", work), params())
+
+        assertThat(outcome).isEqualTo(StepOutcome.Failed(ProtectStepExecutor.REASON_PASSWORD_MISSING))
+        assertThat(editor.assemblies).isEmpty()
+    }
+
+    @Test
+    fun `protect treats an empty password as no password`() = runTest {
+        val editor = ScriptedEditor()
+        val work = File(createTempDirectory("protect-empty").toFile(), "doc.pdf").apply { writeText("PDF") }
+
+        val outcome = ProtectStepExecutor(editor).run(StepContext("doc", "Doc", work, secret = ""), params())
+
+        assertThat(outcome).isEqualTo(StepOutcome.Failed(ProtectStepExecutor.REASON_PASSWORD_MISSING))
+    }
+
+    @Test
+    fun `protect fails the step when the encrypted write is refused`() = runTest {
+        val editor = ScriptedEditor(writeFails = true)
+        val work = File(createTempDirectory("protect-fail").toFile(), "doc.pdf").apply { writeText("PDF") }
+
+        val outcome = ProtectStepExecutor(editor).run(StepContext("doc", "Doc", work, secret = "pw"), params())
+
+        assertThat(outcome).isEqualTo(StepOutcome.Failed(ProtectStepExecutor.REASON_PROTECT_FAILED))
+    }
+
+    @Test
+    fun `protect refuses a permission that is not true or false`() {
+        assertThat(ProtectStepExecutor(ScriptedEditor()).validate(params("print" to "yes"))).isEqualTo("print must be true or false")
+        assertThat(ProtectStepExecutor(ScriptedEditor()).validate(params("print" to true))).isNull()
+    }
+
     /** An editor whose reads and writes are scripted; everything else a step does not use is refused. */
     private class ScriptedEditor(
         private val pages: Int = 1,

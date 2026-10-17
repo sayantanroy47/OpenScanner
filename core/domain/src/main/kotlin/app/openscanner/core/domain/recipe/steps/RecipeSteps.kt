@@ -11,6 +11,8 @@ import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfProtection
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
@@ -91,6 +93,65 @@ class CompressStepExecutor(
         private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
         private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
+    }
+}
+
+/**
+ * Protects the working file with AES-256 (FR-PDF-007), using the password the person typed when the batch started. That password is the
+ * user and the owner password, and it is held in memory for the run only: it is never written to the recipe, the store or a log. A run
+ * with no password, such as one resumed by a new process, fails this step with [REASON_PASSWORD_MISSING].
+ *
+ * The permissions are the optional `print`, `copy`, `modify` and `annotate` booleans (print and copy allowed, modify and annotate not, by
+ * default).
+ */
+class ProtectStepExecutor(
+    private val editor: PdfEditor,
+) : RecipeStepExecutor {
+    override val type: String = TYPE
+
+    override fun validate(params: JsonObject): String? =
+        listOf("print", "copy", "modify", "annotate").firstOrNull { key ->
+            params[key] != null && (params[key] as? JsonPrimitive)?.booleanOrNull == null
+        }?.let { "$it must be true or false" }
+
+    override suspend fun run(context: StepContext, params: JsonObject): StepOutcome {
+        val secret = context.secret?.takeIf { it.isNotEmpty() } ?: return StepOutcome.Failed(REASON_PASSWORD_MISSING)
+        val info = when (val opened = editor.inspect(context.workFile.absolutePath, null)) {
+            is PdfOpenResult.Opened -> opened.info
+            else -> return StepOutcome.Failed(CompressStepExecutor.REASON_UNREADABLE)
+        }
+        val permissions = PdfPermissions(
+            print = params.flag("print", default = true),
+            copy = params.flag("copy", default = true),
+            modify = params.flag("modify", default = false),
+            annotate = params.flag("annotate", default = false),
+        )
+        val assembly = PdfAssembly(
+            destination = context.workFile.absolutePath,
+            title = context.title,
+            sources = listOf(
+                PdfSource(
+                    path = context.workFile.absolutePath,
+                    password = null,
+                    pages = info.pages.mapIndexed { index, page -> PdfSourcePage(index, page.rotation) },
+                ),
+            ),
+            bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
+            protection = PdfProtection(userPassword = secret, ownerPassword = secret, permissions = permissions),
+        )
+        return when (editor.assemble(assembly)) {
+            is PdfWriteResult.Written -> StepOutcome.Succeeded()
+            is PdfWriteResult.Failed -> StepOutcome.Failed(REASON_PROTECT_FAILED)
+        }
+    }
+
+    companion object {
+        const val TYPE: String = "protect"
+        const val REASON_PASSWORD_MISSING = "recipe_password_missing"
+        const val REASON_PROTECT_FAILED = "recipe_protect_failed"
+
+        private fun JsonObject.flag(key: String, default: Boolean): Boolean =
+            (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
     }
 }
 

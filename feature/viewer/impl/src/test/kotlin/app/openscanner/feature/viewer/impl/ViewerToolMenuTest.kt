@@ -46,6 +46,8 @@ class ViewerToolMenuTest {
 
         override suspend fun pdfFile(id: DocumentId): File? = null
 
+        override suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean = true
+
         override suspend fun viewMode(id: DocumentId): app.openscanner.core.model.PdfViewMode =
             app.openscanner.core.model.PdfViewMode.CONTINUOUS
 

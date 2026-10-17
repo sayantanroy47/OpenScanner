@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.core.domain.versions
+package app.openscanner.core.data.versions
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -19,7 +19,7 @@ class RetentionPolicyTest {
     )
 
     @Test
-    fun `keeping the last N removes the older versions and keeps the newest N`() {
+    fun `keeping the last N removes the older versions, oldest first`() {
         val versions = listOf(version("a", 1), version("b", 2), version("c", 3), version("d", 4))
 
         val victims = RetentionPolicy(keepLast = 2).victims(versions, now)
@@ -29,9 +29,7 @@ class RetentionPolicyTest {
 
     @Test
     fun `a document with no more versions than it keeps loses none`() {
-        val versions = listOf(version("a", 1), version("b", 2))
-
-        assertThat(RetentionPolicy(keepLast = 5).victims(versions, now)).isEmpty()
+        assertThat(RetentionPolicy(keepLast = 5).victims(listOf(version("a", 1), version("b", 2)), now)).isEmpty()
     }
 
     @Test
@@ -50,9 +48,7 @@ class RetentionPolicyTest {
 
     @Test
     fun `the newest version is kept even when it is older than the age limit`() {
-        val versions = listOf(version("only", 90))
-
-        assertThat(RetentionPolicy(keepLast = 1, maxAgeDays = 30).victims(versions, now)).isEmpty()
+        assertThat(RetentionPolicy(keepLast = 1, maxAgeDays = 30).victims(listOf(version("only", 90)), now)).isEmpty()
     }
 
     @Test

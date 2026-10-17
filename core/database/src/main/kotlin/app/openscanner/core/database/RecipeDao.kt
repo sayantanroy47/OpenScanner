@@ -46,6 +46,9 @@ interface RecipeDao {
     )
     suspend fun setItemState(runId: String, documentId: String, state: String, failedStep: String?, reasonKey: String?)
 
+    @Query("UPDATE recipe_run_item SET publishedId = :publishedId WHERE runId = :runId AND documentId = :documentId")
+    suspend fun setItemPublished(runId: String, documentId: String, publishedId: String)
+
     @Query("UPDATE recipe_run_item SET completedSteps = :completedSteps, title = :title WHERE runId = :runId AND documentId = :documentId")
     suspend fun setItemProgress(runId: String, documentId: String, completedSteps: Int, title: String)
 }

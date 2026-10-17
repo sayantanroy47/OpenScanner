@@ -26,6 +26,10 @@ class MemoryRunStore : RecipeRunStore {
         it.copy(completedSteps = completedSteps, title = title)
     }
 
+    override suspend fun markPublished(runId: String, documentId: String, publishedId: String) = update(runId, documentId) {
+        it.copy(publishedId = publishedId)
+    }
+
     override suspend fun markDone(runId: String, documentId: String) = update(runId, documentId) {
         it.copy(state = RecipeItemState.DONE, failedStep = null, reasonKey = null)
     }
@@ -62,11 +66,11 @@ class DiskRecipeFiles(private val root: File) : RecipeFiles {
         return true
     }
 
-    override suspend fun publish(documentId: String, title: String, workFile: File): Boolean {
-        if (documentId in failPublishFor) return false
+    override suspend fun publish(documentId: String, title: String, workFile: File): String? {
+        if (documentId in failPublishFor) return null
         published += documentId to title
         workFile.delete()
-        return true
+        return "published-$documentId"
     }
 
     override suspend fun discard(workFile: File) {

@@ -20,7 +20,7 @@ import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.flow.Flow
-import app.openscanner.core.domain.versions.DocumentVersions
+import app.openscanner.core.data.versions.DocumentVersions
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -162,7 +162,7 @@ class PdfToolActions(
         if (info.encrypted && !incremental) return fail(REASON_ENCRYPTED_REWRITE)
         val loaded = insertedFiles(own, documentId)
         val inserted = loaded.getOrNull() ?: return fail(loaded.errorOrNull()?.messageKey ?: REASON_UNREADABLE)
-        if (versions.snapshot(documentId.value, REASON_EDIT) == null) return fail(REASON_SNAPSHOT)
+        if (versions.snapshotPdf(documentId.value, REASON_EDIT) == null) return fail(REASON_SNAPSHOT)
 
         val kept = own.map { PdfSourcePage(index = it.sourceIndex, rotation = it.rotation) }
         if (incremental) {

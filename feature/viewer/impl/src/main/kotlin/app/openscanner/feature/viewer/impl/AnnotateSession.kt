@@ -38,6 +38,8 @@ internal class AnnotateSession(
     styles: RecentStyles,
     private val onStylesChanged: (RecentStyles) -> Unit,
     private val onPageWritten: (Int) -> Unit,
+    /** Keeps a version of the file before the annotations are written into it (FR-LIB-012). False stops the save. */
+    private val snapshot: suspend () -> Boolean,
 ) {
     private val mutable = MutableStateFlow(
         AnnotateUi(
@@ -736,6 +738,11 @@ internal class AnnotateSession(
             mutable.update {
                 it.copy(unsaved = false, message = if (quietWhenClean) null else AnnotateMessage.NOTHING_TO_SAVE)
             }
+            return
+        }
+        // The version comes first: if it cannot be kept, the file is not written (FR-LIB-012).
+        if (!snapshot()) {
+            mutable.update { it.copy(message = AnnotateMessage.SAVE_FAILED) }
             return
         }
         try {

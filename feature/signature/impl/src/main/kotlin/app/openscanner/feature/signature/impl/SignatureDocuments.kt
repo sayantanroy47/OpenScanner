@@ -70,9 +70,9 @@ class DocumentRepositoryFiles(
 ) : DocumentFiles {
     override suspend fun pdfFile(documentId: DocumentId): File? = documents.pdfFile(documentId)
 
-    /** The version of a PDF is a copy of its file as it is now (FR-PDF-008), the same copy the page tools keep before they edit. */
+    /** The version of a PDF is a copy of its file as it is now (FR-PDF-008, FR-LIB-012), taken through the one versioning service. */
     override suspend fun snapshot(documentId: DocumentId, reason: String): Boolean =
-        documents.snapshotPdf(documentId, reason).isSuccess
+        documents.documentVersions.snapshotPdf(documentId.value, reason) != null
 
     override suspend fun written(documentId: DocumentId, cover: ByteArray?) {
         documents.refreshPdfCover(documentId, cover)

@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":feature:sendto:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))
+    implementation(libs.kotlinx.serialization.json)
     implementation(project(":core:data"))
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
