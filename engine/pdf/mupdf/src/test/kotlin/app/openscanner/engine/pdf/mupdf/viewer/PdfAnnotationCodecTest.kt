@@ -81,12 +81,84 @@ class PdfAnnotationCodecTest {
         raw[22] = review.attachmentName
         raw[23] = review.attachmentType
         raw[24] = review.attachmentBytes
+        raw[25] = if (review.dashed) 1 else 0
         return raw
     }
 
     @Test
-    fun the_layout_has_the_review_values_after_the_font_size() {
-        assertThat(PdfAnnotationCodec.STRIDE).isEqualTo(25)
+    fun the_layout_has_the_review_values_after_the_font_size_and_the_dashes_last() {
+        assertThat(PdfAnnotationCodec.STRIDE).isEqualTo(26)
+    }
+
+    @Test
+    fun a_dashed_border_of_every_kind_with_a_border_line_comes_back_from_the_layout() {
+        val bordered = listOf(
+            annotation(AnnotationKind.RECTANGLE, fill = PdfColor(0.9f, 0.9f, 0.1f)),
+            annotation(AnnotationKind.ELLIPSE),
+            annotation(AnnotationKind.POLYGON, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(9f, 0f), PdfPoint(4f, 9f))),
+            annotation(AnnotationKind.POLYLINE, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(4f, 9f), PdfPoint(9f, 2f))),
+            annotation(AnnotationKind.LINE, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(9f, 9f))),
+            annotation(AnnotationKind.INK, strokes = listOf(listOf(PdfPoint(0f, 0f), PdfPoint(3f, 3f)))),
+        ).map { it.copy(dashed = true) }
+        for (original in bordered) {
+            assertThat(PdfAnnotationCodec.encode(original).review.dashed).isTrue()
+            val back = PdfAnnotationCodec.decode(rawOf(original), page = 3).single()
+            assertThat(back).isEqualTo(original.copy(page = 3))
+        }
+    }
+
+    @Test
+    fun an_annotation_is_solid_unless_it_says_it_is_dashed() {
+        val plain = annotation(AnnotationKind.RECTANGLE)
+        assertThat(plain.dashed).isFalse()
+        assertThat(PdfAnnotationCodec.encode(plain).review.dashed).isFalse()
+        assertThat(NativeReviewWrite.NONE.dashed).isFalse()
+    }
+
+    @Test
+    fun a_solid_shape_reads_back_solid() {
+        val solid = annotation(AnnotationKind.ELLIPSE, border = 3f)
+        val back = PdfAnnotationCodec.decode(rawOf(solid), page = 3).single()
+        assertThat(back.dashed).isFalse()
+        assertThat(back.borderWidth).isEqualTo(3f)
+    }
+
+    @Test
+    fun a_cloud_and_dashes_are_carried_side_by_side() {
+        val both = annotation(AnnotationKind.RECTANGLE).copy(cloudy = true, dashed = true)
+        val back = PdfAnnotationCodec.decode(rawOf(both), page = 3).single()
+        assertThat(back.cloudy).isTrue()
+        assertThat(back.dashed).isTrue()
+    }
+
+    @Test
+    fun dashes_are_not_written_for_a_kind_without_a_border_line() {
+        val kinds = listOf(
+            AnnotationKind.NOTE,
+            AnnotationKind.FREE_TEXT,
+            AnnotationKind.HIGHLIGHT,
+            AnnotationKind.STAMP,
+            AnnotationKind.LINK,
+            AnnotationKind.FILE_ATTACHMENT,
+        )
+        for (kind in kinds) {
+            val write = PdfAnnotationCodec.encode(annotation(kind).copy(dashed = true))
+            assertThat(write.review.dashed).isFalse()
+        }
+    }
+
+    @Test
+    fun a_dashed_value_on_a_kind_without_a_border_line_in_the_layout_is_ignored() {
+        val raw = rawOf(annotation(AnnotationKind.NOTE)).also { it[25] = 1 }
+        assertThat(PdfAnnotationCodec.decode(raw, page = 3).single().dashed).isFalse()
+    }
+
+    @Test
+    fun a_missing_or_odd_dashed_value_reads_as_solid() {
+        val missing = rawOf(annotation(AnnotationKind.RECTANGLE).copy(dashed = true)).also { it[25] = null }
+        assertThat(PdfAnnotationCodec.decode(missing, page = 3).single().dashed).isFalse()
+        val odd = rawOf(annotation(AnnotationKind.RECTANGLE)).also { it[25] = 7 }
+        assertThat(PdfAnnotationCodec.decode(odd, page = 3).single().dashed).isFalse()
     }
 
     @Test

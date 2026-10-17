@@ -9,7 +9,8 @@ import java.util.Locale
  * The FDF (Forms Data Format) serialiser and parser for annotations (FR-ANN-012). An FDF file is PDF syntax: a header, one object
  * whose `/FDF` dictionary lists the annotations in `/Annots`, a trailer and `%%EOF`. Each annotation is a dictionary with the keys
  * the PDF specification gives its subtype (`/Subtype`, `/Rect`, `/C`, `/CA`, `/Contents`, `/T`, `/QuadPoints`, `/InkList`, `/L`, `/LE`,
- * `/BE`, `/CL`, `/IT`, `/State`, `/StateModel`, `/A`, `/Name` ...), with coordinates in PDF user space.
+ * `/BE`, `/CL`, `/IT`, `/State`, `/StateModel`, `/A`, `/Name` ...), with coordinates in PDF user space. A dashed border is the
+ * border style `/BS << /W w /S /D /D [3 2] >>`; a solid one is `/BS << /W w >>`.
  *
  * Text is written as UTF-16BE with a byte-order mark, as the specification's text strings are. Two keys the specification does not
  * define carry what it has no key for: `/NM` names the annotation and `/IRT` names the one it replies to (both as text, so a reply
@@ -67,7 +68,8 @@ object FdfCodec {
         entry("Rect", "[" + rectText(a.rect, height) + "]")
         entry("C", colorArray(a.color))
         entry("CA", exchangeNumber(a.opacity))
-        entry("BS", "<< /W " + exchangeNumber(a.borderWidth) + " >>")
+        val dashes = if (a.dashed && a.kind.hasBorder) " /S /D /D [3 2]" else ""
+        entry("BS", "<< /W " + exchangeNumber(a.borderWidth) + dashes + " >>")
         entry("Page", a.page.toString())
         entry("NM", textString(if (a.id > 0) a.id.toString() else "new-$index"))
         a.fill?.let { entry("IC", colorArray(it)) }
@@ -171,6 +173,7 @@ object FdfCodec {
             lineEnding = ExchangeNames.lineEndingOf(nameOf(ending?.getOrNull(1))),
             fontSize = nonNegativeOr(fontSize, PdfAnnotation.DEFAULT_FONT_SIZE),
             cloudy = (dictionary["BE"] as? PdfDict)?.let { nameOf(it["S"]) } == "C",
+            dashed = kind.hasBorder && (dictionary["BS"] as? PdfDict)?.let { nameOf(it["S"]) } == "D",
             callout = callout,
             author = textOf(dictionary["T"]).orEmpty(),
             inReplyTo = textOf(dictionary["IRT"])?.toIntOrNull()?.takeIf { it > 0 } ?: 0,

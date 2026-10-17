@@ -12,9 +12,11 @@ import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +28,8 @@ import kotlin.math.abs
 /**
  * The review workflow through MuPDF (FR-ANN-007 to FR-ANN-013): every kind this phase adds is written, saved incrementally,
  * read back by a fresh open, and checked field by field. The type, rectangle, colour, contents, author, reply link (/IRT),
- * review state (/State), cloud, callout, line endings, link target, stamp name and voice file come back as they were written.
+ * review state (/State), cloud, dashed border, callout, line endings, link target, stamp name and voice file come back as they
+ * were written; and flattening bakes the annotations into the pages and leaves the links.
  *
  * Device-only and written but NOT run in this phase: no emulator and no phone were used. The orchestrator's device pass runs it.
  */
@@ -239,6 +242,97 @@ class MuPdfReviewRoundTripDeviceTest {
 
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         assertEquals(1, reopened.annotations(0).single { it.id == link.id }.linkPage)
+        reopened.close()
+        actor.close()
+    }
+
+    @Test
+    fun a_dashed_border_survives_an_incremental_save_and_a_fresh_open_and_can_be_made_solid_again() = runBlocking {
+        val file = File(context.cacheDir, "review-dashed.pdf")
+        file.writeBytes(blankPdf())
+        val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        val dashed = listOf(
+            PdfAnnotation(0, 0, AnnotationKind.RECTANGLE, PdfRect(40f, 40f, 160f, 110f), borderWidth = 2f, dashed = true),
+            PdfAnnotation(0, 0, AnnotationKind.ELLIPSE, PdfRect(200f, 40f, 300f, 100f), borderWidth = 2f, dashed = true),
+            PdfAnnotation(
+                0, 0, AnnotationKind.LINE, PdfRect(100f, 300f, 300f, 340f), borderWidth = 1.5f, dashed = true,
+                vertices = listOf(PdfPoint(110f, 310f), PdfPoint(290f, 330f)),
+            ),
+            PdfAnnotation(
+                0, 0, AnnotationKind.INK, PdfRect(50f, 400f, 150f, 450f), borderWidth = 2f, dashed = true,
+                strokes = listOf(listOf(PdfPoint(55f, 405f), PdfPoint(100f, 440f), PdfPoint(145f, 410f))),
+            ),
+        ).map { document.add(it) }
+        val solid = document.add(PdfAnnotation(0, 0, AnnotationKind.RECTANGLE, PdfRect(400f, 40f, 500f, 100f), borderWidth = 2f))
+        assertTrue(document.save())
+        document.close()
+
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        val back = reopened.annotations(0)
+        dashed.forEach { written ->
+            assertTrue("${written.kind} is dashed", back.single { it.id == written.id }.dashed)
+        }
+        assertFalse("the solid rectangle is solid", back.single { it.id == solid.id }.dashed)
+        val rectangle = back.single { it.id == dashed.first().id }
+        assertTrue(reopened.update(rectangle.copy(dashed = false)))
+        assertTrue(reopened.save())
+        reopened.close()
+
+        val again = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        assertFalse("the rectangle made solid is solid", again.annotations(0).single { it.id == rectangle.id }.dashed)
+        again.close()
+        actor.close()
+    }
+
+    /** The pixels of a tile that are not white paper: something is drawn there. */
+    private fun inkedPixels(rgba: ByteArray): Int {
+        var count = 0
+        var at = 0
+        while (at + 3 < rgba.size) {
+            val r = rgba[at].toInt() and 0xFF
+            val g = rgba[at + 1].toInt() and 0xFF
+            val b = rgba[at + 2].toInt() and 0xFF
+            if (r < 200 || g < 200 || b < 200) count++
+            at += 4
+        }
+        return count
+    }
+
+    @Test
+    fun flattening_bakes_the_annotations_into_the_pages_and_keeps_the_links() = runBlocking {
+        val file = File(context.cacheDir, "review-flatten.pdf")
+        file.writeBytes(blankPdf())
+        val original = file.readBytes()
+        val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        document.add(
+            PdfAnnotation(
+                0, 0, AnnotationKind.RECTANGLE, PdfRect(40f, 40f, 160f, 110f), PdfColor(0.8f, 0.1f, 0.1f),
+                borderWidth = 4f, fill = PdfColor(0.1f, 0.1f, 0.8f),
+            ),
+        )
+        document.add(PdfAnnotation(0, 1, AnnotationKind.NOTE, PdfRect(50f, 60f, 74f, 84f), contents = "Flatten me"))
+        val link = document.add(
+            PdfAnnotation(0, 0, AnnotationKind.LINK, PdfRect(100f, 360f, 260f, 380f), linkUri = "https://openscanner.app"),
+        )
+
+        assertTrue("there was something to flatten", document.flatten())
+        assertEquals("only the link is left on page 0", listOf(link.id), document.annotations(0).map { it.id })
+        assertTrue("nothing is left on page 1", document.annotations(1).isEmpty())
+        val tile = document.renderTile(TileRequest(page = 0, scale = 1f, left = 40, top = 40, width = 120, height = 70))
+        assertTrue("the rectangle is still drawn on the page", tile != null && inkedPixels(tile.rgba) > 1000)
+        assertFalse("a second flatten has nothing to do", document.flatten())
+        assertTrue(document.save())
+        document.close()
+
+        val saved = file.readBytes()
+        assertTrue("the original bytes are still the start of the file", saved.copyOfRange(0, original.size).contentEquals(original))
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        assertEquals(listOf(AnnotationKind.LINK), reopened.annotations(0).map { it.kind })
+        assertTrue(reopened.annotations(1).isEmpty())
+        val again = reopened.renderTile(TileRequest(page = 0, scale = 1f, left = 40, top = 40, width = 120, height = 70))
+        assertTrue("the flattened drawing is saved with the page", again != null && inkedPixels(again.rgba) > 1000)
         reopened.close()
         actor.close()
     }

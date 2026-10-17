@@ -47,8 +47,13 @@ enum {
     ANNOT_ATTACHMENT_NAME, // byte[]: the file name of a file attachment, UTF-8
     ANNOT_ATTACHMENT_TYPE, // byte[]: the media type of a file attachment, UTF-8
     ANNOT_ATTACHMENT_BYTES, // byte[]: the bytes of a file attachment, empty when none are read
+    ANNOT_DASHED,      // Integer: 1 when the border is dashed (a /BS border style of /D), for the kinds with a border line
     ANNOT_STRIDE       // the number of values per annotation
 };
+
+// The dash array a dashed border is written with, in points: three on, two off (/BS << /S /D /D [3 2] >>).
+#define BORDER_DASH_ON 3.0f
+#define BORDER_DASH_OFF 2.0f
 
 // The review state names the PDF specification's Review state model uses, indexed as the Kotlin ReviewStatus enum is. Index 0 is
 // none, which has no /State entry.
@@ -86,6 +91,7 @@ typedef struct {
     // The review values (FR-ANN-007 to FR-ANN-013), read by annot_read_review.
     int line_start;
     int cloudy;
+    int dashed;
     int ncallout;
     int in_reply_to;
     int state;
@@ -127,6 +133,7 @@ typedef struct {
 typedef struct {
     int line_start;
     int cloudy;
+    int dashed;
     int ncallout;
     float *callout;
     char *author;
@@ -303,6 +310,9 @@ static void annot_read_review(fz_context *ctx, AnnotPage *p, pdf_annot *annot, A
     if (type == PDF_ANNOT_LINE) v->line_start = (int)pdf_annot_line_start_style(ctx, annot);
     if (pdf_annot_has_border_effect(ctx, annot)) {
         v->cloudy = pdf_annot_border_effect(ctx, annot) == PDF_BORDER_EFFECT_CLOUDY ? 1 : 0;
+    }
+    if (has_border(type) && pdf_annot_has_border(ctx, annot)) {
+        v->dashed = pdf_annot_border_style(ctx, annot) == PDF_BORDER_STYLE_DASHED ? 1 : 0;
     }
     if (type == PDF_ANNOT_FREE_TEXT) {
         fz_point callout[3];
@@ -773,6 +783,10 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
     store_bytes(env, out, base + ANNOT_ATTACHMENT_BYTES, v->attachment_bytes ? v->attachment_bytes : (const unsigned char *)"",
         v->attachment_bytes && v->attachment_length > 0 ? (size_t)v->attachment_length : 0);
 
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->dashed);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_DASHED, value);
+    (*env)->DeleteLocalRef(env, value);
+
     (*env)->DeleteLocalRef(env, integer_class);
     (*env)->DeleteLocalRef(env, float_class);
 }
@@ -968,6 +982,20 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
         pdf_set_annot_border_effect(ctx, annot, w->cloudy ? PDF_BORDER_EFFECT_CLOUDY : PDF_BORDER_EFFECT_NONE);
         if (w->cloudy) pdf_set_annot_border_effect_intensity(ctx, annot, 1.0f);
     }
+    // A dashed border is the /D border style with the dash array [3 2]. A solid one keeps the style it has, unless it was dashed:
+    // then it becomes /S again and loses its dash array, which MuPDF would otherwise still draw.
+    if (has_border(type) && pdf_annot_has_border(ctx, annot)) {
+        if (w->dashed) {
+            pdf_set_annot_border_style(ctx, annot, PDF_BORDER_STYLE_DASHED);
+            pdf_clear_annot_border_dash(ctx, annot);
+            pdf_add_annot_border_dash_item(ctx, annot, BORDER_DASH_ON);
+            pdf_add_annot_border_dash_item(ctx, annot, BORDER_DASH_OFF);
+        } else if (pdf_annot_border_style(ctx, annot) == PDF_BORDER_STYLE_DASHED ||
+            pdf_annot_border_dash_count(ctx, annot) > 0) {
+            pdf_set_annot_border_style(ctx, annot, PDF_BORDER_STYLE_SOLID);
+            pdf_clear_annot_border_dash(ctx, annot);
+        }
+    }
     if (type == PDF_ANNOT_FREE_TEXT && w->ncallout >= 2) {
         fz_point callout[3];
         int i, n = w->ncallout > 3 ? 3 : w->ncallout;
@@ -1051,7 +1079,7 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
 // States the review part of annotation `id` on page `index`, after apply. Returns false when MuPDF refuses the write; the document
 // is then unchanged for the review properties not yet applied, and the app reads the page again.
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_applyReview(
-    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jint type, jint lineStart, jboolean cloudy,
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jint type, jint lineStart, jboolean cloudy, jboolean dashed,
     jfloatArray callout, jbyteArray author, jint inReplyTo, jint state, jbyteArray linkUri, jint linkPage,
     jbyteArray stampName, jbyteArray attachmentName, jbyteArray attachmentType, jbyteArray attachmentBytes) {
     (void)clazz;
@@ -1068,6 +1096,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     w.ncallout = ncallout / 2;
     w.line_start = lineStart;
     w.cloudy = cloudy ? 1 : 0;
+    w.dashed = dashed ? 1 : 0;
     w.author = text_of(env, author);
     w.in_reply_to = inReplyTo;
     w.state = state;
@@ -1134,6 +1163,61 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         ok = JNI_FALSE;
     }
     return ok;
+}
+
+// The annotations of the page object `page` that MuPDF's bake flattens: every entry of its /Annots except links and form fields,
+// which pdf_bake_document leaves where they are (it is asked for annotations and not widgets).
+static int page_flattenable_count(fz_context *ctx, pdf_obj *page) {
+    pdf_obj *annots = pdf_dict_gets(ctx, page, "Annots");
+    int n = pdf_array_len(ctx, annots), i, count = 0;
+    for (i = 0; i < n; i++) {
+        const char *subtype = pdf_to_name(ctx, pdf_dict_gets(ctx, pdf_array_get(ctx, annots, i), "Subtype"));
+        if (strcmp(subtype, "Link") != 0 && strcmp(subtype, "Widget") != 0) count++;
+    }
+    return count;
+}
+
+static int document_flattenable_count(fz_context *ctx, pdf_document *doc) {
+    int pages = pdf_count_pages(ctx, doc), i, count = 0;
+    for (i = 0; i < pages; i++) count += page_flattenable_count(ctx, pdf_lookup_page_obj(ctx, doc, i));
+    return count;
+}
+
+// Flattens every annotation of the document (FR-ANN-012, "flatten annotations only"): MuPDF's pdf_bake_document draws each
+// annotation's appearance into its page's content and takes the annotation out of the page's /Annots. Links and form fields stay.
+// MuPDF reports no failure from the bake itself (it abandons the operation and returns), so the annotations are counted before
+// and after: any left means the bake did not finish. Returns how many were flattened, 0 when there were none, or -1 when MuPDF
+// refused or stopped part-way; the error is then in lastError, and the app reads the pages again.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_flatten(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    int flattened = -1;
+
+    fz_var(flattened);
+    fz_try(ctx) {
+        pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
+        int before, after;
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        before = document_flattenable_count(ctx, doc);
+        if (before == 0) {
+            flattened = 0;
+        } else {
+            pdf_bake_document(ctx, doc, 1, 0);
+            after = document_flattenable_count(ctx, doc);
+            if (after != 0) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "%d of %d annotations could not be flattened", after, before);
+            }
+            flattened = before;
+        }
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        flattened = -1;
+    }
+    return (jint)flattened;
 }
 
 // Writes the document's changes into the file it was opened from, appended after the bytes it already has. MuPDF's incremental

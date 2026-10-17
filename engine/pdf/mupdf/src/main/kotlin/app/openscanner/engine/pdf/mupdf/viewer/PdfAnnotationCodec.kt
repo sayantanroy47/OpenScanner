@@ -42,6 +42,8 @@ internal class NativeAnnotationWrite(
 internal class NativeReviewWrite(
     val lineStart: Int,
     val cloudy: Boolean,
+    /** True for a dashed border; always false for a kind without a border line (FR-ANN-007). */
+    val dashed: Boolean,
     val callout: FloatArray,
     val author: ByteArray,
     val inReplyTo: Int,
@@ -58,6 +60,7 @@ internal class NativeReviewWrite(
         val NONE: NativeReviewWrite = NativeReviewWrite(
             lineStart = 0,
             cloudy = false,
+            dashed = false,
             callout = FloatArray(0),
             author = ByteArray(0),
             inReplyTo = 0,
@@ -82,7 +85,7 @@ internal class NativeReviewWrite(
  */
 internal object PdfAnnotationCodec {
     /** The values per annotation in the array `annotations` returns. Must match `ANNOT_STRIDE` in `mupdf_annot_jni.c`. */
-    const val STRIDE = 25
+    const val STRIDE = 26
 
     private const val ID = 0
     private const val TYPE = 1
@@ -109,6 +112,7 @@ internal object PdfAnnotationCodec {
     private const val ATTACHMENT_NAME = 22
     private const val ATTACHMENT_TYPE = 23
     private const val ATTACHMENT_BYTES = 24
+    private const val DASHED = 25
 
     /** The write that states [annotation] completely. */
     fun encode(annotation: PdfAnnotation): NativeAnnotationWrite {
@@ -151,7 +155,7 @@ internal object PdfAnnotationCodec {
         )
     }
 
-    /** The review part of [annotation]: its line start, cloud, callout, author, reply, status, link, stamp and file. */
+    /** The review part of [annotation]: its line start, cloud, dashes, callout, author, reply, status, link, stamp and file. */
     private fun reviewOf(annotation: PdfAnnotation): NativeReviewWrite {
         val attachment = annotation.attachment
         val callout = FloatArray(2 * annotation.callout.size)
@@ -162,6 +166,7 @@ internal object PdfAnnotationCodec {
         return NativeReviewWrite(
             lineStart = annotation.lineStart.pdfValue,
             cloudy = annotation.cloudy,
+            dashed = annotation.dashed && annotation.kind.hasBorder,
             callout = callout,
             author = annotation.author.toByteArray(Charsets.UTF_8),
             inReplyTo = annotation.inReplyTo,
@@ -235,6 +240,7 @@ internal object PdfAnnotationCodec {
                 type = utf8(raw[at + ATTACHMENT_TYPE] as? ByteArray),
                 bytes = raw[at + ATTACHMENT_BYTES] as? ByteArray,
             ),
+            dashed = kind.hasBorder && raw[at + DASHED] as? Int == 1,
         )
     }
 

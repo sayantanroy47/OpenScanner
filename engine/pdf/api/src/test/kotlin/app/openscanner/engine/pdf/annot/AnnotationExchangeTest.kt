@@ -39,7 +39,7 @@ class AnnotationExchangeTest {
             color = PdfColor(128f / 255f, 0f, 1f),
             opacity = 0.5f,
         ),
-        annotation(5, AnnotationKind.ELLIPSE, rect = PdfRect(200f, 300f, 260f, 340f)).copy(borderWidth = 1f),
+        annotation(5, AnnotationKind.ELLIPSE, rect = PdfRect(200f, 300f, 260f, 340f)).copy(borderWidth = 1f, dashed = true),
         annotation(6, AnnotationKind.POLYGON, rect = PdfRect(10f, 10f, 50f, 50f)).copy(
             vertices = listOf(PdfPoint(10f, 10f), PdfPoint(50f, 10f), PdfPoint(30f, 50f)),
         ),
@@ -155,6 +155,76 @@ class AnnotationExchangeTest {
         val all = listOf(cloud, callout)
         assertThat(XfdfCodec.read(XfdfCodec.write(all, heights), heights)).isEqualTo(all)
         assertThat(FdfCodec.read(FdfCodec.write(all, heights), heights)).isEqualTo(all)
+    }
+
+    @Test
+    fun a_dashed_border_of_every_kind_with_a_border_line_is_carried_by_both_formats() {
+        val dashed = listOf(
+            annotation(1, AnnotationKind.RECTANGLE).copy(dashed = true, cloudy = true),
+            annotation(2, AnnotationKind.ELLIPSE).copy(dashed = true),
+            annotation(3, AnnotationKind.POLYGON).copy(
+                dashed = true,
+                vertices = listOf(PdfPoint(10f, 20f), PdfPoint(110f, 20f), PdfPoint(60f, 60f)),
+            ),
+            annotation(4, AnnotationKind.POLYLINE).copy(
+                dashed = true,
+                vertices = listOf(PdfPoint(10f, 20f), PdfPoint(60f, 60f), PdfPoint(110f, 30f)),
+            ),
+            annotation(5, AnnotationKind.LINE).copy(dashed = true, vertices = listOf(PdfPoint(10f, 20f), PdfPoint(110f, 60f))),
+            annotation(6, AnnotationKind.INK).copy(dashed = true, strokes = listOf(listOf(PdfPoint(10f, 20f), PdfPoint(30f, 40f)))),
+        )
+        assertThat(XfdfCodec.read(XfdfCodec.write(dashed, heights), heights)).isEqualTo(dashed)
+        assertThat(FdfCodec.read(FdfCodec.write(dashed, heights), heights)).isEqualTo(dashed)
+    }
+
+    @Test
+    fun a_dashed_border_is_the_dash_style_in_xfdf_and_the_d_border_style_in_fdf() {
+        val shape = listOf(annotation(1, AnnotationKind.RECTANGLE).copy(borderWidth = 2f, dashed = true))
+        val xfdf = XfdfCodec.write(shape, heights)
+        assertThat(xfdf).contains("style=\"dash\"")
+        assertThat(xfdf).contains("dashes=\"3,2\"")
+        val fdf = String(FdfCodec.write(shape, heights), Charsets.ISO_8859_1)
+        assertThat(fdf).contains("/BS << /W 2 /S /D /D [3 2] >>")
+    }
+
+    @Test
+    fun a_solid_border_is_written_without_a_dash_style_and_reads_back_solid() {
+        val shape = listOf(annotation(1, AnnotationKind.RECTANGLE).copy(borderWidth = 2f))
+        val xfdf = XfdfCodec.write(shape, heights)
+        assertThat(xfdf).doesNotContain("style=")
+        assertThat(xfdf).doesNotContain("dashes=")
+        val fdf = FdfCodec.write(shape, heights)
+        assertThat(String(fdf, Charsets.ISO_8859_1)).contains("/BS << /W 2 >>")
+        assertThat(XfdfCodec.read(xfdf, heights).single().dashed).isFalse()
+        assertThat(FdfCodec.read(fdf, heights).single().dashed).isFalse()
+    }
+
+    @Test
+    fun dashes_on_a_kind_without_a_border_line_are_not_carried() {
+        val note = listOf(annotation(1, AnnotationKind.NOTE).copy(contents = "Hi", dashed = true))
+        val xfdf = XfdfCodec.write(note, heights)
+        assertThat(xfdf).doesNotContain("style=\"dash\"")
+        assertThat(XfdfCodec.read(xfdf, heights).single().dashed).isFalse()
+        val fdf = FdfCodec.write(note, heights)
+        assertThat(String(fdf, Charsets.ISO_8859_1)).doesNotContain("/S /D")
+        assertThat(FdfCodec.read(fdf, heights).single().dashed).isFalse()
+    }
+
+    @Test
+    fun a_dashed_border_from_another_tool_is_read_whatever_its_dash_array() {
+        val fdf = (
+            "%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Subtype /Square /Rect [1 1 20 20] " +
+                "/BS << /Type /Border /W 3 /S /D /D [4 1 2] >> >> ] >> >>\nendobj\ntrailer\n<< >>\n%%EOF\n"
+            ).toByteArray(Charsets.ISO_8859_1)
+        val fromFdf = FdfCodec.read(fdf, heights).single()
+        assertThat(fromFdf.dashed).isTrue()
+        assertThat(fromFdf.borderWidth).isEqualTo(3f)
+
+        val xfdf = "<?xml version=\"1.0\"?><xfdf xmlns=\"http://ns.adobe.com/xfdf/\"><annots>" +
+            "<circle page=\"0\" rect=\"1,1,20,20\" width=\"3\" style=\"dash\" dashes=\"4,1\"/></annots></xfdf>"
+        val fromXfdf = XfdfCodec.read(xfdf, heights).single()
+        assertThat(fromXfdf.kind).isEqualTo(AnnotationKind.ELLIPSE)
+        assertThat(fromXfdf.dashed).isTrue()
     }
 
     @Test

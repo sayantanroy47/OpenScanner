@@ -11,7 +11,8 @@ import org.xml.sax.InputSource
 /**
  * The XFDF (XML Forms Data Format) serialiser and parser for annotations (FR-ANN-012). Each annotation is an element named after
  * its PDF subtype (`square`, `highlight`, `freetext` ...) under `annots`, with the attributes XFDF defines: `page`, `rect`,
- * `color`, `name`, `title` (the author), `inreplyto`, `state`, `statemodel`, `coords`, `vertices`, `start`, `end`, `head`, `tail`.
+ * `color`, `name`, `title` (the author), `inreplyto`, `state`, `statemodel`, `coords`, `vertices`, `start`, `end`, `head`, `tail`,
+ * and the border's `width`, `style` and `dashes` (a dashed border is `style="dash"` with `dashes="3,2"`).
  *
  * Coordinates are written in PDF user space, so Acrobat places them where the app did; the codec needs the height of each page to
  * convert. The name of an annotation is its object number, and a reply names its parent by that number, which is how XFDF links
@@ -22,6 +23,10 @@ import org.xml.sax.InputSource
  */
 object XfdfCodec {
     private const val NAMESPACE = "http://ns.adobe.com/xfdf/"
+
+    /** The XFDF border style of a dashed border, and the dash array it is drawn with (three points on, two off). */
+    private const val DASHED_STYLE = "dash"
+    private const val DASH_PATTERN = "3,2"
 
     /** The XFDF text for [annotations]. Annotations without an object number are named by their position in the list. */
     fun write(annotations: List<PdfAnnotation>, pageHeight: PageHeights): String {
@@ -70,6 +75,10 @@ object XfdfCodec {
             attributes += "statemodel" to "Review"
         }
         if (a.cloudy) attributes += "cloudy" to "true"
+        if (a.dashed && a.kind.hasBorder) {
+            attributes += "style" to DASHED_STYLE
+            attributes += "dashes" to DASH_PATTERN
+        }
         if (a.kind == AnnotationKind.FREE_TEXT) attributes += "fontsize" to exchangeNumber(a.fontSize)
         if (a.callout.isNotEmpty()) attributes += "callout" to pointsText(a.callout, height)
         if (a.stampName.isNotEmpty()) attributes += "icon" to a.stampName
@@ -154,6 +163,7 @@ object XfdfCodec {
             lineEnding = ExchangeNames.lineEndingOf(element.getAttribute("tail").takeIf { it.isNotEmpty() }),
             fontSize = nonNegativeOr(element.getAttribute("fontsize").toFloatOrNull(), PdfAnnotation.DEFAULT_FONT_SIZE),
             cloudy = element.getAttribute("cloudy") == "true",
+            dashed = kind.hasBorder && element.getAttribute("style") == DASHED_STYLE,
             callout = callout,
             author = element.getAttribute("title"),
             inReplyTo = element.getAttribute("inreplyto").toIntOrNull()?.takeIf { it > 0 } ?: 0,

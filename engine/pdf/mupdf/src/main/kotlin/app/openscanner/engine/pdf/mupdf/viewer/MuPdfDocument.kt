@@ -137,6 +137,18 @@ internal class MuPdfDocument private constructor(
         }
     }
 
+    /**
+     * Flattens every annotation into its page (FR-ANN-012). Every page's content may change, so every recorded display list is
+     * dropped, whether the native side flattened all of the annotations, some of them, or refused: the next tile of each page is
+     * recorded from what the document now holds.
+     */
+    override suspend fun flatten(): Boolean = onActor {
+        val flattened = annots.flatten(handle)
+        lists.clear()
+        if (flattened < 0) throw PdfAnnotationException(native.lastError(handle))
+        flattened > 0
+    }
+
     override suspend fun textQuads(page: Int): PdfTextQuads {
         checkPage(page)
         return onActor { PdfAnnotationCodec.decodeQuads(annots.textQuads(handle, page)) }

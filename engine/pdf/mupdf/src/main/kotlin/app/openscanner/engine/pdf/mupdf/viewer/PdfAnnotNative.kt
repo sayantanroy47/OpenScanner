@@ -21,6 +21,9 @@ internal interface PdfAnnotNative {
 
     fun remove(handle: Long, index: Int, id: Int): Boolean
 
+    /** Flattens every annotation of the document into its pages: how many were flattened, or -1 when MuPDF refused. */
+    fun flatten(handle: Long): Int
+
     fun saveIncremental(handle: Long, path: String): Boolean
 
     fun hasUnsavedChanges(handle: Long): Boolean
@@ -66,6 +69,7 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
             type = write.type,
             lineStart = review.lineStart,
             cloudy = review.cloudy,
+            dashed = review.dashed,
             callout = review.callout,
             author = review.author,
             inReplyTo = review.inReplyTo,
@@ -80,6 +84,8 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
     }
 
     override fun remove(handle: Long, index: Int, id: Int): Boolean = NativePdfAnnotator.remove(handle, index, id)
+
+    override fun flatten(handle: Long): Int = NativePdfAnnotator.flatten(handle)
 
     override fun saveIncremental(handle: Long, path: String): Boolean = NativePdfAnnotator.saveIncremental(handle, path)
 

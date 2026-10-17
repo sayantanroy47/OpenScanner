@@ -40,6 +40,13 @@ enum class AnnotationKind(val pdfType: Int) {
     /** True for the kinds that mark up text: their geometry is quads, not a shape. */
     val isTextMarkup: Boolean get() = this == HIGHLIGHT || this == UNDERLINE || this == SQUIGGLY || this == STRIKE_OUT
 
+    /**
+     * True for the kinds drawn with a border line: the shapes, lines and ink. Only these carry [PdfAnnotation.borderWidth] and
+     * [PdfAnnotation.dashed] into the file (FR-ANN-007).
+     */
+    val hasBorder: Boolean
+        get() = this == RECTANGLE || this == ELLIPSE || this == POLYGON || this == POLYLINE || this == LINE || this == INK
+
     companion object {
         /** The kind for a MuPDF subtype number, or null for a subtype the app does not write (links, stamps, widgets...). */
         fun fromPdfType(type: Int): AnnotationKind? = entries.firstOrNull { it.pdfType == type }
@@ -121,8 +128,8 @@ data class PdfQuad(
  * One annotation, as the app edits it. Geometry is in points from the top-left corner of [page].
  *
  * Which fields matter depends on [kind]: text markups use [quads]; ink uses [strokes]; polygons and polylines use [vertices]; a
- * line uses exactly two [vertices], its ends; shapes and ink use [borderWidth]; shapes may use [fill]; a free text uses
- * [fontSize]. The others are ignored when written and read back as their defaults.
+ * line uses exactly two [vertices], its ends; shapes, lines and ink use [borderWidth] and [dashed]; shapes may use [fill]; a
+ * free text uses [fontSize]. The others are ignored when written and read back as their defaults.
  *
  * [id] is the number of the annotation's PDF object. It is 0 for an annotation that has not been written yet, and it does not
  * change when the file is saved.
@@ -167,6 +174,11 @@ data class PdfAnnotation(
     val stampName: String = "",
     /** The file a [AnnotationKind.FILE_ATTACHMENT] carries, or null when the bytes are not loaded. */
     val attachment: PdfAttachment? = null,
+    /**
+     * True for a dashed border: the line of a shape, line or ink is drawn in dashes (a /BS border style of /D with the dash array
+     * `[3 2]`). Only the kinds whose [AnnotationKind.hasBorder] is true carry it; for the others it is ignored (FR-ANN-007).
+     */
+    val dashed: Boolean = false,
 ) {
     init {
         require(page >= 0) { "A page is not negative" }
