@@ -22,6 +22,12 @@ internal object NativePdfReader {
      */
     @JvmStatic external fun authenticate(handle: Long, password: String): Boolean
 
+    /**
+     * Writes the open PDF to [path], encrypted with AES-256 under [owner] and [user] passwords. True when the file was written. The
+     * device tests use it to make a protected PDF at run time; the app does not write protected files in this phase.
+     */
+    @JvmStatic external fun saveEncrypted(handle: Long, path: String, owner: String, user: String): Boolean
+
     @JvmStatic external fun isOpen(handle: Long): Boolean
 
     @JvmStatic external fun lastError(handle: Long): String

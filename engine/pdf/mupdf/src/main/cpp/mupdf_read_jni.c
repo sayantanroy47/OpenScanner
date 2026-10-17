@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "mupdf/fitz.h"
+#include "mupdf/pdf.h"
 
 typedef struct {
     fz_context *ctx;
@@ -113,6 +114,48 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
     }
     (*env)->ReleaseStringUTFChars(env, password, text);
     return accepted ? JNI_TRUE : JNI_FALSE;
+}
+
+// Writes the open PDF to [path], encrypted with AES-256 under an owner password and a user password. A file written this way
+// needs [user] to open, and [owner] (or [user]) to open with full rights. Used by the device tests, which make their protected
+// fixture at run time; false when the document is not a PDF or the write fails.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_saveEncrypted(
+    JNIEnv *env, jclass clazz, jlong handle, jstring path, jstring owner, jstring user) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return JNI_FALSE;
+    pdf_document *pdf = pdf_specifics(r->ctx, r->doc);
+    if (pdf == NULL) return JNI_FALSE;
+    const char *destination = (*env)->GetStringUTFChars(env, path, NULL);
+    const char *owner_text = (*env)->GetStringUTFChars(env, owner, NULL);
+    const char *user_text = (*env)->GetStringUTFChars(env, user, NULL);
+    if (destination == NULL || owner_text == NULL || user_text == NULL) {
+        if (destination != NULL) (*env)->ReleaseStringUTFChars(env, path, destination);
+        if (owner_text != NULL) (*env)->ReleaseStringUTFChars(env, owner, owner_text);
+        if (user_text != NULL) (*env)->ReleaseStringUTFChars(env, user, user_text);
+        return JNI_FALSE;
+    }
+    pdf_write_options opts = pdf_default_write_options;
+    opts.do_encrypt = PDF_ENCRYPT_AES_256;
+    // The option buffers are 128 bytes and zeroed in the defaults, so a copy that stops one byte short stays terminated.
+    strncpy(opts.opwd_utf8, owner_text, sizeof(opts.opwd_utf8) - 1);
+    opts.opwd_utf8[sizeof(opts.opwd_utf8) - 1] = '\0';
+    strncpy(opts.upwd_utf8, user_text, sizeof(opts.upwd_utf8) - 1);
+    opts.upwd_utf8[sizeof(opts.upwd_utf8) - 1] = '\0';
+    int written = 0;
+    fz_var(written);
+    fz_try(r->ctx) {
+        pdf_save_document(r->ctx, pdf, destination, &opts);
+        written = 1;
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        written = 0;
+    }
+    (*env)->ReleaseStringUTFChars(env, path, destination);
+    (*env)->ReleaseStringUTFChars(env, owner, owner_text);
+    (*env)->ReleaseStringUTFChars(env, user, user_text);
+    return written ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_isOpen(
