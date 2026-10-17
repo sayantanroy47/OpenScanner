@@ -66,6 +66,8 @@ import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
 import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
 import app.openscanner.core.data.versions.DocumentVersions
+import app.openscanner.core.domain.pdf.workbench.PageRasterWriter
+import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -234,9 +236,11 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfComposer
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfComposer
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
@@ -648,6 +652,33 @@ class AppContainer(
         store = RoomRecipeRunStore(database.recipeDao(), dispatchers),
         files = RecipeFilesOnDisk(documentRepository, pdfEditor, File(application.cacheDir, "recipe-work")),
     )
+
+    /** The PDF composer on MuPDF (phase 5.1): the engine the page workbench draws its pages through. */
+    val pdfComposer: PdfComposer by lazy { MuPdfComposer(dispatchers) }
+
+    /**
+     * The page workbench (phase 5.1). It shares the tool scratch area with the page tools, and adopts a result only when it is whole.
+     */
+    val pdfWorkbenchActions: PdfWorkbenchActions by lazy {
+        PdfWorkbenchActions(
+            repository = documentRepository,
+            editor = pdfEditor,
+            composer = pdfComposer,
+            raster = PageRasterWriter(
+                rasterizer = documentRasterizer,
+                exporter = pdfExporter,
+                straighten = PageRasterWriter.straightenerOf(imageOps),
+                pixels = NativePixelCodec,
+                barcodes = barcodeDecoder,
+                recognizer = { recognizerRegistry.active() },
+                languages = ::recognitionLanguages,
+                dispatchers = dispatchers,
+                scratch = File(application.cacheDir, "pdf-work"),
+            ),
+            dispatchers = dispatchers,
+            scratchDirectory = File(application.cacheDir, "pdf-work"),
+        )
+    }
 
     /** Page operations that each return their own undo (M1 1.5-12). */
     val pageOperations: PageOperations by lazy { PageOperations(documentRepository, pipelineScheduler) }

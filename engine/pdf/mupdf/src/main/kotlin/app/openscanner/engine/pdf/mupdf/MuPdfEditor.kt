@@ -85,6 +85,12 @@ class MuPdfEditor(
                         NativePdfEdit.appendPage(session, output, document, page.index, page.rotation)
                     }
                     check(status == 0) { NativePdfEdit.lastError(session) }
+                    // A crop is written once the page is in the output, so it is measured on the page the output shows (phase 5.1).
+                    page.crop?.takeIf { page.index != BLANK_PAGE_INDEX }?.let { crop ->
+                        check(
+                            NativePdfEdit.setDisplayCrop(session, output, pageCount, crop.x0, crop.y0, crop.x1, crop.y1) == 0,
+                        ) { NativePdfEdit.lastError(session) }
+                    }
                     pageCount++
                 }
             }

@@ -56,6 +56,17 @@ typedef struct {
     int *page_index;
     int page_count;
     int page_capacity;
+    // The composition pieces (form XObjects of source pages and JPEG images) that drawPage names on a page, by handle. Each is a
+    // reference the session owns until it ends, which must happen before its documents are dropped.
+    pdf_obj **handles;
+    int handle_count;
+    int handle_capacity;
+    // The image XObjects of the page last listed by listImages, owned by the session in the same way.
+    pdf_obj **images;
+    int image_count;
+    int image_capacity;
+    // The resource name each listed image has on its page (an empty string for an image inside a form, which is listed but not removed).
+    char **image_names;
     char error[256];
 } EditSession;
 
@@ -278,6 +289,15 @@ JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_end(J
     for (int i = 0; i < s->count; i++) {
         if (s->maps[i] != NULL) pdf_drop_graft_map(ctx, s->maps[i]);
     }
+    // The objects the session holds refer into its documents, so they go before the documents do.
+    for (int i = 0; i < s->handle_count; i++) pdf_drop_obj(ctx, s->handles[i]);
+    free(s->handles);
+    for (int i = 0; i < s->image_count; i++) {
+        pdf_drop_obj(ctx, s->images[i]);
+        free(s->image_names[i]);
+    }
+    free(s->images);
+    free(s->image_names);
     for (int i = 0; i < s->count; i++) {
         if (s->documents[i] != NULL) pdf_drop_document(ctx, s->documents[i]);
         free(s->paths[i]);
@@ -2153,6 +2173,556 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_write
     (*env)->ReleaseStringUTFChars(env, destination, path);
     return result;
 }
+
+// ---------------------------------------------------------------- workbench composition (phase 5.1, FR-PDF-013 to 017)
+
+#define OS_MAX_FORM_DEPTH 4
+
+// The rotation a page's /Rotate gives, as 0, 90, 180 or 270 clockwise.
+static int page_quarter_turns(fz_context *ctx, pdf_obj *page) {
+    int rotation = pdf_dict_get_inheritable_int(ctx, page, PDF_NAME(Rotate)) % 360;
+    if (rotation < 0) rotation += 360;
+    return rotation / 90 * 90;
+}
+
+// The stored box of a page, in its own user space: the crop box when it has one, else the media box.
+static fz_rect page_stored_box(fz_context *ctx, pdf_obj *page) {
+    fz_rect box = pdf_dict_get_inheritable_rect(ctx, page, PDF_NAME(CropBox));
+    if (fz_is_empty_rect(box)) box = pdf_dict_get_inheritable_rect(ctx, page, PDF_NAME(MediaBox));
+    return box;
+}
+
+// The matrix that takes the stored box to the box a viewer shows: the page's origin moved to zero, then turned as /Rotate turns it.
+// It is the transform core/domain writes as PageGeometry.displayTransform, so both sides agree on where a page lands.
+static fz_matrix page_display_matrix(fz_rect box, int rotation) {
+    float w = box.x1 - box.x0;
+    float h = box.y1 - box.y0;
+    fz_matrix origin = fz_translate(-box.x0, -box.y0);
+    fz_matrix turn;
+    switch (rotation) {
+        case 90: turn = fz_make_matrix(0, -1, 1, 0, 0, w); break;
+        case 180: turn = fz_make_matrix(-1, 0, 0, -1, w, h); break;
+        case 270: turn = fz_make_matrix(0, 1, -1, 0, h, 0); break;
+        default: turn = fz_identity; break;
+    }
+    return fz_concat(origin, turn);
+}
+
+// Keeps an owned reference in the session's handle table and returns its handle, or -1 when the table cannot grow.
+static int keep_handle(EditSession *s, pdf_obj *obj) {
+    if (s->handle_count == s->handle_capacity) {
+        int capacity = s->handle_capacity == 0 ? 64 : s->handle_capacity * 2;
+        pdf_obj **handles = (pdf_obj **)realloc(s->handles, sizeof(pdf_obj *) * (size_t)capacity);
+        if (handles == NULL) return -1;
+        s->handles = handles;
+        s->handle_capacity = capacity;
+    }
+    s->handles[s->handle_count] = obj;
+    return s->handle_count++;
+}
+
+// The page's content streams, joined into one stream the way a page draws them.
+static fz_buffer *page_contents_of(fz_context *ctx, pdf_obj *page) {
+    fz_buffer *joined = fz_new_buffer(ctx, 4096);
+    fz_var(joined);
+    fz_try(ctx) {
+        pdf_obj *contents = pdf_dict_get(ctx, page, PDF_NAME(Contents));
+        if (contents != NULL && pdf_is_array(ctx, contents)) {
+            int count = pdf_array_len(ctx, contents);
+            for (int i = 0; i < count; i++) {
+                fz_buffer *part = pdf_load_stream(ctx, pdf_array_get(ctx, contents, i));
+                fz_append_buffer(ctx, joined, part);
+                fz_append_byte(ctx, joined, '\n');
+                fz_drop_buffer(ctx, part);
+            }
+        } else if (contents != NULL) {
+            fz_buffer *part = pdf_load_stream(ctx, contents);
+            fz_append_buffer(ctx, joined, part);
+            fz_drop_buffer(ctx, part);
+        }
+    }
+    fz_catch(ctx) {
+        fz_drop_buffer(ctx, joined);
+        fz_rethrow(ctx);
+    }
+    return joined;
+}
+
+// Registers page [page] of source [document] as a form XObject of the output. Its content and resources are copied once; its BBox is
+// its stored box and its /Matrix turns it to the displayed frame, so a placement only has to fit that frame. Returns the handle that
+// drawPage uses, or OS_FAILED.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_registerPage(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint document, jint page) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *dst = document_at(s, output);
+    pdf_document *src = document_at(s, document);
+    if (dst == NULL || src == NULL || output != s->output || output == document) {
+        set_error(s, "a page must come from a source document");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_obj *form = NULL;
+    pdf_obj *resources = NULL;
+    fz_buffer *contents = NULL;
+    int result = OS_FAILED;
+    fz_var(form);
+    fz_var(resources);
+    fz_var(contents);
+    fz_try(ctx) {
+        if (page < 0 || page >= pdf_count_pages(ctx, src)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", page + 1);
+        pdf_obj *pageobj = pdf_lookup_page_obj(ctx, src, page);
+        fz_rect box = page_stored_box(ctx, pageobj);
+        fz_matrix matrix = page_display_matrix(box, page_quarter_turns(ctx, pageobj));
+        if (s->maps[document] == NULL) s->maps[document] = pdf_new_graft_map(ctx, dst);
+        pdf_obj *inherited = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(Resources));
+        resources = inherited != NULL ? pdf_graft_mapped_object(ctx, s->maps[document], inherited) : pdf_new_dict(ctx, dst, 1);
+        contents = page_contents_of(ctx, pageobj);
+        form = pdf_new_xobject(ctx, dst, box, matrix, resources, contents);
+        int slot = keep_handle(s, form);
+        if (slot < 0) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory keeping a page");
+        form = NULL;
+        result = slot;
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, form);
+        pdf_drop_obj(ctx, resources);
+        fz_drop_buffer(ctx, contents);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// Registers a JPEG (`components` 1 or 3) as an image XObject of the output, embedded untouched as DCTDecode. Returns its handle.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_registerJpeg(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jbyteArray jpeg, jint widthPx, jint heightPx, jint components) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *dst = document_at(s, output);
+    if (dst == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    if ((components != 1 && components != 3) || widthPx <= 0 || heightPx <= 0) {
+        set_error(s, "an image needs a size and one or three components");
+        return OS_FAILED;
+    }
+    jsize length = (*env)->GetArrayLength(env, jpeg);
+    jbyte *data = (*env)->GetByteArrayElements(env, jpeg, NULL);
+    if (data == NULL) {
+        set_error(s, "out of memory reading an image");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    fz_buffer *buffer = NULL;
+    pdf_obj *image = NULL;
+    int result = OS_FAILED;
+    fz_var(buffer);
+    fz_var(image);
+    fz_try(ctx) {
+        buffer = fz_new_buffer(ctx, (size_t)length);
+        fz_append_data(ctx, buffer, data, (size_t)length);
+        image = pdf_add_new_dict(ctx, dst, 8);
+        pdf_dict_puts_drop(ctx, image, "Type", pdf_new_name(ctx, "XObject"));
+        pdf_dict_puts_drop(ctx, image, "Subtype", pdf_new_name(ctx, "Image"));
+        pdf_dict_puts_drop(ctx, image, "Width", pdf_new_int(ctx, widthPx));
+        pdf_dict_puts_drop(ctx, image, "Height", pdf_new_int(ctx, heightPx));
+        pdf_dict_puts_drop(ctx, image, "ColorSpace", pdf_new_name(ctx, components == 1 ? "DeviceGray" : "DeviceRGB"));
+        pdf_dict_puts_drop(ctx, image, "BitsPerComponent", pdf_new_int(ctx, 8));
+        pdf_dict_puts_drop(ctx, image, "Filter", pdf_new_name(ctx, "DCTDecode"));
+        pdf_update_stream(ctx, dst, image, buffer, 1);
+        int slot = keep_handle(s, image);
+        if (slot < 0) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory keeping an image");
+        image = NULL;
+        result = slot;
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, buffer);
+        pdf_drop_obj(ctx, image);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseByteArrayElements(env, jpeg, data, JNI_ABORT);
+    return result;
+}
+
+// Draws one page of the output. [content] is its content stream; [pieceIds] names the XObjects it draws ("OsX<id>"), which [handles]
+// refer to; [alphas] gives the opacities named "OsGS<k>". The page's resources and contents are replaced, so the page must be a blank
+// one that appendBlank made.
+// The three standard fonts a stamp can use: the resource name each has on a composed page, and its BaseFont (phase 5.1).
+#define OS_STAMP_FONTS 3
+static const struct {
+    const char *name;
+    const char *base;
+} os_stamp_fonts[OS_STAMP_FONTS] = {
+    {"OsF1", "Helvetica"},
+    {"OsF2", "Times-Roman"},
+    {"OsF3", "Courier"},
+};
+
+// A standard font dictionary: Type1 with its BaseFont and the WinAnsi encoding. Returns an owned reference.
+static pdf_obj *base14_font(fz_context *ctx, pdf_document *dst, const char *base) {
+    pdf_obj *font = pdf_new_dict(ctx, dst, 4);
+    pdf_dict_puts_drop(ctx, font, "Type", pdf_new_name(ctx, "Font"));
+    pdf_dict_puts_drop(ctx, font, "Subtype", pdf_new_name(ctx, "Type1"));
+    pdf_dict_puts_drop(ctx, font, "BaseFont", pdf_new_name(ctx, base));
+    pdf_dict_puts_drop(ctx, font, "Encoding", pdf_new_name(ctx, "WinAnsiEncoding"));
+    return font;
+}
+
+// Carries the annotations of source page [srcPage] of [document] onto composed page [outputPage] of the output, through [placement]: the
+// matrix the composer drew the page with, from its displayed frame. Each annotation is copied as an assembly copies one, so its link
+// destinations are kept only where the output shows the target, and its rectangle is taken through the same matrix as the page. An
+// annotation that cannot be carried is left out and the page is still written (phase 5.1, FR-PDF-015).
+static void carry_placed(EditSession *s, int output, int outputPage, int document, int srcPage, fz_matrix placement) {
+    fz_context *ctx = s->ctx;
+    pdf_document *dst = s->documents[output];
+    pdf_obj *srcPageObj = pdf_lookup_page_obj(ctx, s->documents[document], srcPage);
+    pdf_obj *annots = resolve_or_null(ctx, pdf_dict_get(ctx, srcPageObj, PDF_NAME(Annots)));
+    if (annots == NULL || !pdf_is_array(ctx, annots)) return;
+    fz_matrix total = fz_concat(page_display_matrix(page_stored_box(ctx, srcPageObj), page_quarter_turns(ctx, srcPageObj)), placement);
+    pdf_obj *pageObj = pdf_lookup_page_obj(ctx, dst, outputPage);
+    int entries = pdf_array_len(ctx, annots);
+    for (int k = 0; k < entries; k++) {
+        pdf_obj *copy = NULL;
+        fz_var(copy);
+        fz_try(ctx) {
+            copy = copy_annotation(s, outputPage, document, pdf_array_get(ctx, annots, k), 0);
+            if (copy != NULL) {
+                pdf_obj *dict = resolve_or_null(ctx, copy);
+                if (dict != NULL && pdf_is_dict(ctx, dict)) {
+                    fz_rect rect = pdf_dict_get_rect(ctx, dict, PDF_NAME(Rect));
+                    pdf_dict_put_drop(ctx, dict, PDF_NAME(Rect), pdf_new_rect(ctx, dst, fz_transform_rect(rect, total)));
+                }
+                pdf_obj *list = pdf_dict_get(ctx, pageObj, PDF_NAME(Annots));
+                if (list == NULL || !pdf_is_array(ctx, list)) {
+                    pdf_obj *fresh = pdf_new_array(ctx, dst, 4);
+                    pdf_dict_put(ctx, pageObj, PDF_NAME(Annots), fresh);
+                    pdf_drop_obj(ctx, fresh);
+                    list = pdf_dict_get(ctx, pageObj, PDF_NAME(Annots));
+                }
+                pdf_array_push(ctx, list, copy);
+            }
+        }
+        fz_always(ctx) {
+            pdf_drop_obj(ctx, copy);
+        }
+        fz_catch(ctx) {
+            // Left out: this annotation cannot be carried, and the rest of the page is still written.
+        }
+    }
+}
+
+// Carries the annotations of source page [srcPage] of [document] onto output page [outputPage], through the matrix (a, b, c, d, e, f).
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_carryPlacedAnnotations(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint outputPage, jint document, jint srcPage,
+    jfloat a, jfloat b, jfloat c, jfloat d, jfloat e, jfloat f) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    if (document_at(s, output) == NULL || document_at(s, document) == NULL || output != s->output || output == document) {
+        set_error(s, "a placed page must come from a source document");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        carry_placed(s, output, outputPage, document, srcPage, fz_make_matrix(a, b, c, d, e, f));
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_drawPage(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint page, jbyteArray content, jintArray pieceIds,
+    jintArray handles, jfloatArray alphas) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *dst = document_at(s, output);
+    if (dst == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    jsize pieces = (*env)->GetArrayLength(env, pieceIds);
+    if ((*env)->GetArrayLength(env, handles) != pieces) {
+        set_error(s, "every piece needs a handle");
+        return OS_FAILED;
+    }
+    jint *ids = (*env)->GetIntArrayElements(env, pieceIds, NULL);
+    jint *slots = (*env)->GetIntArrayElements(env, handles, NULL);
+    jsize alphaCount = (*env)->GetArrayLength(env, alphas);
+    jfloat *opacity = (*env)->GetFloatArrayElements(env, alphas, NULL);
+    jsize length = (*env)->GetArrayLength(env, content);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, content, NULL);
+    fz_context *ctx = s->ctx;
+    int result = 0;
+    if (ids == NULL || slots == NULL || opacity == NULL || bytes == NULL) {
+        set_error(s, "out of memory drawing a page");
+        result = OS_FAILED;
+    } else {
+        pdf_obj *resources = NULL;
+        pdf_obj *xobjects = NULL;
+        pdf_obj *fonts = NULL;
+        pdf_obj *font = NULL;
+        pdf_obj *states = NULL;
+        pdf_obj *stream = NULL;
+        fz_buffer *buffer = NULL;
+        fz_var(resources);
+        fz_var(xobjects);
+        fz_var(fonts);
+        fz_var(font);
+        fz_var(states);
+        fz_var(stream);
+        fz_var(buffer);
+        fz_try(ctx) {
+            if (page < 0 || page >= pdf_count_pages(ctx, dst)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", page + 1);
+            pdf_obj *pageobj = pdf_lookup_page_obj(ctx, dst, page);
+
+            resources = pdf_new_dict(ctx, dst, 4);
+            xobjects = pdf_new_dict(ctx, dst, (int)pieces + 1);
+            for (jsize i = 0; i < pieces; i++) {
+                if (slots[i] < 0 || slots[i] >= s->handle_count) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no piece %d", (int)slots[i]);
+                char name[32];
+                snprintf(name, sizeof(name), "OsX%d", (int)ids[i]);
+                pdf_dict_puts(ctx, xobjects, name, s->handles[slots[i]]);
+            }
+            pdf_dict_puts(ctx, resources, "XObject", xobjects);
+
+            // The three standard fonts a stamp can use, each with the WinAnsi encoding. They are named OsF1 (Helvetica), OsF2
+            // (Times-Roman) and OsF3 (Courier), so they cannot clash with the page's own fonts (phase 5.1: font choice).
+            fonts = pdf_new_dict(ctx, dst, 3);
+            for (int f = 0; f < OS_STAMP_FONTS; f++) {
+                font = base14_font(ctx, dst, os_stamp_fonts[f].base);
+                pdf_dict_puts(ctx, fonts, os_stamp_fonts[f].name, font);
+                pdf_drop_obj(ctx, font);
+                font = NULL;
+            }
+            pdf_dict_puts(ctx, resources, "Font", fonts);
+
+            if (alphaCount > 0) {
+                states = pdf_new_dict(ctx, dst, alphaCount);
+                for (jsize k = 0; k < alphaCount; k++) {
+                    pdf_obj *state = pdf_new_dict(ctx, dst, 3);
+                    pdf_dict_puts_drop(ctx, state, "Type", pdf_new_name(ctx, "ExtGState"));
+                    pdf_dict_puts_drop(ctx, state, "ca", pdf_new_real(ctx, opacity[k]));
+                    pdf_dict_puts_drop(ctx, state, "CA", pdf_new_real(ctx, opacity[k]));
+                    char name[32];
+                    snprintf(name, sizeof(name), "OsGS%d", (int)k);
+                    pdf_dict_puts_drop(ctx, states, name, state);
+                }
+                pdf_dict_puts(ctx, resources, "ExtGState", states);
+            }
+
+            buffer = fz_new_buffer(ctx, (size_t)length);
+            fz_append_data(ctx, buffer, bytes, (size_t)length);
+            stream = pdf_add_new_dict(ctx, dst, 2);
+            pdf_update_stream(ctx, dst, stream, buffer, 0);
+
+            pdf_dict_puts(ctx, pageobj, "Resources", resources);
+            pdf_dict_puts(ctx, pageobj, "Contents", stream);
+        }
+        fz_always(ctx) {
+            pdf_drop_obj(ctx, resources);
+            pdf_drop_obj(ctx, xobjects);
+            pdf_drop_obj(ctx, fonts);
+            pdf_drop_obj(ctx, font);
+            pdf_drop_obj(ctx, states);
+            pdf_drop_obj(ctx, stream);
+            fz_drop_buffer(ctx, buffer);
+        }
+        fz_catch(ctx) {
+            remember(s);
+            result = OS_FAILED;
+        }
+    }
+    if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, content, bytes, JNI_ABORT);
+    if (opacity != NULL) (*env)->ReleaseFloatArrayElements(env, alphas, opacity, JNI_ABORT);
+    if (slots != NULL) (*env)->ReleaseIntArrayElements(env, handles, slots, JNI_ABORT);
+    if (ids != NULL) (*env)->ReleaseIntArrayElements(env, pieceIds, ids, JNI_ABORT);
+    return result;
+}
+
+// Sets the visible area of output page [index] to (x0, y0)-(x1, y1), given in the displayed frame (the page as a viewer shows it, after
+// /Rotate). The CropBox is written in the page's stored space, so the page keeps the rest of its content.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setDisplayCrop(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint index, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *dst = document_at(s, output);
+    if (dst == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    int result = 0;
+    fz_try(ctx) {
+        if (index < 0 || index >= pdf_count_pages(ctx, dst)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", index + 1);
+        pdf_obj *pageobj = pdf_lookup_page_obj(ctx, dst, index);
+        fz_rect box = page_stored_box(ctx, pageobj);
+        fz_matrix to_display = page_display_matrix(box, page_quarter_turns(ctx, pageobj));
+        fz_matrix to_stored = fz_invert_matrix(to_display);
+        fz_rect stored = fz_transform_rect(fz_make_rect(x0, y0, x1, y1), to_stored);
+        if (fz_is_empty_rect(stored)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a crop needs an area");
+        pdf_dict_puts_drop(ctx, pageobj, "CropBox", pdf_new_rect(ctx, dst, stored));
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------- image extraction (phase 5.1, FR-PDF-017)
+
+// Adds the image XObjects of a resources dictionary to the session's list, recursing into form XObjects up to a small depth.
+static void collect_images(EditSession *s, pdf_obj *resources, int depth) {
+    fz_context *ctx = s->ctx;
+    if (resources == NULL || depth > OS_MAX_FORM_DEPTH) return;
+    pdf_obj *xobjects_entry = pdf_dict_gets(ctx, resources, "XObject");
+    if (xobjects_entry == NULL) return;
+    pdf_obj *xobjects = pdf_resolve_indirect(ctx, xobjects_entry);
+    if (xobjects == NULL || !pdf_is_dict(ctx, xobjects)) return;
+    int count = pdf_dict_len(ctx, xobjects);
+    for (int i = 0; i < count; i++) {
+        pdf_obj *ref = pdf_dict_get_val(ctx, xobjects, i);
+        pdf_obj *target = pdf_resolve_indirect(ctx, ref);
+        if (target == NULL || !pdf_is_dict(ctx, target)) continue;
+        const char *subtype = pdf_to_name(ctx, pdf_dict_gets(ctx, target, "Subtype"));
+        if (strcmp(subtype, "Image") == 0) {
+            if (s->image_count == s->image_capacity) {
+                int capacity = s->image_capacity == 0 ? 16 : s->image_capacity * 2;
+                pdf_obj **images = (pdf_obj **)realloc(s->images, sizeof(pdf_obj *) * (size_t)capacity);
+                if (images == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory listing the images");
+                s->images = images;
+                char **names = (char **)realloc(s->image_names, sizeof(char *) * (size_t)capacity);
+                if (names == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory listing the images");
+                s->image_names = names;
+                s->image_capacity = capacity;
+            }
+            // The name is the page's own resource name, which is what a `Do` operator uses; an image in a form has none to remove by.
+            s->images[s->image_count] = pdf_keep_obj(ctx, ref);
+            s->image_names[s->image_count] = copy_string(depth == 0 ? pdf_to_name(ctx, pdf_dict_get_key(ctx, xobjects, i)) : "");
+            s->image_count++;
+        } else if (strcmp(subtype, "Form") == 0) {
+            collect_images(s, pdf_dict_gets(ctx, target, "Resources"), depth + 1);
+        }
+    }
+}
+
+// Lists the image XObjects a page uses, including those inside its forms, and returns how many. The list replaces the previous one.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_listImages(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL) {
+        set_error(s, "no such document");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    for (int i = 0; i < s->image_count; i++) {
+        pdf_drop_obj(ctx, s->images[i]);
+        free(s->image_names[i]);
+    }
+    s->image_count = 0;
+    int result = 0;
+    fz_try(ctx) {
+        if (page < 0 || page >= pdf_count_pages(ctx, doc)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", page + 1);
+        pdf_obj *pageobj = pdf_lookup_page_obj(ctx, doc, page);
+        collect_images(s, pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(Resources)), 0);
+        result = s->image_count;
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
+// The raw bytes of image [index] of the list, exactly as the file stores them: a DCTDecode image is a JPEG file. Null when unreadable.
+JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_imageBytes(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    if (index < 0 || index >= s->image_count) {
+        set_error(s, "no such image");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    fz_buffer *raw = NULL;
+    jbyteArray out = NULL;
+    fz_var(raw);
+    fz_try(ctx) {
+        raw = pdf_load_raw_stream(ctx, s->images[index]);
+        unsigned char *data = NULL;
+        size_t size = fz_buffer_storage(ctx, raw, &data);
+        out = (*env)->NewByteArray(env, (jsize)size);
+        if (out != NULL) (*env)->SetByteArrayRegion(env, out, 0, (jsize)size, (const jbyte *)data);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, raw);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        out = NULL;
+    }
+    return out;
+}
+
+// The stream's filter names joined with commas (for example "DCTDecode"), or an empty string when it has none.
+JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_imageFilter(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    if (index < 0 || index >= s->image_count) return (*env)->NewStringUTF(env, "");
+    fz_context *ctx = s->ctx;
+    pdf_obj *dict = pdf_resolve_indirect(ctx, s->images[index]);
+    pdf_obj *filter = pdf_dict_gets(ctx, dict, "Filter");
+    char joined[256] = "";
+    if (filter != NULL && pdf_is_array(ctx, filter)) {
+        int count = pdf_array_len(ctx, filter);
+        for (int i = 0; i < count; i++) {
+            const char *name = pdf_to_name(ctx, pdf_array_get(ctx, filter, i));
+            if (i > 0) strncat(joined, ",", sizeof(joined) - strlen(joined) - 1);
+            strncat(joined, name, sizeof(joined) - strlen(joined) - 1);
+        }
+    } else if (filter != NULL) {
+        strncpy(joined, pdf_to_name(ctx, filter), sizeof(joined) - 1);
+    }
+    return (*env)->NewStringUTF(env, joined);
+}
+
+// The width, height and bits per component of image [index]: `[width, height, bits]`, zeros where the image has no such entry.
+JNIEXPORT jintArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_imageGeometry(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    jint values[3] = {0, 0, 0};
+    if (index >= 0 && index < s->image_count) {
+        fz_context *ctx = s->ctx;
+        pdf_obj *dict = pdf_resolve_indirect(ctx, s->images[index]);
+        pdf_obj *width = pdf_dict_gets(ctx, dict, "Width");
+        pdf_obj *height = pdf_dict_gets(ctx, dict, "Height");
+        pdf_obj *bits = pdf_dict_gets(ctx, dict, "BitsPerComponent");
+        values[0] = width != NULL ? pdf_to_int(ctx, width) : 0;
+        values[1] = height != NULL ? pdf_to_int(ctx, height) : 0;
+        values[2] = bits != NULL ? pdf_to_int(ctx, bits) : 0;
+    }
+    jintArray out = (*env)->NewIntArray(env, 3);
+    if (out != NULL) (*env)->SetIntArrayRegion(env, out, 0, 3, values);
+    return out;
+}
+
 // ================================================================ the signature editor (M3 3.4, FR-SIG-004)
 //
 // NativePdfEditor is a separate surface from NativePdfEdit above: it places pictures and text on the pages of one existing file, in
@@ -2521,4 +3091,160 @@ JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEditor_clo
     fz_drop_context(e->ctx);
     free(e->path);
     free(e);
+}
+
+// ---------------------------------------------------------------- image removal and full save (phase 5.1, FR-PDF-017)
+
+// The resource names a removal drops, as listImages gave them.
+typedef struct {
+    int count;
+    const char **names;
+} OsRemovalSet;
+
+// The sanitize filter asks, for each image a page draws, whether to keep it. An image whose name is listed is released and not returned,
+// so no `Do` draws it; every other image is handed back unchanged.
+static fz_image *os_drop_listed_image(fz_context *ctx, void *opaque, fz_matrix ctm, const char *name, fz_image *image, fz_rect scissor) {
+    (void)ctm;
+    (void)scissor;
+    OsRemovalSet *set = (OsRemovalSet *)opaque;
+    for (int i = 0; i < set->count; i++) {
+        if (strcmp(set->names[i], name) == 0) {
+            fz_drop_image(ctx, image);
+            return NULL;
+        }
+    }
+    return image;
+}
+
+// Removes the images named in [names] from the content of page [index] of [document], and from the page's resources. The change is made in
+// memory; saveDocument writes it. An image inside a form is not removed, because the names listed are the page's own.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_removeImages(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint index, jobjectArray names) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL) {
+        set_error(s, "no such document");
+        return OS_FAILED;
+    }
+    jsize count = (*env)->GetArrayLength(env, names);
+    if (count == 0) return 0;
+    fz_context *ctx = s->ctx;
+    const char **texts = (const char **)calloc((size_t)count, sizeof(const char *));
+    jstring *refs = (jstring *)calloc((size_t)count, sizeof(jstring));
+    int result = 0;
+    if (texts == NULL || refs == NULL) {
+        set_error(s, "out of memory removing images");
+        result = OS_FAILED;
+    } else {
+        for (jsize i = 0; i < count; i++) {
+            refs[i] = (jstring)(*env)->GetObjectArrayElement(env, names, i);
+            texts[i] = refs[i] != NULL ? (*env)->GetStringUTFChars(env, refs[i], NULL) : NULL;
+            if (texts[i] == NULL) {
+                set_error(s, "out of memory removing images");
+                result = OS_FAILED;
+                break;
+            }
+        }
+    }
+    if (result == 0) {
+        OsRemovalSet set = {(int)count, texts};
+        pdf_filter_factory factories[2];
+        memset(factories, 0, sizeof(factories));
+        pdf_sanitize_filter_options sopts;
+        memset(&sopts, 0, sizeof(sopts));
+        sopts.opaque = &set;
+        sopts.image_filter = os_drop_listed_image;
+        factories[0].filter = pdf_new_sanitize_filter;
+        factories[0].options = &sopts;
+        // The factory list ends with an entry whose filter is NULL, which is how MuPDF reads its length.
+        pdf_filter_options fopts;
+        memset(&fopts, 0, sizeof(fopts));
+        fopts.filters = factories;
+        fz_try(ctx) {
+            if (index < 0 || index >= pdf_count_pages(ctx, doc)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", index + 1);
+            pdf_page *page = pdf_load_page(ctx, doc, index);
+            fz_try(ctx) {
+                pdf_filter_page_contents(ctx, doc, page, &fopts);
+            }
+            fz_always(ctx) {
+                fz_drop_page(ctx, &page->super);
+            }
+            fz_catch(ctx) {
+                fz_rethrow(ctx);
+            }
+            // The page's resources no longer name the removed images. The page gets its own copy of its resources and of their XObject
+            // dictionary, so another page that shares them keeps its images.
+            pdf_obj *pageobj = pdf_lookup_page_obj(ctx, doc, index);
+            pdf_obj *inherited = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(Resources));
+            if (inherited != NULL) {
+                pdf_obj *res = pdf_copy_dict(ctx, inherited);
+                pdf_obj *entry = resolve_or_null(ctx, pdf_dict_gets(ctx, res, "XObject"));
+                if (entry != NULL && pdf_is_dict(ctx, entry)) {
+                    pdf_obj *xobjects = pdf_copy_dict(ctx, entry);
+                    for (jsize i = 0; i < count; i++) {
+                        pdf_obj *key = pdf_new_name(ctx, texts[i]);
+                        pdf_dict_del(ctx, xobjects, key);
+                        pdf_drop_obj(ctx, key);
+                    }
+                    pdf_dict_puts_drop(ctx, res, "XObject", xobjects);
+                }
+                pdf_dict_put_drop(ctx, pageobj, PDF_NAME(Resources), res);
+            }
+        }
+        fz_catch(ctx) {
+            remember(s);
+            result = OS_FAILED;
+        }
+    }
+    for (jsize i = 0; texts != NULL && refs != NULL && i < count; i++) {
+        if (texts[i] != NULL) (*env)->ReleaseStringUTFChars(env, refs[i], texts[i]);
+    }
+    free((void *)texts);
+    free(refs);
+    return result;
+}
+
+// Writes document [document] of the session, as it now stands, to [destination]: a full rewrite with its garbage collected, not an
+// incremental save. Only for a document the session opened without a password, so no encryption is lost.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_saveDocument(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jstring destination) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL) {
+        set_error(s, "no such document");
+        return OS_FAILED;
+    }
+    const char *path = (*env)->GetStringUTFChars(env, destination, NULL);
+    if (path == NULL) {
+        set_error(s, "out of memory saving");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        pdf_write_options opts = pdf_default_write_options;
+        opts.do_incremental = 0;
+        opts.do_encrypt = 0; // PDF_ENCRYPT_KEEP: the source was not encrypted, so none is written
+        opts.do_garbage = 3;
+        opts.do_compress = 1;
+        opts.do_compress_images = 1;
+        opts.do_compress_fonts = 1;
+        pdf_save_document(s->ctx, doc, path, &opts);
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseStringUTFChars(env, destination, path);
+    return result;
+}
+
+// The resource name image [index] of the last list has on its page; empty for an image inside a form.
+JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_imageName(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    const char *name = (index >= 0 && index < s->image_count && s->image_names[index] != NULL) ? s->image_names[index] : "";
+    return (*env)->NewStringUTF(env, name);
 }

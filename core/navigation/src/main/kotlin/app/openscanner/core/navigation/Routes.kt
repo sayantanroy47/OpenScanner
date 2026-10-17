@@ -255,6 +255,19 @@ data class PdfProtectRoute(val documentId: String) : NavKey
 @Serializable
 data class PdfUnlockRoute(val documentId: String) : NavKey
 
+/**
+ * The page workbench (phase 5.1, FR-PDF-006 to 017): one grid over several PDFs, with the order, stamp, layout and scan operations.
+ * [documentId] opens it with that document already in the grid, and [tab] opens the tab the tool is listed under.
+ */
+@Serializable
+data class PdfWorkbenchRoute(val documentId: String? = null, val tab: String = WORKBENCH_TAB_ORDER) : NavKey
+
+/** The workbench's tabs, by the name a tool route carries: order (FR-PDF-009 to 011), stamps (006, 013, 014), layout (015) and scan (016, 017). */
+const val WORKBENCH_TAB_ORDER = "order"
+const val WORKBENCH_TAB_STAMPS = "stamps"
+const val WORKBENCH_TAB_LAYOUT = "layout"
+const val WORKBENCH_TAB_SCAN = "scan"
+
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable
 data object ToolsRoute : NavKey
