@@ -18,6 +18,9 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.pdf.PdfPasswordRepository
+import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
 import app.openscanner.core.data.document.DocumentFileChanges
@@ -35,6 +38,7 @@ import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -66,11 +70,32 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
 import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.learn.ClassifierRepository
+import app.openscanner.core.domain.suggest.CorrespondentSuggestions
+import app.openscanner.core.domain.suggest.CustomFieldSuggestions
+import app.openscanner.core.domain.suggest.DocumentText
+import app.openscanner.core.domain.suggest.ExtractionSuggestions
+import app.openscanner.core.domain.suggest.LearnedSuggestions
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.domain.suggest.HeldRuleActions
+import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionStage
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.domain.correspondent.LogoHash
+import kotlinx.coroutines.flow.first
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.naming.NamingPolicy
 import app.openscanner.core.domain.naming.NamingTemplate
@@ -93,15 +118,31 @@ import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.rules.DocumentFinishedHook
+import app.openscanner.core.domain.rules.RepositoryRuleDocuments
+import app.openscanner.core.domain.rules.RuleDocuments
+import app.openscanner.core.domain.rules.RuleScheduleWorker
+import app.openscanner.core.data.rules.RuleRepository
+import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
+import app.openscanner.core.domain.proactive.DueReminderWorker
+import app.openscanner.core.domain.proactive.ProactiveInsights
+import app.openscanner.core.domain.proactive.ProactiveStage
+import app.openscanner.core.domain.proactive.ProactiveStore
+import app.openscanner.core.domain.proactive.ReminderScheduler
+import app.openscanner.core.domain.proactive.RoomProactiveStore
+import app.openscanner.core.domain.proactive.WorkManagerReminderQueue
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
 import app.openscanner.core.domain.search.SearchReindexer
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
@@ -157,8 +198,10 @@ import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
@@ -175,9 +218,19 @@ import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.convert.impl.SchedulerImportQueue
+import app.openscanner.feature.convert.impl.StagerPickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.RepositoryToolDocuments
+import app.openscanner.feature.tools.impl.SettingsRecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
+import app.openscanner.feature.tools.impl.ToolUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -251,6 +304,104 @@ class AppContainer(
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
     }
 
+    /** The inbox of proposals and the history of AI changes (M6 6.1-01, 6.1-02). */
+    val suggestionRepository: SuggestionRepository by lazy {
+        SuggestionRepository(
+            suggestions = database.suggestionDao(),
+            history = database.aiChangeDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** The personal classifier's examples, which it learns from each filing (M6 6.1-03, FR-AI-005). */
+    val classifierRepository: ClassifierRepository by lazy {
+        ClassifierRepository(dao = database.classifierDao(), dispatchers = dispatchers)
+    }
+
+    /** Correspondents, matched by name, IBAN and tax ID (M6 6.1-04, FR-AI-006). */
+    val correspondentRepository: CorrespondentRepository by lazy {
+        CorrespondentRepository(dao = database.correspondentDao(), dispatchers = dispatchers)
+    }
+
+    /** Custom typed fields per document type, and their values (M6 6.1-05, FR-AI-007). */
+    val customFieldRepository: CustomFieldRepository by lazy {
+        CustomFieldRepository(dao = database.customFieldDao(), dispatchers = dispatchers)
+    }
+
+    /** The recognised text of a document, page by page, for the suggestion stages and the inbox. */
+    val documentText: DocumentText by lazy { DocumentText(documents = documentRepository, ocr = ocrJob) }
+
+    /**
+     * The rules engine's held matches, applied or dismissed from the inbox (M6 6.5 integration). The engine is the graph's, so the
+     * one instance whose lock keeps events from interleaving does the work; while the graph is not built, both answer false.
+     */
+    val heldRules: HeldRuleActions = object : HeldRuleActions {
+        override suspend fun apply(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.applyHeld(entryId) != null
+
+        override suspend fun dismiss(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.dismissHeld(entryId) == true
+    }
+
+    /** What the inbox does with a suggestion: applies, records, undoes and learns (M6 6.1-01..03). */
+    val suggestionActions: SuggestionActions by lazy {
+        SuggestionActions(
+            store = suggestionRepository,
+            documents = documentRepository,
+            tags = tagRepository,
+            folders = folderRepository,
+            correspondents = correspondentRepository,
+            fields = customFieldRepository,
+            classifier = classifierRepository,
+            extracted = extractedFieldRepository,
+            text = documentText,
+            held = heldRules,
+        )
+    }
+
+    /**
+     * The name a learned label is shown by: a folder's or a tag's name, a correspondent's name, or the document type's id, which is
+     * what the type is called in the database.
+     */
+    private suspend fun learnedLabelName(kind: String, label: String): String? = when (kind) {
+        SuggestionKinds.FOLDER -> folderRepository.folder(FolderId(label))?.name
+        SuggestionKinds.TAG -> tagRepository.observeAll().first().firstOrNull { it.id.value == label }?.name
+        SuggestionKinds.CORRESPONDENT -> correspondentRepository.byId(label)?.name
+        else -> label
+    }
+
+    /**
+     * The letterhead hash of a document's first page, read from its original picture (M6 6.1-04, FR-AI-006). The page is decoded and
+     * scaled by the imaging engine. Null when the document has no pages or the picture cannot be read.
+     */
+    private suspend fun letterheadHashOf(documentId: DocumentId): Long? {
+        val first = documentRepository.pages(documentId).minByOrNull { it.index } ?: return null
+        val jpeg = runCatching { java.io.File(first.originalPath).readBytes() }.getOrNull() ?: return null
+        return LogoHash.ofFirstPage(jpeg, imageOps, NativePixelCodec)
+    }
+
+    /**
+     * Every suggestion source this build has (M6 6.1-01, ADR-0014). A new kind of suggestion is a new source in this list.
+     */
+    val suggestionStage: SuggestionStage by lazy {
+        SuggestionStage(
+            documents = documentRepository,
+            text = documentText,
+            extracted = extractedFieldRepository,
+            store = suggestionRepository,
+            actions = suggestionActions,
+            correspondents = correspondentRepository,
+            tags = tagRepository,
+            sources = listOf(
+                ExtractionSuggestions(),
+                CorrespondentSuggestions(correspondents = correspondentRepository),
+                LearnedSuggestions(classifier = classifierRepository, nameOf = ::learnedLabelName),
+                CustomFieldSuggestions(fields = customFieldRepository),
+            ),
+            letterhead = ::letterheadHashOf,
+        )
+    }
+
     /** The organising use cases, with the undo of each (M2 2.1, FR-LIB-004). */
     val organizeActions: OrganizeActions by lazy {
         OrganizeActions(
@@ -316,6 +467,7 @@ class AppContainer(
             pages = database.pageDao(),
             documents = database.documentDao(),
             dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
         )
     }
 
@@ -368,6 +520,17 @@ class AppContainer(
         DocumentActions(documentRepository, dispatchers, pipelineScheduler)
     }
 
+    /** The PDF editor on MuPDF (phase 3.5): the one engine every PDF tool writes through. */
+    val pdfEditor: PdfEditor by lazy { MuPdfEditor(dispatchers) }
+
+    /**
+     * The PDF tools (phase 3.5). Writes are staged in the app's cache, where a size prediction also measures its scratch files,
+     * and then adopted by the library, so an interrupted tool leaves nothing in the library.
+     */
+    val pdfToolActions: PdfToolActions by lazy {
+        PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"))
+    }
+
     /** Page operations that each return their own undo (M1 1.5-12). */
     val pageOperations: PageOperations by lazy { PageOperations(documentRepository, pipelineScheduler) }
 
@@ -387,10 +550,55 @@ class AppContainer(
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
             naming = documentNamingStage,
+            suggestions = suggestionStage,
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
+            // The rules run once a document is whole. The engine is reached through the graph, which is built from this container,
+            // so the hook asks for it when a document finishes rather than at construction (M6 6.5, FR-WFL-001).
+            finished = DocumentFinishedHook { id ->
+                (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.documentFinished(id)
+            },
+            proactive = proactiveStage,
         )
+    }
+
+    /** The due dates, page fingerprints, reference numbers and links kept per document (M6 6.3, FR-AI-011, 015, 016). */
+    val proactiveStore: ProactiveStore by lazy { RoomProactiveStore(database.proactiveDao(), dispatchers) }
+
+    /**
+     * The read side of the proactive features: the duplicates, the documents that are "See also", and the link chains. "See also"
+     * by similar words asks the full-text index, so it costs a search and not a scan of the library.
+     */
+    val proactiveInsights: ProactiveInsights by lazy {
+        ProactiveInsights(proactiveStore) { words ->
+            // Fifty hits is enough to rank a "See also" list of five; the search is asked for the words, not for the library.
+            val hits = searchProvider.search(words, limit = 50).getOrNull().orEmpty()
+            hits.mapTo(HashSet()) { DocumentId(it.documentId) }
+        }
+    }
+
+    /**
+     * Reads the due dates, fingerprints and reference numbers of a document at the end of its pipeline (M6 6.3). Each page is
+     * looked at through its thumbnail, which is small enough to decode for a hash and a blank check.
+     */
+    val proactiveStage: ProactiveStage by lazy {
+        ProactiveStage(
+            pagesOf = { documentRepository.pages(it) },
+            textOf = { ocrJob.readRecorded(it) },
+            imageOf = { page ->
+                val path = page.thumbPath ?: page.renderPath ?: page.originalPath
+                withContext(dispatchers.io) {
+                    runCatching { NativePixelCodec.decode(File(path).readBytes()) }.getOrNull()
+                }
+            },
+            store = proactiveStore,
+        )
+    }
+
+    /** Sets and takes back due-date reminders; the only place a reminder is ever queued (M6 6.3, NFR-AI-003). */
+    val reminderScheduler: ReminderScheduler by lazy {
+        ReminderScheduler(proactiveStore, WorkManagerReminderQueue(application))
     }
 
     /** What the diagnostics screen reports (M1 1.25-02). */
@@ -437,6 +645,16 @@ class AppContainer(
         ExtractedFieldRepository(database.extractedFieldDao(), dispatchers)
     }
 
+    /** The automation rules and their log (M6 6.5, FR-WFL-001, schema 14). */
+    val ruleRepository: RuleStore by lazy {
+        RuleRepository(database.automationRuleDao(), database.ruleLogDao(), dispatchers)
+    }
+
+    /** The documents as the rules read and change them (FR-WFL-001). */
+    val ruleDocuments: RuleDocuments by lazy {
+        RepositoryRuleDocuments(documentRepository, tagRepository, folderRepository, extractedFieldRepository, ocrJob)
+    }
+
     /** Reads those values and names each saved document from them, at the end of the pipeline (M1 2.3-03). */
     val documentNamingStage: DocumentNamingStage by lazy {
         DocumentNamingStage(
@@ -450,6 +668,7 @@ class AppContainer(
                     template = settings.template?.takeIf { it.isNotBlank() } ?: NamingTemplate.DEFAULT,
                 )
             },
+            suggestions = suggestionRepository,
         )
     }
 
@@ -577,6 +796,21 @@ class AppContainer(
         )
     }
 
+    /** Where each PDF was read, its colours and its keep-awake switch (M3 3.2, FR-VWR-006). */
+    val pdfReadingRepository: PdfReadingRepository by lazy {
+        PdfReadingRepository(database.pdfReadingStateDao(), dispatchers)
+    }
+
+    /** The PDFs other apps shared with OpenScanner, most recent first (M3 3.2, FR-VWR-008). */
+    val externalPdfRepository: ExternalPdfRepository by lazy {
+        ExternalPdfRepository(database.externalPdfDao(), dispatchers)
+    }
+
+    /** The passwords the person chose to remember for protected PDFs, sealed in the secret store (M3 3.2, FR-VWR-007). */
+    val pdfPasswordRepository: PdfPasswordRepository by lazy {
+        PdfPasswordRepository(secretStore)
+    }
+
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()
 
@@ -586,6 +820,31 @@ class AppContainer(
     }
 
     val importScheduler: ImportScheduler by lazy { ImportScheduler(application) }
+
+    /** Copies the pictures or PDF a conversion tool was given into the app, as the import does (FR-CNV-001, FR-CNV-002). */
+    val pickedFiles: PickedFiles by lazy { StagerPickedFiles(importStager) }
+
+    /** Queues the import that adds a converted PDF to the library (FR-CNV-001). */
+    val importQueue: ImportQueue by lazy { SchedulerImportQueue(importScheduler) }
+
+    /** Pictures to a PDF (FR-CNV-001). */
+    val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
+
+    /** A PDF's pages to pictures (FR-CNV-002). */
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+
+    /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
+    val conversionWorkspace: ConversionWorkspace by lazy {
+        ConversionWorkspace(File(application.filesDir, "conversions"))
+    }
+
+    /** The Tools hub's Recent row, kept in its own settings file (FR-LIB-009). */
+    val recentTools: RecentTools by lazy {
+        SettingsRecentTools(settingsStoreFactory.create("tools", ToolUsage.serializer(), ToolUsage()))
+    }
+
+    /** The library's documents, for a tool that works on one (FR-LIB-009). */
+    val toolDocuments: ToolDocuments by lazy { RepositoryToolDocuments(documentRepository) }
 
     val importJob: ImportJob by lazy {
         ImportJob(
@@ -819,8 +1078,37 @@ class AppContainer(
         SearchProvider(database.searchDao(), dispatchers)
     }
 
+    /**
+     * The semantic index (M6 6.4): each indexed page's text, cut into chunks, and the vectors a model writes for them.
+     *
+     * Chunks are written as the text is indexed, by [ocrStore] and by the reindexer. No embedder is installed in this build,
+     * so the chunks carry no vectors and the vector search finds nothing; see [SemanticIndex].
+     */
+    val semanticIndex: SemanticIndex by lazy { SemanticIndex(database.semanticDao(), dispatchers) }
+
+    /** Saved searches (FR-LIB-010): the query is stored, and the library is searched again each time it is opened. */
+    val smartFolders: SmartFolders by lazy { SmartFolders(database.semanticDao(), dispatchers) }
+
+    /** Questions in plain words: filters, words, the vector index when it has vectors, and an answer with citations (M6 6.4). */
+    val naturalSearch: NaturalSearch by lazy {
+        NaturalSearch(
+            words = searchProvider,
+            semantic = semanticIndex,
+            semanticDao = database.semanticDao(),
+            documents = database.documentDao(),
+            pages = database.pageDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
     /** Builds the search index from the text on disk, which an upgrade and a crash both leave to be done (M1 1.10-05). */
-    val searchReindexer: SearchReindexer by lazy { SearchReindexer(database.searchDao(), dispatchers) }
+    val searchReindexer: SearchReindexer by lazy {
+        SearchReindexer(
+            dao = database.searchDao(),
+            dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
+        )
+    }
 
     val searchReindexScheduler: SearchReindexScheduler by lazy { SearchReindexScheduler(application) }
 
@@ -865,6 +1153,10 @@ class AppContainer(
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
         Workers.register(
+            RuleScheduleWorker::class.java,
+            RuleScheduleWorker.resolver { app?.graphOrNull()?.ruleEngineAccessor },
+        )
+        Workers.register(
             ImportWorker::class.java,
             ImportWorker.resolver { app?.container?.importJob },
         )
@@ -893,6 +1185,10 @@ class AppContainer(
                 manager = { app?.graphOrNull()?.languagePacksAccessor },
                 notifier = { app?.let { PackNotifications(it) } },
             ),
+        )
+        Workers.register(
+            DueReminderWorker::class.java,
+            DueReminderWorker.resolver { app?.let { DueReminderNotifications(it) } },
         )
         Workers.drain()
     }
@@ -939,6 +1235,8 @@ class AppContainer(
             // WorkManager — on demand, never at process start (ARD 12.5, 16, NFR-PERF-001). The scheduler
             // initialises internally so there is no way to enqueue work without having done so.
             runCatching { trashScheduler.schedulePeriodic() }
+            // Scheduled rules (monthly reports and the like) run once a day when they are due (M6 6.5, FR-WFL-002).
+            RuleScheduleWorker.schedulePeriodic(application)
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }

@@ -16,6 +16,10 @@ import app.openscanner.engine.pdf.mupdf.NativePdfReader
 internal interface PdfNative {
     fun open(path: String): Long
 
+    fun openDescriptor(fd: Int): Long
+
+    fun authenticate(handle: Long, password: String): Boolean
+
     fun isOpen(handle: Long): Boolean
 
     fun lastError(handle: Long): String
@@ -61,6 +65,10 @@ internal interface PdfNative {
 /** The production seam: every call goes straight to the JNI surface. */
 internal object JniPdfNative : PdfNative {
     override fun open(path: String): Long = NativePdfReader.open(path)
+
+    override fun openDescriptor(fd: Int): Long = NativePdfReader.openDescriptor(fd)
+
+    override fun authenticate(handle: Long, password: String): Boolean = NativePdfReader.authenticate(handle, password)
 
     override fun isOpen(handle: Long): Boolean = NativePdfReader.isOpen(handle)
 

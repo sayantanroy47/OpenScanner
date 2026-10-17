@@ -89,7 +89,7 @@ class DocumentScreenshotTest(
                 DocumentViewModel::class to {
                     DocumentViewModel(
                         documentId, repository, actions, noOcr(), noFields(repository), noExtracted(),
-                        PageMoves(repository), noSeparators(),
+                        PageMoves(repository), noSeparators(), noCustomFields(), suggestionActionsOver(repository),
                     )
                 },
             )

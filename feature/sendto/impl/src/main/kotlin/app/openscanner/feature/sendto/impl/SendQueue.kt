@@ -158,6 +158,9 @@ class SendQueue(
     /** The row for job [jobId], for the worker's notifications and a test; null when there is none. */
     suspend fun jobFor(jobId: Long): UploadJob? = queue.byId(jobId)
 
+    /** The ids of the destinations the person has turned on, for the rules' send action (FR-WFL-001). */
+    fun offeredDestinationIds(): List<String> = destinations.filter { it.isOffered() }.map { it.id }
+
     /** The name a destination shows for itself, or its id when this build does not have it. */
     fun labelFor(destinationId: String, context: Context): String =
         destinations.firstOrNull { it.id == destinationId }?.label(context) ?: destinationId

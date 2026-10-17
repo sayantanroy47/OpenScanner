@@ -46,12 +46,12 @@ private const val INDEX_PLACEMENT_ASSET =
     "CREATE INDEX IF NOT EXISTS `index_signature_placement_assetId` ON `signature_placement` (`assetId`)"
 
 /**
- * Schema 13 to 14 (M3 3.4): the signature library (`signature_asset`) and the placements that wait for finalising
+ * Schema 21 to 22 (M3 3.4, numbered by the owner): the signature library (`signature_asset`) and the placements that wait for finalising
  * (`signature_placement`). Both tables are new and nothing that exists changes, so the migration is additive.
  *
  * The signature pictures are not columns: they are sealed in the secret store, and a row here only describes one.
  */
-object MIGRATION_13_14 : Migration(13, 14) {
+object MIGRATION_21_22 : Migration(21, 22) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL(CREATE_SIGNATURE_ASSET.trimIndent())
         connection.execSQL(CREATE_SIGNATURE_PLACEMENT.trimIndent())

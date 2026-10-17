@@ -4,6 +4,7 @@ package app.openscanner.feature.signature.impl
 import android.graphics.Bitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -45,7 +46,7 @@ class AndroidPdfCoverRenderer(
     private val dispatchers: AppDispatchers,
 ) : PdfCoverRenderer {
     override suspend fun firstPage(file: File): ByteArray? = withContext(dispatchers.default) {
-        val document = engine.open(file)
+        val document = engine.open(PdfSource.FilePath(file))
         try {
             val page = document.pageSize(0)
             if (page.width <= 0f || page.height <= 0f) return@withContext null

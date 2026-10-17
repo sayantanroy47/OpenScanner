@@ -37,7 +37,8 @@ internal class TileRenderer<T : Any>(
     private val sizeOf: (Int) -> PdfSize,
     budgetBytes: Long,
     private val sizeOfImage: (T) -> Long,
-    private val toImage: suspend (RenderedTile) -> T,
+    /** Turns a rendered tile into the image held for it. The request says where the tile sits, for the reading themes. */
+    private val toImage: suspend (TileRequest, RenderedTile) -> T,
     private val onImagesChanged: (Map<TileKey, T>) -> Unit,
     /** Told after every render ends, however it ended, so the owner can ask for the next tiles it wants. */
     private val onFinished: () -> Unit,
@@ -73,6 +74,18 @@ internal class TileRenderer<T : Any>(
         }
     }
 
+    /**
+     * Drops every image and stops every render, and the renderer carries on: the owner asks for the tiles again. Used when the
+     * colours of the page change, so no tile drawn in the old colours is kept.
+     */
+    fun reset() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        scheduler.clear()
+        images.clear()
+        onImagesChanged(images.snapshot())
+    }
+
     /** Drops every image and stops every render. The renderer is not used afterwards. */
     fun close() {
         registration.unregister()
@@ -102,12 +115,13 @@ internal class TileRenderer<T : Any>(
     private suspend fun render(key: TileKey) {
         val self = currentCoroutineContext()[Job]
         try {
-            val tile = document.renderTile(requestFor(key))
+            val request = requestFor(key)
+            val tile = document.renderTile(request)
             if (tile == null) {
                 // The page cannot be drawn: the tile is left out and the page keeps its coarser image.
                 unrenderable += key
             } else {
-                val image = toImage(tile)
+                val image = toImage(request, tile)
                 images.put(key, image)
                 onImagesChanged(images.snapshot())
             }

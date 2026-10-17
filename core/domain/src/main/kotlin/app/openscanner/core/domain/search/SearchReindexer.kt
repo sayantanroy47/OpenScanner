@@ -33,6 +33,8 @@ class SearchReindexer(
     private val dispatchers: AppDispatchers,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val readText: (String) -> String? = { path -> runCatching { File(path).readText() }.getOrNull() },
+    /** Told each page's text as it is indexed, so the semantic index can chunk it (M6 6.4). Optional for word search alone. */
+    private val onIndexed: suspend (pageId: String, documentId: String, text: String) -> Unit = { _, _, _ -> },
 ) {
     /** True when at least one page has recognised text that is not yet searchable. */
     suspend fun hasWork(): Boolean = withContext(dispatchers.io) { dao.unindexed(START, 1).isNotEmpty() }
@@ -56,6 +58,7 @@ class SearchReindexer(
                     .orEmpty()
                 if (text.isNotBlank()) {
                     dao.addPage(row.pageId, row.documentId, text, row.title, now())
+                    onIndexed(row.pageId, row.documentId, text)
                     indexed++
                 }
             }

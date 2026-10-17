@@ -30,8 +30,8 @@ class MigrationSignaturesTest {
     )
 
     @Test
-    fun migrate13To14CreatesTheLibraryAndKeepsEveryDocument() = runTest {
-        val before = helper.createDatabase(13)
+    fun migrate21To22CreatesTheLibraryAndKeepsEveryDocument() = runTest {
+        val before = helper.createDatabase(21)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft) " +
@@ -39,7 +39,7 @@ class MigrationSignaturesTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(14, listOf(MIGRATION_13_14))
+        val after = helper.runMigrationsAndValidate(22, listOf(MIGRATION_21_22))
         after.prepare("SELECT kind, pageCount FROM document WHERE id = 'd1'").use { row ->
             assertTrue(row.step())
             assertEquals("PDF", row.getText(0))
@@ -61,7 +61,7 @@ class MigrationSignaturesTest {
 
     @Test
     fun deleting_a_document_or_a_signature_removes_its_placements() = runTest {
-        val before = helper.createDatabase(13)
+        val before = helper.createDatabase(21)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft) " +
@@ -69,7 +69,7 @@ class MigrationSignaturesTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(14, listOf(MIGRATION_13_14))
+        val after = helper.runMigrationsAndValidate(22, listOf(MIGRATION_21_22))
         after.execSQL(
             "INSERT INTO signature_asset (id, kind, label, widthPx, heightPx, createdAt) " +
                 "VALUES ('s2', 'INITIALS', 'MR', 80, 60, 5)",

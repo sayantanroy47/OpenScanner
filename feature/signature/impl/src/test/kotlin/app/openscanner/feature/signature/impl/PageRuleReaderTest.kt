@@ -7,6 +7,7 @@ import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
@@ -63,7 +64,7 @@ class PageRuleReaderTest {
     }
 
     private class FakeEngine(private val document: PdfDocument) : PdfEngine {
-        override suspend fun open(file: File): PdfDocument = document
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = document
     }
 
     @Test

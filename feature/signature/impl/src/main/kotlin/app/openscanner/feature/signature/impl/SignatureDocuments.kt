@@ -5,10 +5,10 @@ import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.data.signature.SignaturePlacementRecord
-import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import app.openscanner.engine.signature.PageLine
 import app.openscanner.engine.signature.RuledLineDetector
@@ -66,13 +66,13 @@ class RepositorySignaturePlacementStore(
 @Inject
 class DocumentRepositoryFiles(
     private val documents: DocumentRepository,
-    private val actions: DocumentActions,
     private val changes: DocumentFileChanges,
 ) : DocumentFiles {
     override suspend fun pdfFile(documentId: DocumentId): File? = documents.pdfFile(documentId)
 
+    /** The version of a PDF is a copy of its file as it is now (FR-PDF-008), the same copy the page tools keep before they edit. */
     override suspend fun snapshot(documentId: DocumentId, reason: String): Boolean =
-        actions.snapshot(documentId, reason).isSuccess
+        documents.snapshotPdf(documentId, reason).isSuccess
 
     override suspend fun written(documentId: DocumentId, cover: ByteArray?) {
         documents.refreshPdfCover(documentId, cover)
@@ -138,6 +138,6 @@ class PageRuleReader private constructor(
         const val MAX_RENDER_PX: Int = 1200
 
         /** Opens the document [file] for finding its rules. Throws when the engine cannot read the file. */
-        suspend fun open(engine: PdfEngine, file: File): PageRuleReader = PageRuleReader(engine.open(file))
+        suspend fun open(engine: PdfEngine, file: File): PageRuleReader = PageRuleReader(engine.open(PdfSource.FilePath(file)))
     }
 }

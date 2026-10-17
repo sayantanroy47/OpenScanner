@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.convert.impl
+
+import app.openscanner.core.domain.convert.ConversionFailure
+
+/**
+ * The sentence a person reads when a conversion fails. One string per failure, so a new failure cannot reach the screen
+ * without a sentence for it: the `when` is exhaustive.
+ */
+internal fun ConversionFailure.messageRes(): Int = when (this) {
+    ConversionFailure.NO_IMAGES -> R.string.os_feature_convert_impl_failure_no_images
+    ConversionFailure.NO_READABLE_IMAGES -> R.string.os_feature_convert_impl_failure_no_readable
+    ConversionFailure.UNREADABLE_FILE -> R.string.os_feature_convert_impl_failure_unreadable
+    ConversionFailure.NO_PAGES -> R.string.os_feature_convert_impl_failure_no_pages
+    ConversionFailure.RENDER_FAILED -> R.string.os_feature_convert_impl_failure_render
+    ConversionFailure.WRITE_FAILED -> R.string.os_feature_convert_impl_failure_write
+    ConversionFailure.QUEUE_FAILED -> R.string.os_feature_convert_impl_failure_queue
+}

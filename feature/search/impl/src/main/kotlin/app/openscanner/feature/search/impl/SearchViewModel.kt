@@ -4,9 +4,14 @@ package app.openscanner.feature.search.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.search.AnswerComposer
+import app.openscanner.core.domain.search.NaturalSearch
+import app.openscanner.core.domain.search.ParsedQuery
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
+import app.openscanner.core.domain.search.SmartFolder
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
@@ -17,19 +22,29 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 /**
- * The search screen's state (FR-SRCH-001).
+ * A smart folder as the search screen shows it: its name and the number of documents its query finds now. The count is null
+ * when it could not be read, so the chip shows the name alone rather than a count that is wrong.
+ */
+data class SmartFolderRow(
+    val folder: SmartFolder,
+    val count: Int?,
+)
+
+/**
+ * The search screen's state (FR-SRCH-001, M6 6.4).
  *
- * Search is the one place in the app where a result can come from two different mechanisms, so the state
- * says which one found each hit: a "matched in the title" badge means the word index ranked it there, and
- * a "contains" result means the substring pass reached pages the word index could not. Showing them
- * without saying which is which would make the ordering look arbitrary, because between the two passes it
- * is.
+ * Search is the one place in the app where a result can come from more than one mechanism, so the state says which one
+ * found each hit: a "matched in the title" badge means the word index ranked it there, and a "contains" result means the
+ * substring pass reached pages the word index could not. Showing them without saying which is which would make the
+ * ordering look arbitrary, because between the passes it is.
  */
 data class SearchUiState(
     val query: String = "",
@@ -45,6 +60,14 @@ data class SearchUiState(
     /** The chosen narrowing, or null for the whole library. A folder covers the folders inside it too. */
     val tagFilter: TagId? = null,
     val folderFilter: FolderId? = null,
+    /** How the last question was read, so the screen can show the filters it found. Null before any question. */
+    val parsed: ParsedQuery? = null,
+    /** The direct answer and its citations to the last question, when it had words to answer with. */
+    val answer: AnswerComposer.Answer? = null,
+    /** The smart folders (saved queries), oldest first, each with its current count. */
+    val smartFolders: List<SmartFolderRow> = emptyList(),
+    /** The smart folder whose query is on screen, or null when the person typed the query. */
+    val openSmartFolderId: String? = null,
 ) {
     val filtering: Boolean get() = tagFilter != null || folderFilter != null
 
@@ -58,6 +81,12 @@ data class SearchUiState(
     val isPrompt: Boolean get() = query.isBlank() && !hasSearched
 
     val canSearch: Boolean get() = query.isNotBlank() && !searching
+
+    /** True when the query on screen is a smart folder's, so removing the folder is what the screen offers. */
+    val isSavedQuery: Boolean get() = openSmartFolderId != null
+
+    /** True when the typed question can be kept as a smart folder: it has results and is not one already saved. */
+    val canSave: Boolean get() = hasSearched && query.isNotBlank() && !searching && openSmartFolderId == null
 }
 
 sealed interface SearchAction {
@@ -78,6 +107,15 @@ sealed interface SearchAction {
 
     /** Narrows the search to documents in [folder] and the folders inside it, or to every folder for null (FR-LIB-007). */
     data class SetFolderFilter(val folder: FolderId?) : SearchAction
+
+    /** Keeps the question on screen as a smart folder, named by its own words. */
+    data object SaveFolder : SearchAction
+
+    /** Shows a smart folder's query and what it finds now. */
+    data class OpenFolder(val id: String) : SearchAction
+
+    /** Removes the smart folder whose query is on screen. The results stay on screen as a plain query. */
+    data object RemoveFolder : SearchAction
 }
 
 /** The tags and folders a search can be narrowed to, as the library keeps them. */
@@ -88,7 +126,7 @@ data class SearchCatalog(val tags: List<Tag>, val folders: List<Folder>) {
 }
 
 /**
- * Searching the library.
+ * Searching the library (FR-SRCH-001, M6 6.4).
  *
  * Two things about the shape of this class are deliberate:
  *
@@ -101,10 +139,27 @@ data class SearchCatalog(val tags: List<Tag>, val folders: List<Folder>) {
  * result is discarded because it answers a question the user has moved on from; but the *previous* results
  * stay on screen until the new ones arrive, because blanking the list on every keystroke makes the screen
  * flicker and loses the user's place.
+ *
+ * **Smart folders are live.** Each folder's count is read again whenever the library changes, and an open folder's results
+ * are too, so the screen never shows a count the library has already moved past.
  */
 @OptIn(FlowPreview::class)
 class SearchViewModel(
+    /** The word index's own state, for the empty-index message. */
     private val searchProvider: SearchProvider,
+    /** Every question, with or without filters, and its answer. */
+    private val search: NaturalSearch,
+    /** The saved folders (smart folders: saved queries), as they change. */
+    private val smartFolders: Flow<List<SmartFolder>>,
+    /** Emits whenever the library changes, so a folder's count and an open folder's results are read again. */
+    private val libraryChanges: Flow<Unit>,
+    /**
+     * Saves a folder. A function rather than the folder store, for the same reason as [onDelete]: the view model is
+     * tested without a database.
+     */
+    private val onSaveFolder: suspend (name: String, query: String) -> OsResult<SmartFolder>,
+    /** Removes a folder. The documents it found are untouched. */
+    private val onRemoveFolder: suspend (id: String) -> OsResult<Unit>,
     /**
      * Moves a document to the trash.
      *
@@ -141,17 +196,36 @@ class SearchViewModel(
         viewModelScope.launch {
             catalog.collect { known -> state.value = state.value.copy(tags = known.tags, folders = known.folders) }
         }
+        viewModelScope.launch {
+            // The smart folders' counts are read again when the folders change and when the library does. onStart makes the
+            // first count appear without waiting for the library to change.
+            smartFolders.combine(libraryChanges.onStart { emit(Unit) }) { list, _ -> list }
+                .collect { list -> refreshSmartFolders(list) }
+        }
+        viewModelScope.launch {
+            libraryChanges.collect {
+                val query = state.value.query.trim()
+                if (state.value.isSavedQuery && query.isNotEmpty()) run(query)
+            }
+        }
     }
 
     fun onAction(action: SearchAction) {
         when (action) {
             is SearchAction.SetQuery -> {
-                state.value = state.value.copy(query = action.query, messageKey = null)
+                state.value = state.value.copy(query = action.query, messageKey = null, openSmartFolderId = null)
                 queryFlow.value = action.query
             }
 
             SearchAction.Clear -> {
-                state.value = SearchUiState(indexedPages = state.value.indexedPages)
+                // The library's tags, folders and the smart folders are kept: they are not the query, and their flows emit only on change.
+                val current = state.value
+                state.value = SearchUiState(
+                    indexedPages = current.indexedPages,
+                    tags = current.tags,
+                    folders = current.folders,
+                    smartFolders = current.smartFolders,
+                )
                 queryFlow.value = ""
             }
 
@@ -192,10 +266,43 @@ class SearchViewModel(
                 state.value = state.value.copy(folderFilter = action.folder)
                 viewModelScope.launch { run(state.value.query) }
             }
+
+            SearchAction.SaveFolder -> {
+                val query = state.value.query.trim()
+                if (query.isEmpty()) return
+                viewModelScope.launch {
+                    val saved = onSaveFolder(query.take(SmartFolders.MAX_NAME), query)
+                    state.value = saved.getOrNull()?.let { folder ->
+                        state.value.copy(openSmartFolderId = folder.id, messageKey = null)
+                    } ?: state.value.copy(messageKey = saved.errorOrNull()?.messageKey ?: "error_smart_folder_invalid")
+                }
+            }
+
+            is SearchAction.OpenFolder -> {
+                val row = state.value.smartFolders.firstOrNull { it.folder.id == action.id } ?: return
+                state.value = state.value.copy(
+                    query = row.folder.query,
+                    openSmartFolderId = row.folder.id,
+                    messageKey = null,
+                )
+                queryFlow.value = row.folder.query
+            }
+
+            SearchAction.RemoveFolder -> {
+                val id = state.value.openSmartFolderId ?: return
+                viewModelScope.launch {
+                    val removed = onRemoveFolder(id)
+                    state.value = if (removed.isSuccess) {
+                        state.value.copy(openSmartFolderId = null)
+                    } else {
+                        state.value.copy(messageKey = removed.errorOrNull()?.messageKey ?: "error_search_failed")
+                    }
+                }
+            }
         }
     }
 
-    /** Runs one query and publishes its results. */
+    /** Runs one question and publishes its results, filters and answer. */
     private suspend fun run(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -204,6 +311,8 @@ class SearchViewModel(
                 searching = false,
                 hasSearched = false,
                 messageKey = null,
+                parsed = null,
+                answer = null,
             )
             return
         }
@@ -211,10 +320,13 @@ class SearchViewModel(
         state.value = state.value.copy(searching = true)
         // The previous results stay on screen while this runs: blanking the list on every keystroke makes
         // the screen flicker and loses the user's place.
-        val outcome = searchProvider.search(trimmed, limit = RESULT_LIMIT, within = scopeOf(state.value))
+        val outcome = search.ask(trimmed, limit = RESULT_LIMIT, within = scopeOf(state.value))
         state.value = if (outcome.isSuccess) {
+            val results = outcome.getOrNull()!!
             state.value.copy(
-                results = outcome.getOrNull().orEmpty(),
+                results = results.hits,
+                parsed = results.parsed,
+                answer = results.answer,
                 searching = false,
                 hasSearched = true,
                 messageKey = null,
@@ -226,6 +338,15 @@ class SearchViewModel(
                 messageKey = outcome.errorOrNull()?.messageKey ?: "error_search_failed",
             )
         }
+    }
+
+    /** Reads every smart folder's count against the library as it is now. A folder whose query fails shows no count. */
+    private suspend fun refreshSmartFolders(list: List<SmartFolder>) {
+        val rows = list.map { folder ->
+            val count = search.ask(folder.query, limit = COUNT_CAP).getOrNull()?.hits?.size
+            SmartFolderRow(folder, count)
+        }
+        state.value = state.value.copy(smartFolders = rows)
     }
 
     private suspend fun refreshIndexCount() {
@@ -261,6 +382,9 @@ class SearchViewModel(
         internal const val DEBOUNCE_MS = 220L
 
         const val RESULT_LIMIT = 60
+
+        /** The most documents a folder's count reads. A count above this is shown as this, which no library reaches soon. */
+        const val COUNT_CAP = 500
     }
 }
 

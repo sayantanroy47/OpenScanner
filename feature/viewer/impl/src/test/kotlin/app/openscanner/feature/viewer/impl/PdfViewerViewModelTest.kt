@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PdfReadingPosition
+import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -13,6 +16,7 @@ import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
@@ -84,16 +88,28 @@ class PdfViewerViewModelTest {
         }
     }
 
+    /**
+     * Opens the document unless it is [refuse]d. A document with [password] set needs that password: with none it refuses with
+     * PASSWORD_REQUIRED, and with another one WRONG_PASSWORD. Every open is recorded with the password it was given.
+     */
     private class FakeEngine(
         val document: FakeDocument? = FakeDocument(),
         val refuse: PdfOpenFailure? = null,
+        val password: String? = null,
     ) : PdfEngine {
-        /** How many times the viewer has opened a file, so a test can see a reopen. */
-        var opens = 0
+        val sources = mutableListOf<PdfSource>()
+        val passwordsGiven = mutableListOf<String?>()
 
-        override suspend fun open(file: File): PdfDocument {
-            opens++
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument {
+            sources += source
+            passwordsGiven += password
             refuse?.let { throw PdfOpenException(it) }
+            if (this.password != null) {
+                when {
+                    password.isNullOrEmpty() -> throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    password != this.password -> throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+                }
+            }
             return checkNotNull(document)
         }
     }
@@ -101,10 +117,17 @@ class PdfViewerViewModelTest {
     private class FakeLibrary(
         var file: File? = File("contract.pdf"),
         var mode: PdfViewMode = PdfViewMode.CONTINUOUS,
+        var reading: PdfReadingState = PdfReadingState.DEFAULT,
     ) : ViewerLibrary {
         val saved = mutableListOf<PdfViewMode>()
+        val savedPositions = mutableListOf<PdfReadingPosition>()
+        val savedThemes = mutableListOf<PdfReadingTheme>()
+        val savedKeepAwake = mutableListOf<Boolean>()
+        val passwords = mutableMapOf<String, String>()
 
         override suspend fun title(id: DocumentId): String = "Contract"
+
+        override suspend fun document(id: DocumentId): app.openscanner.core.model.Document? = null
 
         override suspend fun pdfFile(id: DocumentId): File? = file
 
@@ -118,12 +141,78 @@ class PdfViewerViewModelTest {
         override fun fileChanges(id: DocumentId): kotlinx.coroutines.flow.Flow<Unit> = changes
 
         val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+        override suspend fun reading(id: DocumentId): PdfReadingState = reading
+
+        override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) {
+            savedThemes += theme
+            reading = reading.copy(theme = theme)
+        }
+
+        override suspend fun setKeepAwake(id: DocumentId, keepAwake: Boolean) {
+            savedKeepAwake += keepAwake
+            reading = reading.copy(keepAwake = keepAwake)
+        }
+
+        override suspend fun savePosition(id: DocumentId, position: PdfReadingPosition) {
+            savedPositions += position
+            reading = reading.copy(position = position)
+        }
+
+        override suspend fun rememberedPassword(key: String): String? = passwords[key]
+
+        override suspend fun rememberPassword(key: String, password: String) {
+            passwords[key] = password
+        }
+
+        override suspend fun forgetPassword(key: String) {
+            passwords.remove(key)
+        }
+    }
+
+    /** Outside files in memory: a name, a descriptor that is closed when released, and what was remembered about each. */
+    private class FakeExternals(
+        val names: Map<String, String> = emptyMap(),
+        val grantKept: Boolean = true,
+        val available: Boolean = true,
+        val queued: Boolean = true,
+    ) : ExternalPdfs {
+        val opened = mutableListOf<FakeDescriptor>()
+        val recorded = mutableListOf<Triple<String, String, Boolean>>()
+        val addedToLibrary = mutableListOf<String>()
+
+        override suspend fun displayName(uri: String): String = names[uri] ?: uri
+
+        override suspend fun open(uri: String): ReadableDescriptor? {
+            if (!available) return null
+            return FakeDescriptor(fd = 40 + opened.size).also { opened += it }
+        }
+
+        override suspend fun keepReadAccess(uri: String): Boolean = grantKept
+
+        override suspend fun remember(uri: String, displayName: String, readPersisted: Boolean) {
+            recorded += Triple(uri, displayName, readPersisted)
+        }
+
+        override suspend fun addToLibrary(uri: String): Boolean {
+            addedToLibrary += uri
+            return queued
+        }
+    }
+
+    private class FakeDescriptor(override val fd: Int) : ReadableDescriptor {
+        var closed = false
+
+        override fun close() {
+            closed = true
+        }
     }
 
     private fun viewModel(
         engine: PdfEngine = FakeEngine(),
         library: ViewerLibrary = FakeLibrary(),
-    ) = PdfViewerViewModel(id, library, engine)
+        externals: ExternalPdfs = FakeExternals(),
+    ) = PdfViewerViewModel(ViewerSource.Library(id), library, externals, engine)
 
     /** Lays the pages out in a 400 by 700 viewport, which is what a phone gives the viewer. */
     private fun PdfViewerViewModel.laidOut() {
@@ -147,12 +236,28 @@ class PdfViewerViewModelTest {
         val library = FakeLibrary()
         val model = viewModel(engine = engine, library = library)
         advanceUntilIdle()
-        assertThat(engine.opens).isEqualTo(1)
+        assertThat(engine.sources).hasSize(1)
         // A signature was finalised over the document: the viewer hears it and opens the file again.
         library.changes.tryEmit(Unit)
         advanceUntilIdle()
-        assertThat(engine.opens).isEqualTo(2)
+        assertThat(engine.sources).hasSize(2)
         assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.failure).isNull()
+    }
+
+    @Test
+    fun a_written_file_is_reopened_with_the_password_it_opened_with_and_does_not_ask_again() = runTest(dispatcher) {
+        val engine = FakeEngine(password = "secret")
+        val library = FakeLibrary()
+        library.passwords[app.openscanner.core.data.pdf.PdfPasswordRepository.documentKey(id)] = "secret"
+        val model = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(model.state.value.failure).isNull()
+        library.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        // Both opens used the password the document was already open with: no prompt, no failure.
+        assertThat(engine.passwordsGiven).containsExactly("secret", "secret").inOrder()
+        assertThat(model.state.value.passwordPrompt).isNull()
         assertThat(model.state.value.failure).isNull()
     }
 
@@ -487,6 +592,439 @@ class PdfViewerViewModelTest {
         advanceUntilIdle()
 
         assertThat(document.closed).isTrue()
+    }
+
+    // --- Reading comfort, resume, passwords and outside files (M3 3.2) ----------------------------------------------------
+
+    private fun externalViewModel(
+        uri: String = "content://mail/1",
+        externals: FakeExternals = FakeExternals(),
+        engine: PdfEngine = FakeEngine(),
+        library: ViewerLibrary = FakeLibrary(),
+    ) = PdfViewerViewModel(ViewerSource.External(uri), library, externals, engine)
+
+    /** The screen point of a point on [page] at the current scroll, as the screen reports a touch there. */
+    private fun PdfViewerViewModel.screenAt(page: Int, pointX: Float, pointY: Float): Pair<Float, Float> {
+        val s = state.value
+        val layout = checkNotNull(s.layout)
+        val frame = checkNotNull(layout.frameOf(page))
+        val scale = layout.pixelsPerPoint
+        return Pair(frame.left + pointX * scale - s.scroll.x, frame.top + pointY * scale - s.scroll.y)
+    }
+
+    @Test
+    fun a_library_document_opens_at_the_page_it_was_left_on_at_its_zoom() = runTest(dispatcher) {
+        val library = FakeLibrary(reading = PdfReadingState(position = PdfReadingPosition(page = 1, pageFraction = 0f, zoom = 2f)))
+        val model = viewModel(library = library)
+        advanceUntilIdle()
+        model.laidOut()
+
+        assertThat(model.state.value.currentPage).isEqualTo(1)
+        assertThat(model.state.value.zoom).isEqualTo(2f)
+    }
+
+    @Test
+    fun the_place_is_saved_after_the_reader_settles_and_not_before_it_is_restored() = runTest(dispatcher) {
+        val library = FakeLibrary(reading = PdfReadingState(position = PdfReadingPosition(page = 2)))
+        val model = viewModel(library = library)
+        advanceUntilIdle()
+        // No viewport yet: the place is waiting to be put back, so nothing is saved.
+        assertThat(library.savedPositions).isEmpty()
+
+        model.laidOut()
+        assertThat(library.savedPositions.lastOrNull()?.page).isEqualTo(2)
+    }
+
+    @Test
+    fun a_remembered_password_opens_a_protected_document_without_asking() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["document:doc-1"] = "open-sesame" }
+        val engine = FakeEngine(password = "open-sesame")
+        val model = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+
+        assertThat(model.state.value.failure).isNull()
+        assertThat(model.state.value.pageCount).isEqualTo(3)
+        assertThat(engine.passwordsGiven).containsExactly("open-sesame")
+    }
+
+    @Test
+    fun a_protected_document_asks_for_its_password_and_opens_with_the_one_typed() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = viewModel(engine = FakeEngine(password = "open-sesame"), library = library)
+        advanceUntilIdle()
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+        assertThat(model.state.value.passwordPrompt).isEqualTo(PasswordPrompt(refused = false))
+
+        model.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = false))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.failure).isNull()
+        assertThat(model.state.value.passwordPrompt).isNull()
+        assertThat(model.state.value.pageCount).isEqualTo(3)
+        assertThat(library.passwords).isEmpty()
+    }
+
+    @Test
+    fun a_wrong_password_asks_again_and_says_it_was_refused() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(password = "open-sesame"))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.SubmitPassword("guess", remember = false))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+        assertThat(model.state.value.passwordPrompt).isEqualTo(PasswordPrompt(refused = true))
+    }
+
+    @Test
+    fun a_password_asked_to_be_remembered_is_kept_for_the_document_only() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = viewModel(engine = FakeEngine(password = "open-sesame"), library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = true))
+        advanceUntilIdle()
+
+        assertThat(library.passwords).containsExactly("document:doc-1", "open-sesame")
+    }
+
+    @Test
+    fun an_empty_password_is_not_tried() = runTest(dispatcher) {
+        val engine = FakeEngine(password = "open-sesame")
+        val model = viewModel(engine = engine)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.SubmitPassword("", remember = true))
+        advanceUntilIdle()
+
+        assertThat(engine.passwordsGiven).containsExactly(null)
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+    }
+
+    @Test
+    fun a_remembered_password_that_no_longer_opens_the_file_is_forgotten_and_asked_for() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["document:doc-1"] = "old" }
+        val model = viewModel(engine = FakeEngine(password = "new"), library = library)
+        advanceUntilIdle()
+
+        assertThat(library.passwords).isEmpty()
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+    }
+
+    @Test
+    fun a_long_press_selects_the_word_under_the_finger() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+
+        // Character 2 is the first "l": a point inside its box, on the first line.
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        val selection = checkNotNull(model.state.value.selection)
+        assertThat(selection.text).isEqualTo("hello")
+        assertThat(selection.page).isEqualTo(0)
+        assertThat(selection.rects).hasSize(1)
+    }
+
+    @Test
+    fun a_long_press_on_a_space_selects_nothing() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+
+        // Character 5 is the space between the words.
+        val (x, y) = model.screenAt(page = 0, pointX = 55f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.selection).isNull()
+    }
+
+    @Test
+    fun dragging_the_end_handle_snaps_to_the_end_of_the_word_under_it() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        // The finger is on the "w" of "world", which is part way across the word: the selection takes the whole word.
+        val (endX, endY) = model.screenAt(page = 0, pointX = 65f, pointY = 6f)
+        model.onAction(PdfViewerAction.DragSelection(SelectionHandle.END, endX, endY))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.selection?.text).isEqualTo("hello world")
+    }
+
+    @Test
+    fun dragging_the_start_handle_past_the_end_collapses_onto_the_end() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        // The start handle is dragged onto "world", past the end of "hello": it stops at the end, which is the "o".
+        val (startX, startY) = model.screenAt(page = 0, pointX = 95f, pointY = 6f)
+        model.onAction(PdfViewerAction.DragSelection(SelectionHandle.START, startX, startY))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.selection?.text).isEqualTo("o")
+    }
+
+    @Test
+    fun select_line_takes_the_whole_line_the_selection_starts_on() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.SelectLine)
+        advanceUntilIdle()
+
+        assertThat(model.state.value.selection?.text).isEqualTo("hello world")
+    }
+
+    @Test
+    fun a_tap_clears_the_selection_and_leaves_the_chrome_alone() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.Tap(x, y))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.selection).isNull()
+        assertThat(model.state.value.chromeVisible).isTrue()
+    }
+
+    @Test
+    fun clearing_the_selection_removes_it() = runTest(dispatcher) {
+        val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
+        advanceUntilIdle()
+        model.laidOut()
+        val (x, y) = model.screenAt(page = 0, pointX = 25f, pointY = 6f)
+        model.onAction(PdfViewerAction.SelectAt(x, y))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.ClearSelection)
+
+        assertThat(model.state.value.selection).isNull()
+    }
+
+    @Test
+    fun a_theme_is_kept_for_a_library_document() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = viewModel(library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.Theme(PdfReadingTheme.NIGHT))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.theme).isEqualTo(PdfReadingTheme.NIGHT)
+        assertThat(library.savedThemes).containsExactly(PdfReadingTheme.NIGHT)
+    }
+
+    @Test
+    fun the_theme_a_library_document_was_left_in_is_the_one_it_opens_in() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(reading = PdfReadingState(theme = PdfReadingTheme.SEPIA)))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.theme).isEqualTo(PdfReadingTheme.SEPIA)
+    }
+
+    @Test
+    fun choosing_the_theme_already_shown_saves_nothing() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = viewModel(library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.Theme(PdfReadingTheme.PAPER))
+        advanceUntilIdle()
+
+        assertThat(library.savedThemes).isEmpty()
+    }
+
+    @Test
+    fun keep_awake_is_kept_for_a_library_document() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = viewModel(library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.KeepAwake(true))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.keepAwake).isTrue()
+        assertThat(library.savedKeepAwake).containsExactly(true)
+    }
+
+    @Test
+    fun an_outside_file_is_read_through_a_descriptor_that_is_closed_once_open() = runTest(dispatcher) {
+        val externals = FakeExternals(names = mapOf("content://mail/1" to "Lease.pdf"))
+        val engine = FakeEngine()
+        val model = externalViewModel(externals = externals, engine = engine)
+        advanceUntilIdle()
+
+        assertThat(engine.sources.single()).isEqualTo(PdfSource.Descriptor(fd = 40))
+        assertThat(externals.opened.single().closed).isTrue()
+        assertThat(model.state.value.title).isEqualTo("Lease.pdf")
+        assertThat(model.state.value.external).isTrue()
+        assertThat(model.state.value.pageCount).isEqualTo(3)
+    }
+
+    @Test
+    fun an_outside_file_is_put_on_the_recent_list_with_whether_its_grant_was_kept() = runTest(dispatcher) {
+        val externals = FakeExternals(names = mapOf("content://mail/1" to "Lease.pdf"), grantKept = true)
+        externalViewModel(externals = externals)
+        advanceUntilIdle()
+
+        assertThat(externals.recorded).containsExactly(Triple("content://mail/1", "Lease.pdf", true))
+    }
+
+    @Test
+    fun an_outside_file_has_no_saved_place_and_saves_no_view_state() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = externalViewModel(library = library)
+        advanceUntilIdle()
+        model.laidOut()
+        model.onAction(PdfViewerAction.GoTo(2))
+        advanceUntilIdle()
+
+        assertThat(library.savedPositions).isEmpty()
+        assertThat(library.savedThemes).isEmpty()
+    }
+
+    @Test
+    fun an_outside_file_that_cannot_be_read_says_so() = runTest(dispatcher) {
+        val model = externalViewModel(externals = FakeExternals(available = false))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.UNREADABLE)
+    }
+
+    @Test
+    fun an_outside_file_is_added_to_the_library_only_when_asked() = runTest(dispatcher) {
+        val externals = FakeExternals()
+        val model = externalViewModel(externals = externals)
+        advanceUntilIdle()
+        assertThat(externals.addedToLibrary).isEmpty()
+
+        model.onAction(PdfViewerAction.AddToLibrary)
+        advanceUntilIdle()
+
+        assertThat(externals.addedToLibrary).containsExactly("content://mail/1")
+        assertThat(model.state.value.addedToLibrary).isTrue()
+    }
+
+    @Test
+    fun an_import_that_was_not_queued_is_not_shown_as_added() = runTest(dispatcher) {
+        val model = externalViewModel(externals = FakeExternals(queued = false))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.AddToLibrary)
+        advanceUntilIdle()
+
+        assertThat(model.state.value.addedToLibrary).isFalse()
+    }
+
+    @Test
+    fun a_protected_outside_file_remembers_its_password_under_its_own_address() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val model = externalViewModel(engine = FakeEngine(password = "p"), library = library)
+        advanceUntilIdle()
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+
+        model.onAction(PdfViewerAction.SubmitPassword("p", remember = true))
+        advanceUntilIdle()
+
+        assertThat(model.state.value.failure).isNull()
+        assertThat(library.passwords).containsExactly("uri:content://mail/1", "p")
+    }
+
+    @Test
+    fun a_library_document_is_read_from_its_file_path() = runTest(dispatcher) {
+        val engine = FakeEngine()
+        viewModel(engine = engine)
+        advanceUntilIdle()
+
+        assertThat(engine.sources.single()).isEqualTo(PdfSource.FilePath(File("contract.pdf")))
+    }
+
+    // --- The remember and forget flow for a password (M3 3.2, FR-VWR-007) --------------------------------------------------
+
+    @Test
+    fun a_password_remembered_on_one_visit_opens_the_next_visit_without_asking() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        first.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = true))
+        advanceUntilIdle()
+        assertThat(first.state.value.passwordRemembered).isTrue()
+
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+
+        assertThat(next.state.value.failure).isNull()
+        assertThat(next.state.value.pageCount).isEqualTo(3)
+        assertThat(next.state.value.passwordRemembered).isTrue()
+        assertThat(engine.passwordsGiven.last()).isEqualTo("open-sesame")
+    }
+
+    @Test
+    fun a_password_typed_without_remembering_is_not_kept_and_the_next_visit_asks() = runTest(dispatcher) {
+        val library = FakeLibrary()
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        first.onAction(PdfViewerAction.SubmitPassword("open-sesame", remember = false))
+        advanceUntilIdle()
+
+        assertThat(first.state.value.passwordRemembered).isFalse()
+        assertThat(library.passwords).isEmpty()
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(next.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+    }
+
+    @Test
+    fun forgetting_the_password_makes_the_next_visit_ask_again() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["document:doc-1"] = "open-sesame" }
+        val engine = FakeEngine(password = "open-sesame")
+        val first = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(first.state.value.passwordRemembered).isTrue()
+
+        first.onAction(PdfViewerAction.ForgetPassword)
+        advanceUntilIdle()
+
+        assertThat(first.state.value.passwordRemembered).isFalse()
+        assertThat(library.passwords).isEmpty()
+        val next = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(next.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+        assertThat(next.state.value.passwordRemembered).isFalse()
+    }
+
+    @Test
+    fun forgetting_leaves_the_password_of_another_file_alone() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["uri:content://mail/1"] = "other" }
+        val model = viewModel(engine = FakeEngine(), library = library)
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.ForgetPassword)
+        advanceUntilIdle()
+
+        assertThat(library.passwords).containsExactly("uri:content://mail/1", "other")
     }
 
     private companion object {

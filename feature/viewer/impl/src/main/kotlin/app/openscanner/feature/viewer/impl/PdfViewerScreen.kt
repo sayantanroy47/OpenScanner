@@ -11,14 +11,21 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +37,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,7 +56,6 @@ import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.viewer.ViewerOverlayContext
 import app.openscanner.core.ui.viewer.ViewerPageOverlay
@@ -62,24 +70,33 @@ import kotlin.math.roundToInt
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
 /**
- * One PDF document, read in the viewer (M3 3.1, FR-VWR-001 to FR-VWR-004).
+ * One PDF on the viewer (M3 3.1, FR-VWR-001 to FR-VWR-004; M3 3.2): a library document, or a file another app shared.
  *
  * The ViewModel holds what the viewer is doing; this composes it. [PdfViewerContent] is the same screen given its state, so a
  * screenshot can show any state without a document.
  */
 @Composable
 fun PdfViewerScreen(
-    documentId: DocumentId,
+    source: ViewerSource,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     overlays: List<ViewerPageOverlay> = emptyList(),
+    /** The page tools that apply to this document, for the overflow menu. Null shows none. */
+    toolMenu: ViewerToolMenu? = null,
+    /** Opens the screen a chosen tool goes to. */
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<PdfViewerViewModel>(
-        extras = extrasOf(documentId),
-        key = "pdf-viewer-${documentId.value}",
+        extras = extrasOf(source),
+        key = "pdf-viewer-${source.passwordKey}",
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
+    // Only a library document has a DocumentId: the page layers and the tool menu are for it, not for an outside file.
+    val documentId = (source as? ViewerSource.Library)?.documentId
+    val tools by produceState(initialValue = emptyList<ViewerTool>(), documentId, toolMenu) {
+        value = if (documentId != null) toolMenu?.toolsFor(documentId).orEmpty() else emptyList()
+    }
     val uriHandler = LocalUriHandler.current
     PdfViewerContent(
         state = state,
@@ -90,15 +107,17 @@ fun PdfViewerScreen(
         modifier = modifier,
         documentId = documentId,
         overlays = overlays,
+        tools = tools,
+        onOpenTool = onOpenTool,
     )
 }
 
-private fun extrasOf(documentId: DocumentId): CreationExtras = MutableCreationExtras().apply {
-    set(PdfViewerViewModel.DOCUMENT_ID, documentId)
+private fun extrasOf(source: ViewerSource): CreationExtras = MutableCreationExtras().apply {
+    set(PdfViewerViewModel.SOURCE, source)
 }
 
 /**
- * The viewer's screen given its state: the pages, the glass chrome, the panels and the questions it may ask.
+ * The viewer's screen given its state: the pages, the glass chrome, the panels, the selection and the questions it may ask.
  *
  * [overlays] are layers drawn over the pages for [documentId] (M3 3.4 placed signatures). They sit above the pages and below the
  * chrome, so a screenshot without any overlays is the plain viewer.
@@ -113,11 +132,30 @@ fun PdfViewerContent(
     modifier: Modifier = Modifier,
     documentId: DocumentId? = null,
     overlays: List<ViewerPageOverlay> = emptyList(),
+    tools: List<ViewerTool> = emptyList(),
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val glass = rememberGlassState()
+    val context = LocalContext.current
+    // A protected PDF that is reading keeps the screen on only while the person asks for it (FR-VWR-006).
+    val view = LocalView.current
+    DisposableEffect(state.keepAwake) {
+        view.keepScreenOn = state.keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
+    val shareTitle = stringResource(ViewerR.string.os_feature_viewer_impl_share_title)
     Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
         val failure = state.failure
-        if (failure != null) {
+        val prompt = state.passwordPrompt
+        if (failure == ViewerFailure.PASSWORD && prompt != null) {
+            PasswordSheet(
+                prompt = prompt,
+                glass = glass,
+                onSubmit = { password, remember -> onAction(PdfViewerAction.SubmitPassword(password, remember)) },
+                onBack = onBack,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (failure != null) {
             FailureMessage(failure = failure, onBack = onBack)
         } else if (!state.loading) {
             PagesCanvas(
@@ -130,12 +168,15 @@ fun PdfViewerContent(
             if (documentId != null && overlays.isNotEmpty()) {
                 PageOverlays(documentId = documentId, state = state, overlays = overlays, glass = glass)
             }
+            SelectionHandles(state = state, onAction = onAction)
             ChromeTop(
                 state = state,
                 onBack = onBack,
                 onAction = onAction,
                 glass = glass,
                 modifier = Modifier.align(Alignment.TopCenter),
+                tools = tools,
+                onOpenTool = onOpenTool,
             )
             ChromeBottom(
                 state = state,
@@ -143,6 +184,17 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            state.selection?.let { selection ->
+                SelectionBar(
+                    selection = selection,
+                    glass = glass,
+                    onAction = onAction,
+                    onCopy = { text -> copyToClipboard(context, state.title, text) },
+                    onShare = { text -> shareText(context, text, shareTitle) },
+                    onMore = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.TEXT_ACTIONS)) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
             PanelHost(state = state, images = images, onAction = onAction, glass = glass)
         }
         ExternalLinkQuestion(
@@ -158,7 +210,8 @@ fun PdfViewerContent(
 }
 
 /**
- * The pages, drawn from the tiles the ViewModel holds, with the gestures that move and zoom them.
+ * The pages, drawn from the tiles the ViewModel holds, with the gestures that move and zoom them, select text on a long press, and
+ * show the selection.
  *
  * Each gesture is handed to the ViewModel as it happens, so the drawing is always of the latest state. A fling carries on after
  * the finger lifts, decelerating, and a new touch stops it.
@@ -185,6 +238,7 @@ private fun PagesCanvas(
                 detectTapGestures(
                     onTap = { onAction(PdfViewerAction.Tap(it.x, it.y)) },
                     onDoubleTap = { onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
+                    onLongPress = { onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
                 )
             }
             .pointerInput(Unit) {
@@ -253,6 +307,98 @@ private fun PagesCanvas(
                 }
             }
         }
+        // The selection is drawn over the pages, one band per line.
+        state.selection?.let { selection ->
+            val frame = layout.frameOf(selection.page)
+            if (frame != null) {
+                for (rect in selection.rects) {
+                    drawRect(
+                        color = accent.copy(alpha = SELECTION_ALPHA),
+                        topLeft = Offset(frame.left + rect.left * scale - scroll.x, frame.top + rect.top * scale - scroll.y),
+                        size = Size(rect.width * scale, rect.height * scale),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The two handles of a selection, at the start of its first line and the end of its last one. A handle is dragged by its own
+ * touch target, and each move reports where the finger is, so the selection snaps to whole words under it.
+ */
+@Composable
+private fun SelectionHandles(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit) {
+    val selection = state.selection ?: return
+    val layout = state.layout ?: return
+    val frame = layout.frameOf(selection.page) ?: return
+    val first = selection.rects.firstOrNull() ?: return
+    val last = selection.rects.lastOrNull() ?: return
+    val scale = layout.pixelsPerPoint
+    val scroll = state.scroll
+    HandleGrip(
+        at = Offset(frame.left + first.left * scale - scroll.x, frame.top + first.bottom * scale - scroll.y),
+        handle = SelectionHandle.START,
+        onAction = onAction,
+    )
+    HandleGrip(
+        at = Offset(frame.left + last.right * scale - scroll.x, frame.top + last.bottom * scale - scroll.y),
+        handle = SelectionHandle.END,
+        onAction = onAction,
+    )
+}
+
+/** One handle: a knob at [at] on the page, with a touch target around it that drags the end of the selection. */
+@Composable
+private fun HandleGrip(
+    at: Offset,
+    handle: SelectionHandle,
+    onAction: (PdfViewerAction) -> Unit,
+) {
+    val latest by rememberUpdatedState(at)
+    val description = stringResource(
+        if (handle == SelectionHandle.START) {
+            ViewerR.string.os_feature_viewer_impl_selection_handle_start
+        } else {
+            ViewerR.string.os_feature_viewer_impl_selection_handle_end
+        },
+    )
+    val accent = OsTheme.colors.accent
+    Box(
+        modifier = Modifier
+            // The touch target is centred on the point the handle marks, so the knob sits on the text's bottom edge.
+            .offset {
+                val half = HANDLE_TOUCH.toPx() / 2f
+                IntOffset((latest.x - half).roundToInt(), (latest.y - half).roundToInt())
+            }
+            .size(HANDLE_TOUCH)
+            .semantics { contentDescription = description }
+            .pointerInput(handle) {
+                var origin = Offset.Zero
+                var moved = Offset.Zero
+                detectDragGestures(
+                    onDragStart = { local ->
+                        // The finger's place at the start, in screen pixels: the handle's centre plus where the touch landed in it.
+                        origin = Offset(
+                            latest.x - size.width / 2f + local.x,
+                            latest.y - size.height / 2f + local.y,
+                        )
+                        moved = Offset.Zero
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        moved += amount
+                        onAction(PdfViewerAction.DragSelection(handle, origin.x + moved.x, origin.y + moved.y))
+                    },
+                )
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(HANDLE_KNOB)
+                .background(accent, CircleShape),
+        )
     }
 }
 
@@ -377,8 +523,11 @@ private fun FailureMessage(failure: ViewerFailure, onBack: () -> Unit) {
 }
 
 private val SCREEN_GUTTER = 16.dp
+private val HANDLE_TOUCH = 48.dp
+private val HANDLE_KNOB = 14.dp
 private const val FALLBACK_WIDTH = 612f
 private const val FALLBACK_HEIGHT = 792f
 private const val HIT_ALPHA = 0.28f
 private const val ACTIVE_HIT_ALPHA = 0.6f
+private const val SELECTION_ALPHA = 0.32f
 private const val MIN_FLING_PX_PER_SECOND = 120f

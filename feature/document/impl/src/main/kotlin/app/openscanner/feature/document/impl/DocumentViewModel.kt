@@ -31,7 +31,16 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.fields.CustomFieldValue
+import app.openscanner.core.domain.suggest.SuggestionActions
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -53,6 +62,9 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
         STITCH_NO_OVERLAP,
         STITCH_AMBIGUOUS,
         STITCH_FAILED,
+        FIELD_SAVED,
+        FIELD_CLEARED,
+        FIELD_REFUSED,
 
         /** Shots of a print were combined; [pages] is the share of the glare that is gone, in percent (M1 1.20-01). */
         GLARE_FUSED,
@@ -90,6 +102,10 @@ data class DocumentUiState(
     val fieldsReading: Boolean = false,
     /** The date, issuer and title read from the text, each with the page and box it came from (M1 2.3-02, FR-AI-004). */
     val extractedFields: List<ExtractedField> = emptyList(),
+    /** The custom fields the document's type defines, in their order (M6 6.1-05). */
+    val customFields: List<CustomFieldDef> = emptyList(),
+    /** The values the document holds for them, by field id. */
+    val customValues: Map<String, CustomFieldValue> = emptyMap(),
     /** What the page-move sheet is for, or null while it is closed (M1 1.18-03). */
     val moveSheet: MoveSheet? = null,
     /** The documents the pages can go to: every live document but this one. */
@@ -114,6 +130,12 @@ sealed interface DocumentAction {
     /** Cuts the document at its separator sheets (M1 1.16-04); [titleTemplate] names the parts. */
     data class SplitAtSeparators(val titleTemplate: String) : DocumentAction
     data object DismissDetails : DocumentAction
+
+    /** The person typed [value] into the custom field [fieldId] (M6 6.1-05). Refused when the value does not fit the field's kind. */
+    data class SaveField(val fieldId: String, val value: String) : DocumentAction
+
+    /** The person cleared the custom field [fieldId] (M6 6.1-05). */
+    data class ClearField(val fieldId: String) : DocumentAction
     data object ShowRename : DocumentAction
     data object DismissRename : DocumentAction
     data class Rename(val title: String) : DocumentAction
@@ -191,6 +213,10 @@ class DocumentViewModel(
     private val extracted: ExtractedFieldRepository,
     private val moves: PageMoves,
     private val separators: SeparatorSplitter,
+    /** The custom fields of this document's type and their values (M6 6.1-05). */
+    private val customFields: CustomFieldRepository,
+    /** Records the person's edits of a field, so each is in the history and can be undone (M6 6.1-05). */
+    private val suggestionActions: SuggestionActions,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -240,14 +266,33 @@ class DocumentViewModel(
         pages.filter { !it.qualityDismissed && qualities.of(it)?.retakeSuggested == true }.mapTo(HashSet()) { it.id }
     }
 
+    /**
+     * The notice for a field edit: a refusal, or the edit with the undo that takes it back. Null when the edit changed nothing.
+     */
+    private fun fieldNotice(result: OsResult<String?>, kind: MoveNotice.Kind): MoveNotice? {
+        if (!result.isSuccess) return MoveNotice(MoveNotice.Kind.FIELD_REFUSED, 0, null)
+        val change = result.getOrNull() ?: return null
+        return MoveNotice(kind, 0, { suggestionActions.undo(change) })
+    }
+
+    /** The fields of the document's type and the values the document holds for them, following the document's type (M6 6.1-05). */
+    private val customSection: Flow<Pair<List<CustomFieldDef>, Map<String, CustomFieldValue>>> =
+        repository.observeDocument(documentId)
+            .map { it?.docType?.id.orEmpty() }
+            .distinctUntilChanged()
+            .flatMapLatest { type ->
+                combine(customFields.observeDefs(type), customFields.observeValues(documentId)) { defs, values -> defs to values }
+            }
+
     val state: StateFlow<DocumentUiState> = combine(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId)) { fields, retakeIds, values ->
-            Triple(fields, retakeIds, values)
+        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId), customSection) { fields, retakeIds, values, custom ->
+            Pair(Triple(fields, retakeIds, values), custom)
         },
-    ) { document, pages, local, (fields, retakeIds, values) ->
+    ) { document, pages, local, (triple, custom) ->
+        val (fields, retakeIds, values) = triple
         local.copy(
             retake = retakeIds,
             loading = false,
@@ -255,6 +300,8 @@ class DocumentViewModel(
             pages = pages,
             fields = fields,
             extractedFields = values.sortedBy { it.field.ordinal },
+            customFields = custom.first,
+            customValues = custom.second,
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
         )
@@ -503,6 +550,16 @@ class DocumentViewModel(
 
             DocumentAction.NoticeShown -> {
                 screen.update { it.copy(notice = null) }
+            }
+
+            is DocumentAction.SaveField -> viewModelScope.launch {
+                val saved = suggestionActions.setFieldByPerson(documentId, action.fieldId, action.value)
+                screen.update { current -> current.copy(notice = fieldNotice(saved, MoveNotice.Kind.FIELD_SAVED)) }
+            }
+
+            is DocumentAction.ClearField -> viewModelScope.launch {
+                val cleared = suggestionActions.clearFieldByPerson(documentId, action.fieldId)
+                screen.update { current -> current.copy(notice = fieldNotice(cleared, MoveNotice.Kind.FIELD_CLEARED)) }
             }
 
             DocumentAction.ReadFields -> {

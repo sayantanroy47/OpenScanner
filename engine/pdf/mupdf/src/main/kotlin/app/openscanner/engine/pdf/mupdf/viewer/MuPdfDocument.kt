@@ -10,6 +10,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
@@ -22,7 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -186,12 +186,15 @@ internal class MuPdfDocument private constructor(
         const val DISPLAY_LIST_BUDGET: Long = 16
 
         /**
-         * Opens [file] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
-         * [PdfOpenException] when the file cannot be read, is locked by a password, or has no pages.
+         * Opens [source] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
+         * [PdfOpenException] when the source cannot be read, needs a password that was not given (or was refused), or has no pages.
          */
-        suspend fun open(native: PdfNative, file: File, actor: CoroutineDispatcher): MuPdfDocument =
+        suspend fun open(native: PdfNative, source: PdfSource, password: String?, actor: CoroutineDispatcher): MuPdfDocument =
             withContext(actor) {
-                val handle = native.open(file.absolutePath)
+                val handle = when (source) {
+                    is PdfSource.FilePath -> native.open(source.path.absolutePath)
+                    is PdfSource.Descriptor -> native.openDescriptor(source.fd)
+                }
                 if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
                 if (!native.isOpen(handle)) {
                     val message = native.lastError(handle)
@@ -199,8 +202,15 @@ internal class MuPdfDocument private constructor(
                     throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
                 }
                 if (native.needsPassword(handle)) {
-                    native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    val given = password.orEmpty()
+                    if (given.isEmpty()) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    }
+                    if (!native.authenticate(handle, given)) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+                    }
                 }
                 val count = native.pageCount(handle)
                 if (count < 0) {
