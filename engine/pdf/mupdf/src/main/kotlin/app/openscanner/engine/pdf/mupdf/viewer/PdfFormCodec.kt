@@ -76,6 +76,9 @@ internal object PdfFormCodec {
     /** The UTF-8 text of a byte array from the native side; empty for a missing one. */
     fun text(value: Any?): String = (value as? ByteArray)?.toString(Charsets.UTF_8) ?: ""
 
+    /** The names of the calculation order, read from the array the native side returns (one UTF-8 name per element). */
+    fun calculationOrder(values: Array<Any?>): List<String> = values.map { text(it) }
+
     private fun texts(value: Any?): List<String> = (value as? Array<*>)?.map { text(it) } ?: emptyList()
 
     private fun rectOf(box: FloatArray?): PdfRect {

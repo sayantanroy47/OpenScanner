@@ -178,6 +178,8 @@ internal class MuPdfDocument private constructor(
         }
     }
 
+    override suspend fun calculationOrder(): List<String> = onActor { PdfFormCodec.calculationOrder(forms.calculationOrder(handle)) }
+
     override suspend fun reset(): Boolean = onActor {
         val cleared = forms.reset(handle)
         if (cleared) lists.clear()

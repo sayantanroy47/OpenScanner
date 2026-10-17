@@ -109,6 +109,9 @@ interface PdfFormDocument {
     /** The widgets on a page, in the order the page lists them. A page without fields returns an empty list. */
     suspend fun fields(page: Int): List<PdfFormField>
 
+    /** The fully qualified names of the form's calculation order (its `/CO` array), in that order. Empty when the form has none. */
+    suspend fun calculationOrder(): List<String>
+
     /**
      * Sets a text field's value and redraws its appearance. The value is stored as given: the caller has already checked it against
      * the field's format and keystroke rules. False when the widget is gone or MuPDF refuses the write.
