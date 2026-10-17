@@ -82,8 +82,6 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.domain.correspondent.LogoHash
-import app.openscanner.feature.inbox.impl.InboxDependencies
-import app.openscanner.feature.inbox.impl.PageImage
 import kotlinx.coroutines.flow.first
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.naming.NamingPolicy
@@ -336,22 +334,6 @@ class AppContainer(
                 CustomFieldSuggestions(fields = customFieldRepository),
             ),
             letterhead = ::letterheadHashOf,
-        )
-    }
-
-    /** What the review inbox needs, handed to its destination and its Settings row (M6 6.1). */
-    val inboxDependencies: InboxDependencies by lazy {
-        InboxDependencies(
-            suggestions = suggestionRepository,
-            actions = suggestionActions,
-            correspondents = correspondentRepository,
-            fields = customFieldRepository,
-            pageImage = { pageId ->
-                documentRepository.page(PageId(pageId))?.let { page ->
-                    PageImage(path = page.renderPath ?: page.originalPath, width = page.width, height = page.height)
-                }
-            },
-            pendingCount = suggestionRepository.observePendingCount(),
         )
     }
 

@@ -8,38 +8,39 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
 import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.InboxRoute
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osScreenViewModel
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 
 /**
- * What the inbox needs from the app: its repositories and use cases, the way to find a page's picture, and the count the Settings
- * row shows. The app builds it once and hands it over, because a feature does not reach into the container itself (ADR-0014).
+ * The inbox destination (M6 6.1). Contributed to the app's graph like the other feature destinations; its dependencies are the
+ * suggestion layer's repositories and use cases, which the app graph provides from the container.
  */
-class InboxDependencies(
-    val suggestions: SuggestionRepository,
-    val actions: SuggestionActions,
-    val correspondents: CorrespondentRepository,
-    val fields: CustomFieldRepository,
-    /** The picture a page's source crop is cut from, or null when the page has none. */
-    val pageImage: suspend (pageId: String) -> PageImage?,
-    /** How many suggestions are waiting, for the Settings row. */
-    val pendingCount: Flow<Int>,
-)
-
-/** The inbox destination (M6 6.1). Installed by hand beside the contributed installers, as the return screen is. */
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+@Inject
 class InboxEntries(
     private val navigator: AppNavigator,
-    private val dependencies: InboxDependencies,
+    private val suggestions: SuggestionRepository,
+    private val actions: SuggestionActions,
+    private val correspondents: CorrespondentRepository,
+    private val fields: CustomFieldRepository,
+    private val documents: DocumentRepository,
 ) : EntryInstaller {
     override val order: Int = 45
 
@@ -48,10 +49,10 @@ class InboxEntries(
             // Built through the helper, not inline, so the ViewModel survives recomposition (the same reason SearchEntries gives).
             val viewModel = osScreenViewModel(key = "inbox") {
                 InboxViewModel(
-                    suggestions = dependencies.suggestions,
-                    actions = dependencies.actions,
-                    correspondents = dependencies.correspondents,
-                    fields = dependencies.fields,
+                    suggestions = suggestions,
+                    actions = actions,
+                    correspondents = correspondents,
+                    fields = fields,
                 )
             }
             InboxScreen(
@@ -59,7 +60,11 @@ class InboxEntries(
                 title = stringResource(R.string.os_feature_inbox_impl_title),
                 subtitle = stringResource(R.string.os_feature_inbox_impl_subtitle),
                 onBack = { navigator.back() },
-                pageImage = dependencies.pageImage,
+                pageImage = { pageId ->
+                    documents.page(PageId(pageId))?.let { page ->
+                        PageImage(path = page.renderPath ?: page.originalPath, width = page.width, height = page.height)
+                    }
+                },
             )
         }
     }
