@@ -42,6 +42,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.feature.library.impl.R
@@ -75,15 +76,20 @@ fun ImportScreen(
         viewModel.onAction(ImportAction.Picked(uris))
     }
 
-    ImportContent(
-        state = state,
-        onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
-        onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
-        onBack = onBack,
-        onOpenDocument = onOpenDocument,
+    // A PDF or picture dropped from another window is imported exactly as a picked one is (FR-UX-014).
+    OsFileDropTarget(
+        onDrop = { uris -> viewModel.onAction(ImportAction.Picked(uris)) },
         modifier = modifier,
-    )
+    ) {
+        ImportContent(
+            state = state,
+            onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+            onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
+            onBack = onBack,
+            onOpenDocument = onOpenDocument,
+        )
+    }
 }
 
 /** The import screen without its view model and pickers, so each of its phases can be drawn on its own (a screenshot). */
