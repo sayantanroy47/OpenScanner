@@ -30,6 +30,7 @@ import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeCodec
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -784,27 +785,23 @@ class DocumentRepository(
         }
 
     /**
-     * Keeps a copy of the PDF file as it is now, before a change to it (FR-PDF-008). The copy is listed with the document's other
-     * versions, so a change can be taken back by hand.
+     * The file a PDF document's bytes are in now (phase 5.5). The versioning service copies it before a change, and the History
+     * screen restores from the copies; neither writes the original directly.
      */
-    suspend fun snapshotPdf(documentId: DocumentId, reason: String): OsResult<String> = withContext(dispatchers.io) {
-        val source = fileStore.pdfOriginal(documentId)
-        if (!source.isFile) return@withContext OsResult.failure<String>(OsError.NotFound)
-        val versionId = Ids.version()
-        val target = fileStore.pdfVersionFile(documentId, versionId)
-        if (!fileStore.adoptPdf(source, target, keepSource = true).isSuccess) {
-            return@withContext OsResult.failure<String>(OsError.Failed("error_snapshot"))
-        }
-        versions.insert(
-            VersionEntity(
-                id = versionId.value,
-                documentId = documentId.value,
-                path = target.absolutePath,
-                reason = reason,
-                createdAt = now(),
-            ),
-        )
-        OsResult.success(versionId.value)
+    fun pdfOriginalFile(documentId: DocumentId): File = fileStore.pdfOriginal(documentId)
+
+    /** Where one version of a PDF document is kept (phase 5.5, FR-LIB-012). */
+    fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File = fileStore.pdfVersionFile(documentId, versionId)
+
+    /** Copies the PDF document's current file to [target] (phase 5.5, versions). False when the copy fails. */
+    suspend fun copyPdfOriginal(documentId: DocumentId, target: File): Boolean = withContext(dispatchers.io) {
+        fileStore.adoptPdf(fileStore.pdfOriginal(documentId), target, keepSource = true).isSuccess
+    }
+
+    /** Removes a version file, as far as it exists. A missing file is not an error. */
+    suspend fun removeVersionFile(path: String): Unit = withContext(dispatchers.io) {
+        File(path).delete()
+    }
     }
 
     /** Replaces a PDF document's file with [source], which is moved into place, and records its new page count and size. */

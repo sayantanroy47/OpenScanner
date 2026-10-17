@@ -68,6 +68,11 @@ import kotlinx.coroutines.Dispatchers
         DocumentLinkEntity::class,
         // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 17.
         DocumentActionEntity::class,
+        // Saved PDF recipes, their batch runs and each run's per-document progress (M5 5.5, FR-WFL-003). Schema 24, by
+        // MIGRATION_23_24, which also gives `version` its size.
+        RecipeEntity::class,
+        RecipeRunEntity::class,
+        RecipeRunItemEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -127,6 +132,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun proactiveDao(): ProactiveDao
 
+    abstract fun recipeDao(): RecipeDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -145,7 +152,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 17
+        const val VERSION: Int = 24
 
         const val NAME: String = "openscanner.db"
 
@@ -203,6 +210,8 @@ object DatabaseFactory {
                 MIGRATION_14_15,
                 MIGRATION_15_16,
                 MIGRATION_16_17,
+                // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
+                MIGRATION_23_24,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

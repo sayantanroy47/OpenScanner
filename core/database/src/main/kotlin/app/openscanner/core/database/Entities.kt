@@ -226,8 +226,11 @@ data class VersionEntity(
     @PrimaryKey @ColumnInfo(name = "id") val id: String,
     @ColumnInfo(name = "documentId") val documentId: String,
     @ColumnInfo(name = "path") val path: String,
+    /** The tool that made the snapshot (the reason key, e.g. `pdf_edit`, `compress`), shown in the History screen. */
     @ColumnInfo(name = "reason") val reason: String,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
+    /** The snapshot's size in bytes, for the History screen and the retention policy's storage cost (schema 24). */
+    @ColumnInfo(name = "sizeBytes", defaultValue = "0") val sizeBytes: Long = 0L,
 )
 
 /**

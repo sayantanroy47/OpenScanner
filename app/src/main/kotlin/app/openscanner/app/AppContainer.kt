@@ -36,6 +36,17 @@ import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolActions
+import app.openscanner.core.domain.recipe.RecipeBatchWorker
+import app.openscanner.core.domain.recipe.RecipeEngine
+import app.openscanner.core.domain.recipe.RecipeFilesOnDisk
+import app.openscanner.core.domain.recipe.RecipeLibrary
+import app.openscanner.core.domain.recipe.RecipeStepRegistry
+import app.openscanner.core.domain.recipe.RoomRecipeRunStore
+import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
+import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
+import app.openscanner.core.domain.versions.DocumentVersions
+import app.openscanner.core.domain.versions.RepositoryVersionFiles
+import app.openscanner.core.domain.versions.RoomVersionStore
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -406,7 +417,32 @@ class AppContainer(
      * and then adopted by the library, so an interrupted tool leaves nothing in the library.
      */
     val pdfToolActions: PdfToolActions by lazy {
-        PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"))
+        PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"), documentVersions)
+    }
+
+    /** The one versioning service (phase 5.5, FR-LIB-012): a snapshot before every change to a PDF, restore, delete and retention. */
+    val documentVersions: DocumentVersions by lazy {
+        DocumentVersions(
+            store = RoomVersionStore(database.versionDao(), dispatchers),
+            files = RepositoryVersionFiles(documentRepository, pdfEditor, dispatchers),
+        )
+    }
+
+    /** The recipe step types the app has (phase 5.5, FR-WFL-003). A tool that can run in a recipe contributes its step here. */
+    val recipeSteps: RecipeStepRegistry by lazy {
+        RecipeStepRegistry(listOf(CompressStepExecutor(pdfEditor), RenameStepExecutor()))
+    }
+
+    /** Saved recipes: the list, the editor's save, delete, and JSON import and export (phase 5.5). */
+    val recipeLibrary: RecipeLibrary by lazy { RecipeLibrary(database.recipeDao(), recipeSteps, dispatchers) }
+
+    /** Runs recipes over batches of PDFs, with each run's progress kept in the database so a killed run resumes (phase 5.5). */
+    val recipeEngine: RecipeEngine by lazy {
+        RecipeEngine(
+            registry = recipeSteps,
+            store = RoomRecipeRunStore(database.recipeDao(), dispatchers),
+            files = RecipeFilesOnDisk(documentRepository, pdfEditor, File(application.cacheDir, "recipe-work")),
+        )
     }
 
     /** Page operations that each return their own undo (M1 1.5-12). */
@@ -1004,6 +1040,10 @@ class AppContainer(
         Workers.register(
             RuleScheduleWorker::class.java,
             RuleScheduleWorker.resolver { app?.graphOrNull()?.ruleEngineAccessor },
+        )
+        Workers.register(
+            RecipeBatchWorker::class.java,
+            RecipeBatchWorker.resolver { app?.container?.recipeEngine },
         )
         Workers.register(
             ImportWorker::class.java,
