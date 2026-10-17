@@ -331,6 +331,8 @@ internal fun DocumentListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The documents chosen now, read when a drag starts (FR-UX-014); the row drags out like a card. */
+    selection: () -> List<DocumentId> = { emptyList() },
 ) {
     val interaction = remember { MutableInteractionSource() }
     val selectLabel = stringResource(R.string.os_feature_library_impl_select_action)
@@ -340,6 +342,7 @@ internal fun DocumentListRow(
             .height(72.dp)
             .pressScale(interaction)
             .clip(RoundedCornerShape(14.dp))
+            .libraryCardDrag(documentId = document.id, title = document.title, selected = selected, selection = selection)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,

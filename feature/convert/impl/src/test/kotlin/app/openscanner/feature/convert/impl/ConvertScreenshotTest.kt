@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import app.openscanner.core.domain.convert.ArchivalFormat
+import app.openscanner.core.domain.convert.ArchivalOptions
 import app.openscanner.core.domain.convert.ConversionFailure
 import app.openscanner.core.domain.convert.ImageSource
 import app.openscanner.core.domain.convert.ImagesToPdfOptions
+import app.openscanner.core.navigation.FlowKind
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
@@ -96,6 +99,50 @@ class ConvertScreenshotTest(
             )
         }
         screenshot.capture("pdf_to_images_source")
+    }
+
+    @Test
+    fun archivalImagesChooseFile() {
+        screenshot.setContent {
+            ArchivalImagesContent(state = ArchivalImagesUiState(), onAction = {}, onBack = {})
+        }
+        screenshot.capture("archival_images_choose")
+    }
+
+    @Test
+    fun archivalImagesTiffWithSource() {
+        screenshot.setContent {
+            ArchivalImagesContent(
+                state = ArchivalImagesUiState(
+                    source = StagedFile(File("report.pdf"), "Quarterly report.pdf"),
+                    pageCount = 12,
+                    options = ArchivalOptions(format = ArchivalFormat.TIFF_G4),
+                ),
+                onAction = {},
+                onBack = {},
+            )
+        }
+        screenshot.capture("archival_images_tiff_source")
+    }
+
+    @Test
+    fun flowToPdfChooseFile() {
+        screenshot.setContent {
+            FlowToPdfContent(state = FlowToPdfUiState(kind = FlowKind.EPUB), onAction = {}, onBack = {})
+        }
+        screenshot.capture("flow_to_pdf_choose")
+    }
+
+    @Test
+    fun flowToPdfWebAddress() {
+        screenshot.setContent {
+            FlowToPdfContent(
+                state = FlowToPdfUiState(kind = FlowKind.WEB, url = "https://example.org/article"),
+                onAction = {},
+                onBack = {},
+            )
+        }
+        screenshot.capture("flow_to_pdf_web")
     }
 
     companion object {

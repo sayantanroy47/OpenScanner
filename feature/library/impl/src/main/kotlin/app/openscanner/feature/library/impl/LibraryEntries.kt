@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -15,15 +16,21 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.KitRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.PersonRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ShelfRoute
+import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.ToolsRoute
 import app.openscanner.core.navigation.TrashRoute
 import app.openscanner.core.navigation.listPaneMetadata
 import app.openscanner.core.navigation.openDetail
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.feature.library.impl.importing.ImportScreen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -84,18 +91,29 @@ class LibraryEntries
                 // Scoped so a card's cover can travel into the document screen (idea board 25).
                 NavScoped {
                     Box(Modifier.fillMaxSize()) {
-                        LibraryScreen(
-                            onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
-                            onOpenTrash = { navigator.goTo(TrashRoute) },
-                            onScan = { navigator.goTo(CameraRoute()) },
-                            onResumeDraft = { documentId ->
-                                navigator.goTo(CameraRoute(documentId = documentId.value))
-                            },
-                            onSearch = { navigator.goTo(SearchRoute) },
-                            onImport = { navigator.goTo(ImportRoute()) },
-                            onTools = { navigator.goTo(ToolsRoute) },
-                            undoHost = LocalUndoHost.current,
-                        )
+                        // A PDF or picture dropped on the library starts an import of those files (FR-UX-014).
+                        OsFileDropTarget(
+                            onDrop = { uris -> navigator.goTo(ImportRoute(dropped = uris.map(Uri::toString))) },
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            LibraryScreen(
+                                onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
+                                onOpenTrash = { navigator.goTo(TrashRoute) },
+                                onScan = { navigator.goTo(CameraRoute()) },
+                                onResumeDraft = { documentId ->
+                                    navigator.goTo(CameraRoute(documentId = documentId.value))
+                                },
+                                onSearch = { navigator.goTo(SearchRoute) },
+                                onOpenOutside = { uri -> navigator.goTo(ExternalViewerRoute(uri)) },
+                                onImport = { navigator.goTo(ImportRoute()) },
+                                onTools = { navigator.goTo(ToolsRoute) },
+                                undoHost = LocalUndoHost.current,
+                                onOpenShelf = { navigator.goTo(ShelfRoute) },
+                                onOpenKit = { id -> navigator.goTo(KitRoute(id.value)) },
+                                onOpenPerson = { id -> navigator.goTo(PersonRoute(id.value)) },
+                                onOpenSmartFolder = { id -> navigator.goTo(SmartFolderRoute(id)) },
+                            )
+                        }
                         // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
                         ReviewPromptHost(
                             Modifier
@@ -110,6 +128,7 @@ class LibraryEntries
                 ImportScreen(
                     target = route.target?.let(::DocumentId),
                     workId = route.workId,
+                    dropped = route.dropped,
                     onBack = { navigator.back() },
                     onOpenDocument = { documentId ->
                         navigator.replaceAll(LibraryRoute, DocumentRoute(documentId.value))

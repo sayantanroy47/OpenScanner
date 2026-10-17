@@ -34,10 +34,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,14 +94,23 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.ExternalPdf
+import app.openscanner.core.model.KitId
 import app.openscanner.core.model.LibraryFilter
+import app.openscanner.core.model.PersonId
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.OsCollapsedTitleBar
 import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.OsGroupHeading
 import app.openscanner.core.ui.OsLargeTitle
+import app.openscanner.core.ui.DRAG_OUT_DOCUMENT_MIME
+import app.openscanner.core.ui.LibraryCardRoute
+import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.followPress
+import app.openscanner.core.ui.routeLibraryCard
+import app.openscanner.core.ui.startDragOut
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
 import app.openscanner.core.ui.onSecondaryClick
@@ -103,7 +121,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.text.DateFormat
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -126,14 +146,24 @@ fun LibraryScreen(
     onScan: () -> Unit,
     onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
+    onOpenOutside: (String) -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
+    /** Opens the IDs and cards shelf from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenShelf: () -> Unit = {},
+    /** Opens an application kit from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenKit: (KitId) -> Unit = {},
+    /** Opens a person, pet, vehicle or home from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenPerson: (PersonId) -> Unit = {},
+    /** Opens a smart folder from its Home tile, with its search run (M6 6.4, FR-UX-013). */
+    onOpenSmartFolder: (String) -> Unit = {},
     /** Opens the Tools hub, one tap from Home (FR-LIB-009). */
     onTools: () -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val recentOutside by viewModel.recentOutside.collectAsStateWithLifecycle()
     val shareStarter = rememberShareStarter()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
@@ -255,6 +285,17 @@ fun LibraryScreen(
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                 SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
             }
+            // Home's pinned tiles (M2 6.6, FR-UX-013): shelves, kits, folders and people, one tap each.
+            item(key = "home", span = { GridItemSpan(maxLineSpan) }) {
+                HomeTilesRow(
+                    currentFolder = state.folder,
+                    onOpenShelf = onOpenShelf,
+                    onOpenFolder = { viewModel.onAction(LibraryAction.OpenFolder(it)) },
+                    onOpenKit = onOpenKit,
+                    onOpenPerson = onOpenPerson,
+                    onOpenSmartFolder = onOpenSmartFolder,
+                )
+            }
             if (state.breadcrumb.isNotEmpty()) {
                 item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
                     Breadcrumb(crumbs = state.breadcrumb, onOpen = { viewModel.onAction(LibraryAction.OpenFolder(it)) })
@@ -287,6 +328,15 @@ fun LibraryScreen(
                         onContinue = { onOpenDocument(document.id) },
                         onAddPages = { onResumeDraft(document.id) },
                         modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
+            if (!state.filtering && recentOutside.isNotEmpty()) {
+                item(key = "outside-recent", span = { GridItemSpan(maxLineSpan) }) {
+                    OutsideRecentSection(
+                        recent = recentOutside,
+                        onOpen = onOpenOutside,
+                        onForget = { viewModel.forgetOutside(it) },
                     )
                 }
             }
@@ -359,6 +409,7 @@ fun LibraryScreen(
                                 onClick = open,
                                 onLongClick = toggle,
                                 modifier = Modifier.riseIn(index = index),
+                                selection = { state.selected.toList() },
                             )
                         }
                     } else {
@@ -372,6 +423,7 @@ fun LibraryScreen(
                                 onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
                                 onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
                                 modifier = Modifier.riseIn(index = index),
+                                selection = { state.selected.toList() },
                             )
                         }
                     }
@@ -650,6 +702,55 @@ private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = rem
   * screen
  * reader also gets Delete as an action.
  */
+/**
+ * The card's drag routing (FR-UX-014, see `routeLibraryCard`): a mouse press-and-drag drags the card, or the whole selection when the card
+ * is selected; a touch drag drags the selection, and only from a selected card. A long press is not taken here: it selects, through the
+ * card's click handling. The drag is started from the press, which is the only place the system takes one.
+ */
+@Composable
+internal fun Modifier.libraryCardDrag(
+    documentId: DocumentId,
+    title: String,
+    selected: Boolean,
+    selection: () -> List<DocumentId>,
+): Modifier {
+    val source = LocalDragOutSource.current
+    val view = LocalView.current
+    val configuration = LocalViewConfiguration.current
+    val paper = OsTheme.colors.paper.toArgb()
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val isSelected by rememberUpdatedState(selected)
+    val chosen by rememberUpdatedState(selection)
+    return this
+        .onSizeChanged { size = it }
+        .pointerInput(documentId, title, source) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                followPress(
+                    down = down,
+                    touchSlop = configuration.touchSlop,
+                    longPressMillis = configuration.longPressTimeoutMillis,
+                    insideOf = { true },
+                    decide = { press ->
+                        val ids = when (routeLibraryCard(press.pointer, press.gesture, isSelected)) {
+                            LibraryCardRoute.DRAG_SELECTION -> (chosen() + documentId).distinct()
+                            LibraryCardRoute.DRAG_DOCUMENT -> listOf(documentId)
+                            LibraryCardRoute.SELECT, LibraryCardRoute.NONE -> emptyList()
+                        }
+                        val uris = ids.mapNotNull { source?.documentUri(it.value) }
+                        if (uris.isNotEmpty()) {
+                            startDragOut(view, uris, DRAG_OUT_DOCUMENT_MIME, title, size.width, size.height, paper)
+                        }
+                        // Never taken: the system owns a drag once it has started, and a press that stays is the click handling's.
+                        false
+                    },
+                    onMove = { _, _ -> false },
+                    onEnd = {},
+                )
+            }
+        }
+}
+
 @Composable
 private fun DocumentCard(
     document: Document,
@@ -660,6 +761,8 @@ private fun DocumentCard(
     onTrash: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The documents chosen now, read when a drag starts, so a drag of the selection carries all of them. */
+    selection: () -> List<DocumentId> = { emptyList() },
 ) {
     // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
@@ -676,6 +779,8 @@ private fun DocumentCard(
             .osHoverTint(hovered)
             .osPointer(interaction)
             .onSecondaryClick { menuAt = it }
+            // Dragged out of the app (FR-UX-014): a mouse drag, or a touch drag on a selected card. A long press selects, as before.
+            .libraryCardDrag(documentId = document.id, title = document.title, selected = selected, selection = selection)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -849,6 +954,81 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
             text = label,
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+        )
+    }
+}
+
+/**
+ * The PDFs other apps shared with OpenScanner, under the documents (M3 3.2, FR-VWR-008): a name, when it was last opened, whether
+ * it will open again, and a way to take it off the list. Tapping one opens it in the viewer, in place.
+ */
+@Composable
+private fun OutsideRecentSection(
+    recent: List<ExternalPdf>,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_library_impl_outside_title),
+            style = AppType.pageCounter,
+            color = OsTheme.colors.inkMuted,
+            maxLines = 1,
+        )
+        recent.forEach { file ->
+            OutsideRow(file = file, onOpen = onOpen, onForget = onForget)
+        }
+    }
+}
+
+@Composable
+private fun OutsideRow(
+    file: ExternalPdf,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+) {
+    val opened = remember(file.lastOpened) {
+        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastOpened))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = { onOpen(file.uri) })
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.displayName,
+                style = AppType.pageCounter,
+                color = OsTheme.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_outside_last_opened, opened),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(
+                    if (file.readPersisted) {
+                        R.string.os_feature_library_impl_outside_kept
+                    } else {
+                        R.string.os_feature_library_impl_outside_not_kept
+                    },
+                ),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+        }
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(R.string.os_feature_library_impl_outside_remove),
+            onClick = { onForget(file.uri) },
         )
     }
 }

@@ -243,6 +243,22 @@ class DocumentRepository(
         fileStore.pdfOriginal(id).takeIf { it.isFile }
     }
 
+    /**
+     * Brings a PDF document's cover and size up to date after its pages were written over (M3 3.4, FR-SIG-004). [cover] is the JPEG of
+     * its first page, or null to keep the cover it has. The page count does not change. Does nothing for a document that is not a PDF.
+     */
+    suspend fun refreshPdfCover(id: DocumentId, cover: ByteArray?) {
+        withContext(dispatchers.io) {
+            val current = document(id) ?: return@withContext
+            if (current.kind != DocumentKind.PDF) return@withContext
+            val coverFile = fileStore.pdfCover(id)
+            if (cover != null) fileStore.writeAtomically(coverFile, cover)
+            val coverPath = coverFile.absolutePath.takeIf { coverFile.isFile }
+            val size = fileStore.pdfOriginal(id).length() + (if (coverPath != null) coverFile.length() else 0L)
+            documents.setPdfDetails(id.value, current.pageCount, size, coverPath, now())
+        }
+    }
+
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.rename(id.value, title.trim(), now())
@@ -285,12 +301,15 @@ class DocumentRepository(
     }
 
     /** Records the number and the code read off the paper (M1 1.16-03); either may be null. */
-    suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(current.copy(asn = asn, barcode = barcode, updatedAt = now()))
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
-    }
+    suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?, barcodeFormat: String? = null): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            runCatching {
+                val current = documents.byId(id.value) ?: return@runCatching
+                // A format is only kept with the code it was read from: without a code there is no symbology to keep (FR-LIB-016).
+                val format = if (barcode == null) null else barcodeFormat
+                documents.update(current.copy(asn = asn, barcode = barcode, barcodeFormat = format, updatedAt = now()))
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
+        }
 
     /**
      * Moves pages to the end of another document, with their files (M1 1.16-04, and the document screen's page moves).
@@ -765,6 +784,65 @@ class DocumentRepository(
         versions.forDocument(documentId.value)
     }
 
+    // ---------------------------------------------------------------- PDF documents (phase 3.5)
+
+    /** Where a PDF tool writes its result before [replacePdfFile] adopts it; beside the document's original, so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = fileStore.pdfWorkFile(documentId)
+
+    /**
+     * Makes a PDF document from a tool's result at [source] (phase 3.5). The result is stored as the document's original through
+     * [createPdfDocument], which the viewer also uses, so a tool and the viewer read the same file. The scratch copy is removed
+     * once the library has its own.
+     */
+    suspend fun createToolDocument(title: String, source: File, pageCount: Int): OsResult<Document> =
+        withContext(dispatchers.io) {
+            val created = createPdfDocument(title = title, source = source, pageCount = pageCount, cover = null)
+                ?: return@withContext OsResult.failure<Document>(OsError.Failed("error_pdf_create"))
+            source.delete()
+            OsResult.success(created)
+        }
+
+    /**
+     * Keeps a copy of the PDF file as it is now, before a change to it (FR-PDF-008). The copy is listed with the document's other
+     * versions, so a change can be taken back by hand.
+     */
+    suspend fun snapshotPdf(documentId: DocumentId, reason: String): OsResult<String> = withContext(dispatchers.io) {
+        val source = fileStore.pdfOriginal(documentId)
+        if (!source.isFile) return@withContext OsResult.failure<String>(OsError.NotFound)
+        val versionId = Ids.version()
+        val target = fileStore.pdfVersionFile(documentId, versionId)
+        if (!fileStore.adoptPdf(source, target, keepSource = true).isSuccess) {
+            return@withContext OsResult.failure<String>(OsError.Failed("error_snapshot"))
+        }
+        versions.insert(
+            VersionEntity(
+                id = versionId.value,
+                documentId = documentId.value,
+                path = target.absolutePath,
+                reason = reason,
+                createdAt = now(),
+            ),
+        )
+        OsResult.success(versionId.value)
+    }
+
+    /** Replaces a PDF document's file with [source], which is moved into place, and records its new page count and size. */
+    suspend fun replacePdfFile(documentId: DocumentId, source: File, pageCount: Int): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            val adopted = fileStore.adoptPdf(source, fileStore.pdfOriginal(documentId), keepSource = false)
+            if (!adopted.isSuccess) return@withContext OsResult.failure<Unit>(OsError.Failed("error_pdf_replace"))
+            documents.setPdfCounts(documentId.value, pageCount, adopted.getOrThrow(), now())
+            OsResult.success(Unit)
+        }
+
+    /** Records a PDF document's page count and its file's current size, after its file was changed in place. */
+    suspend fun refreshPdfCounts(documentId: DocumentId, pageCount: Int): OsResult<Unit> = withContext(dispatchers.io) {
+        val file = fileStore.pdfOriginal(documentId)
+        if (!file.isFile) return@withContext OsResult.failure<Unit>(OsError.NotFound)
+        documents.setPdfCounts(documentId.value, pageCount, file.length(), now())
+        OsResult.success(Unit)
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** Rewrites page indices to a dense 0..n-1 sequence after a deletion. */
@@ -807,6 +885,8 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     barcode = barcode,
     titleLocked = titleLocked,
     folder = folderId?.let(::FolderId),
+    sensitive = sensitive,
+    barcodeFormat = barcodeFormat,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

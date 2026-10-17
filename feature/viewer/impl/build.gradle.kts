@@ -9,6 +9,10 @@ dependencies {
     implementation(project(":feature:viewer:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
+    // The annotate mode's remembered colours and widths (FR-ANN-005): one settings file, provided by the app graph.
+    implementation(project(":core:datastore"))
+    // The import queue an outside PDF is added to the library through (M3 3.2, FR-VWR-008).
+    implementation(project(":core:domain"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
@@ -16,6 +20,10 @@ dependencies {
     // The reader's contract: documents, pages, tiles, search. The engine's implementation is provided by `app`.
     implementation(project(":engine:pdf:api"))
     implementation(platform(libs.compose.bom))
+    // Front-buffered ink (FR-ANN-002): the wet stroke is drawn on the display's front buffer; the Compose overlay is the fallback.
+    implementation(libs.graphics.core)
+    // The photo picker's launcher for the annotation image tool (FR-ANN-004).
+    implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)

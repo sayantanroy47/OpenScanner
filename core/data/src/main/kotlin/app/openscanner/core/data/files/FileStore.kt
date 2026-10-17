@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -86,6 +87,39 @@ class FileStore(
     /** A version snapshot's manifest. */
     fun versionFile(documentId: DocumentId, versionId: VersionId): File =
         File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
+
+    /** Where a PDF tool writes its result before the result replaces [pdfOriginal]. It sits beside that file, so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf.work")
+
+    /** A version snapshot of a PDF document: a copy of its file as it was before a change (FR-PDF-008). */
+    fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File =
+        File(File(documentDir(documentId), "versions"), "${versionId.value}.pdf")
+
+    /**
+     * Copies [source] to [target], or moves it when [keepSource] is false, and returns the target's size. The copy is streamed and
+     * flushed to storage before it is renamed over [target], so the target is the old file or the whole new one: PDFs can be
+     * large, and a half-copied file must never replace a good one (FR-PDF-008).
+     */
+    suspend fun adoptPdf(source: File, target: File, keepSource: Boolean): OsResult<Long> =
+        withContext(dispatchers.io) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val temp = temporaryFor(target)
+                source.inputStream().use { input ->
+                    FileOutputStream(temp).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                commit(temp, target)
+                if (!keepSource) source.delete()
+                target.length()
+            }.fold(
+                onSuccess = { OsResult.success(it) },
+                onFailure = { throwable -> throwable.toOsErrorResult() },
+            )
+        }
 
     /** The export cache entry for a spec hash (ARD §13.1). */
     fun exportFile(specHash: String, extension: String): File =
@@ -242,6 +276,41 @@ class FileStore(
     /** Clears the disposable export cache. */
     suspend fun clearExportCache(): Unit = withContext(dispatchers.io) {
         exportRoot.listFiles()?.forEach { it.delete() }
+    }
+
+    /** The file a voice note's recording is kept in, under its document's own folder (FR-LIB-014). */
+    fun voiceNoteFile(documentId: DocumentId, noteId: String): File =
+        File(File(documentDir(documentId), "notes"), "$noteId.m4a")
+
+    /** The bytes one document takes on disk, by kind (FR-LIB-013). */
+    suspend fun breakdownOf(documentId: DocumentId): StorageBreakdown = withContext(dispatchers.io) {
+        StorageClassifier.tally(documentDir(documentId))
+    }
+
+    /** The bytes the whole library and the export cache take, by kind (FR-LIB-013). */
+    suspend fun libraryBreakdown(): StorageBreakdown = withContext(dispatchers.io) {
+        val documents = documentDirectories().fold(StorageBreakdown.Empty) { acc, dir ->
+            acc + StorageClassifier.tally(dir)
+        }
+        documents + StorageBreakdown(exportBytes = StorageClassifier.bytesIn(exportRoot))
+    }
+
+    /**
+     * Deletes the render-cache files of one document and keeps its thumbnails, which the library's cards read. Returns the bytes
+     * freed. Renders are made again on the next view, so nothing is lost.
+     */
+    suspend fun clearRenders(documentId: DocumentId): Long = withContext(dispatchers.io) {
+        documentDir(documentId).walkTopDown()
+            .filter { StorageClassifier.isRenderCache(it) }
+            .sumOf { file ->
+                val size = file.length()
+                if (file.delete()) size else 0L
+            }
+    }
+
+    /** Deletes one file by its path, if it exists. Returns true when a file was removed. */
+    suspend fun deleteFile(path: String): Boolean = withContext(dispatchers.io) {
+        File(path).let { it.isFile && it.delete() }
     }
 
     private fun commit(temp: File, target: File) {

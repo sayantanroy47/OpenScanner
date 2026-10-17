@@ -4,6 +4,7 @@ package app.openscanner.feature.convert.impl
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.navigation.ArchivalImagesRoute
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
 import app.openscanner.core.navigation.ToolDescriptor
@@ -44,4 +45,19 @@ class PdfToImagesTool : ToolDescriptor {
     override val recommended: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = PdfToImagesRoute
+}
+
+/** Archival images, listed under Convert in the Tools hub (FR-CNV-013). It opens its screen directly. */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class ArchivalImagesTool : ToolDescriptor {
+    override val id: String = "convert.archival-images"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_archival_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_archival_subtitle
+    override val icon: ImageVector = OsIcons.Page
+    override val order: Int = 30
+
+    override fun routeFor(documentId: String?): NavKey = ArchivalImagesRoute
 }

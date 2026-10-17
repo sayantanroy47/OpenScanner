@@ -10,6 +10,24 @@ internal object NativePdfReader {
     /** A reader for the file; 0 when MuPDF could not start. Check [isOpen]: a file it cannot parse still gets a handle. */
     @JvmStatic external fun open(path: String): Long
 
+    /**
+     * A reader for the PDF read through [fd], a descriptor the caller holds (M3 3.2). MuPDF reads a duplicate of it, so the caller
+     * may close its own copy at once. Returns 0 when MuPDF could not start; check [isOpen] as for [open].
+     */
+    @JvmStatic external fun openDescriptor(fd: Int): Long
+
+    /**
+     * Tries [password] on an encrypted document. True when the document opens with it, false when it refuses it. A document that
+     * needs no password accepts any.
+     */
+    @JvmStatic external fun authenticate(handle: Long, password: String): Boolean
+
+    /**
+     * Writes the open PDF to [path], encrypted with AES-256 under [owner] and [user] passwords. True when the file was written. The
+     * device tests use it to make a protected PDF at run time; the app does not write protected files in this phase.
+     */
+    @JvmStatic external fun saveEncrypted(handle: Long, path: String, owner: String, user: String): Boolean
+
     @JvmStatic external fun isOpen(handle: Long): Boolean
 
     @JvmStatic external fun lastError(handle: Long): String
@@ -31,6 +49,12 @@ internal object NativePdfReader {
      * or an empty array when the page cannot be drawn.
      */
     @JvmStatic external fun renderJpeg(handle: Long, index: Int, dpi: Int, maxEdge: Int, quality: Int): Array<Any?>
+
+    /**
+     * Page [index] drawn at [dpi] as raw 8-bit RGB, three bytes a pixel, with the long side capped at [maxEdge] pixels (0 for no
+     * cap): `[byte[], width, height]`, or an empty array when the page cannot be drawn. No lossy step is taken.
+     */
+    @JvmStatic external fun renderRgb(handle: Long, index: Int, dpi: Int, maxEdge: Int): Array<Any?>
 
     /** True when the document cannot be read until a password is given (the viewer says so; it does not ask yet). */
     @JvmStatic external fun needsPassword(handle: Long): Boolean
@@ -79,8 +103,9 @@ internal object NativePdfReader {
     ): ByteArray?
 
     /**
-     * The characters of a page in reading order: `[IntArray codePoints, FloatArray boxes]`, four floats a character, in points
-     * from the top-left. A line ends with code point 10 and an empty box. Empty when the page cannot be read.
+     * The characters of a page in reading order: `[IntArray codePoints, FloatArray boxes, FloatArray images]`, four floats a
+     * character, in points from the top-left. A line ends with code point 10 and an empty box. `images` holds the box of each
+     * picture on the page, four floats each. Empty when the page cannot be read.
      */
     @JvmStatic external fun pageText(handle: Long, index: Int): Array<Any?>
 }

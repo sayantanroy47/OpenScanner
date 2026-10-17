@@ -101,7 +101,8 @@ class EgressHttp(
         purpose: EgressPurpose,
         call: HttpCall,
         maxReplyBytes: Int = DEFAULT_MAX_REPLY_BYTES,
-    ): EgressResult<HttpReply> = egress.request(purpose, call.url) { meter ->
+        personApproved: Boolean = false,
+    ): EgressResult<HttpReply> = egress.request(purpose, call.url, personApproved) { meter ->
         exchange(call, meter, maxReplyBytes)
     }
 

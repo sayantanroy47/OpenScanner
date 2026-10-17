@@ -97,6 +97,13 @@ data class DocumentRoute(val documentId: String) : NavKey
 @Serializable
 data class ViewerRoute(val documentId: String) : NavKey
 
+/**
+ * One PDF another app shared with OpenScanner to be read, without importing it (M3 3.2, FR-VWR-008). [uri] is the content or file
+ * address the sender granted; the viewer reads it through a descriptor and only copies it into the library when asked.
+ */
+@Serializable
+data class ExternalViewerRoute(val uri: String) : NavKey
+
 /** The review screen for one page of one document (FR-EDT-001, Phase 5). */
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey
@@ -119,7 +126,15 @@ data class PageViewerRoute(val documentId: String, val pageId: String, val query
  * watch it - and the screen goes straight to its progress.
  */
 @Serializable
-data class ImportRoute(val target: String? = null, val workId: String? = null) : NavKey
+data class ImportRoute(
+    val target: String? = null,
+    val workId: String? = null,
+    /**
+     * Content URIs dropped onto a screen (FR-UX-014), as strings. The import starts with them already chosen, exactly as if they had
+     * been picked. They carry the drop's read grant, which lasts as long as the activity.
+     */
+    val dropped: List<String> = emptyList(),
+) : NavKey
 
 /**
  * What is about to go back to the app that asked for a scan, with its size and "Fit under X" (M1 1.13-05).
@@ -164,9 +179,81 @@ data class ShareRoute(
 @Serializable
 data object SendingRoute : NavKey
 
+/**
+ * One smart folder, opened from its Home tile (M6 6.4, FR-LIB-010, M2 6.6 FR-UX-013): the search screen with that folder run.
+ * The search screen is the folder's home, so the route is a search with the folder already open.
+ */
+@Serializable
+data class SmartFolderRoute(val folderId: String) : NavKey
+
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
+
+/** The IDs & Cards shelf: the cards, with barcodes to show at a till (M2 6.6, FR-LIB-016). */
+@Serializable
+data object ShelfRoute : NavKey
+
+/**
+ * One card: its barcode large, and its sensitive lock (M2 6.6, FR-LIB-016). A sensitive card shows only after the app lock is passed.
+ */
+@Serializable
+data class CardRoute(val documentId: String) : NavKey
+
+/** The people, pets, vehicles and homes that documents are assigned to (M2 6.6, FR-LIB-015). */
+@Serializable
+data object PeopleRoute : NavKey
+
+/** One person, pet, vehicle or home: its documents and their expiry reminders (M2 6.6, FR-LIB-015). */
+@Serializable
+data class PersonRoute(val personId: String) : NavKey
+
+/** The application kits (M2 6.6, FR-LIB-017). */
+@Serializable
+data object KitsRoute : NavKey
+
+/** One kit: its checklist, its documents and the export (M2 6.6, FR-LIB-017). */
+@Serializable
+data class KitRoute(val kitId: String) : NavKey
+
+/** One document's notes, voice notes and linked documents (M2 6.6, FR-LIB-014). */
+@Serializable
+data class NotesRoute(val documentId: String) : NavKey
+
+/** The storage manager: what the library takes, and the clean-ups that give space back (M2 6.6, FR-LIB-013). */
+@Serializable
+data object StorageRoute : NavKey
+
+/**
+ * The review inbox: the suggestions waiting for a tap, the history of AI changes with undo, the correspondents, and the custom
+ * fields per document type (M6 6.1, FR-AI-002, FR-AI-006, FR-AI-007).
+ */
+@Serializable
+data object InboxRoute : NavKey
+
+/** Reordering, rotating and deleting the pages of one PDF document, saved as an incremental update (FR-PDF-001). */
+@Serializable
+data class PdfOrganizeRoute(val documentId: String) : NavKey
+
+/** Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set. */
+@Serializable
+data class PdfMergeRoute(val initialDocumentId: String? = null) : NavKey
+
+/** Splitting one PDF document by ranges, every N pages, target size or bookmarks (FR-PDF-003). */
+@Serializable
+data class PdfSplitRoute(val documentId: String) : NavKey
+
+/** Compressing one PDF document with a size prediction before anything is written (FR-PDF-004). */
+@Serializable
+data class PdfCompressRoute(val documentId: String) : NavKey
+
+/** Password-protecting one PDF document with AES-256 and permissions (FR-PDF-007). */
+@Serializable
+data class PdfProtectRoute(val documentId: String) : NavKey
+
+/** Removing the password and restrictions from one PDF document, as an explicit action (FR-PDF-007). */
+@Serializable
+data class PdfUnlockRoute(val documentId: String) : NavKey
 
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable
@@ -180,7 +267,27 @@ data object ImagesToPdfRoute : NavKey
 @Serializable
 data object PdfToImagesRoute : NavKey
 
-/** The dock''s three slots, in order. */
+/** Archival images: pick a PDF and save its pages losslessly, one PNG per page or one multi-page TIFF (FR-CNV-013). */
+@Serializable
+data object ArchivalImagesRoute : NavKey
+
+/** What a flowed-text or comic conversion reads. Each is a Tools hub entry of its own (FR-CNV-011). */
+@Serializable
+enum class FlowKind {
+    PLAIN_TEXT,
+    MARKDOWN,
+    HTML,
+    EPUB,
+    FB2,
+    WEB,
+    COMIC,
+}
+
+/** Text, book or page to PDF, for the kind it is opened with (FR-CNV-011). The result is queued into the library as a PDF. */
+@Serializable
+data class FlowToPdfRoute(val kind: FlowKind) : NavKey
+
+/** The dock's three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
     SCAN(CameraRoute(), "nav_scan"),

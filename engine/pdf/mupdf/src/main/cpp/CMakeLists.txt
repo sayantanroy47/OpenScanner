@@ -68,7 +68,7 @@ find_library(zlib-lib z)
 target_link_libraries(os_mupdf PUBLIC os_freetype os_jpeg os_jbig2 ${zlib-lib} m)
 
 # --- The JNI surface ---
-add_library(os_pdf SHARED mupdf_jni.c mupdf_read_jni.c mupdf_edit_jni.c text_font.c)
+add_library(os_pdf SHARED mupdf_jni.c mupdf_read_jni.c mupdf_edit_jni.c mupdf_annot_jni.c mupdf_structure_jni.c text_font.c)
 # 16 KB page alignment, as for every native library here.
 target_link_options(os_pdf PRIVATE "-Wl,-z,max-page-size=16384")
 target_compile_options(os_pdf PRIVATE -Wall -Wextra -Werror -O2)

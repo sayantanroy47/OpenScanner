@@ -2,6 +2,10 @@
 package app.openscanner.engine.pdf.mupdf.viewer
 
 import app.openscanner.core.common.EngineMemory
+import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
+import app.openscanner.engine.pdf.annot.PdfAnnotationException
+import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.cache.BudgetCache
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -10,6 +14,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
@@ -22,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -42,7 +46,10 @@ internal class MuPdfDocument private constructor(
     private val handle: Long,
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
-) : PdfDocument, EngineMemory.Releasable {
+    private val annots: PdfAnnotNative,
+    /** The file the document was opened from: an incremental save writes back into it (M3 3.3). Null for a descriptor. */
+    private val path: String?,
+) : PdfDocument, PdfAnnotationDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
 
@@ -87,6 +94,62 @@ internal class MuPdfDocument private constructor(
     override suspend fun pageText(index: Int): PdfPageText {
         checkPage(index)
         return onActor { PdfNativeMapping.pageText(native.pageText(handle, index)) }
+    }
+
+    override suspend fun annotations(page: Int): List<PdfAnnotation> {
+        checkPage(page)
+        return onActor { PdfAnnotationCodec.decode(annots.annotations(handle, page), page) }
+    }
+
+    override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
+        checkPage(annotation.page)
+        return onActor {
+            val id = annots.create(handle, annotation.page, annotation.kind.pdfType)
+            if (id == 0) throw PdfAnnotationException(native.lastError(handle))
+            val written = annotation.withId(id)
+            val applied = annots.apply(handle, annotation.page, PdfAnnotationCodec.encode(written))
+            if (!applied) {
+                // A new annotation that was not stated is taken away again, so the page is as it was.
+                annots.remove(handle, annotation.page, id)
+                changed(annotation.page)
+                throw PdfAnnotationException(native.lastError(handle))
+            }
+            changed(annotation.page)
+            written
+        }
+    }
+
+    override suspend fun update(annotation: PdfAnnotation): Boolean {
+        checkPage(annotation.page)
+        return onActor {
+            val applied = annots.apply(handle, annotation.page, PdfAnnotationCodec.encode(annotation))
+            if (applied) changed(annotation.page)
+            applied
+        }
+    }
+
+    override suspend fun remove(page: Int, id: Int): Boolean {
+        checkPage(page)
+        return onActor {
+            val removed = annots.remove(handle, page, id)
+            if (removed) changed(page)
+            removed
+        }
+    }
+
+    override suspend fun textQuads(page: Int): PdfTextQuads {
+        checkPage(page)
+        return onActor { PdfAnnotationCodec.decodeQuads(annots.textQuads(handle, page)) }
+    }
+
+    override suspend fun hasUnsavedChanges(): Boolean = onActor { annots.hasUnsavedChanges(handle) }
+
+    override suspend fun save(): Boolean = onActor {
+        if (!annots.hasUnsavedChanges(handle)) return@onActor false
+        // A document opened from a descriptor (from another app) has no path to write back to: the changes stay unsaved.
+        val target = path ?: throw PdfAnnotationException("This PDF was opened from another app and cannot be saved in place")
+        if (!annots.saveIncremental(handle, target)) throw PdfAnnotationException(native.lastError(handle))
+        true
     }
 
     override suspend fun renderTile(request: TileRequest): RenderedTile? {
@@ -172,6 +235,14 @@ internal class MuPdfDocument private constructor(
         return list
     }
 
+    /**
+     * Actor-confined: a page's annotations changed, so the display list recorded before the change is stale. It is dropped
+     * here (the cache does not drop on removal by itself), and the next tile of the page is recorded from the new state.
+     */
+    private fun changed(page: Int) {
+        lists.remove(page)?.let { native.dropDisplayList(handle, it) }
+    }
+
     private fun readSize(index: Int): PdfSize {
         val size = native.pageSize(handle, index)
         return PdfSize(width = size.getOrElse(0) { 0f }, height = size.getOrElse(1) { 0f })
@@ -186,12 +257,21 @@ internal class MuPdfDocument private constructor(
         const val DISPLAY_LIST_BUDGET: Long = 16
 
         /**
-         * Opens [file] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
-         * [PdfOpenException] when the file cannot be read, is locked by a password, or has no pages.
+         * Opens [source] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
+         * [PdfOpenException] when the source cannot be read, needs a password that was not given (or was refused), or has no pages.
          */
-        suspend fun open(native: PdfNative, file: File, actor: CoroutineDispatcher): MuPdfDocument =
+        suspend fun open(
+            native: PdfNative,
+            source: PdfSource,
+            password: String?,
+            actor: CoroutineDispatcher,
+            annots: PdfAnnotNative = JniPdfAnnotNative,
+        ): MuPdfDocument =
             withContext(actor) {
-                val handle = native.open(file.absolutePath)
+                val handle = when (source) {
+                    is PdfSource.FilePath -> native.open(source.path.absolutePath)
+                    is PdfSource.Descriptor -> native.openDescriptor(source.fd)
+                }
                 if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
                 if (!native.isOpen(handle)) {
                     val message = native.lastError(handle)
@@ -199,8 +279,15 @@ internal class MuPdfDocument private constructor(
                     throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
                 }
                 if (native.needsPassword(handle)) {
-                    native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    val given = password.orEmpty()
+                    if (given.isEmpty()) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    }
+                    if (!native.authenticate(handle, given)) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+                    }
                 }
                 val count = native.pageCount(handle)
                 if (count < 0) {
@@ -212,7 +299,10 @@ internal class MuPdfDocument private constructor(
                     native.close(handle)
                     throw PdfOpenException(PdfOpenFailure.NO_PAGES)
                 }
-                MuPdfDocument(native, handle, actor, count).also { it.registration = EngineMemory.register(it) }
+                // Only a file the app can name can be written back in place; a descriptor opened from another app cannot.
+                val path = (source as? PdfSource.FilePath)?.path?.absolutePath
+                MuPdfDocument(native, handle, actor, count, annots, path)
+                    .also { it.registration = EngineMemory.register(it) }
             }
     }
 }

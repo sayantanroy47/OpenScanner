@@ -7,9 +7,108 @@
 
     <string name="os_feature_viewer_impl_failure_title">This PDF can\'t be shown</string>
     <string name="os_feature_viewer_impl_failure_missing">Its file is no longer in the library. Nothing was changed.</string>
-    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password, which OpenScanner can\'t ask for yet.</string>
+    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password.</string>
+
+    <string name="os_feature_viewer_impl_password_title">This PDF is protected</string>
+    <string name="os_feature_viewer_impl_password_message">Enter its password to open it. Nothing is sent anywhere; the password is only used to open this file.</string>
+    <string name="os_feature_viewer_impl_password_refused">That password didn\'t open it. Try again.</string>
+    <string name="os_feature_viewer_impl_password_field">Password</string>
+    <string name="os_feature_viewer_impl_password_remember">Remember this password</string>
+    <string name="os_feature_viewer_impl_password_remember_hint">Kept sealed on this phone, outside the library and its backups.</string>
+    <string name="os_feature_viewer_impl_password_open">Open</string>
+
+    <string name="os_feature_viewer_impl_reading">Reading settings</string>
+    <string name="os_feature_viewer_impl_reading_title">Reading</string>
+    <string name="os_feature_viewer_impl_theme_paper">Paper</string>
+    <string name="os_feature_viewer_impl_theme_night">Night</string>
+    <string name="os_feature_viewer_impl_theme_sepia">Sepia</string>
+    <string name="os_feature_viewer_impl_keep_awake">Keep the screen on</string>
+    <string name="os_feature_viewer_impl_keep_awake_hint">The screen stays on while this PDF is open.</string>
+
+    <string name="os_feature_viewer_impl_selection_copy">Copy the selected text</string>
+    <string name="os_feature_viewer_impl_selection_share">Share the selected text</string>
+    <string name="os_feature_viewer_impl_selection_line">Select the whole line</string>
+    <string name="os_feature_viewer_impl_selection_clear">Clear the selection</string>
+    <string name="os_feature_viewer_impl_selection_handle_start">Start of the selected text. Drag to change it.</string>
+    <string name="os_feature_viewer_impl_selection_handle_end">End of the selected text. Drag to change it.</string>
+    <string name="os_feature_viewer_impl_share_title">Share text</string>
+    <string name="os_feature_viewer_impl_selection_more">More actions on the selected text</string>
+    <string name="os_feature_viewer_impl_text_actions_title">Define or translate</string>
+    <string name="os_feature_viewer_impl_text_actions_hint">Opens the text in an app you already have on this phone. OpenScanner sends it only to that app, read-only.</string>
+    <string name="os_feature_viewer_impl_text_actions_none">No app on this phone takes selected text. Install a dictionary or translation app to see it here.</string>
+
+    <string name="os_feature_viewer_impl_password_saved">A password is kept for this PDF.</string>
+    <string name="os_feature_viewer_impl_password_forget">Forget it</string>
+
+    <string name="os_feature_viewer_impl_add_to_library">Add this PDF to the library</string>
+    <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>
     <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
     <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
+    <string name="os_feature_viewer_impl_failure_unsafe">This file could not be opened safely, so OpenScanner stopped reading it. Nothing else was affected, and the file itself is kept as it was.</string>
+
+    <string name="os_feature_viewer_impl_annotate_enter">Annotate</string>
+    <string name="os_feature_viewer_impl_annotate_done">Done</string>
+    <string name="os_feature_viewer_impl_annotate_area">Annotation area. Draw with the stylus, or with a finger when finger drawing is on. Taps and other gestures go to the page.</string>
+    <string name="os_feature_viewer_impl_annotate_tool_highlight">Highlight</string>
+    <string name="os_feature_viewer_impl_annotate_tool_underline">Underline</string>
+    <string name="os_feature_viewer_impl_annotate_tool_strike">Strike</string>
+    <string name="os_feature_viewer_impl_annotate_tool_squiggly">Squiggle</string>
+    <string name="os_feature_viewer_impl_annotate_tool_pen">Pen</string>
+    <string name="os_feature_viewer_impl_annotate_tool_marker">Marker</string>
+    <string name="os_feature_viewer_impl_annotate_tool_box">Box</string>
+    <string name="os_feature_viewer_impl_annotate_tool_oval">Oval</string>
+    <string name="os_feature_viewer_impl_annotate_tool_line">Line</string>
+    <string name="os_feature_viewer_impl_annotate_tool_arrow">Arrow</string>
+    <string name="os_feature_viewer_impl_annotate_tool_note">Note</string>
+    <string name="os_feature_viewer_impl_annotate_tool_text">Text</string>
+    <string name="os_feature_viewer_impl_annotate_tool_eraser">Eraser</string>
+    <string name="os_feature_viewer_impl_annotate_tool_select">Select</string>
+    <string name="os_feature_viewer_impl_annotate_finger">Finger</string>
+    <string name="os_feature_viewer_impl_annotate_colour">Colour %1$d</string>
+    <string name="os_feature_viewer_impl_annotate_colour_selected">Colour %1$d, chosen</string>
+    <string name="os_feature_viewer_impl_annotate_width_fine">Fine line</string>
+    <string name="os_feature_viewer_impl_annotate_width_regular">Regular line</string>
+    <string name="os_feature_viewer_impl_annotate_width_bold">Bold line</string>
+    <string name="os_feature_viewer_impl_annotate_undo">Undo</string>
+    <string name="os_feature_viewer_impl_annotate_redo">Redo</string>
+    <string name="os_feature_viewer_impl_annotate_delete">Delete the selected annotation</string>
+    <string name="os_feature_viewer_impl_annotate_list">All annotations</string>
+    <string name="os_feature_viewer_impl_annotate_text_hint">Write the text</string>
+    <string name="os_feature_viewer_impl_annotate_text_add">Add</string>
+    <string name="os_feature_viewer_impl_annotate_text_cancel">Cancel</string>
+    <string name="os_feature_viewer_impl_annotate_list_title">Annotations</string>
+    <string name="os_feature_viewer_impl_annotate_list_empty">This PDF has no annotations yet.</string>
+    <string name="os_feature_viewer_impl_annotate_list_page">Page %1$d</string>
+    <string name="os_feature_viewer_impl_annotate_close">Close</string>
+    <string name="os_feature_viewer_impl_annotate_kind_note">Note</string>
+    <string name="os_feature_viewer_impl_annotate_kind_text">Text box</string>
+    <string name="os_feature_viewer_impl_annotate_kind_line">Line</string>
+    <string name="os_feature_viewer_impl_annotate_kind_arrow">Arrow</string>
+    <string name="os_feature_viewer_impl_annotate_kind_box">Box</string>
+    <string name="os_feature_viewer_impl_annotate_kind_oval">Oval</string>
+    <string name="os_feature_viewer_impl_annotate_kind_highlight">Highlight</string>
+    <string name="os_feature_viewer_impl_annotate_kind_underline">Underline</string>
+    <string name="os_feature_viewer_impl_annotate_kind_strike">Strike</string>
+    <string name="os_feature_viewer_impl_annotate_kind_squiggly">Squiggle</string>
+    <string name="os_feature_viewer_impl_annotate_kind_ink">Pen</string>
+    <string name="os_feature_viewer_impl_annotate_message_saved">Saved into the file. The original bytes are still at its start.</string>
+    <string name="os_feature_viewer_impl_annotate_message_save_failed">The file could not be saved. The annotations are still here.</string>
+    <string name="os_feature_viewer_impl_annotate_message_refused">That change could not be made. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_annotate_message_nothing">Nothing to save.</string>
+    <string name="os_feature_viewer_impl_annotate_tool_polyline">Polyline</string>
+    <string name="os_feature_viewer_impl_annotate_tool_polygon">Polygon</string>
+    <string name="os_feature_viewer_impl_annotate_tool_picture">Picture</string>
+    <string name="os_feature_viewer_impl_annotate_kind_polyline">Polyline</string>
+    <string name="os_feature_viewer_impl_annotate_kind_polygon">Polygon</string>
+    <string name="os_feature_viewer_impl_annotate_kind_picture">Picture</string>
+    <string name="os_feature_viewer_impl_annotate_opacity">%1$d percent</string>
+    <string name="os_feature_viewer_impl_annotate_no_fill">No fill</string>
+    <string name="os_feature_viewer_impl_annotate_save_favourite">Keep this pen as a favourite</string>
+    <string name="os_feature_viewer_impl_annotate_remove_favourite">Remove favourite %1$d</string>
+    <string name="os_feature_viewer_impl_annotate_choose_picture">Choose a picture</string>
+    <string name="os_feature_viewer_impl_annotate_finish">Finish</string>
+    <string name="os_feature_viewer_impl_annotate_message_stamp_kept">A picture from an earlier session cannot be removed here yet. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_annotate_message_picture">That picture could not be read. Choose another.</string>
 
     <string name="os_feature_viewer_impl_search">Search this PDF</string>
     <string name="os_feature_viewer_impl_search_close">Close search</string>
@@ -24,6 +123,7 @@
     <string name="os_feature_viewer_impl_whole_word">Whole word</string>
 
     <string name="os_feature_viewer_impl_outline">Outline</string>
+    <string name="os_feature_viewer_impl_tools">Page tools for this document</string>
     <string name="os_feature_viewer_impl_outline_loading">Reading the outline…</string>
     <string name="os_feature_viewer_impl_outline_empty">This PDF has no outline.</string>
     <string name="os_feature_viewer_impl_pages">Pages</string>
