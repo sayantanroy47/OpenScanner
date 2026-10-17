@@ -25,6 +25,7 @@ import dev.zacsweers.metro.SingleIn
 @Inject
 class ViewerEntries(
     private val navigator: AppNavigator,
+    private val toolMenu: ViewerToolMenu,
 ) : EntryInstaller {
     override val order: Int = 155
 
@@ -39,6 +40,8 @@ class ViewerEntries(
             PdfViewerScreen(
                 source = ViewerSource.External(route.uri),
                 onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                toolMenu = toolMenu,
+                onOpenTool = { destination -> navigator.goTo(destination) },
             )
         }
     }

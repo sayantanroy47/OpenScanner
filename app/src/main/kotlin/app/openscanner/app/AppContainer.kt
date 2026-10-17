@@ -35,6 +35,7 @@ import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -177,7 +178,9 @@ import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
@@ -393,6 +396,17 @@ class AppContainer(
 
     val documentActions: DocumentActions by lazy {
         DocumentActions(documentRepository, dispatchers, pipelineScheduler)
+    }
+
+    /** The PDF editor on MuPDF (phase 3.5): the one engine every PDF tool writes through. */
+    val pdfEditor: PdfEditor by lazy { MuPdfEditor(dispatchers) }
+
+    /**
+     * The PDF tools (phase 3.5). Writes are staged in the app's cache, where a size prediction also measures its scratch files,
+     * and then adopted by the library, so an interrupted tool leaves nothing in the library.
+     */
+    val pdfToolActions: PdfToolActions by lazy {
+        PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"))
     }
 
     /** Page operations that each return their own undo (M1 1.5-12). */

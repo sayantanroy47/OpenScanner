@@ -6,6 +6,7 @@ import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
@@ -24,6 +25,9 @@ import java.io.File
  */
 interface ViewerLibrary {
     suspend fun title(id: DocumentId): String?
+
+    /** The document itself, for the tools that apply to it (phase 3.5 reachability); null when there is no such document. */
+    suspend fun document(id: DocumentId): Document?
 
     /** The PDF file of the document, or null when there is none to read. */
     suspend fun pdfFile(id: DocumentId): File?
@@ -59,6 +63,8 @@ class DocumentViewerLibrary(
     private val passwords: PdfPasswordRepository,
 ) : ViewerLibrary {
     override suspend fun title(id: DocumentId): String? = documents.document(id)?.title
+
+    override suspend fun document(id: DocumentId): Document? = documents.document(id)
 
     override suspend fun pdfFile(id: DocumentId): File? = documents.pdfFile(id)
 

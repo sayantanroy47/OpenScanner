@@ -127,6 +127,8 @@ class PdfViewerViewModelTest {
 
         override suspend fun title(id: DocumentId): String = "Contract"
 
+        override suspend fun document(id: DocumentId): app.openscanner.core.model.Document? = null
+
         override suspend fun pdfFile(id: DocumentId): File? = file
 
         override suspend fun viewMode(id: DocumentId): PdfViewMode = mode

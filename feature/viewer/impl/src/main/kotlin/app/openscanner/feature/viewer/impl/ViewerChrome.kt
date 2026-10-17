@@ -14,6 +14,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,7 +96,11 @@ fun ChromeTop(
     onAction: (PdfViewerAction) -> Unit,
     glass: GlassState,
     modifier: Modifier = Modifier,
+    /** The page tools that apply to the document; the overflow button appears only when there is one. */
+    tools: List<ViewerTool> = emptyList(),
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
+    var toolsOpen by remember { mutableStateOf(false) }
     AnimatedVisibility(
         visible = state.chromeVisible,
         enter = fadeIn() + slideInVertically { -it },
@@ -161,6 +168,25 @@ fun ChromeTop(
                                 icon = OsIcons.Download,
                                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_add_to_library),
                                 onClick = { onAction(PdfViewerAction.AddToLibrary) },
+                            )
+                        }
+                    }
+                    if (tools.isNotEmpty()) {
+                        Box {
+                            OsIconButton(
+                                icon = OsIcons.More,
+                                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_tools),
+                                onClick = { toolsOpen = true },
+                            )
+                            OsContextMenu(
+                                offset = if (toolsOpen) Offset.Zero else null,
+                                onDismiss = { toolsOpen = false },
+                                items = tools.map { tool ->
+                                    OsContextItem(
+                                        label = stringResource(tool.action.labelRes),
+                                        onClick = { onOpenTool(tool.destination) },
+                                    )
+                                },
                             )
                         }
                     }

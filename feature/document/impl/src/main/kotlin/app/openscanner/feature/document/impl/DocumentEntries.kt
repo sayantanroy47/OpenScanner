@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -63,6 +64,7 @@ import dev.zacsweers.metro.SingleIn
 class DocumentEntries(
     private val navigator: AppNavigator,
     private val documents: DocumentRepository,
+    private val toolMenu: DocumentToolMenu,
 ) : EntryInstaller {
     override val order: Int = 150
 
@@ -93,6 +95,8 @@ class DocumentEntries(
                         onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
                         // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
                         onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                        toolMenu = toolMenu,
+                        onOpenTool = { destination -> navigator.goTo(destination) },
                     )
                 }
             }
@@ -158,7 +162,13 @@ private fun DocumentScreenHost(
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
     onOpenDocument: (String) -> Unit,
+    toolMenu: DocumentToolMenu,
+    onOpenTool: (NavKey) -> Unit,
 ) {
+    // The tools that apply to this document, read once for it; the screen offers them in its overflow menu.
+    val tools by produceState(initialValue = emptyList<DocumentTool>(), documentId, toolMenu) {
+        value = toolMenu.toolsFor(documentId)
+    }
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
@@ -172,5 +182,7 @@ private fun DocumentScreenHost(
         onAddPages = onAddPages,
         onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
+        tools = tools,
+        onOpenTool = onOpenTool,
     )
 }

@@ -175,6 +175,30 @@ data object SendingRoute : NavKey
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
 
+/** Reordering, rotating and deleting the pages of one PDF document, saved as an incremental update (FR-PDF-001). */
+@Serializable
+data class PdfOrganizeRoute(val documentId: String) : NavKey
+
+/** Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set. */
+@Serializable
+data class PdfMergeRoute(val initialDocumentId: String? = null) : NavKey
+
+/** Splitting one PDF document by ranges, every N pages, target size or bookmarks (FR-PDF-003). */
+@Serializable
+data class PdfSplitRoute(val documentId: String) : NavKey
+
+/** Compressing one PDF document with a size prediction before anything is written (FR-PDF-004). */
+@Serializable
+data class PdfCompressRoute(val documentId: String) : NavKey
+
+/** Password-protecting one PDF document with AES-256 and permissions (FR-PDF-007). */
+@Serializable
+data class PdfProtectRoute(val documentId: String) : NavKey
+
+/** Removing the password and restrictions from one PDF document, as an explicit action (FR-PDF-007). */
+@Serializable
+data class PdfUnlockRoute(val documentId: String) : NavKey
+
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable
 data object ToolsRoute : NavKey
