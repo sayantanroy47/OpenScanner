@@ -7,6 +7,8 @@ import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.form.PdfFormDocument
+import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOpenException
@@ -27,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -49,7 +52,8 @@ internal class MuPdfDocument private constructor(
     private val annots: PdfAnnotNative,
     /** The file the document was opened from: an incremental save writes back into it (M3 3.3). Null for a descriptor. */
     private val path: String?,
-) : PdfDocument, PdfAnnotationDocument, EngineMemory.Releasable {
+    private val forms: PdfFormNative,
+) : PdfDocument, PdfAnnotationDocument, PdfFormDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
 
@@ -140,6 +144,51 @@ internal class MuPdfDocument private constructor(
     override suspend fun textQuads(page: Int): PdfTextQuads {
         checkPage(page)
         return onActor { PdfAnnotationCodec.decodeQuads(annots.textQuads(handle, page)) }
+    }
+
+    override suspend fun fields(page: Int): List<PdfFormField> {
+        checkPage(page)
+        return onActor { PdfFormCodec.decode(forms.widgets(handle, page), page) }
+    }
+
+    override suspend fun setText(page: Int, id: Int, text: String): Boolean {
+        checkPage(page)
+        return onActor {
+            val written = forms.setText(handle, page, id, text.toByteArray(Charsets.UTF_8))
+            if (written) changed(page)
+            written
+        }
+    }
+
+    override suspend fun setChoice(page: Int, id: Int, values: List<String>): Boolean {
+        checkPage(page)
+        return onActor {
+            val written = forms.setChoice(handle, page, id, Array(values.size) { values[it].toByteArray(Charsets.UTF_8) })
+            if (written) changed(page)
+            written
+        }
+    }
+
+    override suspend fun setChecked(page: Int, id: Int, checked: Boolean): Boolean {
+        checkPage(page)
+        return onActor {
+            val written = forms.setChecked(handle, page, id, checked)
+            if (written) changed(page)
+            written
+        }
+    }
+
+    override suspend fun reset(): Boolean = onActor {
+        val cleared = forms.reset(handle)
+        if (cleared) lists.clear()
+        cleared
+    }
+
+    override suspend fun flattenInto(destination: File): Boolean = onActor {
+        val written = forms.flattenTo(handle, destination.absolutePath)
+        // The page content changed under the open document: its display lists are stale, and the document is to be reopened.
+        lists.clear()
+        written
     }
 
     override suspend fun hasUnsavedChanges(): Boolean = onActor { annots.hasUnsavedChanges(handle) }
@@ -266,6 +315,7 @@ internal class MuPdfDocument private constructor(
             password: String?,
             actor: CoroutineDispatcher,
             annots: PdfAnnotNative = JniPdfAnnotNative,
+            forms: PdfFormNative = JniPdfFormNative,
         ): MuPdfDocument =
             withContext(actor) {
                 val handle = when (source) {
@@ -301,7 +351,7 @@ internal class MuPdfDocument private constructor(
                 }
                 // Only a file the app can name can be written back in place; a descriptor opened from another app cannot.
                 val path = (source as? PdfSource.FilePath)?.path?.absolutePath
-                MuPdfDocument(native, handle, actor, count, annots, path)
+                MuPdfDocument(native, handle, actor, count, annots, path, forms)
                     .also { it.registration = EngineMemory.register(it) }
             }
     }

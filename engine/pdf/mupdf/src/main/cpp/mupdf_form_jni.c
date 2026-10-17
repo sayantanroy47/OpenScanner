@@ -1,0 +1,948 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The JNI side of the AcroForm layer (M4 4.1, FR-FRM-001 to FR-FRM-003): the widgets of a page, filled through MuPDF's own form
+// API and saved incrementally, so the bytes the file had before are still its first bytes. Values are written with
+// pdf_set_annot_field_value and pdf_toggle_widget, and the page's appearance streams are regenerated before every save. Flattening
+// bakes the widgets and annotations into the page content and writes a complete file.
+//
+// Geometry crosses the boundary in points from the page's top-left corner, as the reader's does. Widgets are addressed by the number
+// of their PDF object. The scripts a field carries are returned as their source text; the Kotlin side runs the Acrobat subset of them
+// (engine/pdf/forms), so no JavaScript engine is involved (MuPDF is built without one).
+//
+// The last two functions, newDocument and createWidget, are the test corpus's generators: a blank document, and a widget of each
+// field type added to it. The field designer uses the same createWidget later.
+
+#include <jni.h>
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mupdf/fitz.h"
+#include "mupdf/pdf.h"
+
+#include "mupdf_reader.h"
+
+// The values of one widget in the array `widgets` returns, in this order. The Kotlin side reads the same indices.
+enum {
+    FORM_ID = 0,       // Integer: the object number of the widget
+    FORM_TYPE,         // Integer: the pdf_widget_type of the widget
+    FORM_RECT,         // float[4]: left, top, right, bottom in page-local points
+    FORM_NAME,         // byte[]: the fully qualified field name, UTF-8
+    FORM_VALUE,        // byte[]: the stored value, UTF-8
+    FORM_OPTIONS,      // Object[]: byte[] per choice option, its label
+    FORM_EXPORTS,      // Object[]: byte[] per choice option, its export value
+    FORM_SELECTED,     // Object[]: byte[] per selected choice value
+    FORM_FLAGS,        // Integer: the field flags (/Ff)
+    FORM_MAX_LEN,      // Integer: the maximum length of a text field, 0 for none
+    FORM_TOOLTIP,      // byte[]: the tooltip (/TU), UTF-8
+    FORM_SCRIPTS,      // Object[4]: byte[] or null for the keystroke, format, validate and calculate scripts, in that order
+    FORM_CHECKED,      // Boolean: a check box or radio button is ticked
+    FORM_ON_STATE,     // byte[]: the on-state name of a button, UTF-8
+    FORM_SIGNED,       // Boolean: a signature field the form has signed
+    FORM_HAS_AP,       // Boolean: the widget has a normal appearance stream
+    FORM_STRIDE        // the number of values per widget
+};
+
+// The kinds of widget the generator makes. The Kotlin side passes these numbers.
+enum {
+    KIND_TEXT = 0,
+    KIND_CHECKBOX = 1,
+    KIND_RADIO = 2,
+    KIND_COMBO = 3,
+    KIND_LIST = 4,
+    KIND_SIGNATURE = 5,
+    KIND_BUTTON = 6
+};
+
+// The page a form call works on, with the origin its geometry is measured from.
+typedef struct {
+    pdf_document *doc;
+    fz_page *page;
+    pdf_page *pdf;
+    fz_point origin;
+} FormPage;
+
+static void form_remember_error(PdfReader *r) {
+    const char *message = fz_caught_message(r->ctx);
+    strncpy(r->error, message ? message : "unknown error", sizeof(r->error) - 1);
+    r->error[sizeof(r->error) - 1] = '\0';
+}
+
+static void form_page_open(fz_context *ctx, PdfReader *r, int index, FormPage *p) {
+    fz_rect bounds;
+    p->doc = pdf_document_from_fz_document(ctx, r->doc);
+    if (p->doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+    p->page = fz_load_page(ctx, r->doc, index);
+    p->pdf = pdf_page_from_fz_page(ctx, p->page);
+    bounds = fz_bound_page(ctx, p->page);
+    p->origin.x = bounds.x0;
+    p->origin.y = bounds.y0;
+}
+
+static void form_page_close(fz_context *ctx, FormPage *p) {
+    if (p->page != NULL) fz_drop_page(ctx, p->page);
+    p->page = NULL;
+    p->pdf = NULL;
+    p->doc = NULL;
+}
+
+// The widget of page `p` whose object number is `id`, or NULL when the page has none.
+static pdf_annot *form_find(fz_context *ctx, FormPage *p, int id) {
+    pdf_annot *widget;
+    for (widget = pdf_first_widget(ctx, p->pdf); widget != NULL; widget = pdf_next_widget(ctx, widget)) {
+        if (pdf_to_num(ctx, pdf_annot_obj(ctx, widget)) == id) return widget;
+    }
+    return NULL;
+}
+
+static int form_count(fz_context *ctx, FormPage *p) {
+    int count = 0;
+    pdf_annot *widget;
+    for (widget = pdf_first_widget(ctx, p->pdf); widget != NULL; widget = pdf_next_widget(ctx, widget)) count++;
+    return count;
+}
+
+// A Java byte array holding the bytes of `text` (an empty array for NULL). The text is UTF-8; the Kotlin side decodes it.
+static jbyteArray bytes_out(JNIEnv *env, const char *text) {
+    size_t length = text ? strlen(text) : 0;
+    jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
+    if (length > 0) (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)text);
+    return array;
+}
+
+// The UTF-8 bytes of a Java byte array as a NUL-terminated string. Null only when memory ran out.
+static char *text_in(JNIEnv *env, jbyteArray array) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    char *text = (char *)malloc((size_t)n + 1);
+    if (text == NULL) return NULL;
+    if (n > 0) (*env)->GetByteArrayRegion(env, array, 0, n, (jbyte *)text);
+    text[n] = '\0';
+    return text;
+}
+
+// The script (`AA/<key>/JS`) of a widget, or of its field when the widget has none, as a copy the caller frees. Null when there is
+// none. MuPDF reads a script that is a stream or a string; a script that cannot be read is treated as absent.
+static char *script_of(fz_context *ctx, pdf_obj *obj, const char *key) {
+    char path[32];
+    pdf_obj *holder = obj;
+    int depth;
+    char *copy = NULL;
+    snprintf(path, sizeof(path), "AA/%s/JS", key);
+    for (depth = 0; holder != NULL && depth < 16; depth++) {
+        pdf_obj *js = pdf_dict_getp(ctx, holder, path);
+        if (js != NULL) {
+            char *text = NULL;
+            fz_var(text);
+            fz_try(ctx) {
+                text = pdf_load_stream_or_string_as_utf8(ctx, js);
+                copy = text ? strdup(text) : NULL;
+            }
+            fz_always(ctx) {
+                fz_free(ctx, text);
+            }
+            fz_catch(ctx) {
+                copy = NULL;
+            }
+            return copy;
+        }
+        holder = pdf_dict_gets(ctx, holder, "Parent");
+    }
+    return copy;
+}
+
+// The field name of a widget as a copy the caller frees, or an empty string when the field has none.
+static char *name_of(fz_context *ctx, pdf_obj *obj) {
+    char *raw = NULL;
+    char *copy = NULL;
+    fz_var(raw);
+    fz_try(ctx) {
+        raw = pdf_load_field_name(ctx, obj);
+        copy = strdup(raw ? raw : "");
+    }
+    fz_always(ctx) {
+        fz_free(ctx, raw);
+    }
+    fz_catch(ctx) {
+        copy = strdup("");
+    }
+    return copy ? copy : strdup("");
+}
+
+// What one widget reads as, in C memory. Freed with form_values_free.
+typedef struct {
+    int id;
+    int type;
+    int flags;
+    int max_length;
+    int checked;
+    int signed_field;
+    int has_appearance;
+    float rect[4];
+    char *name;
+    char *value;
+    char *tooltip;
+    char *on_state;
+    char *scripts[4];
+    int noptions;
+    char **labels;
+    char **exports;
+    int nselected;
+    char **selected;
+} FormValues;
+
+static char **copy_strings(const char **items, int count) {
+    char **out = (char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+    int i;
+    if (out == NULL) return NULL;
+    for (i = 0; items != NULL && i < count; i++) out[i] = strdup(items[i] ? items[i] : "");
+    return out;
+}
+
+static void strings_free(char **items, int count) {
+    int i;
+    if (items == NULL) return;
+    for (i = 0; i < count; i++) free(items[i]);
+    free(items);
+}
+
+static void form_values_free(FormValues *v) {
+    int i;
+    free(v->name);
+    free(v->value);
+    free(v->tooltip);
+    free(v->on_state);
+    for (i = 0; i < 4; i++) free(v->scripts[i]);
+    strings_free(v->labels, v->noptions);
+    strings_free(v->exports, v->noptions);
+    strings_free(v->selected, v->nselected);
+    memset(v, 0, sizeof(*v));
+}
+
+// Reads widget `widget` into `v`. Throws when MuPDF cannot read the widget's type or value.
+static void form_read(fz_context *ctx, FormPage *p, pdf_annot *widget, FormValues *v) {
+    pdf_obj *obj = pdf_annot_obj(ctx, widget);
+    enum pdf_widget_type type = pdf_widget_type(ctx, widget);
+    fz_rect bounds;
+    pdf_obj *as;
+    int count;
+    const char *value;
+    const char *on_state;
+
+    memset(v, 0, sizeof(*v));
+    v->id = pdf_to_num(ctx, obj);
+    v->type = (int)type;
+    v->flags = pdf_field_flags(ctx, obj);
+    bounds = pdf_bound_widget(ctx, widget);
+    v->rect[0] = bounds.x0 - p->origin.x;
+    v->rect[1] = bounds.y0 - p->origin.y;
+    v->rect[2] = bounds.x1 - p->origin.x;
+    v->rect[3] = bounds.y1 - p->origin.y;
+    v->name = name_of(ctx, obj);
+    v->max_length = type == PDF_WIDGET_TYPE_TEXT ? pdf_text_widget_max_len(ctx, widget) : 0;
+    v->has_appearance = pdf_dict_getp(ctx, obj, "AP/N") != NULL;
+    v->signed_field = type == PDF_WIDGET_TYPE_SIGNATURE ? pdf_widget_is_signed(ctx, widget) != 0 : 0;
+
+    value = type == PDF_WIDGET_TYPE_CHECKBOX || type == PDF_WIDGET_TYPE_RADIOBUTTON ? NULL : pdf_field_value(ctx, obj);
+    v->value = strdup(value ? value : "");
+
+    if (type == PDF_WIDGET_TYPE_CHECKBOX || type == PDF_WIDGET_TYPE_RADIOBUTTON) {
+        as = pdf_dict_gets(ctx, obj, "AS");
+        v->checked = as != NULL && pdf_is_name(ctx, as) && strcmp(pdf_to_name(ctx, as), "Off") != 0;
+        on_state = NULL;
+        {
+            pdf_obj *name = pdf_button_field_on_state(ctx, obj);
+            if (name != NULL && pdf_is_name(ctx, name)) on_state = pdf_to_name(ctx, name);
+        }
+        v->on_state = strdup(on_state ? on_state : "");
+        if (v->checked && as != NULL && pdf_is_name(ctx, as)) {
+            free(v->value);
+            v->value = strdup(pdf_to_name(ctx, as));
+        }
+    }
+
+    {
+        pdf_obj *tu = pdf_dict_gets(ctx, obj, "TU");
+        const char *tooltip = tu != NULL ? pdf_to_text_string(ctx, tu) : NULL;
+        v->tooltip = strdup(tooltip ? tooltip : "");
+    }
+
+    v->scripts[0] = script_of(ctx, obj, "K");
+    v->scripts[1] = script_of(ctx, obj, "F");
+    v->scripts[2] = script_of(ctx, obj, "V");
+    v->scripts[3] = script_of(ctx, obj, "C");
+
+    if (type == PDF_WIDGET_TYPE_COMBOBOX || type == PDF_WIDGET_TYPE_LISTBOX) {
+        const char **items;
+        count = pdf_choice_widget_options(ctx, widget, 0, NULL);
+        items = (const char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+        if (items == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        pdf_choice_widget_options(ctx, widget, 0, items);
+        v->noptions = count;
+        v->labels = copy_strings(items, count);
+        free(items);
+        items = (const char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+        if (items == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        pdf_choice_widget_options(ctx, widget, 1, items);
+        v->exports = copy_strings(items, count);
+        free(items);
+
+        count = pdf_choice_widget_value(ctx, widget, NULL);
+        items = (const char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+        if (items == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        pdf_choice_widget_value(ctx, widget, items);
+        v->nselected = count;
+        v->selected = copy_strings(items, count);
+        free(items);
+        if (v->labels == NULL || v->exports == NULL || v->selected == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+    }
+}
+
+// Converts the values of one widget into the Java array's slots, starting at `base`.
+static void form_store(JNIEnv *env, const FormValues *v, jobjectArray out, int base) {
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jclass boolean_class = (*env)->FindClass(env, "java/lang/Boolean");
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jmethodID int_of = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jmethodID bool_of = (*env)->GetStaticMethodID(env, boolean_class, "valueOf", "(Z)Ljava/lang/Boolean;");
+    jobject value;
+    jfloatArray floats;
+    jobjectArray array;
+    int i;
+
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->id);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_ID, value);
+    (*env)->DeleteLocalRef(env, value);
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->type);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_TYPE, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    floats = (*env)->NewFloatArray(env, 4);
+    (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_RECT, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    {
+        jbyteArray name = bytes_out(env, v->name);
+        (*env)->SetObjectArrayElement(env, out, base + FORM_NAME, name);
+        (*env)->DeleteLocalRef(env, name);
+        jbyteArray stored = bytes_out(env, v->value);
+        (*env)->SetObjectArrayElement(env, out, base + FORM_VALUE, stored);
+        (*env)->DeleteLocalRef(env, stored);
+        jbyteArray tooltip = bytes_out(env, v->tooltip);
+        (*env)->SetObjectArrayElement(env, out, base + FORM_TOOLTIP, tooltip);
+        (*env)->DeleteLocalRef(env, tooltip);
+        jbyteArray on_state = bytes_out(env, v->on_state);
+        (*env)->SetObjectArrayElement(env, out, base + FORM_ON_STATE, on_state);
+        (*env)->DeleteLocalRef(env, on_state);
+    }
+
+    array = (*env)->NewObjectArray(env, v->noptions, object_class, NULL);
+    for (i = 0; i < v->noptions; i++) {
+        jbyteArray label = bytes_out(env, v->labels[i]);
+        (*env)->SetObjectArrayElement(env, array, i, label);
+        (*env)->DeleteLocalRef(env, label);
+    }
+    (*env)->SetObjectArrayElement(env, out, base + FORM_OPTIONS, array);
+    (*env)->DeleteLocalRef(env, array);
+
+    array = (*env)->NewObjectArray(env, v->noptions, object_class, NULL);
+    for (i = 0; i < v->noptions; i++) {
+        jbyteArray export_value = bytes_out(env, v->exports[i]);
+        (*env)->SetObjectArrayElement(env, array, i, export_value);
+        (*env)->DeleteLocalRef(env, export_value);
+    }
+    (*env)->SetObjectArrayElement(env, out, base + FORM_EXPORTS, array);
+    (*env)->DeleteLocalRef(env, array);
+
+    array = (*env)->NewObjectArray(env, v->nselected, object_class, NULL);
+    for (i = 0; i < v->nselected; i++) {
+        jbyteArray selected = bytes_out(env, v->selected[i]);
+        (*env)->SetObjectArrayElement(env, array, i, selected);
+        (*env)->DeleteLocalRef(env, selected);
+    }
+    (*env)->SetObjectArrayElement(env, out, base + FORM_SELECTED, array);
+    (*env)->DeleteLocalRef(env, array);
+
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->flags);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_FLAGS, value);
+    (*env)->DeleteLocalRef(env, value);
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->max_length);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_MAX_LEN, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    array = (*env)->NewObjectArray(env, 4, object_class, NULL);
+    for (i = 0; i < 4; i++) {
+        if (v->scripts[i] != NULL) {
+            jbyteArray script = bytes_out(env, v->scripts[i]);
+            (*env)->SetObjectArrayElement(env, array, i, script);
+            (*env)->DeleteLocalRef(env, script);
+        }
+    }
+    (*env)->SetObjectArrayElement(env, out, base + FORM_SCRIPTS, array);
+    (*env)->DeleteLocalRef(env, array);
+
+    value = (*env)->CallStaticObjectMethod(env, boolean_class, bool_of, (jboolean)v->checked);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_CHECKED, value);
+    (*env)->DeleteLocalRef(env, value);
+    value = (*env)->CallStaticObjectMethod(env, boolean_class, bool_of, (jboolean)v->signed_field);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_SIGNED, value);
+    (*env)->DeleteLocalRef(env, value);
+    value = (*env)->CallStaticObjectMethod(env, boolean_class, bool_of, (jboolean)v->has_appearance);
+    (*env)->SetObjectArrayElement(env, out, base + FORM_HAS_AP, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    (*env)->DeleteLocalRef(env, integer_class);
+    (*env)->DeleteLocalRef(env, boolean_class);
+    (*env)->DeleteLocalRef(env, object_class);
+}
+
+// Copies a Java Object[] of byte arrays into C strings the caller frees. Null when memory ran out.
+static char **strings_in(JNIEnv *env, jobjectArray array, int *count) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    char **out = (char **)calloc((size_t)(n > 0 ? n : 1), sizeof(char *));
+    jsize i;
+    *count = (int)n;
+    if (out == NULL) return NULL;
+    for (i = 0; i < n; i++) {
+        jbyteArray item = (jbyteArray)(*env)->GetObjectArrayElement(env, array, i);
+        out[i] = text_in(env, item);
+        (*env)->DeleteLocalRef(env, item);
+        if (out[i] == NULL) {
+            strings_free(out, (int)i);
+            return NULL;
+        }
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Every widget on page `index`, FORM_STRIDE values each, in the order the page lists them. A widget MuPDF cannot read leaves its
+// slots null, and the Kotlin side skips it.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_widgets(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    FormValues *values = NULL;
+    int count = 0;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jobjectArray result;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(values);
+    fz_var(count);
+    fz_try(ctx) {
+        int i = 0;
+        pdf_annot *widget;
+        form_page_open(ctx, r, index, &p);
+        count = form_count(ctx, &p);
+        values = (FormValues *)calloc((size_t)(count > 0 ? count : 1), sizeof(FormValues));
+        if (values == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (widget = pdf_first_widget(ctx, p.pdf); widget != NULL && i < count; widget = pdf_next_widget(ctx, widget)) {
+            fz_try(ctx) {
+                form_read(ctx, &p, widget, &values[i]);
+            }
+            fz_catch(ctx) {
+                form_values_free(&values[i]);
+                values[i].id = 0;
+            }
+            i++;
+        }
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+    }
+
+    result = (*env)->NewObjectArray(env, count * FORM_STRIDE, object_class, NULL);
+    {
+        int i;
+        for (i = 0; i < count && values != NULL; i++) {
+            if (values[i].id != 0) form_store(env, &values[i], result, i * FORM_STRIDE);
+            form_values_free(&values[i]);
+        }
+    }
+    free(values);
+    return result;
+}
+
+// Sets the text of text widget `id` on page `index`, and regenerates its appearance. The value is stored as given: the Kotlin side
+// has checked it. False when the widget is gone or MuPDF refuses.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setText(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jbyteArray text) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    char *value = text_in(env, text);
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *widget;
+        if (value == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        form_page_open(ctx, r, index, &p);
+        widget = form_find(ctx, &p, id);
+        if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        ok = pdf_set_annot_field_value(ctx, p.doc, widget, value, 1) ? JNI_TRUE : JNI_FALSE;
+        pdf_update_page(ctx, p.pdf);
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        free(value);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Sets the selected values of choice widget `id` on page `index`: one value for a combo box, any number for a list box.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setChoice(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jobjectArray values) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    int n = 0;
+    char **chosen = strings_in(env, values, &n);
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *widget;
+        if (chosen == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        form_page_open(ctx, r, index, &p);
+        widget = form_find(ctx, &p, id);
+        if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        if (pdf_widget_type(ctx, widget) != PDF_WIDGET_TYPE_COMBOBOX && pdf_widget_type(ctx, widget) != PDF_WIDGET_TYPE_LISTBOX) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not a choice", id);
+        }
+        pdf_choice_widget_set_value(ctx, widget, n, (const char **)chosen);
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        strings_free(chosen, n);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Ticks (`checked` true) or clears a check box or radio button. Ticking a radio button clears the others in its group, as MuPDF
+// does for a click. Nothing changes when the widget is already in that state.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setChecked(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jboolean checked) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *widget;
+        pdf_obj *as;
+        int on;
+        form_page_open(ctx, r, index, &p);
+        widget = form_find(ctx, &p, id);
+        if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        if (pdf_widget_type(ctx, widget) != PDF_WIDGET_TYPE_CHECKBOX && pdf_widget_type(ctx, widget) != PDF_WIDGET_TYPE_RADIOBUTTON) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not a check box or radio button", id);
+        }
+        as = pdf_dict_gets(ctx, pdf_annot_obj(ctx, widget), "AS");
+        on = as != NULL && pdf_is_name(ctx, as) && strcmp(pdf_to_name(ctx, as), "Off") != 0;
+        if ((on != 0) != (checked != JNI_FALSE)) {
+            pdf_toggle_widget(ctx, widget);
+        }
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// The names of the fields in the form's calculation order (`/CO`), in that order, as UTF-8 byte arrays.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_calculationOrder(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = NULL;
+    int count = 0;
+    char **names = NULL;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jobjectArray result;
+
+    fz_var(doc);
+    fz_var(count);
+    fz_try(ctx) {
+        pdf_obj *order;
+        int i;
+        doc = pdf_document_from_fz_document(ctx, r->doc);
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        order = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/AcroForm/CO");
+        count = pdf_array_len(ctx, order);
+        names = (char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+        if (names == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (i = 0; i < count; i++) {
+            names[i] = name_of(ctx, pdf_resolve_indirect(ctx, pdf_array_get(ctx, order, i)));
+        }
+    }
+    fz_catch(ctx) {
+        // The names read before the failure are kept; the rest are empty, and the Kotlin side skips an empty name.
+        form_remember_error(r);
+    }
+    result = (*env)->NewObjectArray(env, count, object_class, NULL);
+    {
+        int i;
+        for (i = 0; i < count && names != NULL; i++) {
+            jbyteArray name = bytes_out(env, names[i]);
+            (*env)->SetObjectArrayElement(env, result, i, name);
+            (*env)->DeleteLocalRef(env, name);
+        }
+    }
+    strings_free(names, count);
+    return result;
+}
+
+// Clears every field of the form to its default value and regenerates the appearances of every page (FR-FRM-003, reset form).
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_reset(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = NULL;
+    jboolean ok = JNI_FALSE;
+
+    fz_var(doc);
+    fz_var(ok);
+    fz_try(ctx) {
+        int i, pages;
+        doc = pdf_document_from_fz_document(ctx, r->doc);
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        pdf_reset_form(ctx, doc, NULL, 0);
+        pages = pdf_count_pages(ctx, doc);
+        for (i = 0; i < pages; i++) {
+            fz_page *page = NULL;
+            fz_var(page);
+            fz_try(ctx) {
+                page = fz_load_page(ctx, r->doc, i);
+                pdf_update_page(ctx, pdf_page_from_fz_page(ctx, page));
+            }
+            fz_always(ctx) {
+                if (page != NULL) fz_drop_page(ctx, page);
+            }
+            fz_catch(ctx) {
+                fz_rethrow(ctx);
+            }
+        }
+        ok = JNI_TRUE;
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Writes the document, with every widget and annotation baked into its page content, as a complete file at `path`. The open document
+// is changed by this call: the caller reopens it before using it again.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_flattenTo(
+    JNIEnv *env, jclass clazz, jlong handle, jstring path) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    jboolean ok = JNI_FALSE;
+
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
+        pdf_write_options opts = pdf_default_write_options;
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        if (file == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        pdf_bake_document(ctx, doc, 1, 1);
+        opts.do_incremental = 0;
+        pdf_save_document(ctx, doc, file, &opts);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The corpus generators. A blank document is written to `path`, with `pages` pages of the given size.
+
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_newDocument(
+    JNIEnv *env, jclass clazz, jstring path, jint pages, jfloat widthPt, jfloat heightPt) {
+    (void)clazz;
+    fz_context *ctx = fz_new_context(NULL, NULL, FZ_STORE_DEFAULT);
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    jboolean ok = JNI_FALSE;
+    pdf_document *doc = NULL;
+
+    if (ctx == NULL) {
+        (*env)->ReleaseStringUTFChars(env, path, file);
+        return JNI_FALSE;
+    }
+    fz_var(doc);
+    fz_try(ctx) {
+        int i;
+        if (file == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        if (pages < 1 || !(widthPt > 0.0f) || !(heightPt > 0.0f)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a document has pages of a size");
+        doc = pdf_create_document(ctx);
+        for (i = 0; i < pages; i++) {
+            pdf_obj *resources = NULL;
+            pdf_obj *page = NULL;
+            fz_var(resources);
+            fz_var(page);
+            fz_try(ctx) {
+                resources = pdf_new_dict(ctx, doc, 1);
+                page = pdf_add_page(ctx, doc, fz_make_rect(0, 0, widthPt, heightPt), 0, resources, NULL);
+                pdf_insert_page(ctx, doc, -1, page);
+            }
+            fz_always(ctx) {
+                pdf_drop_obj(ctx, resources);
+                pdf_drop_obj(ctx, page);
+            }
+            fz_catch(ctx) {
+                fz_rethrow(ctx);
+            }
+        }
+        pdf_write_options opts = pdf_default_write_options;
+        pdf_save_document(ctx, doc, file, &opts);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        if (doc != NULL) pdf_drop_document(ctx, doc);
+        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+    }
+    fz_catch(ctx) {
+        ok = JNI_FALSE;
+    }
+    fz_drop_context(ctx);
+    return ok;
+}
+
+// The root AcroForm dictionary of `doc`, made with a Helvetica resource and a default appearance when the document has none.
+static pdf_obj *ensure_acroform(fz_context *ctx, pdf_document *doc) {
+    pdf_obj *root = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, pdf_trailer(ctx, doc), "Root"));
+    pdf_obj *acroform;
+    pdf_obj *resources;
+    pdf_obj *font;
+    pdf_obj *helvetica;
+    if (root == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no catalogue");
+    if (pdf_dict_gets(ctx, root, "AcroForm") == NULL) {
+        pdf_dict_puts_drop(ctx, root, "AcroForm", pdf_new_dict(ctx, doc, 4));
+    }
+    acroform = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, root, "AcroForm"));
+    if (pdf_dict_gets(ctx, acroform, "Fields") == NULL) {
+        pdf_dict_puts_drop(ctx, acroform, "Fields", pdf_new_array(ctx, doc, 4));
+    }
+    if (pdf_dict_gets(ctx, acroform, "DA") == NULL) {
+        pdf_dict_puts_drop(ctx, acroform, "DA", pdf_new_text_string(ctx, "/Helv 0 Tf 0 g"));
+    }
+    if (pdf_dict_gets(ctx, acroform, "DR") == NULL) {
+        pdf_dict_puts_drop(ctx, acroform, "DR", pdf_new_dict(ctx, doc, 2));
+    }
+    resources = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, acroform, "DR"));
+    if (pdf_dict_gets(ctx, resources, "Font") == NULL) {
+        pdf_dict_puts_drop(ctx, resources, "Font", pdf_new_dict(ctx, doc, 2));
+    }
+    font = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, resources, "Font"));
+    if (pdf_dict_gets(ctx, font, "Helv") == NULL) {
+        helvetica = pdf_add_new_dict(ctx, doc, 4);
+        pdf_dict_puts_drop(ctx, helvetica, "Type", pdf_new_name(ctx, "Font"));
+        pdf_dict_puts_drop(ctx, helvetica, "Subtype", pdf_new_name(ctx, "Type1"));
+        pdf_dict_puts_drop(ctx, helvetica, "BaseFont", pdf_new_name(ctx, "Helvetica"));
+        pdf_dict_puts_drop(ctx, helvetica, "Encoding", pdf_new_name(ctx, "WinAnsiEncoding"));
+        pdf_dict_puts_drop(ctx, font, "Helv", pdf_add_object_drop(ctx, doc, helvetica));
+    }
+    return acroform;
+}
+
+// Puts the script `js` under `key` (K, F, V or C) of the widget's additional-actions dictionary, as a JavaScript action.
+static void put_script(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *key, const char *js) {
+    pdf_obj *action = pdf_new_dict(ctx, doc, 2);
+    pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "JavaScript"));
+    pdf_dict_puts_drop(ctx, action, "JS", pdf_new_text_string(ctx, js));
+    if (pdf_dict_gets(ctx, obj, "AA") == NULL) pdf_dict_puts_drop(ctx, obj, "AA", pdf_new_dict(ctx, doc, 4));
+    pdf_dict_puts_drop(ctx, pdf_dict_gets(ctx, obj, "AA"), key, action);
+}
+
+// Gives a button widget an on-state appearance (`on`, and Off), so MuPDF has the state names it draws from. The two streams are empty:
+// MuPDF synthesises the box and the tick when it regenerates the appearance.
+static void seed_button_appearance(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *on) {
+    pdf_obj *ap = pdf_new_dict(ctx, doc, 1);
+    pdf_obj *normal = pdf_new_dict(ctx, doc, 2);
+    fz_buffer *empty = NULL;
+    pdf_obj *yes = NULL;
+    pdf_obj *off = NULL;
+    fz_var(empty);
+    fz_var(yes);
+    fz_var(off);
+    fz_try(ctx) {
+        empty = fz_new_buffer(ctx, 0);
+        yes = pdf_add_stream(ctx, doc, empty, NULL, 0);
+        off = pdf_add_stream(ctx, doc, empty, NULL, 0);
+        pdf_dict_puts(ctx, normal, on, yes);
+        pdf_dict_puts(ctx, normal, "Off", off);
+        pdf_dict_puts_drop(ctx, ap, "N", normal);
+        pdf_dict_puts_drop(ctx, obj, "AP", ap);
+        pdf_dict_puts_drop(ctx, obj, "AS", pdf_new_name(ctx, "Off"));
+    }
+    fz_always(ctx) {
+        if (empty != NULL) fz_drop_buffer(ctx, empty);
+        pdf_drop_obj(ctx, yes);
+        pdf_drop_obj(ctx, off);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// Adds a widget of `kind` to page `index`, named `name`, with its rectangle (page-local points), flags, choice options, value,
+// maximum length, tooltip, four scripts (K, F, V, C; empty for none) and, for a button, its on-state name. The widget is listed in
+// the form's fields, and its appearance is regenerated. Returns the widget's object number, or 0 when MuPDF refuses.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_createWidget(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint kind, jbyteArray name, jfloatArray rect, jint flags,
+    jobjectArray options, jbyteArray value, jint maxLength, jbyteArray tooltip, jobjectArray scripts, jbyteArray onState) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    char *field_name = text_in(env, name);
+    char *value_text = text_in(env, value);
+    char *tip = text_in(env, tooltip);
+    char *on_text = text_in(env, onState);
+    int option_count = 0;
+    int script_count = 0;
+    char **option_text = strings_in(env, options, &option_count);
+    char **script_text = strings_in(env, scripts, &script_count);
+    jfloat box[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    int id = 0;
+
+    memset(&p, 0, sizeof(p));
+    if (rect != NULL && (*env)->GetArrayLength(env, rect) == 4) (*env)->GetFloatArrayRegion(env, rect, 0, 4, box);
+    fz_var(id);
+    fz_try(ctx) {
+        static const char *const keys[4] = {"K", "F", "V", "C"};
+        pdf_annot *annot;
+        pdf_obj *obj;
+        pdf_obj *fields;
+        pdf_obj *acroform;
+        const char *ft = "Tx";
+        int ff = flags;
+        int i;
+        fz_rect page_box;
+        if (field_name == NULL || value_text == NULL || tip == NULL || on_text == NULL || option_text == NULL || script_text == NULL) {
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        }
+        if (script_count != 0 && script_count != 4) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a widget has four scripts or none");
+        switch (kind) {
+        case KIND_TEXT:
+            ft = "Tx";
+            break;
+        case KIND_CHECKBOX:
+        case KIND_RADIO:
+        case KIND_BUTTON:
+            ft = "Btn";
+            break;
+        case KIND_COMBO:
+        case KIND_LIST:
+            ft = "Ch";
+            break;
+        case KIND_SIGNATURE:
+            ft = "Sig";
+            break;
+        default:
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "a widget kind the generator does not make");
+        }
+        if (kind == KIND_RADIO) ff |= 1 << 15;
+        if (kind == KIND_BUTTON) ff |= 1 << 16;
+        if (kind == KIND_COMBO) ff |= 1 << 17;
+
+        form_page_open(ctx, r, index, &p);
+        acroform = ensure_acroform(ctx, p.doc);
+        annot = pdf_create_annot(ctx, p.pdf, PDF_ANNOT_WIDGET);
+        obj = pdf_annot_obj(ctx, annot);
+
+        pdf_dict_puts_drop(ctx, obj, "FT", pdf_new_name(ctx, ft));
+        pdf_dict_puts_drop(ctx, obj, "T", pdf_new_text_string(ctx, field_name));
+        pdf_dict_puts_drop(ctx, obj, "Ff", pdf_new_int(ctx, ff));
+        if (kind == KIND_TEXT || kind == KIND_COMBO || kind == KIND_LIST) {
+            pdf_dict_puts_drop(ctx, obj, "DA", pdf_new_text_string(ctx, "/Helv 10 Tf 0 g"));
+        }
+        if ((kind == KIND_TEXT || kind == KIND_COMBO) && value_text[0] != '\0') {
+            pdf_dict_puts_drop(ctx, obj, "V", pdf_new_text_string(ctx, value_text));
+        }
+        if (kind == KIND_TEXT && maxLength > 0) pdf_dict_puts_drop(ctx, obj, "MaxLen", pdf_new_int(ctx, maxLength));
+        if (tip[0] != '\0') pdf_dict_puts_drop(ctx, obj, "TU", pdf_new_text_string(ctx, tip));
+        if ((kind == KIND_COMBO || kind == KIND_LIST) && option_count > 0) {
+            pdf_obj *opt = pdf_new_array(ctx, p.doc, option_count);
+            for (i = 0; i < option_count; i++) pdf_array_push_drop(ctx, opt, pdf_new_text_string(ctx, option_text[i]));
+            pdf_dict_puts_drop(ctx, obj, "Opt", opt);
+        }
+        if (script_count == 4) {
+            for (i = 0; i < 4; i++) {
+                if (script_text[i][0] != '\0') put_script(ctx, p.doc, obj, keys[i], script_text[i]);
+            }
+        }
+        if (kind == KIND_CHECKBOX || kind == KIND_RADIO) {
+            seed_button_appearance(ctx, p.doc, obj, on_text[0] != '\0' ? on_text : "Yes");
+        }
+
+        page_box.x0 = box[0] + p.origin.x;
+        page_box.y0 = box[1] + p.origin.y;
+        page_box.x1 = box[2] + p.origin.x;
+        page_box.y1 = box[3] + p.origin.y;
+        pdf_set_annot_rect(ctx, annot, page_box);
+
+        fields = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, acroform, "Fields"));
+        pdf_array_push(ctx, fields, pdf_annot_obj(ctx, annot));
+        pdf_update_page(ctx, p.pdf);
+        id = pdf_to_num(ctx, obj);
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        free(field_name);
+        free(value_text);
+        free(tip);
+        free(on_text);
+        strings_free(option_text, option_count);
+        strings_free(script_text, script_count);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        id = 0;
+    }
+    return (jint)id;
+}

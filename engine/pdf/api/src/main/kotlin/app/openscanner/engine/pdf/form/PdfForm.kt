@@ -125,6 +125,12 @@ interface PdfFormDocument {
     suspend fun reset(): Boolean
 
     /**
+     * Writes the changes into the file incrementally, so the bytes the file had before are still its first bytes and the fields stay
+     * fillable (FR-FRM-003, save). False when there was nothing to write. The document must have been opened from a file.
+     */
+    suspend fun save(): Boolean
+
+    /**
      * Writes the form into a new file at [destination] with its fields and annotations flattened into the page content (FR-FRM-003).
      * The open document is changed in memory by this call and must be reopened before it is used again.
      */
