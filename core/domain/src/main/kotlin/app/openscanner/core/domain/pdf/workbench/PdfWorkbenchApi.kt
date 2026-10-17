@@ -48,7 +48,16 @@ interface PdfWorkbenchApi {
      * Makes a new document of the given [pages] of [source], each rendered as a picture at [dpi] and, when [deskew] is set, straightened
      * first (FR-PDF-016). The text layer of the source is not carried over: the result is what the page looks like.
      */
-    suspend fun rasterize(source: WorkbenchSource, pages: List<Int>, dpi: Int, deskew: Boolean): OsResult<WorkbenchOutcome>
+    suspend fun rasterize(source: WorkbenchSource, pages: List<Int>, dpi: Int, deskew: Boolean, ocr: Boolean): OsResult<WorkbenchOutcome>
+
+    /**
+     * The kind of each of [pages] of [source]: a blank page, a separator sheet (when [detectSeparators] is set) or a page with content (FR-PDF-011).
+     * Fails with a reason when separators are asked for and no barcode decoder is installed, so no split is made on a guess.
+     */
+    suspend fun classifyPages(source: WorkbenchSource, pages: List<Int>, detectSeparators: Boolean): OsResult<List<PageKind>>
+
+    /** Writes a new document from [source] with the images of [pages] taken out, every other object kept (FR-PDF-017: remove images). */
+    suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome>
 
     /** Writes the images of [pages] of [source] into a ZIP on [output], each untouched (FR-PDF-017). Returns how many were written. */
     suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: java.io.OutputStream): OsResult<Int>

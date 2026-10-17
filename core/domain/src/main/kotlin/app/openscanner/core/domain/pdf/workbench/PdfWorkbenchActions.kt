@@ -9,20 +9,13 @@ import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
-import app.openscanner.engine.imaging.Deskew
-import app.openscanner.engine.imaging.ImageOps
-import app.openscanner.engine.imaging.LumaImage
-import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfComposer
 import app.openscanner.engine.pdf.PdfComposition
 import app.openscanner.engine.pdf.PdfEditor
-import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfImageExtraction
 import app.openscanner.engine.pdf.PdfOpenResult
-import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWriteResult
-import app.openscanner.engine.pdf.RasterizedPage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -39,15 +32,14 @@ import java.util.zip.ZipOutputStream
  *   takes a version snapshot of the document first, then writes the document's work file and adopts it, the same order the page tools use.
  * - A composition of an encrypted source is refused for a replacement, because the writer does not hold the owner password and a rewrite
  *   would drop the protection. A new document from it is written without the protection, which is what a copy means here.
- * - Rasterizing and deskewing make a picture per page, then write the pictures as an image-only PDF.
+ * - Rasterizing, straightening and the text layer are [PageRasterWriter]'s, which writes one page at a time.
+ * - Removing images rewrites the file in full with the images of the chosen pages taken out (FR-PDF-017).
  */
 class PdfWorkbenchActions(
     private val repository: DocumentRepository,
     private val editor: PdfEditor,
     private val composer: PdfComposer,
-    private val rasterizer: DocumentRasterizer,
-    private val exporter: PdfExporter,
-    private val imageOps: ImageOps,
+    private val raster: PageRasterWriter,
     private val dispatchers: AppDispatchers,
     /** Where writes are made before they are adopted by the library. */
     private val scratchDirectory: File,
@@ -119,32 +111,28 @@ class PdfWorkbenchActions(
         return OsResult.success(WorkbenchOutcome(document, pageCount))
     }
 
+    override suspend fun classifyPages(source: WorkbenchSource, pages: List<Int>, detectSeparators: Boolean): OsResult<List<PageKind>> =
+        withContext(dispatchers.io) {
+            if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
+            if (source.info.encrypted) return@withContext fail(REASON_RASTER_ENCRYPTED)
+            val kinds = raster.classify(File(source.path), pages, detectSeparators)
+                ?: return@withContext fail(REASON_SEPARATORS_UNAVAILABLE)
+            OsResult.success(kinds)
+        }
+
     override suspend fun rasterize(
         source: WorkbenchSource,
         pages: List<Int>,
         dpi: Int,
         deskew: Boolean,
+        ocr: Boolean,
     ): OsResult<WorkbenchOutcome> = withContext(dispatchers.io) {
         if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
         if (dpi !in MIN_DPI..MAX_DPI) return@withContext fail(REASON_DPI)
         if (source.info.encrypted) return@withContext fail(REASON_RASTER_ENCRYPTED)
-        if (pages.size > MAX_RASTER_PAGES) return@withContext fail(REASON_RASTER_TOO_MANY)
-        val file = File(source.path)
         val title = repository.document(source.documentId)?.title ?: return@withContext fail(PdfToolActions.REASON_MISSING)
-        val images = ArrayList<PdfPageImage>(pages.size)
-        for (index in pages) {
-            val rendered = rasterizer.render(file, index, dpi, MAX_LONG_EDGE_PX) ?: return@withContext fail(REASON_RENDER)
-            val picture = if (deskew) straightened(rendered.jpeg, rendered.widthPx, rendered.heightPx) else rendered
-            images += PdfPageImage.Jpeg(
-                bytes = picture.jpeg,
-                widthPx = picture.widthPx,
-                heightPx = picture.heightPx,
-                widthPt = picture.widthPx * POINTS_PER_INCH / dpi,
-                heightPt = picture.heightPx * POINTS_PER_INCH / dpi,
-            )
-        }
         val target = scratchFile("rasterize")
-        when (val written = exporter.write(target.absolutePath, title, images)) {
+        when (val written = raster.write(File(source.path), pages, RasterOptions(dpi, deskew, ocr), target.absolutePath, title)) {
             is PdfWriteResult.Failed -> fail(written.reasonKey)
             is PdfWriteResult.Written -> {
                 val document = repository.createToolDocument("$title ($LABEL_RASTERIZED)", File(written.path), pages.size).getOrNull()
@@ -154,21 +142,21 @@ class PdfWorkbenchActions(
         }
     }
 
-    /**
-     * The picture turned by the small angle that levels its text lines (FR-EDT-003, the same deskew the scanner uses). A page with no
-     * text lines to measure, or one already level, is returned as it is.
-     */
-    private suspend fun straightened(
-        jpeg: ByteArray,
-        widthPx: Int,
-        heightPx: Int,
-    ): RasterizedPage {
-        val analysis = imageOps.analyse(jpeg)
-        val luma = LumaImage(width = analysis.width, height = analysis.height, luminance = analysis.luminance)
-        val angle = Deskew.estimate(luma) ?: return RasterizedPage(jpeg, widthPx, heightPx)
-        val turned = imageOps.straighten(jpeg, angle)
-        return RasterizedPage(turned.jpeg, turned.widthPx, turned.heightPx)
-    }
+    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome> =
+        withContext(dispatchers.io) {
+            if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
+            if (source.info.encrypted) return@withContext fail(PdfToolActions.REASON_ENCRYPTED_REWRITE)
+            val title = repository.document(source.documentId)?.title ?: return@withContext fail(PdfToolActions.REASON_MISSING)
+            val target = scratchFile("remove-images")
+            when (val written = composer.removeImages(source.path, source.password, pages, target.absolutePath, title)) {
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+                is PdfWriteResult.Written -> {
+                    val document = repository.createToolDocument("$title ($LABEL_WITHOUT_IMAGES)", File(written.path), source.info.pageCount)
+                        .getOrNull() ?: return@withContext fail(PdfToolActions.REASON_WRITE)
+                    OsResult.success(WorkbenchOutcome(document, source.info.pageCount))
+                }
+            }
+        }
 
     override suspend fun extractImagesZip(
         source: WorkbenchSource,
@@ -205,17 +193,12 @@ class PdfWorkbenchActions(
     companion object {
         const val REASON_REPLACE_OTHER = "pdf_workbench_replace_other"
         const val REASON_RASTER_ENCRYPTED = "pdf_rasterize_encrypted"
-        const val REASON_RASTER_TOO_MANY = "pdf_rasterize_too_many"
-        const val REASON_RENDER = "pdf_render_failed"
+        const val REASON_SEPARATORS_UNAVAILABLE = "pdf_separators_unavailable"
         const val REASON_DPI = "pdf_rasterize_dpi"
         const val LABEL_RASTERIZED = "pictures"
-
-        /** Rasterizing is held in memory page by page, so a long document is refused rather than run out of memory. */
-        const val MAX_RASTER_PAGES = 150
+        const val LABEL_WITHOUT_IMAGES = "without images"
         const val MIN_DPI = 72
         const val MAX_DPI = 600
-        const val MAX_LONG_EDGE_PX = 4000
-        private const val POINTS_PER_INCH = 72f
 
         /** The name of an image inside the ZIP: its page and its place in the page, with the extension its filter implies. */
         fun imageName(page: Int, index: Int, filter: String): String {

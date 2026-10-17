@@ -55,6 +55,7 @@ import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolActions
+import app.openscanner.core.domain.pdf.workbench.PageRasterWriter
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -630,9 +631,17 @@ class AppContainer(
             repository = documentRepository,
             editor = pdfEditor,
             composer = pdfComposer,
-            rasterizer = documentRasterizer,
-            exporter = pdfExporter,
-            imageOps = imageOps,
+            raster = PageRasterWriter(
+                rasterizer = documentRasterizer,
+                exporter = pdfExporter,
+                straighten = PageRasterWriter.straightenerOf(imageOps),
+                pixels = NativePixelCodec,
+                barcodes = barcodeDecoder,
+                recognizer = { recognizerRegistry.active() },
+                languages = ::recognitionLanguages,
+                dispatchers = dispatchers,
+                scratch = File(application.cacheDir, "pdf-work"),
+            ),
             dispatchers = dispatchers,
             scratchDirectory = File(application.cacheDir, "pdf-work"),
         )
