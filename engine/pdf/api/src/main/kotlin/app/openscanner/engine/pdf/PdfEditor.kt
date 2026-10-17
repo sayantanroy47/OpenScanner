@@ -93,11 +93,28 @@ data class PdfProtection(
     val permissions: PdfPermissions,
 )
 
+/** The tone an output's images are written in (FR-PDF-004). [code] is the value the native writer takes. */
+enum class PdfColorMode(val code: Int) {
+    /** The images keep their colour. */
+    KEEP(0),
+
+    /** Colour images become grey, written as grey JPEG. */
+    GRAYSCALE(1),
+
+    /** Colour and grey images become black and white: one bit per pixel, CCITT Group 4. */
+    BLACK_AND_WHITE(2),
+}
+
 /**
  * How an output's embedded images are recompressed (FR-PDF-004): colour and grey images are downsampled to [maxDpi] where
- * they are larger, and re-encoded as JPEG at [jpegQuality] (1 to 100). Bilevel images are left as they are.
+ * they are larger, and re-encoded as JPEG at [jpegQuality] (1 to 100). Bilevel images are left as they are. [colorMode] changes
+ * their tone first: to grey, or to black and white (in which case [jpegQuality] is not used).
  */
-data class PdfCompression(val maxDpi: Int, val jpegQuality: Int) {
+data class PdfCompression(
+    val maxDpi: Int,
+    val jpegQuality: Int,
+    val colorMode: PdfColorMode = PdfColorMode.KEEP,
+) {
     init {
         require(maxDpi in MIN_DPI..MAX_DPI) { "maxDpi $maxDpi is outside $MIN_DPI..$MAX_DPI" }
         require(jpegQuality in MIN_QUALITY..MAX_QUALITY) { "jpegQuality $jpegQuality is outside $MIN_QUALITY..$MAX_QUALITY" }

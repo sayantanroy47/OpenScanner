@@ -94,7 +94,13 @@ class MuPdfEditor(
             }
             assembly.compression?.let { compression ->
                 check(
-                    NativePdfEdit.rewriteImages(session, output, compression.maxDpi, compression.jpegQuality) == 0,
+                    NativePdfEdit.rewriteImages(
+                        session,
+                        output,
+                        compression.maxDpi,
+                        compression.jpegQuality,
+                        compression.colorMode.code,
+                    ) == 0,
                 ) { NativePdfEdit.lastError(session) }
             }
 

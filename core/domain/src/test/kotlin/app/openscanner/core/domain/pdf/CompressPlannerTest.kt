@@ -1,20 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pdf
 
+import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class CompressPlannerTest {
-    /** A size that falls as the setting gets smaller: the shape a real encoder has, and the one the search relies on. */
-    private fun sizeOf(setting: PdfCompression): Long = setting.maxDpi.toLong() * setting.jpegQuality * 1_000L
+    /**
+     * A size that falls as the setting gets smaller: the shape a real encoder has, and the one the search relies on. Black and white
+     * is one bit a pixel, so it is far below any tonal setting.
+     */
+    private fun sizeOf(setting: PdfCompression): Long =
+        if (setting.colorMode == PdfColorMode.BLACK_AND_WHITE) 1_000L else setting.maxDpi.toLong() * setting.jpegQuality * 1_000L
 
     @Test
-    fun `the presets are ordered from the highest quality to the smallest`() {
-        val sizes = CompressPreset.entries.map { sizeOf(it.setting) }
+    fun `the four tonal presets are ordered from the highest quality to the smallest`() {
+        val sizes = CompressPreset.entries.take(4).map { sizeOf(it.setting) }
 
         assertThat(sizes).isInOrder(compareBy<Long> { -it })
+    }
+
+    @Test
+    fun `grayscale and black and white are presets that change the tone, not the resolution alone`() {
+        assertThat(CompressPreset.GRAYSCALE.setting.colorMode).isEqualTo(PdfColorMode.GRAYSCALE)
+        assertThat(CompressPreset.BLACK_AND_WHITE.setting.colorMode).isEqualTo(PdfColorMode.BLACK_AND_WHITE)
+        assertThat(CompressPreset.BALANCED.setting.colorMode).isEqualTo(PdfColorMode.KEEP)
+    }
+
+    @Test
+    fun `black and white is reachable by the size search, as the smallest rung`() = runTest {
+        val fit = CompressPlanner.fit(targetBytes = 2_000L) { sizeOf(it) }
+
+        assertThat(fit.setting.colorMode).isEqualTo(PdfColorMode.BLACK_AND_WHITE)
     }
 
     @Test

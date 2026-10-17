@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pdf
 
+import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 
 /** The named compression presets (FR-PDF-004): how far images are downsampled and how hard they are compressed. */
@@ -16,6 +17,12 @@ enum class CompressPreset(val setting: PdfCompression) {
 
     /** The smallest the presets go: for a quick look, not for print. */
     SMALLEST(PdfCompression(maxDpi = 72, jpegQuality = 40)),
+
+    /** Colour turned to grey, for a scan that is only read: smaller than the colour presets, with its detail kept. */
+    GRAYSCALE(PdfCompression(maxDpi = 150, jpegQuality = 70, colorMode = PdfColorMode.GRAYSCALE)),
+
+    /** Black and white, one bit per pixel: for text documents, the smallest a scan can be. */
+    BLACK_AND_WHITE(PdfCompression(maxDpi = 300, jpegQuality = 75, colorMode = PdfColorMode.BLACK_AND_WHITE)),
 }
 
 /** The outcome of a target-size search: a setting that fits, or the smallest one tried when none does. */
@@ -50,6 +57,8 @@ object CompressPlanner {
         PdfCompression(maxDpi = 72, jpegQuality = 45),
         PdfCompression(maxDpi = 72, jpegQuality = 30),
         PdfCompression(maxDpi = 50, jpegQuality = 30),
+        // Black and white is the smallest rung: a text page is a fraction of a colour one at any resolution.
+        PdfCompression(maxDpi = 300, jpegQuality = 75, colorMode = PdfColorMode.BLACK_AND_WHITE),
     )
 
     /**

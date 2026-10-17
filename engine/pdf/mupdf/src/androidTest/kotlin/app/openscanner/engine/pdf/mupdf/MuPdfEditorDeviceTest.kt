@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfInPlaceResult
@@ -197,6 +198,27 @@ class MuPdfEditorDeviceTest {
 
         assertIs<PdfWriteResult.Failed>(result)
         assertFalse(destination.exists())
+    }
+
+    @Test
+    fun grayscale_and_black_and_white_outputs_read_back_with_every_page() = runTest {
+        val source = sourcePdf("tones.pdf", pages = 2)
+        for (mode in listOf(PdfColorMode.GRAYSCALE, PdfColorMode.BLACK_AND_WHITE)) {
+            val destination = File(folder, "${mode.name.lowercase()}.pdf")
+
+            val result = editor.assemble(
+                PdfAssembly(
+                    destination = destination.absolutePath,
+                    title = mode.name,
+                    sources = listOf(PdfSource(source.absolutePath, null, pagesOf(2))),
+                    compression = PdfCompression(maxDpi = 150, jpegQuality = 70, colorMode = mode),
+                ),
+            )
+
+            assertIs<PdfWriteResult.Written>(result)
+            val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = null))
+            assertEquals(2, opened.info.pageCount)
+        }
     }
 
     @Test

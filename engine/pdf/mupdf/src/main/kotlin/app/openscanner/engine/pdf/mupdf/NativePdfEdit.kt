@@ -68,8 +68,11 @@ internal object NativePdfEdit {
     /** Writes the outline of [output]: [titles] and [layout] (pairs of page index and depth, one pair per title). */
     @JvmStatic external fun setBookmarks(session: Long, output: Int, titles: Array<String>, layout: IntArray): Int
 
-    /** Recompresses the images of [output]: downsampled above [maxDpi] and re-encoded as JPEG at [quality]. */
-    @JvmStatic external fun rewriteImages(session: Long, output: Int, maxDpi: Int, quality: Int): Int
+    /**
+     * Recompresses the images of [output]: downsampled above [maxDpi] and re-encoded as JPEG at [quality]. [colorMode] is
+     * `PdfColorMode.code` (0 keep, 1 grey, 2 black and white), applied first as a pixel pass.
+     */
+    @JvmStatic external fun rewriteImages(session: Long, output: Int, maxDpi: Int, quality: Int, colorMode: Int): Int
 
     /**
      * Writes [output] to [destination] in full. [encryption] is `PdfEncryption.NONE` or `PdfEncryption.AES_256`, [permissions]

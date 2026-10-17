@@ -158,4 +158,6 @@ private fun presetLabelRes(preset: CompressPreset): Int = when (preset) {
     CompressPreset.BALANCED -> R.string.os_feature_pagetools_impl_preset_balanced
     CompressPreset.SMALL -> R.string.os_feature_pagetools_impl_preset_small
     CompressPreset.SMALLEST -> R.string.os_feature_pagetools_impl_preset_smallest
+    CompressPreset.GRAYSCALE -> R.string.os_feature_pagetools_impl_preset_grayscale
+    CompressPreset.BLACK_AND_WHITE -> R.string.os_feature_pagetools_impl_preset_black_and_white
 }

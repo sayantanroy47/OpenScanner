@@ -109,6 +109,8 @@
     <string name="os_feature_pagetools_impl_preset_balanced">Balanced</string>
     <string name="os_feature_pagetools_impl_preset_small">Small</string>
     <string name="os_feature_pagetools_impl_preset_smallest">Smallest</string>
+    <string name="os_feature_pagetools_impl_preset_grayscale">Grayscale</string>
+    <string name="os_feature_pagetools_impl_preset_black_and_white">Black and white</string>
     <string name="os_feature_pagetools_impl_compress_target_chip">Fit under a size</string>
     <string name="os_feature_pagetools_impl_compress_target_label">Size limit, in megabytes</string>
     <string name="os_feature_pagetools_impl_compress_apply">Find a setting</string>

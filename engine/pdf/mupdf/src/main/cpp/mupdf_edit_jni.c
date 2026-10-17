@@ -679,16 +679,122 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setBo
     return result;
 }
 
+// ---------------------------------------------------------------- grayscale and black-and-white (phase 3.5, FR-PDF-004)
+
+// The colour modes, as Kotlin's PdfColorMode codes them.
+#define OS_COLOR_KEEP 0
+#define OS_COLOR_GRAYSCALE 1
+#define OS_COLOR_BLACK_AND_WHITE 2
+
+// Converts one image of the output in place (a pixel pass, not a re-encode of its bytes). A colour image is decoded at its own
+// size and converted to grey. Grayscale writes it back as a grey JPEG at [quality]; black-and-white thresholds it at mid grey and
+// writes one bit per pixel as CCITT Group 4. An image with a mask or transparency, one already grey for grayscale, and one already
+// one bit deep are left as they are. A conversion that fails leaves its image as it was, so it never fails the whole write.
+static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference, int mode, int quality) {
+    pdf_obj *image = pdf_resolve_indirect(ctx, reference);
+    if (image == NULL || !pdf_is_dict(ctx, image)) return;
+    const char *subtype = pdf_dict_get_name(ctx, image, PDF_NAME(Subtype));
+    if (subtype == NULL || strcmp(subtype, "Image") != 0) return;
+    if (pdf_dict_get(ctx, image, PDF_NAME(SMask)) != NULL || pdf_dict_get(ctx, image, PDF_NAME(Mask)) != NULL ||
+        pdf_dict_get_bool(ctx, image, PDF_NAME(ImageMask))) {
+        return;
+    }
+    if (pdf_dict_get_int(ctx, image, PDF_NAME(BitsPerComponent)) == 1) return;
+
+    fz_image *loaded = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_pixmap *grey = NULL;
+    fz_buffer *encoded = NULL;
+    unsigned char *bits = NULL;
+    fz_var(loaded);
+    fz_var(pixmap);
+    fz_var(grey);
+    fz_var(encoded);
+    fz_var(bits);
+    fz_try(ctx) {
+        loaded = pdf_load_image(ctx, doc, image);
+        pixmap = fz_get_pixmap_from_image(ctx, loaded, NULL, NULL, NULL, NULL);
+        if (fz_pixmap_alpha(ctx, pixmap) != 0) fz_throw(ctx, FZ_ERROR_ARGUMENT, "an image with transparency is kept");
+        if (mode == OS_COLOR_GRAYSCALE && fz_pixmap_components(ctx, pixmap) == 1) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "an image already in grey is kept");
+        }
+        grey = fz_convert_pixmap(ctx, pixmap, fz_device_gray(ctx), NULL, NULL, fz_default_color_params, 0);
+        if (mode == OS_COLOR_GRAYSCALE) {
+            encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, grey, fz_default_color_params, quality, 0);
+            pdf_dict_put(ctx, image, PDF_NAME(ColorSpace), PDF_NAME(DeviceGray));
+            pdf_dict_put_int(ctx, image, PDF_NAME(BitsPerComponent), 8);
+            pdf_dict_put(ctx, image, PDF_NAME(Filter), PDF_NAME(DCTDecode));
+            pdf_dict_del(ctx, image, PDF_NAME(DecodeParms));
+            pdf_dict_del(ctx, image, PDF_NAME(Decode));
+        } else {
+            int width = fz_pixmap_width(ctx, grey);
+            int height = fz_pixmap_height(ctx, grey);
+            int row = (width + 7) / 8;
+            unsigned char *samples = fz_pixmap_samples(ctx, grey);
+            int stride = fz_pixmap_stride(ctx, grey);
+            bits = (unsigned char *)calloc((size_t)row * (size_t)height, 1);
+            if (bits == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory converting an image");
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    // One is white, as the page writer's bilevel pages use it.
+                    if (samples[(size_t)y * (size_t)stride + (size_t)x] >= 128) {
+                        bits[(size_t)y * (size_t)row + (size_t)(x / 8)] |= (unsigned char)(0x80 >> (x % 8));
+                    }
+                }
+            }
+            encoded = fz_compress_ccitt_fax_g4(ctx, bits, width, height, row);
+            pdf_dict_put(ctx, image, PDF_NAME(ColorSpace), PDF_NAME(DeviceGray));
+            pdf_dict_put_int(ctx, image, PDF_NAME(BitsPerComponent), 1);
+            pdf_dict_put(ctx, image, PDF_NAME(Filter), PDF_NAME(CCITTFaxDecode));
+            pdf_dict_del(ctx, image, PDF_NAME(Decode));
+            pdf_obj *parms = pdf_dict_put_dict(ctx, image, PDF_NAME(DecodeParms), 3);
+            pdf_dict_put_int(ctx, parms, PDF_NAME(K), -1);
+            pdf_dict_put_int(ctx, parms, PDF_NAME(Columns), width);
+            pdf_dict_put_int(ctx, parms, PDF_NAME(Rows), height);
+        }
+        pdf_update_stream(ctx, doc, image, encoded, 1);
+    }
+    fz_always(ctx) {
+        free(bits);
+        fz_drop_buffer(ctx, encoded);
+        fz_drop_pixmap(ctx, grey);
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_image(ctx, loaded);
+    }
+    fz_catch(ctx) {
+        // The image stays as it was.
+    }
+}
+
+// Converts every image the output's pages draw. A shared image is listed by each page that uses it; once converted it is no
+// longer colour or 8-bit, so the second visit leaves it alone.
+static void convert_images(fz_context *ctx, pdf_document *doc, int mode, int quality) {
+    int count = pdf_count_pages(ctx, doc);
+    for (int index = 0; index < count; index++) {
+        pdf_obj *page = pdf_lookup_page_obj(ctx, doc, index);
+        pdf_obj *resources = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
+        if (resources == NULL) continue;
+        resources = pdf_resolve_indirect(ctx, resources);
+        pdf_obj *xobjects = pdf_dict_get(ctx, resources, PDF_NAME(XObject));
+        if (xobjects == NULL) continue;
+        xobjects = pdf_resolve_indirect(ctx, xobjects);
+        int entries = pdf_dict_len(ctx, xobjects);
+        for (int entry = 0; entry < entries; entry++) {
+            convert_image(ctx, doc, pdf_dict_get_val(ctx, xobjects, entry), mode, quality);
+        }
+    }
+}
+
 // Recompresses the output's images: colour and grey images are downsampled to [maxDpi] when they are above it, and
 // re-encoded as JPEG at [quality]; a bilevel image is left as it is. The writer keeps a recompressed image only when it is
 // smaller (MuPDF's "when smaller" rule), so this never grows a file.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_rewriteImages(
-    JNIEnv *env, jclass clazz, jlong handle, jint output, jint maxDpi, jint quality) {
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jint maxDpi, jint quality, jint colorMode) {
     (void)env;
     (void)clazz;
     EditSession *s = session_of(handle);
     pdf_document *doc = document_at(s, output);
-    if (doc == NULL || maxDpi <= 0 || quality <= 0) {
+    if (doc == NULL || maxDpi <= 0 || quality <= 0 || colorMode < OS_COLOR_KEEP || colorMode > OS_COLOR_BLACK_AND_WHITE) {
         set_error(s, "the image settings are out of range");
         return OS_FAILED;
     }
@@ -716,6 +822,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_rewri
     options.recompress_when = FZ_RECOMPRESS_WHEN_SMALLER;
     int result = 0;
     fz_try(s->ctx) {
+        if (colorMode != OS_COLOR_KEEP) convert_images(s->ctx, doc, (int)colorMode, (int)quality);
         pdf_rewrite_images(s->ctx, doc, &options);
     }
     fz_catch(s->ctx) {
