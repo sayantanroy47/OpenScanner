@@ -22,6 +22,9 @@ object SuggestionKinds {
     const val TAG = "TAG"
     const val TYPE = "TYPE"
 
+    /** A rule whose match was unsure, waiting in the rule log for Apply or Dismiss (M6 6.5 integration). */
+    const val RULE = "RULE"
+
     private const val FIELD_PREFIX = "FIELD:"
 
     /** The kind of a custom typed field's suggestion. */
@@ -61,6 +64,7 @@ data class Reason(val code: String, val detail: String = "") {
         const val IDENTIFIER_TAX_ID = "IDENTIFIER_TAX_ID"
         const val LETTERHEAD_CORRESPONDENT = "LETTERHEAD_CORRESPONDENT"
         const val LOGO_MATCH = "LOGO_MATCH"
+        const val RULE_HELD = "RULE_HELD"
         const val REPEATED_ISSUER = "REPEATED_ISSUER"
         const val LEARNED_LABEL = "LEARNED_LABEL"
         const val CUSTOM_LABELLED = "CUSTOM_LABELLED"

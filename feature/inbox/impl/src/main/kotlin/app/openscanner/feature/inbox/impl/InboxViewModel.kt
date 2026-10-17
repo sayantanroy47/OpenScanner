@@ -109,6 +109,8 @@ class InboxViewModel(
     private val actions: SuggestionActions,
     private val correspondents: CorrespondentRepository,
     private val fields: CustomFieldRepository,
+    /** The rules engine's held matches, as suggestions, that wait beside the stored ones (M6 6.5 integration). */
+    private val heldMatches: Flow<List<Suggestion>> = flowOf(emptyList()),
 ) : ViewModel() {
     private val tab = MutableStateFlow(InboxTab.REVIEW)
     private val notice = MutableStateFlow<InboxNotice?>(null)
@@ -121,8 +123,13 @@ class InboxViewModel(
     }
     private val fieldDefs: Flow<List<CustomFieldDef>> = docType.flatMapLatest { type -> fields.observeDefs(type.id) }
 
+    /** The stored pending suggestions, then the rules' held matches. */
+    private val pendingAll: Flow<List<Suggestion>> = combine(suggestions.observePending(), heldMatches) { stored, held ->
+        stored + held
+    }
+
     private val lists = combine(
-        suggestions.observePending(),
+        pendingAll,
         suggestions.observeHistory(),
         correspondents.observeAll(),
         fieldDefs,

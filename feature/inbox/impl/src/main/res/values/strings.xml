@@ -33,6 +33,10 @@
     <string name="os_feature_inbox_impl_why_letterhead">Named at the top of the first page: “%1$s”.</string>
     <string name="os_feature_inbox_impl_why_repeated_issuer">The same name is on %1$s other documents.</string>
     <string name="os_feature_inbox_impl_why_learned">Filed like your other documents with these words.</string>
+    <string name="os_feature_inbox_impl_why_rule_held">The rule “%1$s” matched, but the app was not sure enough to run it. Apply runs it; Dismiss drops it.</string>
+    <string name="os_feature_inbox_impl_kind_rule">Rule match</string>
+    <string name="os_feature_inbox_impl_action_apply">Apply</string>
+    <string name="os_feature_inbox_impl_action_dismiss">Dismiss</string>
     <string name="os_feature_inbox_impl_why_logo">The letterhead looks like this correspondent\'s other documents, with %1$s of 64 bits different.</string>
     <string name="os_feature_inbox_impl_why_custom_labelled">Found next to “%1$s” on the page.</string>
     <string name="os_feature_inbox_impl_why_custom_from_date">Taken from the document date for “%1$s”.</string>

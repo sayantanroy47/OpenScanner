@@ -12,6 +12,14 @@ import app.openscanner.core.domain.learn.ClassifierRepository
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.suggest.Choice
+import app.openscanner.core.domain.suggest.HeldRuleActions
+import app.openscanner.core.domain.suggest.RuleMatchSuggestions
+import app.openscanner.core.domain.suggest.Suggestion
+import app.openscanner.core.model.RuleId
+import app.openscanner.core.model.RuleLogEntry
+import app.openscanner.core.model.RuleLogStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import app.openscanner.core.domain.suggest.DocumentText
 import app.openscanner.core.domain.suggest.Proposal
 import app.openscanner.core.domain.suggest.Reason
@@ -61,6 +69,24 @@ class InboxViewModelTest {
     }
 
     private val io = TestDispatchers(eager = true)
+
+    /** The rules engine a test stands in for: it records the held entries Apply and Dismiss were asked to settle. */
+    private class FakeHeld : HeldRuleActions {
+        val applied = mutableListOf<Long>()
+        val dismissed = mutableListOf<Long>()
+
+        override suspend fun apply(entryId: Long): Boolean {
+            applied += entryId
+            return true
+        }
+
+        override suspend fun dismiss(entryId: Long): Boolean {
+            dismissed += entryId
+            return true
+        }
+    }
+
+    private val held = FakeHeld()
     private val store = FakeDocumentStore()
     private val fake = FakeSuggestStore()
     private val documents = DocumentRepository(store.documents, store.pages, store.versions, temp.store, io, search = store.search)
@@ -82,9 +108,11 @@ class InboxViewModelTest {
         classifier = classifier,
         extracted = extracted,
         text = DocumentText(documents, ocr),
+        held = held,
     )
 
-    private fun viewModel() = InboxViewModel(suggestions, actions, correspondents, fields)
+    private fun viewModel(heldMatches: Flow<List<Suggestion>> = flowOf(emptyList())) =
+        InboxViewModel(suggestions, actions, correspondents, fields, heldMatches)
 
     /** Puts [proposal] in the inbox for [documentId], as the pipeline would, and returns its id. */
     private suspend fun propose(documentId: DocumentId, proposal: Proposal): String {
@@ -238,6 +266,55 @@ class InboxViewModelTest {
         assertThat(documents.document(doc)?.folder).isEqualTo(FolderId(tax.id.value))
         assertThat(vm.state.value.pickerFor).isNull()
         assertThat(vm.state.value.notice).isEqualTo(InboxNotice.ACCEPTED)
+    }
+
+    // ------------------------------------------------------------------ rule matches
+
+    @Test
+    fun `a held rule match waits in the inbox beside the stored suggestions, and apply runs it through the rules engine`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        propose(doc, title("Invoice INV-1042"))
+        val heldEntry = RuleLogEntry(
+            id = 7L,
+            ruleId = RuleId("rule-7"),
+            ruleName = "File invoices",
+            documentId = doc,
+            documentTitle = "Scan 14:03",
+            eventKey = "finished:7",
+            status = RuleLogStatus.HELD,
+            at = 1_000L,
+        )
+        val vm = viewModel(heldMatches = flowOf(RuleMatchSuggestions.from(listOf(heldEntry))))
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        assertThat(vm.state.value.pending.map { it.kind }).containsExactly(SuggestionKinds.TITLE, SuggestionKinds.RULE).inOrder()
+
+        vm.onAction(InboxAction.Accept("rule:7"))
+        yield()
+        assertThat(held.applied).containsExactly(7L)
+        assertThat(vm.state.value.notice).isEqualTo(InboxNotice.ACCEPTED)
+    }
+
+    @Test
+    fun `dismissing a held rule match drops it through the rules engine`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        val heldEntry = RuleLogEntry(
+            id = 9L,
+            ruleId = RuleId("rule-9"),
+            ruleName = "Tag receipts",
+            documentId = doc,
+            documentTitle = "Scan 14:03",
+            eventKey = "finished:9",
+            status = RuleLogStatus.HELD,
+            at = 1_000L,
+        )
+        val vm = viewModel(heldMatches = flowOf(RuleMatchSuggestions.from(listOf(heldEntry))))
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        vm.onAction(InboxAction.Reject("rule:9"))
+        yield()
+        assertThat(held.dismissed).containsExactly(9L)
+        assertThat(vm.state.value.notice).isEqualTo(InboxNotice.REJECTED)
     }
 
     @Test

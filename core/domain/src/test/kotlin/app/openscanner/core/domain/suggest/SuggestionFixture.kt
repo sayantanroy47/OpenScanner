@@ -35,7 +35,11 @@ import java.util.Locale
  * A document is made the way the naming tests make one: its pages are given the text OCR is taken to have read, the text is recorded
  * through a scripted recogniser, and the stages then read that recorded text, so every test runs the same reading path as the app.
  */
-internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
+internal class SuggestionFixture(
+    private val temp: TemporaryFileStoreRule,
+    /** The rules engine a test stands in for, when the test settles held rule matches. */
+    private val held: HeldRuleActions? = null,
+) {
     val dispatchers = TestDispatchers(eager = true)
     val store = FakeDocumentStore()
     private val documentIds = mutableListOf<DocumentId>()
@@ -78,6 +82,7 @@ internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
         classifier = classifier,
         extracted = extracted,
         text = text,
+        held = held,
     )
 
     fun stage(

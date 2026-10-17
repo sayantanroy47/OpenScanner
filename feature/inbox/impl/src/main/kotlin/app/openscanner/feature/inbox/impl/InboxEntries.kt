@@ -9,6 +9,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.domain.suggest.RuleMatchSuggestions
+import kotlinx.coroutines.flow.map
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
@@ -27,6 +30,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 
+/** How many of the newest rule-log entries the inbox reads for held matches. A held match older than these is not listed. */
+private const val HELD_LOOKBACK: Int = 200
+
 /**
  * The inbox destination (M6 6.1). Contributed to the app's graph like the other feature destinations; its dependencies are the
  * suggestion layer's repositories and use cases, which the app graph provides from the container.
@@ -41,6 +47,7 @@ class InboxEntries(
     private val correspondents: CorrespondentRepository,
     private val fields: CustomFieldRepository,
     private val documents: DocumentRepository,
+    private val rules: RuleStore,
 ) : EntryInstaller {
     override val order: Int = 45
 
@@ -53,6 +60,8 @@ class InboxEntries(
                     actions = actions,
                     correspondents = correspondents,
                     fields = fields,
+                    // The rules' held matches wait in the inbox beside the suggestions (M6 6.5 integration).
+                    heldMatches = rules.observeEntries(HELD_LOOKBACK).map { RuleMatchSuggestions.from(it) },
                 )
             }
             InboxScreen(

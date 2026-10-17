@@ -223,9 +223,13 @@ private fun SuggestionCard(
                 )
             }
         } else {
+            // A rule match is applied or dismissed, not accepted or rejected: its actions run in the rules engine.
+            val isRule = suggestion.kind == SuggestionKinds.RULE
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_inbox_impl_action_accept),
+                    text = stringResource(
+                        if (isRule) R.string.os_feature_inbox_impl_action_apply else R.string.os_feature_inbox_impl_action_accept,
+                    ),
                     onClick = { onAction(InboxAction.Accept(suggestion.id)) },
                 )
                 if (InboxRules.editable(suggestion.kind)) {
@@ -235,7 +239,9 @@ private fun SuggestionCard(
                     )
                 }
                 OsTextButton(
-                    text = stringResource(R.string.os_feature_inbox_impl_action_reject),
+                    text = stringResource(
+                        if (isRule) R.string.os_feature_inbox_impl_action_dismiss else R.string.os_feature_inbox_impl_action_reject,
+                    ),
                     onClick = { onAction(InboxAction.Reject(suggestion.id)) },
                 )
             }
@@ -534,6 +540,7 @@ private fun reasonText(reason: Reason): String = when (reason.code) {
     Reason.REPEATED_ISSUER -> stringResource(R.string.os_feature_inbox_impl_why_repeated_issuer, reason.detail)
     Reason.LEARNED_LABEL -> stringResource(R.string.os_feature_inbox_impl_why_learned)
     Reason.LOGO_MATCH -> stringResource(R.string.os_feature_inbox_impl_why_logo, reason.detail)
+    Reason.RULE_HELD -> stringResource(R.string.os_feature_inbox_impl_why_rule_held, reason.detail)
     Reason.CUSTOM_LABELLED -> stringResource(R.string.os_feature_inbox_impl_why_custom_labelled, reason.detail)
     Reason.CUSTOM_FROM_DATE -> stringResource(R.string.os_feature_inbox_impl_why_custom_from_date, reason.detail)
     else -> stringResource(R.string.os_feature_inbox_impl_why_generic)
@@ -548,6 +555,7 @@ private fun tabLabel(tab: InboxTab): Int = when (tab) {
 
 private fun kindLabel(kind: String): Int = when {
     SuggestionKinds.fieldIdOf(kind) != null -> R.string.os_feature_inbox_impl_kind_field
+    kind == SuggestionKinds.RULE -> R.string.os_feature_inbox_impl_kind_rule
     kind == SuggestionKinds.NAME -> R.string.os_feature_inbox_impl_kind_name
     kind == SuggestionKinds.DATE -> R.string.os_feature_inbox_impl_kind_date
     kind == SuggestionKinds.TITLE -> R.string.os_feature_inbox_impl_kind_title

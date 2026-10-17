@@ -85,6 +85,7 @@ import app.openscanner.core.domain.suggest.ExtractionSuggestions
 import app.openscanner.core.domain.suggest.LearnedSuggestions
 import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.domain.suggest.HeldRuleActions
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
@@ -324,6 +325,18 @@ class AppContainer(
     /** The recognised text of a document, page by page, for the suggestion stages and the inbox. */
     val documentText: DocumentText by lazy { DocumentText(documents = documentRepository, ocr = ocrJob) }
 
+    /**
+     * The rules engine's held matches, applied or dismissed from the inbox (M6 6.5 integration). The engine is the graph's, so the
+     * one instance whose lock keeps events from interleaving does the work; while the graph is not built, both answer false.
+     */
+    val heldRules: HeldRuleActions = object : HeldRuleActions {
+        override suspend fun apply(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.applyHeld(entryId) != null
+
+        override suspend fun dismiss(entryId: Long): Boolean =
+            (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.dismissHeld(entryId) == true
+    }
+
     /** What the inbox does with a suggestion: applies, records, undoes and learns (M6 6.1-01..03). */
     val suggestionActions: SuggestionActions by lazy {
         SuggestionActions(
@@ -336,6 +349,7 @@ class AppContainer(
             classifier = classifierRepository,
             extracted = extractedFieldRepository,
             text = documentText,
+            held = heldRules,
         )
     }
 

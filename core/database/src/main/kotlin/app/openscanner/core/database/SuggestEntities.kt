@@ -8,7 +8,7 @@ import androidx.room3.Index
 import androidx.room3.PrimaryKey
 
 /**
- * A proposal the app made that the person has not accepted yet (M6 6.1-01, FR-AI-002, schema 12).
+ * A proposal the app made that the person has not accepted yet (M6 6.1-01, FR-AI-002, schema 18).
  *
  * Every AI result below the auto-apply threshold lands here instead of being applied. [id] is derived from the document, the
  * kind and the value, so proposing the same thing twice keeps one row: a suggestion the person rejected stays rejected rather than
@@ -57,7 +57,7 @@ data class SuggestionEntity(
 )
 
 /**
- * One change the app made to a document on its own or on the person's accept (M6 6.1-02, NFR-AI-003, schema 12).
+ * One change the app made to a document on its own or on the person's accept (M6 6.1-02, NFR-AI-003, schema 18).
  *
  * Every AI change is a row, whether it was applied automatically or accepted from the inbox. [oldValue] is what the document had
  * before (empty when nothing), and undo writes it back. [undoneAt] is set once that has happened, so the history keeps the record.
@@ -89,7 +89,7 @@ data class AiChangeEntity(
 
 /**
  * The example the personal classifier learns from (M6 6.1-03, FR-AI-005): what the person filed a document under, and the words
- * the document was made of when they did (schema 12). One row per document and label kind, so filing a document again replaces its
+ * the document was made of when they did (schema 18). One row per document and label kind, so filing a document again replaces its
  * example instead of counting it twice. [tokens] is the space-separated token list the tokenizer produced.
  */
 @Entity(
@@ -115,7 +115,7 @@ data class ClassifierExampleEntity(
 )
 
 /**
- * A correspondent: the person or firm a document comes from (M6 6.1-04, FR-AI-006, schema 12). [key] is the normalised name the
+ * A correspondent: the person or firm a document comes from (M6 6.1-04, FR-AI-006, schema 18). [key] is the normalised name the
  * repository matches on, so "Acme Ltd" and "ACME Limited" are one correspondent. [taxId] and [iban] are kept when they were read.
  */
 @Entity(
@@ -137,7 +137,7 @@ data class CorrespondentEntity(
 )
 
 /**
- * A custom typed field the person defined for one document type (M6 6.1-05, FR-AI-007, schema 12). [docType] is a
+ * A custom typed field the person defined for one document type (M6 6.1-05, FR-AI-007, schema 18). [docType] is a
  * `DocumentType` id. [kind] is `TEXT`, `NUMBER`, `DATE`, `MONEY` or `CHOICE`; [choices] holds the options of a choice field, one per
  * line, and is empty for the other kinds.
  */
@@ -156,7 +156,7 @@ data class CustomFieldDefEntity(
 )
 
 /**
- * The value of one custom field on one document (M6 6.1-05, schema 12). [source] is `PERSON` when the person typed or accepted it and
+ * The value of one custom field on one document (M6 6.1-05, schema 18). [source] is `PERSON` when the person typed or accepted it and
  * `AUTO` when it was filled from the text; a row goes with its document or its field definition.
  */
 @Entity(

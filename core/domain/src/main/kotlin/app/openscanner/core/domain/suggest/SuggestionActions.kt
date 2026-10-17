@@ -46,6 +46,8 @@ class SuggestionActions(
     private val classifier: ClassifierRepository,
     private val extracted: ExtractedFieldRepository,
     private val text: DocumentText,
+    /** The rules engine's held matches: Apply and Dismiss on a rule match go through it; null in a build with no rules. */
+    private val held: HeldRuleActions? = null,
 ) {
     /** The custom fields of [documentId] that already hold a value. */
     suspend fun customValueIds(documentId: DocumentId): Set<String> = fields.valuesOf(documentId).keys
@@ -138,6 +140,10 @@ class SuggestionActions(
         editedValue: String? = null,
         editedTarget: String? = null,
     ): OsResult<String?> {
+        // A rule match is applied by the rules engine, which runs its actions and logs them.
+        RuleMatchSuggestions.entryIdOf(suggestionId)?.let { entry ->
+            return if (held?.apply(entry) == true) OsResult.success(null) else refused()
+        }
         val suggestion = store.get(suggestionId)
         if (suggestion == null || suggestion.status != SuggestionStatus.PENDING) return refused()
         val value = (editedValue ?: suggestion.value).trim()
@@ -150,6 +156,10 @@ class SuggestionActions(
 
     /** Rejects a pending suggestion. It stays rejected: the same proposal is not offered again for the same document. */
     suspend fun reject(suggestionId: String): OsResult<Unit> {
+        // A rule match is dropped by the rules engine, which keeps it in the log as dismissed.
+        RuleMatchSuggestions.entryIdOf(suggestionId)?.let { entry ->
+            return if (held?.dismiss(entry) == true) OsResult.success(Unit) else OsResult.failure(OsError.Failed(REFUSED))
+        }
         val suggestion = store.get(suggestionId)
         if (suggestion == null || suggestion.status != SuggestionStatus.PENDING) return OsResult.failure(OsError.Failed(REFUSED))
         store.resolve(suggestion.id, SuggestionStatus.REJECTED, suggestion.value)
