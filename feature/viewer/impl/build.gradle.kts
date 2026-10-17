@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":feature:viewer:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
+    // The import queue an outside PDF is added to the library through (M3 3.2, FR-VWR-008).
+    implementation(project(":core:domain"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))

@@ -61,7 +61,7 @@ class TileRendererTest {
         sizeOf = { PdfSize(612f, 792f) },
         budgetBytes = 1L shl 30,
         sizeOfImage = { 1L },
-        toImage = { "image" },
+        toImage = { _, _ -> "image" },
         onImagesChanged = {},
         onFinished = finished,
     )
@@ -244,7 +244,7 @@ class TileRendererTest {
         sizeOf = { PdfSize(612f, 792f) },
         budgetBytes = 4L,
         sizeOfImage = { 1L },
-        toImage = { "image" },
+        toImage = { _, _ -> "image" },
         onImagesChanged = {},
         onFinished = finished,
     )
