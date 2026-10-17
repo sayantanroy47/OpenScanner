@@ -48,4 +48,13 @@
     <string name="os_feature_history_impl_tool_manual">Saved by you</string>
     <string name="os_feature_history_impl_tool_attachments">Before attachments changed</string>
     <string name="os_feature_history_impl_tool_generic">Saved version</string>
+
+    <!-- The Settings section: how many earlier versions are kept (FR-LIB-012). -->
+    <string name="os_feature_history_impl_section_title">Version history</string>
+    <string name="os_feature_history_impl_section_subtitle">Earlier versions of each document, kept so you can go back to them.</string>
+    <string name="os_feature_history_impl_keep_heading">Keep versions</string>
+    <string name="os_feature_history_impl_keep_count">Last %1$d</string>
+    <string name="os_feature_history_impl_keep_all">All</string>
+    <string name="os_feature_history_impl_age_title">Older than %1$d days are removed</string>
+    <string name="os_feature_history_impl_age_subtitle">The newest version of each document is always kept.</string>
 </resources>

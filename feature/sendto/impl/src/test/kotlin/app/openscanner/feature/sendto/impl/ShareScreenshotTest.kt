@@ -160,6 +160,7 @@ class ShareScreenshotTest(
                 ShareScreen(
                     documentId = documentId,
                     onDismiss = {},
+                    onRunRecipe = {},
                 )
             }
         }

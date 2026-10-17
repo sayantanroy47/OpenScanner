@@ -77,6 +77,11 @@ class DocumentRepository(
     private val search: SearchDao? = null,
     /** The recognised-text records, so a page that moves to another document takes its record with it (M1 1.16-04). */
     private val ocrResults: OcrResultDao? = null,
+    /**
+     * The retention policy every version snapshot applies: the person's "Keep versions" choice in the app. Null keeps the
+     * default ten versions, as a test that is not about versions does not need to say more.
+     */
+    private val retentionPolicy: (suspend () -> RetentionPolicy)? = null,
 ) {
     // ---------------------------------------------------------------- reads
 
@@ -761,8 +766,8 @@ class DocumentRepository(
      * through it, and the History screen reads it.
      */
     val documentVersions: DocumentVersions = DocumentVersions(RoomVersionStore(versions, dispatchers), RepositoryVersionFiles()).also {
-        // Every snapshot keeps the newest ten versions of its document until the retention setting is built (FR-LIB-012).
-        it.retentionSource = { RetentionPolicy.DEFAULT }
+        // Every snapshot applies the person's retention choice, read at the time of the snapshot (FR-LIB-012).
+        it.retentionSource = retentionPolicy ?: suspend { RetentionPolicy.DEFAULT }
     }
 
     /**

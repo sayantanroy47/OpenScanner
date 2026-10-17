@@ -6,9 +6,11 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.navigation.ShareRoute
 import dev.zacsweers.metro.AppScope
@@ -33,9 +35,10 @@ class SendToEntries(
     override fun EntryProviderScope<NavKey>.install() {
         entry<ShareRoute> { route ->
             ShareScreen(
-                documentId = app.openscanner.core.model.DocumentId(route.documentId),
+                documentId = DocumentId(route.documentId),
                 quick = route.quick,
                 onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
+                onRunRecipe = { document -> navigator.goTo(recipeRouteFor(document)) },
             )
         }
         entry<SendingRoute> {
@@ -43,3 +46,10 @@ class SendToEntries(
         }
     }
 }
+
+/**
+ * The recipe list for one shared document (FR-WFL-003): the route the library's selection opens, with the document already chosen.
+ * The list leads to the run setup, because a run needs a recipe chosen first; a started run then replaces the setup, as it does from
+ * the library.
+ */
+internal fun recipeRouteFor(documentId: DocumentId): NavKey = RecipesRoute(documentIds = listOf(documentId.value))
