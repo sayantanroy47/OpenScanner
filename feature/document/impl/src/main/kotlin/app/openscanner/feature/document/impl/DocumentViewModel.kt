@@ -10,10 +10,13 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExtractedField
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.stack.SeparatorSplitter
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
@@ -60,6 +63,9 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
         CUT_AT_SEPARATORS,
         NO_SEPARATORS,
         CUT_FAILED,
+
+        /** The document's colour label was set or cleared (M2 2.1, FR-LIB-002). */
+        COLORED,
     }
 }
 
@@ -82,6 +88,8 @@ data class DocumentUiState(
     val fields: DocumentFields? = null,
     val fieldsVisible: Boolean = false,
     val fieldsReading: Boolean = false,
+    /** The date, issuer and title read from the text, each with the page and box it came from (M1 2.3-02, FR-AI-004). */
+    val extractedFields: List<ExtractedField> = emptyList(),
     /** What the page-move sheet is for, or null while it is closed (M1 1.18-03). */
     val moveSheet: MoveSheet? = null,
     /** The documents the pages can go to: every live document but this one. */
@@ -143,6 +151,9 @@ sealed interface DocumentAction {
     /** Combines the selected shots of one print into a page without glare (M1 1.20-01). */
     data object RemoveGlareSelected : DocumentAction
 
+    /** Gives the document a colour label, or clears it for null (FR-LIB-002). The notice that follows takes it back. */
+    data class SetColor(val color: DocumentColor?) : DocumentAction
+
     data object NoticeShown : DocumentAction
 }
 
@@ -177,6 +188,7 @@ class DocumentViewModel(
     private val actions: DocumentActions,
     private val ocr: OcrJob,
     private val fieldsStage: DocumentFieldsStage,
+    private val extracted: ExtractedFieldRepository,
     private val moves: PageMoves,
     private val separators: SeparatorSplitter,
 ) : ViewModel() {
@@ -232,15 +244,17 @@ class DocumentViewModel(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-        fieldsStage.observe(documentId),
-        retake,
-    ) { document, pages, local, fields, retakeIds ->
+        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId)) { fields, retakeIds, values ->
+            Triple(fields, retakeIds, values)
+        },
+    ) { document, pages, local, (fields, retakeIds, values) ->
         local.copy(
             retake = retakeIds,
             loading = false,
             document = document,
             pages = pages,
             fields = fields,
+            extractedFields = values.sortedBy { it.field.ordinal },
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
         )
@@ -471,6 +485,18 @@ class DocumentViewModel(
                                 MoveNotice(kind, 0, null)
                             },
                         )
+                    }
+                }
+            }
+
+            is DocumentAction.SetColor -> {
+                viewModelScope.launch {
+                    // The colour it had is read first, so the notice's undo puts exactly that back.
+                    val before = repository.document(documentId)?.color
+                    if (repository.setColor(documentId, action.color).isSuccess) {
+                        screen.update {
+                            it.copy(notice = MoveNotice(MoveNotice.Kind.COLORED, 0, { repository.setColor(documentId, before) }))
+                        }
                     }
                 }
             }

@@ -21,6 +21,8 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:common"))
     api(project(":core:designsystem"))
+    // The window size a screenshot is taken at (FR-UX-008) is provided through `core:ui`'s CompositionLocal.
+    implementation(project(":core:ui"))
     // `TemporaryFileStoreRule` is the only reason this module knows about storage. It is a test-only
     // module, so this does not put `core:data` on any shipped classpath.
     api(project(":core:data"))
@@ -28,6 +30,8 @@ dependencies {
     // `DocumentRepository` can name every method and both entity types without repeating this
     // dependency (1.1-24).
     api(project(":core:database"))
+    // `testSealedText` makes the Tink primitive the barcode history seals its text with, so a test can name `SealedText`.
+    api(project(":core:security"))
     // `FakeImageOps` implements `ImageOps`, so a consumer that builds a `FilterStep` or `FilterSwatches` can name it.
     api(project(":engine:imaging:api"))
     // `FakeCaptureContext` implements the capture contract, so a capture module can test its mode without a camera.

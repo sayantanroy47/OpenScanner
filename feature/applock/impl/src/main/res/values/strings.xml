@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The lock screen. -->
+    <string name="os_feature_applock_impl_title">OpenScanner is locked</string>
+    <string name="os_feature_applock_impl_body_pin">Enter your PIN to open it.</string>
+    <string name="os_feature_applock_impl_body_biometric">Use your fingerprint or face, or enter your PIN.</string>
+    <string name="os_feature_applock_impl_unlock">Unlock</string>
+    <string name="os_feature_applock_impl_use_biometric">Use biometrics</string>
+    <string name="os_feature_applock_impl_biometric_prompt_title">Unlock OpenScanner</string>
+    <string name="os_feature_applock_impl_biometric_prompt_subtitle">Confirm it is you</string>
+    <string name="os_feature_applock_impl_biometric_prompt_use_pin">Use PIN</string>
+
+    <!-- The PIN pad. -->
+    <string name="os_feature_applock_impl_cd_digit">Digit %1$s</string>
+    <string name="os_feature_applock_impl_key_delete">Delete</string>
+    <string name="os_feature_applock_impl_key_delete_cd">Delete the last digit</string>
+    <plurals name="os_feature_applock_impl_pin_entered">
+        <item quantity="one">%1$d digit entered</item>
+        <item quantity="other">%1$d digits entered</item>
+    </plurals>
+
+    <!-- What a PIN attempt says. -->
+    <plurals name="os_feature_applock_impl_pin_wrong_free">
+        <item quantity="one">That PIN is wrong. %1$d try left before a short wait.</item>
+        <item quantity="other">That PIN is wrong. %1$d tries left before a short wait.</item>
+    </plurals>
+    <string name="os_feature_applock_impl_pin_wrong">That PIN is wrong.</string>
+    <plurals name="os_feature_applock_impl_pin_waiting">
+        <item quantity="one">Try again in %1$d second.</item>
+        <item quantity="other">Try again in %1$d seconds.</item>
+    </plurals>
+    <string name="os_feature_applock_impl_pin_unavailable">This PIN cannot be read on this phone. Clearing the app\'s data starts again.</string>
+    <string name="os_feature_applock_impl_pin_mismatch">The two PINs did not match. Start again.</string>
+
+    <!-- The Privacy and security section. -->
+    <string name="os_feature_applock_impl_section_title">Privacy &amp; security</string>
+    <string name="os_feature_applock_impl_section_subtitle">App lock, PIN and screenshots</string>
+    <string name="os_feature_applock_impl_status_on">App lock is on</string>
+    <string name="os_feature_applock_impl_status_off">App lock is off</string>
+    <string name="os_feature_applock_impl_switch_title">App lock</string>
+    <string name="os_feature_applock_impl_switch_subtitle">Ask for your PIN when you come back to OpenScanner.</string>
+    <string name="os_feature_applock_impl_timeout_label">Lock after</string>
+    <string name="os_feature_applock_impl_timeout_immediately">Straight away</string>
+    <string name="os_feature_applock_impl_timeout_one_minute">1 minute</string>
+    <string name="os_feature_applock_impl_timeout_five_minutes">5 minutes</string>
+    <string name="os_feature_applock_impl_timeout_fifteen_minutes">15 minutes</string>
+    <string name="os_feature_applock_impl_timeout_one_hour">1 hour</string>
+    <string name="os_feature_applock_impl_biometric_title">Unlock with biometrics</string>
+    <string name="os_feature_applock_impl_biometric_subtitle">Use your fingerprint or face instead of the PIN.</string>
+    <string name="os_feature_applock_impl_biometric_unavailable">Add a fingerprint or face to this phone to use it.</string>
+    <string name="os_feature_applock_impl_change_pin">Change PIN</string>
+    <string name="os_feature_applock_impl_screenshots_title">Block screenshots</string>
+    <string name="os_feature_applock_impl_screenshots_subtitle">Blanks the screen in screenshots, recordings and recent apps.</string>
+    <string name="os_feature_applock_impl_recents_note">With the lock on, recent apps shows a blank page instead of your documents.</string>
+
+    <!-- Confirming a change. -->
+    <string name="os_feature_applock_impl_verify_title">Confirm it\'s you</string>
+    <string name="os_feature_applock_impl_verify_body_turn_off">Enter your PIN to turn the app lock off.</string>
+    <string name="os_feature_applock_impl_verify_body_change_pin">Enter your current PIN to change it.</string>
+    <string name="os_feature_applock_impl_verify_body_timeout">Enter your PIN to change when the lock comes up.</string>
+    <string name="os_feature_applock_impl_verify_body_biometric">Enter your PIN to change the biometric unlock.</string>
+    <string name="os_feature_applock_impl_confirm">Confirm</string>
+    <string name="os_feature_applock_impl_cancel">Cancel</string>
+
+    <!-- Choosing a PIN. -->
+    <string name="os_feature_applock_impl_choose_title">Choose a PIN</string>
+    <string name="os_feature_applock_impl_choose_new_title">Choose a new PIN</string>
+    <string name="os_feature_applock_impl_choose_again_title">Enter it again</string>
+    <string name="os_feature_applock_impl_choose_body">Four to eight digits.</string>
+    <string name="os_feature_applock_impl_choose_again_body">Enter the same PIN again to confirm it.</string>
+    <string name="os_feature_applock_impl_choose_next">Next</string>
+    <string name="os_feature_applock_impl_choose_save">Save PIN</string>
+</resources>

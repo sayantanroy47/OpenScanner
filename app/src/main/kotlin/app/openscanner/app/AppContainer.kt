@@ -16,14 +16,20 @@ import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.naming.NamingSettings
+import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
+import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolActions
@@ -37,6 +43,7 @@ import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.MaskingPageSource
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.TableExporter
@@ -57,10 +64,17 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.naming.NamingPolicy
+import app.openscanner.core.domain.naming.NamingTemplate
 import app.openscanner.core.domain.ocr.OcrBackfill
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrBackfillWorker
@@ -76,6 +90,7 @@ import app.openscanner.core.domain.ops.OpRegistry
 import app.openscanner.core.domain.ops.OpStage
 import app.openscanner.core.domain.ops.RecipeOpStep
 import app.openscanner.core.domain.ops.StampOp
+import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -84,10 +99,13 @@ import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
 import app.openscanner.core.domain.search.SearchReindexer
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
@@ -104,11 +122,22 @@ import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressClient
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressHttp
+import app.openscanner.core.security.KeystoreSecretVault
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.feature.sendto.impl.UploadWorker
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
 import app.openscanner.core.security.PackSideloader
 import app.openscanner.core.security.PackStore
+import app.openscanner.core.security.secrets.KeystoreSecretAead
+import app.openscanner.core.security.secrets.LegacySecretSources
+import app.openscanner.core.security.secrets.PinHasher
+import app.openscanner.core.security.secrets.PlaintextMigration
+import app.openscanner.core.security.secrets.SealedText
+import app.openscanner.core.security.secrets.SecretStore
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -135,14 +164,28 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
+import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
+import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.BiometricPrompting
+import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.convert.impl.SchedulerImportQueue
+import app.openscanner.feature.convert.impl.StagerPickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.RepositoryToolDocuments
+import app.openscanner.feature.tools.impl.SettingsRecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
+import app.openscanner.feature.tools.impl.ToolUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -209,6 +252,27 @@ class AppContainer(
         )
     }
 
+    /** The folder tree (M2 2.1, FR-LIB-002). Shares the document DAO, which clears `folderId` when a folder goes. */
+    val folderRepository: FolderRepository by lazy {
+        FolderRepository(folders = database.folderDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
+    val tagRepository: TagRepository by lazy {
+        TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** The organising use cases, with the undo of each (M2 2.1, FR-LIB-004). */
+    val organizeActions: OrganizeActions by lazy {
+        OrganizeActions(
+            documents = documentRepository,
+            folders = folderRepository,
+            tags = tagRepository,
+            exports = exportDocument,
+            dispatchers = dispatchers,
+        )
+    }
+
     /**
      * The text recogniser: PaddleOCR's PP-OCRv5 mobile models on ONNX Runtime, from the assets (M1 1.8-02). Its only
      * entry in the registry today; the packs of 1.9 add the other scripts as more entries.
@@ -263,6 +327,7 @@ class AppContainer(
             pages = database.pageDao(),
             documents = database.documentDao(),
             dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
         )
     }
 
@@ -344,6 +409,7 @@ class AppContainer(
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
+            naming = documentNamingStage,
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
@@ -382,6 +448,32 @@ class AppContainer(
     /** Reads those fields from the recognised text, at the end of the pipeline (M1 1.14). */
     val documentFieldsStage: DocumentFieldsStage by lazy {
         DocumentFieldsStage(documentRepository, ocrJob, documentFieldsRepository)
+    }
+
+    /** The naming choice the person made in Settings: whether documents are named, and the template (FR-AI-003). */
+    val namingSettings: TypedSettingsStore<NamingSettings> by lazy {
+        settingsStoreFactory.create("naming", NamingSettings.serializer(), NamingSettings.Default)
+    }
+
+    /** The date, issuer and title read from each document's text, with their sources (FR-AI-004, M1 2.3-02). */
+    val extractedFieldRepository: ExtractedFieldRepository by lazy {
+        ExtractedFieldRepository(database.extractedFieldDao(), dispatchers)
+    }
+
+    /** Reads those values and names each saved document from them, at the end of the pipeline (M1 2.3-03). */
+    val documentNamingStage: DocumentNamingStage by lazy {
+        DocumentNamingStage(
+            documents = documentRepository,
+            ocr = ocrJob,
+            fields = extractedFieldRepository,
+            policy = {
+                val settings = namingSettings.get()
+                NamingPolicy(
+                    enabled = settings.enabled,
+                    template = settings.template?.takeIf { it.isNotBlank() } ?: NamingTemplate.DEFAULT,
+                )
+            },
+        )
     }
 
     /** Which way up a page is: PaddleOCR's four-class document orientation model (M1 1.6-09). */
@@ -473,6 +565,14 @@ class AppContainer(
     /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
     val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
 
+    /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
+    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    val pdfViewStateRepository: PdfViewStateRepository by lazy {
+        PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
+
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()
 
@@ -482,6 +582,31 @@ class AppContainer(
     }
 
     val importScheduler: ImportScheduler by lazy { ImportScheduler(application) }
+
+    /** Copies the pictures or PDF a conversion tool was given into the app, as the import does (FR-CNV-001, FR-CNV-002). */
+    val pickedFiles: PickedFiles by lazy { StagerPickedFiles(importStager) }
+
+    /** Queues the import that adds a converted PDF to the library (FR-CNV-001). */
+    val importQueue: ImportQueue by lazy { SchedulerImportQueue(importScheduler) }
+
+    /** Pictures to a PDF (FR-CNV-001). */
+    val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
+
+    /** A PDF's pages to pictures (FR-CNV-002). */
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+
+    /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
+    val conversionWorkspace: ConversionWorkspace by lazy {
+        ConversionWorkspace(File(application.filesDir, "conversions"))
+    }
+
+    /** The Tools hub's Recent row, kept in its own settings file (FR-LIB-009). */
+    val recentTools: RecentTools by lazy {
+        SettingsRecentTools(settingsStoreFactory.create("tools", ToolUsage.serializer(), ToolUsage()))
+    }
+
+    /** The library's documents, for a tool that works on one (FR-LIB-009). */
+    val toolDocuments: ToolDocuments by lazy { RepositoryToolDocuments(documentRepository) }
 
     val importJob: ImportJob by lazy {
         ImportJob(
@@ -504,10 +629,14 @@ class AppContainer(
         ExportDocument(
             exporters = exporters,
             fileStore = fileStore,
-            pageSource = RenderedPageSource(
-                renderer = pageRenderer,
-                pagesOf = { document -> documentRepository.pages(document.id) },
-                dispatchers = dispatchers,
+            // A share-safe copy's masks are painted here, on the copy the writer receives; the render itself is never changed.
+            pageSource = MaskingPageSource(
+                base = RenderedPageSource(
+                    renderer = pageRenderer,
+                    pagesOf = { document -> documentRepository.pages(document.id) },
+                    dispatchers = dispatchers,
+                    imageOps = imageOps,
+                ),
                 imageOps = imageOps,
             ),
             dispatchers = dispatchers,
@@ -559,7 +688,7 @@ class AppContainer(
     val barcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers) }
 
     /** The log of what the barcode mode read (M1 1.7-09). */
-    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers) }
+    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers, SealedText(secretAead)) }
 
     val sheetComposer: SheetComposer by lazy {
         SheetComposer(pageRenderer, imageOps, documentRepository, fileStore, dispatchers)
@@ -635,10 +764,59 @@ class AppContainer(
     /** Whether a pack may be downloaded over mobile data (Settings, Languages). */
     val privacySettings: TypedSettingsStore<PrivacySettings> get() = privacyStore
 
+    /**
+     * Every secret the app holds, sealed under the Keystore-wrapped Tink key (FR-SEC-005, ADR-0007).
+     *
+     * The file is in `noBackupFilesDir`, so cloud backup and device transfer leave it out. The AEAD is made on first use,
+     * not here, so the cold start does not open the Keystore for a lock it does not yet need.
+     */
+    val secretStore: SecretStore by lazy {
+        SecretStore(secretAead, File(application.noBackupFilesDir, "secrets.json"))
+    }
+
+    /**
+     * The one AEAD every sealed value uses: the secret store, and the text of the barcode history (FR-SEC-005). Made on first
+     * use, so the Keystore is opened by the first secret read or write and not by the cold start.
+     */
+    private val secretAead by lazy { KeystoreSecretAead.deferred(application) }
+
+    private val securityStore by lazy {
+        settingsStoreFactory.create(SecuritySettings.STORE, SecuritySettings.serializer(), SecuritySettings.Default)
+    }
+
+    /** The app lock: the PIN, the biometric, the timeout and the wrong-PIN wait (FR-SEC-004). */
+    val appLockController: AppLockController by lazy {
+        AppLockController(
+            settings = securityStore,
+            secrets = secretStore,
+            hasher = PinHasher(),
+            clock = SystemLockClock,
+            biometricAvailable = { BiometricPrompting.canUse(application) },
+            scope = applicationScope,
+        )
+    }
+
+    /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
+    val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
+        settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
+    }
+
     /** Where installed packs live: `files/models/<pack id>/`. */
     val packStore: PackStore by lazy { PackStore(File(application.filesDir, "models")) }
 
     val packInstaller: PackInstaller by lazy { PackInstaller(egressClient, packStore, dispatchers) }
+
+    /** The application context, for a graph binding that needs Android resources or the content resolver (phase 2.4). */
+    val androidContext: android.content.Context get() = application
+
+    /** The HTTP helper every destination request goes through, so each one is in the ledger (phase 2.4, NFR-PRIV-001). */
+    val egressHttp: EgressHttp by lazy { EgressHttp(egressClient) }
+
+    /** Where a destination keeps its sign-in: Keystore-backed, and a value that cannot be read reads as signed out (FR-SND-006). */
+    val secretVault: SecretVault by lazy { KeystoreSecretVault(application) }
+
+    /** The upload queue's storage (phase 2.4, FR-SND-007): one row per document and destination. */
+    val uploadQueue: UploadQueueRepository by lazy { UploadQueueRepository(database.uploadJobDao(), dispatchers) }
 
     val packDownloads: PackDownloadScheduler by lazy { PackDownloadScheduler(application) }
 
@@ -662,8 +840,37 @@ class AppContainer(
         SearchProvider(database.searchDao(), dispatchers)
     }
 
+    /**
+     * The semantic index (M6 6.4): each indexed page's text, cut into chunks, and the vectors a model writes for them.
+     *
+     * Chunks are written as the text is indexed, by [ocrStore] and by the reindexer. No embedder is installed in this build,
+     * so the chunks carry no vectors and the vector search finds nothing; see [SemanticIndex].
+     */
+    val semanticIndex: SemanticIndex by lazy { SemanticIndex(database.semanticDao(), dispatchers) }
+
+    /** Saved searches (FR-LIB-010): the query is stored, and the library is searched again each time it is opened. */
+    val smartFolders: SmartFolders by lazy { SmartFolders(database.semanticDao(), dispatchers) }
+
+    /** Questions in plain words: filters, words, the vector index when it has vectors, and an answer with citations (M6 6.4). */
+    val naturalSearch: NaturalSearch by lazy {
+        NaturalSearch(
+            words = searchProvider,
+            semantic = semanticIndex,
+            semanticDao = database.semanticDao(),
+            documents = database.documentDao(),
+            pages = database.pageDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
     /** Builds the search index from the text on disk, which an upgrade and a crash both leave to be done (M1 1.10-05). */
-    val searchReindexer: SearchReindexer by lazy { SearchReindexer(database.searchDao(), dispatchers) }
+    val searchReindexer: SearchReindexer by lazy {
+        SearchReindexer(
+            dao = database.searchDao(),
+            dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
+        )
+    }
 
     val searchReindexScheduler: SearchReindexScheduler by lazy { SearchReindexScheduler(application) }
 
@@ -710,6 +917,10 @@ class AppContainer(
         Workers.register(
             ImportWorker::class.java,
             ImportWorker.resolver { app?.container?.importJob },
+        )
+        Workers.register(
+            UploadWorker::class.java,
+            UploadWorker.resolver { app?.graphOrNull()?.sendQueueAccessor },
         )
         Workers.register(
             SearchReindexWorker::class.java,
@@ -762,6 +973,16 @@ class AppContainer(
     fun prime() {
         // The stored consent is read first: until it is, the answer to every request is "no".
         startPrivacy()
+        // The app lock reads its setting and decides the first state, which is locked when a lock is set up (FR-SEC-004).
+        appLockController.start()
+        // Plain-text secrets from earlier builds move into the sealed store once (FR-SEC-005). A failed run leaves its marker
+        // unset, so the next start tries again.
+        applicationScope.launch {
+            runCatching { PlaintextMigration(secretStore, LegacySecretSources.all).runOnce() }
+        }
+        // Barcode text written before it was sealed is sealed now. Each launch finds only the rows still plain, so after the
+        // first run this does nothing (FR-SEC-005). A failed run leaves the plain rows for the next launch.
+        applicationScope.launch { runCatching { barcodeHistory.sealPlainRows() } }
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
         applicationScope.launch {
             // Scheduling is the app's first genuine need for background work, and it is what initialises

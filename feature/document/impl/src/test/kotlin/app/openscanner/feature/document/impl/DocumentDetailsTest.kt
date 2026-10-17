@@ -6,6 +6,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
@@ -26,6 +27,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -216,6 +218,38 @@ class DocumentDetailsTest {
         )
     }
 
+    @Test
+    fun `a colour label set from the details sheet reaches the screen and the row, and its notice takes the old one back`() = runTest {
+        val documentId = seedDocument(title = "Receipt")
+        val viewModel = viewModelFor(documentId, repository, actions)
+
+        viewModel.onAction(DocumentAction.SetColor(DocumentColor.SAGE))
+        assertEquals(DocumentColor.SAGE, viewModel.state.value.document?.color, "the sheet reads the colour it shows from here")
+        assertEquals("SAGE", store.documentRow(documentId.value)?.color, "and the row is what survives a restart")
+        assertEquals(MoveNotice.Kind.COLORED, viewModel.state.value.notice?.kind)
+
+        viewModel.onAction(DocumentAction.SetColor(DocumentColor.PLUM))
+        assertEquals("PLUM", store.documentRow(documentId.value)?.color)
+
+        // The second change's undo puts back what the document had before it, which was SAGE.
+        viewModel.state.value.notice?.undo?.invoke()
+        assertEquals("SAGE", store.documentRow(documentId.value)?.color, "undo restores the colour the change replaced")
+    }
+
+    @Test
+    fun `clearing the colour label is undoable and gives the colour back`() = runTest {
+        val documentId = seedDocument(title = "Letter")
+        val viewModel = viewModelFor(documentId, repository, actions)
+        viewModel.onAction(DocumentAction.SetColor(DocumentColor.CLAY))
+        viewModel.onAction(DocumentAction.NoticeShown)
+
+        viewModel.onAction(DocumentAction.SetColor(null))
+        assertNull(store.documentRow(documentId.value)?.color, "no colour label is stored as null, not as a name")
+
+        viewModel.state.value.notice?.undo?.invoke()
+        assertEquals("CLAY", store.documentRow(documentId.value)?.color)
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     private fun seedDocument(title: String = DEFAULT_TITLE): DocumentId {
@@ -290,6 +324,7 @@ private suspend fun TestScope.viewModelFor(
             actions,
             noOcr(),
             noFields(repository),
+            noExtracted(),
             PageMoves(repository),
             noSeparators(),
         )

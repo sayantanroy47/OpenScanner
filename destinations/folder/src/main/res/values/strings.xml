@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The name of the folder destination, in the share sheet and in Destinations settings (FR-SND-003). -->
+    <string name="os_destinations_folder_label">Save to a folder</string>
+</resources>

@@ -38,6 +38,12 @@ data class ExportSpec(
      * is unusable for a photograph. Off by default for exactly that reason.
      */
     val oneBit: Boolean = false,
+    /**
+     * The parts of pages to black out, for a share-safe copy (FR-SND-018). Empty for every ordinary export.
+     *
+     * A masked export is a different file from the unmasked one, so the masks are part of the cache key.
+     */
+    val masks: List<PageMask> = emptyList(),
 ) {
     /**
      * The cache key (ARD 13.1).
@@ -58,12 +64,29 @@ data class ExportSpec(
         builder.append(maxLongEdgePx)
         builder.append('|')
         builder.append(if (oneBit) 1 else 0)
+        // Only a masked export carries this part, so the keys of every other export are the ones they were before masks existed.
+        if (masks.isNotEmpty()) {
+            builder.append("|masks=")
+            masks.sortedBy { it.pageIndex }.forEach { mask ->
+                builder.append(mask.pageIndex).append(':')
+                mask.regions.forEach { region ->
+                    listOf(region.left, region.top, region.right, region.bottom).forEach { value ->
+                        builder.append((value * FRACTION_SCALE).toInt()).append(' ')
+                    }
+                    builder.append(',')
+                }
+                builder.append(';')
+            }
+        }
         // What the pages are right now: an edit changes this, and with it the key, so a stale export is never reused.
         builder.append('|').append(content)
         return builder.toString().sha256Hex()
     }
 
     companion object {
+        /** Mask regions are keyed to a ten-thousandth of the page, which is finer than any pixel a render has. */
+        private const val FRACTION_SCALE = 10_000f
+
         const val DEFAULT_QUALITY = 90
 
         /** About 200 DPI on A4: a legible scan that is not a 40 MP file. */

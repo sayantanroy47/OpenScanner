@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The email destination, in the share sheet and in Destinations settings (FR-SND-005). -->
+    <string name="os_destinations_email_label">Email</string>
+
+    <!-- The "email to myself" preset, shown only once the person has set their own address. -->
+    <string name="os_destinations_email_self_label">Email to me</string>
+
+    <!-- The default subject. The tokens are the file-name tokens, so a person who knows the naming template knows this one. -->
+    <string name="os_destinations_email_default_subject">{title}</string>
+
+    <!-- The default body: the title, the page count and the date, with the same tokens as the subject. -->
+    <string name="os_destinations_email_default_body">{title}, {pages} pages, {date}</string>
+</resources>

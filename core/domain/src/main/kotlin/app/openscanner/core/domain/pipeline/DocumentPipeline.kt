@@ -8,6 +8,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.naming.DocumentNamingStage
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -42,6 +43,8 @@ class DocumentPipeline(
     /** Reads each page's text once it is rendered; null when this build has no OCR (M1 1.8-05). */
     private val text: PageTextStage? = null,
     private val fields: DocumentFieldsStage? = null,
+    /** Reads the document's date, issuer and title from the text, and names the document (FR-AI-003, M1 2.3); null without naming. */
+    private val naming: DocumentNamingStage? = null,
     /** Reads the tables of a document made in Table mode, once its text is read (M1 1.22). */
     private val tables: DocumentTablesStage? = null,
     /** Signs the originals of an evidence document once it is finished (M1 1.23-02). */
@@ -68,6 +71,8 @@ class DocumentPipeline(
         }
         // A card or a passport is read once its pages have been: the fields come from the text just recorded (1.14).
         fields?.run(documentId)
+        // After the text and the fields: the name is taken from what was read, and a document the person has named is left alone.
+        naming?.run(documentId)
         tables?.run(documentId)
         evidence?.sealIfNeeded(documentId)
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)

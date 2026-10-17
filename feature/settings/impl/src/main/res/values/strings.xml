@@ -93,4 +93,22 @@
     <string name="os_feature_settings_impl_privacy_allow_downloads_subtitle">Language packs are the only thing this app downloads. Text recognition runs on the device.</string>
     <string name="os_feature_settings_impl_privacy_packs_title">Language packs</string>
     <string name="os_feature_settings_impl_privacy_pack_remove">Remove</string>
+    <string name="os_feature_settings_impl_naming_title">Naming</string>
+    <string name="os_feature_settings_impl_naming_subtitle">Name documents from their date, issuer and title</string>
+    <string name="os_feature_settings_impl_naming_enabled">Name documents when saved</string>
+    <string name="os_feature_settings_impl_naming_enabled_subtitle">A name the person chose is never changed.</string>
+    <string name="os_feature_settings_impl_naming_template">Template</string>
+    <string name="os_feature_settings_impl_naming_field">Name template</string>
+    <string name="os_feature_settings_impl_naming_preset_date_issuer">Date, issuer</string>
+    <string name="os_feature_settings_impl_naming_preset_issuer_date">Issuer, date</string>
+    <string name="os_feature_settings_impl_naming_preset_date_title">Date, title</string>
+    <string name="os_feature_settings_impl_naming_preset_date_issuer_number">Date, issuer, number</string>
+    <string name="os_feature_settings_impl_naming_example">Example document, made up for this preview</string>
+    <string name="os_feature_settings_impl_naming_preview_none">This template gives no name to the example</string>
+    <string name="os_feature_settings_impl_naming_use_default">Use the default template</string>
+    <string name="os_feature_settings_impl_naming_error_empty">Write a template, or use the default</string>
+    <string name="os_feature_settings_impl_naming_error_unbalanced">A brace is not closed</string>
+    <string name="os_feature_settings_impl_naming_error_unknown">%1$s is not a token. The names are date, issuer, title, firstline, type and counter.</string>
+    <string name="os_feature_settings_impl_naming_error_date">The date pattern %1$s cannot be used for a date</string>
+    <string name="os_feature_settings_impl_naming_error_counter">The counter width %1$s is not a number</string>
 </resources>

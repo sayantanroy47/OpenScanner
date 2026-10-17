@@ -4,19 +4,26 @@ package app.openscanner.feature.search.impl
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.TimelineRoute
 import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.core.ui.osViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 
 /**
  * The search destination (ADR-0014).
@@ -43,8 +50,12 @@ import dev.zacsweers.metro.SingleIn
 class SearchEntries(
     private val navigator: AppNavigator,
     private val searchProvider: SearchProvider,
+    private val naturalSearch: NaturalSearch,
+    private val smartFolders: SmartFolders,
     private val actions: DocumentActions,
     private val repository: DocumentRepository,
+    private val folderRepository: FolderRepository,
+    private val tagRepository: TagRepository,
 ) : EntryInstaller {
     override val order: Int = 40
 
@@ -59,15 +70,27 @@ class SearchEntries(
             val viewModel = osScreenViewModel(key = "search") {
                 SearchViewModel(
                     searchProvider = searchProvider,
+                    search = naturalSearch,
+                    smartFolders = smartFolders.observe(),
+                    libraryChanges = repository.observeLive().map { Unit },
+                    onSaveFolder = { name, query -> smartFolders.save(name, query) },
+                    onRemoveFolder = { id -> smartFolders.delete(id) },
                     onDelete = { documentId -> actions.trash(documentId) },
                     onOpen = { documentId, pageId, query ->
                         navigator.goTo(PageViewerRoute(documentId, pageId, query))
                     },
+                    // The filter chips: the tags and folders as the library keeps them, and the documents a choice narrows to.
+                    catalog = combine(tagRepository.observeAll(), folderRepository.observeAll()) { tags, folders ->
+                        SearchCatalog(tags, folders)
+                    },
+                    documentsIn = { folders, tag -> repository.documentIdsIn(folders, tag) },
+                    folderAndDescendants = { folder -> folderRepository.folderAndDescendants(folder) },
                 )
             }
             SearchScreen(
                 viewModel = viewModel,
                 onBack = { navigator.back() },
+                onOpenTimeline = { navigator.goTo(TimelineRoute) },
                 pageInfo = { pageId ->
                     repository.page(PageId(pageId))?.let {
                         PageInfo(thumbPath = it.thumbPath, number = it.index + 1)

@@ -6,7 +6,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,16 +26,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
@@ -72,6 +79,7 @@ fun ImportScreen(
         state = state,
         onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+        onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
         onBack = onBack,
         onOpenDocument = onOpenDocument,
         modifier = modifier,
@@ -86,6 +94,7 @@ internal fun ImportContent(
     onPickFiles: () -> Unit,
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
+    onPdfMode: (PdfImportMode) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     OsScreen(
@@ -102,6 +111,7 @@ internal fun ImportContent(
         Column(contentModifier.fillMaxSize()) {
             when (state.phase) {
                 ImportPhase.CHOOSE -> {
+                    PdfModeChoice(mode = state.pdfs, onMode = onPdfMode)
                     // The two doors as one card, as the settings groups are drawn.
                     androidx.compose.foundation.layout.Column(
                         Modifier
@@ -174,7 +184,68 @@ internal fun ImportContent(
     }
 }
 
+@Composable/** What a PDF the person chooses becomes: kept as a PDF document (the default), or made into a scan of its pages (FR-CAP-012). */
 @Composable
+private fun PdfModeChoice(mode: PdfImportMode, onMode: (PdfImportMode) -> Unit) {
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_library_impl_import_pdfs_label),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Row(
+            modifier = Modifier.padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PdfModeOption(
+                option = PdfImportMode.DOCUMENT,
+                selected = mode,
+                label = R.string.os_feature_library_impl_import_pdfs_document,
+                onMode = onMode,
+            )
+            PdfModeOption(
+                option = PdfImportMode.SCAN,
+                selected = mode,
+                label = R.string.os_feature_library_impl_import_pdfs_scan,
+                onMode = onMode,
+            )
+        }
+        Text(
+            text = stringResource(
+                if (mode == PdfImportMode.SCAN) {
+                    R.string.os_feature_library_impl_import_pdfs_scan_hint
+                } else {
+                    R.string.os_feature_library_impl_import_pdfs_document_hint
+                },
+            ),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+/** One of the two PDF choices: a chip that TalkBack reads as a radio button, selected or not. */
+@Composable
+private fun PdfModeOption(
+    option: PdfImportMode,
+    selected: PdfImportMode,
+    label: Int,
+    onMode: (PdfImportMode) -> Unit,
+) {
+    val isSelected = option == selected
+    OsChip(
+        text = stringResource(label),
+        selected = isSelected,
+        onClick = { onMode(option) },
+        modifier = Modifier.semantics {
+            role = Role.RadioButton
+            this.selected = isSelected
+        },
+    )
+}
+
+
 private fun Status(text: String) {
     Text(
         text = text,

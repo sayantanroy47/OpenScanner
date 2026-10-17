@@ -4,17 +4,31 @@ package app.openscanner.feature.search.impl
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
 import app.openscanner.core.database.UnindexedRow
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolder
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Folder
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.Tag
+import app.openscanner.core.model.TagId
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSemanticDao
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,6 +38,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Instant
+
+/** How many live documents the view-model tests put in the library: every document id a word hit names. */
+private const val LIVE_DOCUMENTS = 9
 
 /**
  * The search screen's behaviour (FR-SRCH-001).
@@ -75,15 +93,32 @@ class SearchViewModelTest {
         override suspend fun unindexPage(pageId: String) = Unit
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> {
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> {
             wordQueries++
             lastMatch = match
-            return words
+            return if (filtered) words.filter { it.documentId in docIds } else words
         }
 
-        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> =
-            substrings
-        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = scans
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = substrings
+
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scans
         override suspend fun indexedPageCount(): Int = indexed
         override suspend fun indexedDocumentCount(): Int = 1
         override suspend fun clear() = Unit
@@ -105,17 +140,61 @@ class SearchViewModelTest {
             updatedAt = 0L,
         )
 
+    /**
+     * A live library of nine documents, one per id the word hits use, so a hit is not dropped as trashed or unknown. The
+     * search reads the library, not the index, to decide what is live, which is the rule these tests inherit.
+     */
     private fun viewModel(
         dao: SearchDao,
         onOpen: (String, String, String) -> Unit = { _, _, _ -> },
+        catalog: Flow<SearchCatalog> = flowOf(SearchCatalog.Empty),
+        documentsIn: suspend (List<FolderId>?, TagId?) -> List<DocumentId> = { _, _ -> emptyList() },
+        folderAndDescendants: suspend (FolderId) -> List<FolderId> = { listOf(it) },
     ): SearchViewModel {
         val provider = SearchProvider(dao, TestDispatchers())
+        val store = FakeDocumentStore()
+        runBlocking { (1..LIVE_DOCUMENTS).forEach { store.documents.insert(liveDocument("d$it")) } }
+        val semanticDao = FakeSemanticDao()
+        val natural = NaturalSearch(
+            words = provider,
+            semantic = SemanticIndex(semanticDao, TestDispatchers(), dimension = 3),
+            semanticDao = semanticDao,
+            documents = store.documents,
+            pages = store.pages,
+            dispatchers = TestDispatchers(),
+        )
         return SearchViewModel(
             searchProvider = provider,
+            search = natural,
+            smartFolders = flowOf(emptyList()),
+            libraryChanges = emptyFlow(),
+            onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
+            onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
             onOpen = onOpen,
+            catalog = catalog,
+            documentsIn = documentsIn,
+            folderAndDescendants = folderAndDescendants,
         )
     }
+
+    private fun liveDocument(id: String) = DocumentEntity(
+        id = id,
+        kind = "SCAN",
+        title = "Doc $id",
+        docType = "receipt",
+        typeConfidence = null,
+        pageCount = 1,
+        sizeBytes = 1L,
+        pinned = false,
+        color = null,
+        sourceMode = "document",
+        processingState = "IDLE",
+        createdAt = 0L,
+        updatedAt = 0L,
+        trashedAt = null,
+        isDraft = false,
+    )
 
     @Test
     fun `typing produces one query, not one per keystroke`() = runTest {
@@ -129,6 +208,86 @@ class SearchViewModelTest {
 
         // Seven keystrokes, one query. The debounce is what makes search-as-you-type affordable.
         assertThat(dao.wordQueries).isAtMost(2)
+    }
+
+    @Test
+    fun `choosing_a_tag_keeps_only_the_hits_in_the_documents_it_names`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = viewModel(
+            dao,
+            documentsIn = { _, tag -> if (tag == TagId("tax")) listOf(DocumentId("d2")) else emptyList() },
+        )
+
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d2")
+
+        viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d2")
+        assertThat(viewModel.uiState.value.filtering).isTrue()
+    }
+
+    @Test
+    fun `a_folder_filter_covers_the_folders_inside_it`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val asked = mutableListOf<List<FolderId>?>()
+        val viewModel = viewModel(
+            dao,
+            documentsIn = { folders, _ ->
+                asked += folders
+                listOf(DocumentId("d1"))
+            },
+            folderAndDescendants = { listOf(it, FolderId("child")) },
+        )
+
+        viewModel.onAction(SearchAction.SetFolderFilter(FolderId("top")))
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        advanceUntilIdle()
+
+        assertThat(asked.last()).containsExactly(FolderId("top"), FolderId("child"))
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1")
+    }
+
+    @Test
+    fun `clearing_the_filter_searches_the_whole_library_again`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = viewModel(dao, documentsIn = { _, _ -> listOf(DocumentId("d1")) })
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results).hasSize(1)
+
+        viewModel.onAction(SearchAction.SetTagFilter(null))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results).hasSize(2)
+        assertThat(viewModel.uiState.value.filtering).isFalse()
+    }
+
+    @Test
+    fun `the_catalog_fills_the_chips_as_the_library_changes`() = runTest {
+        val catalog = kotlinx.coroutines.flow.MutableStateFlow(SearchCatalog(emptyList(), emptyList()))
+        val viewModel = viewModel(FakeSearchDao(), catalog = catalog)
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.tags).isEmpty()
+
+        catalog.value = SearchCatalog(
+            tags = listOf(Tag(TagId("tax"), "Tax", documentCount = 2)),
+            folders = listOf(
+                Folder(
+                    FolderId("f"),
+                    name = "Work",
+                    createdAt = Instant.fromEpochMilliseconds(0),
+                    updatedAt = Instant.fromEpochMilliseconds(0),
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.tags.map { it.name }).containsExactly("Tax")
+        assertThat(viewModel.uiState.value.folders.map { it.name }).containsExactly("Work")
     }
 
     @Test

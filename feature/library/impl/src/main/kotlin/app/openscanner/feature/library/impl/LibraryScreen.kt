@@ -8,8 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,11 +33,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -61,12 +67,15 @@ import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.component.UndoHost
+import app.openscanner.core.designsystem.component.osHoverTint
+import app.openscanner.core.designsystem.component.osPointer
 import app.openscanner.core.designsystem.component.stackTilt
-import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.OsWindowClass
+import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.motion.pressScale
@@ -76,11 +85,17 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.OsCollapsedTitleBar
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.OsGroupHeading
 import app.openscanner.core.ui.OsLargeTitle
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.keyboard.OnShortcut
+import app.openscanner.core.ui.keyboard.OsShortcut
+import app.openscanner.core.ui.onSecondaryClick
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.statusLabelRes
 import app.openscanner.core.ui.titleCollapse
@@ -114,9 +129,12 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
+    /** Opens the Tools hub, one tap from Home (FR-LIB-009). */
+    onTools: () -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val shareStarter = rememberShareStarter()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
     val trashedMessage = stringResource(R.string.os_feature_library_impl_trashed_message)
@@ -139,36 +157,86 @@ fun LibraryScreen(
         undoHost?.showUndo(mergedMessage, undoLabel) { viewModel.onAction(LibraryAction.UndoMerge) }
         viewModel.onAction(LibraryAction.DismissMerge)
     }
-    // Back leaves the selection before it leaves the screen.
+    // Every bulk action (FR-LIB-004) reports what it did with one Undo, shown by the same snackbar.
+    val notice = state.notice
+    val noticeText = notice?.let { noticeMessage(it) }
+    LaunchedEffect(notice) {
+        if (notice == null || noticeText == null) return@LaunchedEffect
+        if (notice.undoable) {
+            undoHost?.showUndo(noticeText, undoLabel) { viewModel.onAction(LibraryAction.UndoNotice(notice.token)) }
+        } else {
+            undoHost?.show(noticeText)
+        }
+        viewModel.onAction(LibraryAction.DismissNotice)
+    }
+    // A share starts the system sheet with the files the export made, once, then the request is cleared.
+    LaunchedEffect(state.shareRequest) {
+        val files = state.shareRequest ?: return@LaunchedEffect
+        shareStarter(files)
+        viewModel.onAction(LibraryAction.ShareConsumed)
+    }
+    // Back leaves the selection first, then the folder it is in; only then does it leave the screen.
     BackHandler(enabled = state.selecting) { viewModel.onAction(LibraryAction.ClearSelection) }
+    val parentFolder = state.breadcrumb.dropLast(1).lastOrNull()?.id
+    BackHandler(enabled = !state.selecting && state.folder != null) {
+        viewModel.onAction(LibraryAction.OpenFolder(parentFolder))
+    }
+    // Delete on a hardware keyboard trashes the selection, as the selection bar's Trash does, with the same undo
+    // (FR-UX-008).
+    OnShortcut(OsShortcut.DELETE) {
+        if (state.selecting) {
+            viewModel.onAction(LibraryAction.TrashSelected)
+            true
+        } else {
+            false
+        }
+    }
 
     val context = LocalContext.current
     val librarySize = remember(state.libraryBytes, context) {
         android.text.format.Formatter.formatShortFileSize(context, state.libraryBytes)
     }
     val title = stringResource(R.string.os_feature_library_impl_library_title)
+    val shownCount = state.total + state.pinned.size
     // "214 documents · 1.2 GB on this phone", the board's line under the title.
-    val countLine = if (state.loading || state.documents.isEmpty()) {
+    val countLine = if (state.loading || shownCount == 0) {
         null
     } else {
-        pluralStringResource(
-            R.plurals.os_feature_library_impl_count_line,
-            state.documents.size,
-            state.documents.size,
-            librarySize,
-        )
+        pluralStringResource(R.plurals.os_feature_library_impl_count_line, shownCount, shownCount, librarySize)
     }
-    // The newest scan of the day leads the library as the Continue card (idea board 13), and leaves the grid below.
-    val latest = remember(state.documents, state.selecting) {
-        if (state.selecting) null else state.documents.maxByOrNull { it.updatedAt }?.takeIf { it.isToday() }
+    // The newest scan of the day leads the library as the Continue card (idea board 13), and leaves the grid below. It is the
+    // library's card, so it shows at the top level only, and never while a filter narrows the list or a selection is made.
+    val latest = remember(state.documents, state.selecting, state.filtering, state.folder) {
+        if (state.selecting || state.filtering || state.folder != null) {
+            null
+        } else {
+            state.documents.maxByOrNull { it.updatedAt }?.takeIf { it.isToday() }
+        }
     }
     val groups = rememberGroups(state.documents.filter { it.id != latest?.id })
+    val listLayout = state.layout == LibraryLayout.LIST
     val glass = rememberGlassState()
     val gridState = rememberLazyGridState()
     val collapse by gridState.titleCollapse()
-    Box(modifier.fillMaxSize()) {
+    // The grid asks for its next window when the person nears the end of the one it has (FR-LIB-003).
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last >= info.totalItemsCount - LOAD_AHEAD
+        }
+    }
+    LaunchedEffect(nearEnd, state.hasMore, state.documents.size) {
+        if (nearEnd && state.hasMore) viewModel.onAction(LibraryAction.LoadMore)
+    }
+    val dismissSheet = { viewModel.onAction(LibraryAction.DismissSheet) }
+    val selectedDocuments = (state.documents + state.pinned).filter { it.id in state.selected }
+    // The columns follow the width of this pane, not of the window: a list pane beside a document has fewer
+    // (FR-UX-008).
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val columns = OsWindowLayout.libraryColumns(OsWindowClass.forWidth(maxWidth.value))
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize().glassSource(glass),
             // Leave room for the floating dock.
@@ -181,11 +249,26 @@ fun LibraryScreen(
                 OsLargeTitle(
                     title = title,
                     subtitle = countLine,
-                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport) },
+                    trailing = { LibraryActions(state.trashCount, onOpenTrash, onImport, onTools) },
                 )
             }
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                 SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
+            }
+            if (state.breadcrumb.isNotEmpty()) {
+                item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {
+                    Breadcrumb(crumbs = state.breadcrumb, onOpen = { viewModel.onAction(LibraryAction.OpenFolder(it)) })
+                }
+            }
+            item(key = "toolbar", span = { GridItemSpan(maxLineSpan) }) {
+                ToolbarRow(
+                    sort = state.sort,
+                    filterCount = state.filter.activeCount(),
+                    grid = !listLayout,
+                    onSortAndFilter = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Filter)) },
+                    onLayout = { viewModel.onAction(LibraryAction.ChangeLayout(it)) },
+                    onNewFolder = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.NewFolder)) },
+                )
             }
             state.recoverableDraft?.let { draft ->
                 item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
@@ -207,6 +290,29 @@ fun LibraryScreen(
                     )
                 }
             }
+            if (!state.filtering) {
+                state.subfolders.forEach { folder ->
+                    item(key = "folder-${folder.id.value}", span = { GridItemSpan(maxLineSpan) }) {
+                        FolderTile(
+                            folder = folder,
+                            onOpen = { viewModel.onAction(LibraryAction.OpenFolder(folder.id)) },
+                            onRename = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.RenameFolder(folder))) },
+                            onDelete = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.DeleteFolder(folder))) },
+                        )
+                    }
+                }
+            }
+            if (state.pinned.isNotEmpty()) {
+                item(key = "pinned", span = { GridItemSpan(maxLineSpan) }) {
+                    PinnedRow(
+                        pinned = state.pinned,
+                        selected = state.selected,
+                        selecting = state.selecting,
+                        onOpen = onOpenDocument,
+                        onSelect = { viewModel.onAction(LibraryAction.ToggleSelected(it)) },
+                    )
+                }
+            }
             if (state.isEmpty) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     OsEmptyState(
@@ -224,6 +330,15 @@ fun LibraryScreen(
                         },
                     )
                 }
+            } else if (!state.loading && state.documents.isEmpty() && state.pinned.isEmpty() && state.subfolders.isEmpty()) {
+                item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = stringResource(R.string.os_feature_library_impl_nothing_matches),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
             }
             var position = 2
             groups.forEach { group ->
@@ -232,19 +347,33 @@ fun LibraryScreen(
                 }
                 group.documents.forEach { document ->
                     val index = position++
-                    item(key = document.id.value, contentType = "document") {
-                        val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
-                        DocumentCard(
-                            document = document,
-                            group = group.kind,
-                            selected = document.id in state.selected,
-                            // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
-                            onClick = if (state.selecting) toggle else ({ onOpenDocument(document.id) }),
-                            onSelect = toggle,
-                            onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
-                            onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
-                            modifier = Modifier.riseIn(index = index),
-                        )
+                    val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
+                    // While choosing, a tap chooses; otherwise it opens. A long press always chooses.
+                    val open = if (state.selecting) toggle else ({ onOpenDocument(document.id) })
+                    if (listLayout) {
+                        item(key = "row-${document.id.value}", span = { GridItemSpan(maxLineSpan) }, contentType = "row") {
+                            DocumentListRow(
+                                document = document,
+                                line = document.cardLine(group.kind),
+                                selected = document.id in state.selected,
+                                onClick = open,
+                                onLongClick = toggle,
+                                modifier = Modifier.riseIn(index = index),
+                            )
+                        }
+                    } else {
+                        item(key = document.id.value, contentType = "document") {
+                            DocumentCard(
+                                document = document,
+                                group = group.kind,
+                                selected = document.id in state.selected,
+                                onClick = open,
+                                onSelect = toggle,
+                                onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
+                                onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
+                                modifier = Modifier.riseIn(index = index),
+                            )
+                        }
                     }
                 }
             }
@@ -261,7 +390,14 @@ fun LibraryScreen(
             SelectionBar(
                 glass = glass,
                 count = state.selected.size,
+                pinnedAll = selectedDocuments.isNotEmpty() && selectedDocuments.all { it.pinned },
+                canMerge = state.selected.size > 1,
                 onClear = { viewModel.onAction(LibraryAction.ClearSelection) },
+                onMove = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.MoveSelection)) },
+                onTag = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Tags)) },
+                onShare = { viewModel.onAction(LibraryAction.ShareSelection) },
+                onPin = { viewModel.onAction(LibraryAction.PinSelection(pinned = !selectedDocuments.all { it.pinned })) },
+                onColor = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Colour)) },
                 onMerge = { viewModel.onAction(LibraryAction.MergeSelected) },
                 onTrash = { viewModel.onAction(LibraryAction.TrashSelected) },
                 modifier = Modifier
@@ -270,11 +406,95 @@ fun LibraryScreen(
             )
         }
     }
+
+    when (val sheet = state.sheet) {
+        LibrarySheet.Filter -> FilterSheet(
+            filter = state.filter,
+            sort = state.sort,
+            tags = state.tags,
+            onFilter = { viewModel.onAction(LibraryAction.ChangeFilter(it)) },
+            onSort = { viewModel.onAction(LibraryAction.ChangeSort(it)) },
+            onDismiss = dismissSheet,
+        )
+
+        LibrarySheet.Tags -> TagSheet(
+            tags = state.tags,
+            selectedCounts = state.selectedTagCounts,
+            selectionSize = state.selected.size,
+            onApply = { add, remove -> viewModel.onAction(LibraryAction.TagSelection(add, remove)) },
+            onCreate = { viewModel.onAction(LibraryAction.CreateTag(it)) },
+            onDismiss = dismissSheet,
+        )
+
+        LibrarySheet.MoveSelection -> FolderPickerSheet(
+            folders = state.folders,
+            current = state.folder,
+            exclude = null,
+            onPick = { viewModel.onAction(LibraryAction.MoveSelection(it)) },
+            onDismiss = dismissSheet,
+        )
+
+        LibrarySheet.NewFolder -> NameFolderSheet(
+            title = R.string.os_feature_library_impl_new_folder_title,
+            initial = "",
+            onConfirm = { viewModel.onAction(LibraryAction.CreateFolder(it)) },
+            onDismiss = dismissSheet,
+        )
+
+        is LibrarySheet.RenameFolder -> NameFolderSheet(
+            title = R.string.os_feature_library_impl_rename_folder_title,
+            initial = sheet.folder.name,
+            onConfirm = { viewModel.onAction(LibraryAction.RenameFolder(sheet.folder.id, it)) },
+            onDismiss = dismissSheet,
+        )
+
+        is LibrarySheet.DeleteFolder -> DeleteFolderSheet(
+            folder = sheet.folder,
+            onDelete = { viewModel.onAction(LibraryAction.DeleteFolder(sheet.folder.id, it)) },
+            onDismiss = dismissSheet,
+        )
+
+        LibrarySheet.Colour -> ColorSheet(
+            selectionSize = state.selected.size,
+            onPick = { viewModel.onAction(LibraryAction.ColorSelection(it)) },
+            onDismiss = dismissSheet,
+        )
+
+        null -> Unit
+    }
 }
 
-/** Trash and Import beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here. */
+/** How many documents the grid loads ahead of the end: the window grows when the person is this many rows from its last. */
+private const val LOAD_AHEAD = 12
+
+/** The number of narrowing choices in force: a tag, a colour, a type and a text state each count once. */
+private fun LibraryFilter.activeCount(): Int = listOfNotNull(tag, color, type, ocr).size
+
+/** The words a bulk action's notice says, in the form its count calls for. */
 @Composable
-private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit) {
+private fun noticeMessage(notice: LibraryNotice): String {
+    val count = notice.count
+    return when (notice.kind) {
+        NoticeKind.MOVED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_moved, count, count)
+        NoticeKind.TAGGED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_tagged, count, count)
+        NoticeKind.UNTAGGED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_untagged, count, count)
+        NoticeKind.PINNED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_pinned, count, count)
+        NoticeKind.UNPINNED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_unpinned, count, count)
+        NoticeKind.COLORED -> stringResource(R.string.os_feature_library_impl_notice_colored)
+        NoticeKind.SHARED -> pluralStringResource(R.plurals.os_feature_library_impl_notice_shared, count, count)
+        NoticeKind.FOLDER_DELETED -> stringResource(R.string.os_feature_library_impl_notice_folder_deleted)
+        NoticeKind.FOLDER_CREATED -> stringResource(R.string.os_feature_library_impl_notice_folder_created)
+        NoticeKind.TAG_DELETED -> stringResource(R.string.os_feature_library_impl_notice_tag_deleted)
+        NoticeKind.FAILED -> stringResource(R.string.os_feature_library_impl_notice_failed)
+    }
+}
+
+/**
+ * Trash, Import and Tools beside the title. Bringing files in is the library's job (FR-LIB-001), so its door is here, and
+ * the Tools hub (FR-LIB-009) is one tap from Home beside it.
+ */
+@Composable
+private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: () -> Unit, onTools: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (trashCount > 0) {
             OsChip(
@@ -283,6 +503,7 @@ private fun LibraryActions(trashCount: Int, onOpenTrash: () -> Unit, onImport: (
             )
         }
         OsChip(text = stringResource(R.string.os_feature_library_impl_import_action), onClick = onImport)
+        OsChip(text = stringResource(R.string.os_feature_library_impl_tools_action), onClick = onTools)
     }
 }
 
@@ -381,53 +602,6 @@ private fun Document.isToday(): Boolean {
     return day == LocalDate.now(zone)
 }
 
-/**
- * What can be done with the chosen documents (M1 1.18-03): merge them into the first one chosen, or move them all to the trash.
- * A glass bar over the grid, above the dock; Clear comes first, beside the count, as on the document screen.
- */
-@Composable
-private fun SelectionBar(
-    glass: GlassState,
-    count: Int,
-    onClear: () -> Unit,
-    onMerge: () -> Unit,
-    onTrash: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(R.string.os_feature_library_impl_clear_selection),
-                onClick = onClear,
-            )
-            Text(
-                text = pluralStringResource(R.plurals.os_feature_library_impl_selected_count, count, count),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium.tabular(),
-                modifier = Modifier.weight(1f),
-            )
-            if (count > 1) {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_library_impl_merge_action),
-                    color = OsTheme.colors.ink,
-                    onClick = onMerge,
-                )
-            }
-            OsTextButton(
-                text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
-                color = OsTheme.colors.error,
-                onClick = onTrash,
-            )
-        }
-    }
-}
-
 /** How a document's day is written on its card: a time today, a weekday this week, a date before that. */
 private enum class Group(@param:StringRes val label: Int) {
     TODAY(R.string.os_feature_library_impl_group_today),
@@ -472,7 +646,8 @@ private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = rem
  * count and a time that suits the group (09:12 today, a weekday this week, a date before that). A document that is
  * still being read or failed says so under it; one that is done says nothing.
  *
- * A long press chooses it (and others, to merge or delete together), so the grid stays free of per-card buttons; a screen
+  * A long press chooses it (and others, to merge or delete together), so the grid stays free of per-card buttons; a
+  * screen
  * reader also gets Delete as an action.
  */
 @Composable
@@ -488,12 +663,19 @@ private fun DocumentCard(
 ) {
     // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val trashLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete)
     val selectLabel = stringResource(R.string.os_feature_library_impl_select_action)
-    Column(
+    val openLabel = stringResource(R.string.os_feature_library_impl_import_open)
+    // The right-click menu offers what a long press does (choose the card) and what the card's own actions do.
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
+    Box(
         modifier
             .fillMaxWidth()
             .pressScale(interaction)
+            .osHoverTint(hovered)
+            .osPointer(interaction)
+            .onSecondaryClick { menuAt = it }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -511,70 +693,87 @@ private fun DocumentCard(
                     },
                 )
             },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PaperStack(
-            pageCount = document.pageCount,
-            interaction = interaction,
-            // Living stacks (idea board 12): each leans its own way, fans when held, and wears its page count.
-            tilt = stackTilt(document.id.value),
-            count = document.pageCount,
-            coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, end = 8.dp)
-                .height(186.dp)
-                .then(
-                    if (selected) Modifier.border(2.5.dp, OsTheme.colors.ink, RoundedCornerShape(6.dp)) else Modifier,
-                ),
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
-            PageThumbnail(
-                path = document.coverThumbPath,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-            )
-        }
-        Column {
-            Text(
-                text = document.title,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = document.cardLine(group),
-                color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            when (document.processingState) {
-                ProcessingState.QUEUED, ProcessingState.PROCESSING -> ReadingLine(
-                    text = stringResource(document.processingState.statusLabelRes()),
+            PaperStack(
+                pageCount = document.pageCount,
+                interaction = interaction,
+                // Living stacks (idea board 12): each leans its own way, fans when held, and wears its page count.
+                tilt = stackTilt(document.id.value),
+                count = document.pageCount,
+                coverModifier = Modifier.osSharedElement(SharedKeys.cover(document.id.value)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, end = 8.dp)
+                    .height(186.dp)
+                    .then(
+                        if (selected) {
+                            Modifier.border(2.5.dp, OsTheme.colors.ink, RoundedCornerShape(6.dp))
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                // The first page, from the thumbnail file the pipeline wrote; white paper shows until it exists.
+                PageThumbnail(
+                    path = document.coverThumbPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                 )
-
-                ProcessingState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+            }
+            Column {
+                Text(
+                    text = document.title,
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = document.cardLine(group),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                when (document.processingState) {
+                    ProcessingState.QUEUED, ProcessingState.PROCESSING -> ReadingLine(
                         text = stringResource(document.processingState.statusLabelRes()),
-                        color = OsTheme.colors.error,
-                        style = MaterialTheme.typography.bodySmall,
                     )
-                    // What failed is the text of some page or a render; the pipeline keeps whatever succeeded, so a
-                    // retry starts where the last run stopped.
-                    OsTextButton(
-                        text = stringResource(R.string.os_feature_library_impl_retry_action),
-                        onClick = onRetry,
-                    )
-                }
 
-                else -> Unit
+                    ProcessingState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(document.processingState.statusLabelRes()),
+                            color = OsTheme.colors.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        // What failed is the text of some page or a render; the pipeline keeps whatever succeeded, so a
+                        // retry starts where the last run stopped.
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_library_impl_retry_action),
+                            onClick = onRetry,
+                        )
+                    }
+
+                    else -> Unit
+                }
             }
         }
+        OsContextMenu(
+            offset = menuAt,
+            onDismiss = { menuAt = null },
+            items = listOf(
+                OsContextItem(label = openLabel, onClick = onClick),
+                OsContextItem(label = selectLabel, onClick = onSelect),
+                OsContextItem(label = trashLabel, onClick = onTrash),
+            ),
+        )
     }
 }
 

@@ -46,6 +46,15 @@ class FileStore(
     /** The directory that holds one document's files. */
     fun documentDir(documentId: DocumentId): File = File(docsRoot, documentId.value)
 
+    /**
+     * The PDF a PDF document was imported from, kept exactly as it was given (M3 3.1, FR-CAP-012). The viewer reads this file;
+     * a PDF document has no page files.
+     */
+    fun pdfOriginal(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf")
+
+    /** The first page of a PDF document, as the small picture the library card shows (M3 3.1). */
+    fun pdfCover(documentId: DocumentId): File = File(documentDir(documentId), "cover.jpg")
+
     /** The directory that holds one page's files. */
     fun pageDir(documentId: DocumentId, pageId: PageId): File =
         File(File(documentDir(documentId), "pages"), pageId.value)
@@ -78,11 +87,8 @@ class FileStore(
     fun versionFile(documentId: DocumentId, versionId: VersionId): File =
         File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
 
-    /** The PDF of a PDF document: the one file its folder holds (ARD §7.1, phase 3.5). */
-    fun pdfFile(documentId: DocumentId): File = File(documentDir(documentId), PDF_FILE_NAME)
-
-    /** Where a PDF tool writes its result before the result replaces [pdfFile]. It sits beside that file, so the rename stays on one volume. */
-    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "$PDF_FILE_NAME.work")
+    /** Where a PDF tool writes its result before the result replaces [pdfOriginal]. It sits beside that file, so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf.work")
 
     /** A version snapshot of a PDF document: a copy of its file as it was before a change (FR-PDF-008). */
     fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File =
@@ -301,9 +307,6 @@ class FileStore(
 }
 
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
-/** The name of a PDF document's file inside its folder. */
-private const val PDF_FILE_NAME = "document.pdf"
 
 private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
     is IOException -> {

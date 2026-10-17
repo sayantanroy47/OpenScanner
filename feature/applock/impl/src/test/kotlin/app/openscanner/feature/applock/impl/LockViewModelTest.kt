@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.applock.impl
+
+import app.openscanner.feature.applock.api.AppLockState
+import app.openscanner.feature.applock.api.LockTimeout
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LockViewModelTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private lateinit var fixture: LockFixture
+    private val pin = "846213"
+
+    @Before
+    fun setUp() {
+        fixture = LockFixture(folder.root)
+    }
+
+    @After
+    fun tearDown() {
+        fixture.close()
+    }
+
+    /** A set-up lock that is up, with the ViewModel the lock screen would hold. */
+    private suspend fun lockedScreen(): LockViewModel {
+        val lock = fixture.lock
+        lock.start()
+        eventually { lock.state.value !is AppLockState.Unknown }
+        check(lock.enable(pin, LockTimeout.ONE_MINUTE, biometric = false))
+        eventually { lock.securitySettings.value.lockEnabled }
+        lock.lockNow()
+        eventually { lock.state.value is AppLockState.Locked }
+        return LockViewModel(lock, fixture.clock)
+    }
+
+    private fun LockViewModel.type(digits: String) = digits.forEach { onAction(LockAction.Digit(it)) }
+
+    @Test
+    fun `digits are added and delete takes the last one away`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type("1234")
+        assertEquals("1234", vm.state.value.digits)
+        vm.onAction(LockAction.Delete)
+        assertEquals("123", vm.state.value.digits)
+    }
+
+    @Test
+    fun `no more than eight digits are taken`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type("123456789012")
+        assertEquals("12345678", vm.state.value.digits)
+    }
+
+    @Test
+    fun `unlock is offered only for a valid length, and a short entry does nothing`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type("123")
+        assertFalse(vm.state.value.canSubmit)
+        vm.onAction(LockAction.Submit)
+        assertEquals("123", vm.state.value.digits)
+        assertTrue(fixture.lock.state.value is AppLockState.Locked)
+    }
+
+    @Test
+    fun `the right PIN opens the lock and clears the entry`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type(pin)
+        vm.onAction(LockAction.Submit)
+        eventually { fixture.lock.state.value == AppLockState.Open }
+        eventually { vm.state.value.digits.isEmpty() }
+    }
+
+    @Test
+    fun `a wrong PIN clears the entry and says how many tries are left`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type("000000")
+        vm.onAction(LockAction.Submit)
+        eventually { vm.state.value.message == PinMessage.WrongPin(freeAttemptsLeft = 3) }
+        assertEquals("", vm.state.value.digits)
+        assertTrue(fixture.lock.state.value is AppLockState.Locked)
+    }
+
+    @Test
+    fun `after five wrong PINs the keys wait, and the wait counts down on the clock`() = runBlocking {
+        val vm = lockedScreen()
+        repeat(5) {
+            vm.type("000000")
+            vm.onAction(LockAction.Submit)
+            // Each attempt waits for the last to finish before the next, as a person would.
+            eventually { !vm.state.value.busy }
+        }
+        eventually { vm.state.value.message == PinMessage.Waiting(seconds = 30) }
+        assertFalse(vm.state.value.keysEnabled)
+        vm.type(pin)
+        assertEquals("", vm.state.value.digits)
+
+        fixture.clock.advance(30_000)
+        eventually { vm.state.value.message == null }
+        assertTrue(vm.state.value.keysEnabled)
+    }
+
+    @Test
+    fun `a biometric success opens the lock`() = runBlocking {
+        val vm = lockedScreen()
+        vm.onAction(LockAction.BiometricSucceeded)
+        eventually { fixture.lock.state.value == AppLockState.Open }
+    }
+}

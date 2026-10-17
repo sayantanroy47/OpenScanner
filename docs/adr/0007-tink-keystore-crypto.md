@@ -47,3 +47,12 @@ signatures, the profile data and the vault all arrive in v1.1 or later. So:
 - Versions for Tink and SQLCipher are pinned when they are adopted. SQLCipher's driver must work with
   Room 3 ([ADR-0010](0010-room3-fts5-search.md)).
 - Benefit: less native code in the v1.0 APK and less work on the startup path.
+
+## Amendment (2026-10-17): the app PIN is hashed with PBKDF2, and the secret store ships in phase 2.2
+- The app lock's PIN is stored as a salted **PBKDF2-HMAC-SHA256** record at the OWASP work factor (600 000 iterations), not
+  Argon2id. The only FOSS Argon2 on the JVM is Bouncy Castle, which would add megabytes to every build to hash a four-to-eight digit
+  number. The record names its algorithm and work factor, so a later move to Argon2id for the vault PIN or the encrypted-backup
+  password does not invalidate an existing PIN. Argon2id remains the choice for password-derived keys (backups, the vault).
+- The sealed secret store (`SecretStore`), the Keystore-wrapped keyset (`KeystoreSecretAead`) and the sealed text of the barcode
+  history (`SealedText`) ship with the app lock (phase 2.2). The `vault` key with user-authentication binding stays with the vault.
+- Tink is pinned at 1.23.0, a release on Maven Central well past the two-week minimum, with `tink-android` for the Keystore keyset.

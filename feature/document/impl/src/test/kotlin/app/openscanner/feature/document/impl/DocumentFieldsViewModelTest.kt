@@ -56,7 +56,7 @@ class DocumentFieldsViewModelTest {
     private suspend fun kotlinx.coroutines.test.TestScope.viewModelFor(type: DocumentType): DocumentViewModel {
         val document = repository.create(title = "Card", docType = type)
         val viewModel =
-            DocumentViewModel(document.id, repository, actions, noOcr(), stage, PageMoves(repository), noSeparators())
+            DocumentViewModel(document.id, repository, actions, noOcr(), stage, noExtracted(), PageMoves(repository), noSeparators())
         backgroundScope.launch { viewModel.state.collect { } }
         yield()
         return viewModel

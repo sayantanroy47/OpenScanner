@@ -2,9 +2,21 @@
 package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.FolderEntity
+import app.openscanner.core.database.TagEntity
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExporterRegistry
+import app.openscanner.core.domain.export.PageSource
+import app.openscanner.core.domain.organize.OrganizeActions
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FolderId
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
@@ -12,6 +24,7 @@ import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -64,7 +77,10 @@ class LibraryScreenshotTest(
      * state needs no rows and the list needs five. A shared store would let one test's rows leak into
      * another's baseline, and a baseline that depends on test order is worse than no baseline.
      */
-    private fun screen(seed: (FakeDocumentStore) -> Unit = {}) {
+    private fun screen(
+        seed: (FakeDocumentStore) -> Unit = {},
+        arrange: (LibraryViewModel) -> Unit = {},
+    ) {
         val store = FakeDocumentStore()
         seed(store)
         val dispatchers = TestDispatchers(eager = true)
@@ -76,12 +92,22 @@ class LibraryScreenshotTest(
             dispatchers = dispatchers,
         )
         val actions = DocumentActions(repository, dispatchers)
+        val folders = FolderRepository(store.folders, store.documents, dispatchers)
+        val tags = TagRepository(store.tags, dispatchers)
+        val exports = ExportDocument(
+            ExporterRegistry(emptyList()),
+            temp.store,
+            PageSource { _, _, _ -> emptyList() },
+            dispatchers,
+        )
+        val organize = OrganizeActions(repository, folders, tags, exports, dispatchers)
+        val settings = TypedSettingsStore(MemoryDataStore(LibraryViewSettings.Default), LibraryViewSettings.Default)
         // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
         // factory through the same seam the shell uses. The ViewModel is the real one; only its
-        // dependencies come from the fake store above.
-        val factory = TestViewModelFactory(
-            LibraryViewModel::class to { LibraryViewModel(repository, actions, PageMoves(repository)) },
-        )
+        // dependencies come from the fake store above. `arrange` drives it into the state being photographed.
+        val viewModel = LibraryViewModel(repository, actions, PageMoves(repository), folders, tags, organize, settings)
+        arrange(viewModel)
+        val factory = TestViewModelFactory(LibraryViewModel::class to { viewModel })
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
                 LibraryScreen(
@@ -143,6 +169,110 @@ class LibraryScreenshotTest(
         }
         screenshot.capture("library_draft_recovery")
     }
+
+    // ------------------------------------------------------------ M2 2.1: organising
+
+    @Test
+    fun libraryInFolder() {
+        // A folder's own view (FR-LIB-002): the breadcrumb above the toolbar, the subfolder as a tile, and the documents in it.
+        screen(
+            seed = { store ->
+                seedFolders(store)
+                val invoice = document("Invoice March", pageCount = 3, sizeBytes = 412_000, updatedAt = T1)
+                store.seedDocument(invoice.copy(folderId = "f_work"))
+                store.seedDocument(document("Receipts 2026", pageCount = 12, sizeBytes = 1_940_000, updatedAt = T2))
+            },
+            arrange = { viewModel -> viewModel.onAction(LibraryAction.OpenFolder(FolderId("f_work"))) },
+        )
+        screenshot.capture("library_in_folder")
+    }
+
+    @Test
+    fun libraryListLayout() {
+        // The same documents as the grid, laid out as rows (FR-LIB-003).
+        screen(
+            seed = { store -> seedDocuments(store) },
+            arrange = { viewModel -> viewModel.onAction(LibraryAction.ChangeLayout(LibraryLayout.LIST)) },
+        )
+        screenshot.capture("library_list_layout")
+    }
+
+    @Test
+    fun libraryFilterSheet() {
+        screen(
+            seed = { store ->
+                seedDocuments(store)
+                runBlocking { store.tags.insert(TagEntity(id = "t_tax", name = "Tax", createdAt = T1)) }
+            },
+            arrange = { viewModel -> viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Filter)) },
+        )
+        screenshot.capture("library_filter_sheet")
+    }
+
+    @Test
+    fun libraryTagPicker() {
+        screen(
+            seed = { store ->
+                seedDocuments(store)
+                runBlocking { store.tags.insert(TagEntity(id = "t_tax", name = "Tax", createdAt = T1)) }
+                runBlocking { store.tags.insert(TagEntity(id = "t_home", name = "Home", createdAt = T1)) }
+            },
+            arrange = { viewModel ->
+                viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("d_invoice_march")))
+                viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("d_receipts_2026")))
+                viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Tags))
+            },
+        )
+        screenshot.capture("library_tag_picker")
+    }
+
+    @Test
+    fun libraryFolderPicker() {
+        screen(
+            seed = { store ->
+                seedFolders(store)
+                seedDocuments(store)
+            },
+            arrange = { viewModel ->
+                viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("d_invoice_march")))
+                viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.MoveSelection))
+            },
+        )
+        screenshot.capture("library_folder_picker")
+    }
+
+    @Test
+    fun librarySelectionBar() {
+        // Two documents chosen with a long press: the glass bar with Move, Tag, Share and the overflow above the dock.
+        screen(
+            seed = { store -> seedDocuments(store) },
+            arrange = { viewModel ->
+                viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("d_invoice_march")))
+                viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("d_receipts_2026")))
+            },
+        )
+        screenshot.capture("library_selection_bar")
+    }
+
+    /** The five documents the list scenes show, with the stamps the list's groups read. */
+    private fun seedDocuments(store: FakeDocumentStore) {
+        store.seedDocument(document("Invoice March", pageCount = 3, sizeBytes = 412_000, updatedAt = T1))
+        store.seedDocument(document("Receipts 2026", pageCount = 12, sizeBytes = 1_940_000, updatedAt = T2))
+        store.seedDocument(document("Whiteboard notes", pageCount = 1, sizeBytes = 88_000, updatedAt = T3))
+        store.seedDocument(document("Passport", pageCount = 2, sizeBytes = 233_000, updatedAt = T4))
+        store.seedDocument(document("Book pp. 34-35", pageCount = 2, sizeBytes = 501_000, updatedAt = T5))
+    }
+
+    /** A folder with a subfolder, so the folder view has a tile and a breadcrumb to draw. */
+    private fun seedFolders(store: FakeDocumentStore) {
+        runBlocking {
+            store.folders.insert(folderRow("f_work", parent = null, name = "Work"))
+            store.folders.insert(folderRow("f_tax", parent = "f_work", name = "Tax 2026"))
+        }
+    }
+
+    private fun folderRow(id: String, parent: String?, name: String) =
+        FolderEntity(id = id, parentId = parent, name = name, color = null, createdAt = T1, updatedAt = T1)
 
     /**
      * A document row, with the fields the row actually renders meaning something.

@@ -11,7 +11,9 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.activity.ComponentActivity
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.common.CrashConsent
@@ -45,6 +48,9 @@ import app.openscanner.core.navigation.OnboardingRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.KeyEventDispatcher
 import app.openscanner.core.ui.LocalKeyEventDispatcher
+import app.openscanner.feature.applock.impl.WindowSecurityEffect
+import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
+import app.openscanner.core.ui.keyboard.ShortcutRouter
 
 /**
  * The single activity (ARD 6).
@@ -53,12 +59,21 @@ import app.openscanner.core.ui.LocalKeyEventDispatcher
  * settings plus the device state, and hosts the navigation display. Nothing else: screens are
  * contributed by their features.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     /** Where the app was asked to open, by the share target, a shortcut, the tile or the home-screen icon; consumed once. */
     private var pendingRoute by mutableStateOf<NavKey?>(null)
 
     /** The volume keys and the like, offered to the screen that wants them (M1 1.13-04). */
     private val keys = KeyEventDispatcher()
+
+    /**
+     * The hardware shortcuts (FR-UX-008): the screens that claim them answer; the routing is shared with
+     * ScanForResultActivity.
+     */
+    private val shortcuts = ShortcutRouter(
+        canGoBack = { (application as OpenScannerApplication).container.navigator.canGoBack },
+        back = { onBackPressedDispatcher.onBackPressed() },
+    )
 
     /** True when a crash report is waiting that the person has not been shown, and they still allow reports. */
     private fun crashReportToOffer(): Boolean =
@@ -66,7 +81,10 @@ class MainActivity : ComponentActivity() {
             CrashReporter(CrashReporter.directoryOf(this), consent = { true }, describe = { emptyList() }).pending() !=
             null
 
-    /** False until the first-run flag has been read, so the splash covers the wait and the library is not shown and then replaced. */
+    /**
+     * False until the first-run flag has been read, so the splash covers the wait and the library is not shown and then
+     * replaced.
+     */
     @Volatile
     private var firstRunKnown = false
 
@@ -76,8 +94,40 @@ class MainActivity : ComponentActivity() {
         pendingRoute = LaunchRoutes.routeFor(intent)
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
-        (event?.repeatCount == 0 && keys.dispatch(keyCode)) || super.onKeyDown(keyCode, event)
+    /**
+     * A hardware key reaches the activity only when the focused view did not use it, so a text field keeps its own
+     * Backspace and Ctrl+A. The chords are then offered to the screens that claim them (FR-UX-008).
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event?.repeatCount == 0 && keys.dispatch(keyCode)) return true
+        if (shortcuts.onKeyDown(keyCode, event)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+      * The list the system shows for Meta+/ (Ctrl+/ on ChromeOS and DeX) under "Keyboard shortcuts" (FR-UX-008). The
+      * chords are the ones answered by the shell and by [ShortcutRouter]; a chord listed here and not answered would be
+      * a lie.
+     */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data += KeyboardShortcutGroup(
+            getString(R.string.shortcut_group_title),
+            listOf(
+                KeyboardShortcutInfo(getString(R.string.shortcut_search), KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo(getString(R.string.shortcut_new_scan), KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo(getString(R.string.shortcut_library), KeyEvent.KEYCODE_1, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo(
+                    getString(R.string.shortcut_settings),
+                    KeyEvent.KEYCODE_COMMA,
+                    KeyEvent.META_CTRL_ON,
+                ),
+                KeyboardShortcutInfo(getString(R.string.shortcut_undo), KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo(getString(R.string.shortcut_delete), KeyEvent.KEYCODE_FORWARD_DEL, 0),
+                KeyboardShortcutInfo(getString(R.string.shortcut_back), KeyEvent.KEYCODE_ESCAPE, 0),
+            ),
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so the splash covers the first frame.
@@ -107,13 +157,15 @@ class MainActivity : ComponentActivity() {
                 firstRunKnown = true
             }
             androidx.compose.runtime.LaunchedEffect(seen) {
-                // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for the
+                // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for
+                // the
                 // start-up measurement (M1 1.26-04).
                 if (seen != null) reportFullyDrawn()
                 if (FirstRun.shouldShow(seen, askedForARoute, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)
                 } else if (seen == true && !askedForARoute && !restored && crashReportToOffer()) {
-                    // The app closed unexpectedly last time and the person had allowed a report: put it in front of them once,
+                    // The app closed unexpectedly last time and the person had allowed a report: put it in front of
+                    // them once,
                     // to read, and to share or delete (M1 1.25-03).
                     container.navigator.goTo(CrashReportRoute)
                 }
@@ -140,7 +192,10 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = !darkTheme
                     }
                 }
-                androidx.compose.runtime.CompositionLocalProvider(LocalKeyEventDispatcher provides keys) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalKeyEventDispatcher provides keys,
+                    LocalShortcutDispatcher provides shortcuts.dispatcher,
+                ) {
                     OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
                 }
                 // Something outside asked for a screen (the share target, a shortcut, the tile): it opens once, on top.
@@ -190,7 +245,8 @@ internal fun rememberGlassPolicy(preference: String, liteTier: Boolean = false):
         apiLevel = Build.VERSION.SDK_INT,
         batterySaver = batterySaver,
         reducedTransparency = reducedTransparencyEnabled(context),
-        // The device's own low-RAM flag, and the Lite tier (M1 1.24-01), which is the same judgement from the phone's memory.
+        // The device's own low-RAM flag, and the Lite tier (M1 1.24-01), which is the same judgement from the phone's
+        // memory.
         lowRamDevice = activityManager.isLowRamDevice || liteTier,
         userPreference = GlassTierPreference.fromId(preference),
     )
@@ -209,6 +265,9 @@ private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching 
 /** The app's entry composable: the navigation host with the shell around it. */
 @Composable
 private fun OpenScannerApp(container: AppContainer, modifier: Modifier = Modifier) {
+    // The window's screenshot, recents and secure-flag policy follows the lock and the Settings switch, live (FR-SEC-004, FR-SEC-006).
+    val security by container.appLockController.securitySettings.collectAsStateWithLifecycle()
+    WindowSecurityEffect(security)
     val backStack = rememberAppBackStack(LibraryRoute)
     app.openscanner.app.shell.OpenScannerShell(
         container = container,

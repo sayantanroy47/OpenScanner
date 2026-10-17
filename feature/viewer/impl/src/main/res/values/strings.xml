@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="os_feature_viewer_impl_untitled">PDF</string>
+    <string name="os_feature_viewer_impl_back">Back</string>
+    <string name="os_feature_viewer_impl_pages_description">The pages of the PDF. Tap to show or hide the bars; double tap to zoom; pinch to zoom.</string>
+
+    <string name="os_feature_viewer_impl_failure_title">This PDF can\'t be shown</string>
+    <string name="os_feature_viewer_impl_failure_missing">Its file is no longer in the library. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password, which OpenScanner can\'t ask for yet.</string>
+    <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
+    <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
+
+    <string name="os_feature_viewer_impl_search">Search this PDF</string>
+    <string name="os_feature_viewer_impl_search_close">Close search</string>
+    <string name="os_feature_viewer_impl_search_hint">Find in this PDF</string>
+    <string name="os_feature_viewer_impl_search_previous">Previous match</string>
+    <string name="os_feature_viewer_impl_search_next">Next match</string>
+    <string name="os_feature_viewer_impl_search_running">Searching… %1$d so far</string>
+    <string name="os_feature_viewer_impl_search_none">No matches</string>
+    <string name="os_feature_viewer_impl_search_found">%1$d found</string>
+    <string name="os_feature_viewer_impl_search_position">%1$d of %2$d</string>
+    <string name="os_feature_viewer_impl_match_case">Match case</string>
+    <string name="os_feature_viewer_impl_whole_word">Whole word</string>
+
+    <string name="os_feature_viewer_impl_outline">Outline</string>
+    <string name="os_feature_viewer_impl_outline_loading">Reading the outline…</string>
+    <string name="os_feature_viewer_impl_outline_empty">This PDF has no outline.</string>
+    <string name="os_feature_viewer_impl_pages">Pages</string>
+    <string name="os_feature_viewer_impl_thumbnail">Page %1$d</string>
+    <string name="os_feature_viewer_impl_panel_close">Close</string>
+
+    <string name="os_feature_viewer_impl_go_to">Go to page</string>
+    <string name="os_feature_viewer_impl_go_to_hint">Page number or label</string>
+    <string name="os_feature_viewer_impl_go_to_missing">No page has that number or label.</string>
+    <string name="os_feature_viewer_impl_go">Go</string>
+
+    <string name="os_feature_viewer_impl_zoom">%1$d%%</string>
+    <string name="os_feature_viewer_impl_page_of">%1$d of %2$d</string>
+    <string name="os_feature_viewer_impl_page_labelled">%1$s · %2$d of %3$d</string>
+    <string name="os_feature_viewer_impl_scrubber">Move through the document</string>
+    <string name="os_feature_viewer_impl_history_back">Back to where you were</string>
+    <string name="os_feature_viewer_impl_history_forward">Forward again</string>
+
+    <string name="os_feature_viewer_impl_mode_continuous">Scroll</string>
+    <string name="os_feature_viewer_impl_mode_single">Page</string>
+    <string name="os_feature_viewer_impl_mode_spread">Spread</string>
+
+    <string name="os_feature_viewer_impl_external_title">Open this link?</string>
+    <string name="os_feature_viewer_impl_external_message">It leads outside this document, to %1$s. OpenScanner doesn\'t open it itself; your browser will, if you say so.</string>
+    <string name="os_feature_viewer_impl_external_open">Open</string>
+    <string name="os_feature_viewer_impl_cancel">Cancel</string>
+</resources>

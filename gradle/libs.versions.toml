@@ -17,6 +17,8 @@ composeBom = "2026.09.00"
 material3 = "1.4.0"
 graphicsShapes = "1.1.0"
 navigation3 = "1.2.0"
+# Adaptive layouts (FR-UX-008): stable 1.3.0 (its release date was not checked; the rule is a release two weeks old). adaptive-navigation3 is the Navigation 3 scene strategy.
+composeMaterial3Adaptive = "1.3.0"
 lifecycle = "2.11.0"
 activity = "1.13.0"
 coreKtx = "1.19.1"
@@ -39,6 +41,10 @@ metro = "1.4.5"
 room3 = "3.0.3"
 sqliteBundled = "2.7.1"
 datastore = "1.2.1"
+# Tink (ADR-0007): 1.23.0 was published 2026-07-09, so it is past the two-week rule. 1.24.0 is one day old and not taken.
+tink = "1.23.0"
+# androidx.biometric 1.1.0 is the newest stable release; the 1.2 and 1.4 lines are alphas.
+biometric = "1.1.0"
 work = "2.12.0"
 glance = "1.2.0"
 
@@ -98,6 +104,9 @@ compose-animation = { module = "androidx.compose.animation:animation" }
 compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
 compose-material3-window-size = { module = "androidx.compose.material3:material3-window-size-class", version.ref = "material3" }
+compose-material3-adaptive = { module = "androidx.compose.material3.adaptive:adaptive", version.ref = "composeMaterial3Adaptive" }
+compose-material3-adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout", version.ref = "composeMaterial3Adaptive" }
+compose-material3-adaptive-navigation3 = { module = "androidx.compose.material3.adaptive:adaptive-navigation3", version.ref = "composeMaterial3Adaptive" }
 graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
 
 # --- Navigation 3 ---
@@ -105,6 +114,7 @@ navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", ver
 navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 
 # --- Kotlin libraries ---
@@ -121,6 +131,12 @@ room3-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room
 room3-testing = { module = "androidx.room3:room3-testing", version.ref = "room3" }
 sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqliteBundled" }
 datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
+# Secrets at rest (FR-SEC-005, ADR-0007): Tink core for the AEAD primitives and the pure-Java test key, tink-android for the
+# Keystore-wrapped keyset.
+tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
+tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
+# App lock (FR-SEC-004): the system biometric prompt.
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }

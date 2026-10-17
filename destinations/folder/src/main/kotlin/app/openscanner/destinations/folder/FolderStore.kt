@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.destinations.folder
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import app.openscanner.core.common.sha256Hex
+import java.io.IOException
+import java.io.OutputStream
+
+/** A file in the chosen folder. */
+data class FolderChild(
+    /** The provider's id for the file, stable for as long as the file exists. */
+    val id: String,
+    /** The name the provider holds, which may differ from the one asked for when the provider renamed it to avoid a clash. */
+    val name: String,
+    val size: Long,
+)
+
+/**
+ * The folder the person chose, as a place files can be created, listed and checked (FR-SND-003).
+ *
+ * An interface so the upload logic is tested without a document provider, and the Storage Access Framework is one
+ * implementation: [SafFolderStore]. Everything here goes through the provider the person's folder belongs to, which is how a
+ * Syncthing, Nextcloud or Paperless consume folder is written to.
+ */
+interface FolderStore {
+    /** The files in the folder called [name]. */
+    fun childrenNamed(name: String): List<FolderChild>
+
+    /**
+     * Creates a file called [name] and fills it through [write].
+     *
+     * Returns the file as the provider made it, or null when the provider refused to create one. A failure while writing removes
+     * the partial file and throws.
+     */
+    fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild?
+
+    /** The size the provider reports for [id] now, or null when it cannot be read. */
+    fun sizeOf(id: String): Long?
+
+    /** The SHA-256 of the file's bytes as they are read back now, or null when they cannot be read. */
+    fun hashOf(id: String): String?
+
+    /** Removes [id]. A file that is already gone is not an error. */
+    fun delete(id: String)
+}
+
+/**
+ * A folder reached through the Storage Access Framework tree the person picked (ACTION_OPEN_DOCUMENT_TREE).
+ *
+ * The permission is persisted by the screen that picks the folder, so this only needs the tree URI. A revoked permission
+ * surfaces as a [SecurityException] from the resolver, which the uploader reports as a permission the person must restore.
+ */
+class SafFolderStore(
+    private val resolver: ContentResolver,
+    private val treeUri: Uri,
+) : FolderStore {
+    private val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
+    private val root: Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+
+    override fun childrenNamed(name: String): List<FolderChild> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        val found = mutableListOf<FolderChild>()
+        resolver.query(children, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val childName = cursor.getString(1) ?: continue
+                if (childName != name) continue
+                found += FolderChild(
+                    id = cursor.getString(0),
+                    name = childName,
+                    size = if (cursor.isNull(2)) -1L else cursor.getLong(2),
+                )
+            }
+        }
+        return found
+    }
+
+    override fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild? {
+        val created = DocumentsContract.createDocument(resolver, root, mimeType, name) ?: return null
+        try {
+            val output = resolver.openOutputStream(created) ?: throw IOException("The provider would not open $name")
+            output.use(write)
+        } catch (failure: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            throw failure
+        }
+        val id = DocumentsContract.getDocumentId(created)
+        return FolderChild(id = id, name = displayNameOf(created) ?: name, size = sizeOf(id) ?: -1L)
+    }
+
+    override fun sizeOf(id: String): Long? {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        return resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+    }
+
+    override fun hashOf(id: String): String? {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        return resolver.openInputStream(uri)?.use { it.sha256Hex() }
+    }
+
+    override fun delete(id: String) {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        DocumentsContract.deleteDocument(resolver, uri)
+    }
+
+    private fun displayNameOf(uri: Uri): String? =
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+}

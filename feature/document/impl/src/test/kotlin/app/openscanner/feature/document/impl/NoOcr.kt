@@ -6,6 +6,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TestDispatchers
@@ -21,6 +22,10 @@ internal fun noFields(repository: DocumentRepository): DocumentFieldsStage {
         DocumentFieldsRepository(FakeDocumentStore().documentFields, dispatchers),
     )
 }
+
+/** The values read from text over an empty store: no date, issuer or title has been read, which is what most screen tests want. */
+internal fun noExtracted(): ExtractedFieldRepository =
+    ExtractedFieldRepository(FakeDocumentStore().extractedFields, TestDispatchers(eager = true))
 
 /** An OCR job with no recogniser and nothing recorded: what a document screen test needs when text is not the subject. */
 internal fun noOcr(): OcrJob {

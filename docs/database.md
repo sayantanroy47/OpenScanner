@@ -4,7 +4,7 @@ One Room 3 database, `openscanner.db`, owned by `core:database` (ADR-0014). One 
 because the library and search query across features, and feature-private state that is never queried with
 documents goes into that feature's DataStore instead.
 
-**Current version: 2. It is the baseline — nothing below it ever shipped** (plan decision D6).
+**Current version: 10. Version 2 is the baseline — nothing below it ever shipped** (plan decision D6).
 
 ---
 
@@ -71,6 +71,7 @@ index is a hand-written entity and why every later change to it must be a hand-w
 |---|---|---|---|
 | 1 | — | Development only; never shipped | Dropped on open (`FALLBACK_FROM_VERSIONS`) |
 | 2 | 1.1 | The baseline: documents, pages, OCR summary, versions, presets, FTS4 index (replaced in 7) | — |
+| 10 | 2.1 | `folder` (new: a self-referencing tree, cascade on parent), `tag` (new, unique name), `document_tag` (new, cascade from either end) and `document.folderId` (nullable, no foreign key; the folder repository clears it in the same call that removes a folder). `document.pinned` and `document.color` were already there and need no column | Hand-written `MIGRATION_9_10` in `MigrationOrganize.kt`, because every statement is additive and the index names must match Room's; `MigrationOrganizeTest` (androidTest) |
 | 9 | 1.16-03 | `document.asn` and `document.barcode` (nullable): the archive serial number from an `ASN<digits>` label and the first other code read on the document's pages, for finding a document by its paper label and for `{barcode}` in a file name | `AutoMigration(8, 9)`; `MigrationTest.migrate8To9…` |
 | 8 | 1.14-03 | `document_fields` (new): what was read off a business card or a passport - documentId, kind (`contact` or `passport`), json, updatedAt - one row per document, deleted with it | `AutoMigration(7, 8)` (a new table); `MigrationTest.migrate7To8…` |
 | 7 | 1.10-01 | `page_text` (new) holds each page's searchable text; `ocr_fts` (FTS4) is dropped; the FTS5 word index `page_text_fts` and trigram index `page_text_tri` are external-content tables over `page_text`, kept in step by three triggers (`SearchSchema`) | `AutoMigration(6, 7, spec = Migration6To7)` - the spec creates the FTS5 tables and triggers; a fresh install gets them from the database's `onCreate`. Nothing is copied from `ocr_fts`: the reindex worker rebuilds from each page's `ocr.json`. `MigrationTest.migrate6To7...` |
@@ -88,6 +89,9 @@ index is a hand-written entity and why every later change to it must be a hand-w
 | `ocr_result` | `OcrResultEntity` | The OCR record's summary; the words themselves live in `ocr.json` |
 | `version` | `VersionEntity` | A snapshot's manifest, so history is reversible |
 | `export_preset` | `ExportPresetEntity` | Saved export settings |
+| `folder` | `FolderEntity` | The library's folder tree: id, parentId (null at the top), name, colour, createdAt, updatedAt. Written only by `FolderRepository`, which keeps it acyclic and its sibling names unique |
+| `tag` | `TagEntity` | A tag's id and name; the name is unique (`index_tag_name`), and the repository compares it without regard to case |
+| `document_tag` | `DocumentTagEntity` | Which documents carry which tags; the primary key is the pair, and a row goes with either end |
 | `page_text` | `PageTextEntity` | Each page's text, title and document id; the record the indexes are built over |
 | `page_text_fts`, `page_text_tri` | `SearchSchema` (raw SQL) | FTS5 virtual tables, external content over `page_text`: words (`porter unicode61 remove_diacritics 2`, `bm25` with the title weighted 4x) and substrings (`trigram`). Created by migration and `onCreate`, because Room cannot verify their tokenizers at build time |
 

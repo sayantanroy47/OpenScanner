@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf.mupdf
+
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.engine.pdf.mupdf.viewer.JniPdfNative
+import app.openscanner.engine.pdf.mupdf.viewer.MuPdfDocument
+import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfEngine
+import java.io.File
+
+/**
+ * The reader: opens PDFs with MuPDF for the viewer (M3 3.1, ADR-0002).
+ *
+ * Each open document gets its own actor, a dispatcher of parallelism one, so two documents read at once do not wait for each
+ * other while each document's MuPDF work stays serialised. The engine itself holds no native state.
+ */
+class MuPdfEngine(
+    private val dispatchers: AppDispatchers,
+) : PdfEngine {
+    override suspend fun open(file: File): PdfDocument =
+        MuPdfDocument.open(JniPdfNative, file, dispatchers.limited(ACTOR_NAME, parallelism = 1))
+
+    private companion object {
+        const val ACTOR_NAME = "pdf-document"
+    }
+}

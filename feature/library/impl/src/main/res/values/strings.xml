@@ -41,6 +41,7 @@
     </plurals>
     <string name="os_feature_library_impl_retry_action">Retry</string>
     <string name="os_feature_library_impl_import_action">Import</string>
+    <string name="os_feature_library_impl_tools_action">Tools</string>
     <string name="os_feature_library_impl_import_title">Import</string>
     <string name="os_feature_library_impl_import_photos">Photos</string>
     <string name="os_feature_library_impl_import_photos_subtitle">Choose pictures from your gallery</string>
@@ -94,4 +95,122 @@
     <string name="os_feature_library_impl_continue_eyebrow">Just scanned</string>
     <string name="os_feature_library_impl_continue_action">Continue</string>
     <string name="os_feature_library_impl_add_pages_action">Add pages</string>
+
+    <!-- Organising (M2 2.1, FR-LIB-002, 003, 004): folders, tags, sort and filter, bulk actions. -->
+    <string name="os_feature_library_impl_breadcrumb_root">Library</string>
+    <string name="os_feature_library_impl_sort_and_filter">Sort and filter</string>
+    <string name="os_feature_library_impl_sort_and_filter_count">Sort and filter, %1$d</string>
+    <string name="os_feature_library_impl_sort_by">Sort by</string>
+    <string name="os_feature_library_impl_sort_name">Name</string>
+    <string name="os_feature_library_impl_sort_created">Date created</string>
+    <string name="os_feature_library_impl_sort_modified">Date modified</string>
+    <string name="os_feature_library_impl_sort_size">Size</string>
+    <string name="os_feature_library_impl_sort_pages">Pages</string>
+    <string name="os_feature_library_impl_sort_ascending">Ascending</string>
+    <string name="os_feature_library_impl_sort_descending">Descending</string>
+    <string name="os_feature_library_impl_filter_tag">Tag</string>
+    <string name="os_feature_library_impl_filter_no_tags">No tags yet. Add one to a document from its selection.</string>
+    <string name="os_feature_library_impl_filter_colour">Colour</string>
+    <string name="os_feature_library_impl_filter_type">Type</string>
+    <string name="os_feature_library_impl_filter_ocr">Text</string>
+    <string name="os_feature_library_impl_ocr_done">Read</string>
+    <string name="os_feature_library_impl_ocr_pending">Reading</string>
+    <string name="os_feature_library_impl_ocr_none">Not read</string>
+    <string name="os_feature_library_impl_filter_all_folders">Filters show matches from every folder.</string>
+    <string name="os_feature_library_impl_filter_clear">Clear filters</string>
+    <string name="os_feature_library_impl_done_action">Done</string>
+    <string name="os_feature_library_impl_nothing_matches">Nothing matches these filters.</string>
+    <string name="os_feature_library_impl_color_saffron">Saffron</string>
+    <string name="os_feature_library_impl_color_clay">Clay</string>
+    <string name="os_feature_library_impl_color_sage">Sage</string>
+    <string name="os_feature_library_impl_color_slate">Slate</string>
+    <string name="os_feature_library_impl_color_plum">Plum</string>
+    <string name="os_feature_library_impl_color_action">Colour label</string>
+    <string name="os_feature_library_impl_color_none">No colour</string>
+    <string name="os_feature_library_impl_type_unknown">Unsorted</string>
+    <string name="os_feature_library_impl_type_document">Document</string>
+    <string name="os_feature_library_impl_type_receipt">Receipt</string>
+    <string name="os_feature_library_impl_type_id_card">ID card</string>
+    <string name="os_feature_library_impl_type_book">Book</string>
+    <string name="os_feature_library_impl_type_whiteboard">Whiteboard</string>
+    <string name="os_feature_library_impl_type_business_card">Business card</string>
+    <string name="os_feature_library_impl_type_barcode">Barcode</string>
+    <string name="os_feature_library_impl_type_passport">Passport</string>
+    <string name="os_feature_library_impl_type_photo">Photo</string>
+    <string name="os_feature_library_impl_type_table">Table</string>
+    <string name="os_feature_library_impl_type_evidence">Evidence</string>
+    <string name="os_feature_library_impl_new_folder">New folder</string>
+    <string name="os_feature_library_impl_new_folder_title">New folder</string>
+    <string name="os_feature_library_impl_rename_folder">Rename</string>
+    <string name="os_feature_library_impl_rename_folder_title">Rename folder</string>
+    <string name="os_feature_library_impl_delete_folder">Delete folder</string>
+    <string name="os_feature_library_impl_delete_folder_title">Delete %1$s?</string>
+    <string name="os_feature_library_impl_delete_folder_keep">Keep the documents: move them up one level</string>
+    <string name="os_feature_library_impl_delete_folder_trash">Move the documents to the trash</string>
+    <plurals name="os_feature_library_impl_delete_folder_body">
+        <item quantity="one">This folder holds one document. Choose what happens to it.</item>
+        <item quantity="other">This folder holds %1$d documents. Choose what happens to them.</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_folder_documents">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <string name="os_feature_library_impl_folder_name_hint">Folder name</string>
+    <string name="os_feature_library_impl_folder_save">Save</string>
+    <string name="os_feature_library_impl_folder_menu">Folder options</string>
+    <string name="os_feature_library_impl_cd_folder">Folder %1$s, %2$s</string>
+    <string name="os_feature_library_impl_move_sheet_title">Move to folder</string>
+    <string name="os_feature_library_impl_move_top_level">Library (top level)</string>
+    <string name="os_feature_library_impl_layout_to_list">Show as a list</string>
+    <string name="os_feature_library_impl_layout_to_grid">Show as a grid</string>
+    <string name="os_feature_library_impl_pinned_title">Pinned</string>
+    <string name="os_feature_library_impl_pin_action">Pin</string>
+    <string name="os_feature_library_impl_unpin_action">Unpin</string>
+    <string name="os_feature_library_impl_move_action">Move</string>
+    <string name="os_feature_library_impl_tag_action">Tag</string>
+    <string name="os_feature_library_impl_share_action">Share</string>
+    <string name="os_feature_library_impl_more_action">More actions</string>
+    <plurals name="os_feature_library_impl_tag_sheet_title">
+        <item quantity="one">Tags for %1$d document</item>
+        <item quantity="other">Tags for %1$d documents</item>
+    </plurals>
+    <string name="os_feature_library_impl_tag_none_yet">No tags yet. Type a name below to make one.</string>
+    <string name="os_feature_library_impl_tag_new_hint">New tag</string>
+    <string name="os_feature_library_impl_tag_add">Add</string>
+    <string name="os_feature_library_impl_tag_apply">Apply</string>
+    <string name="os_feature_library_impl_cancel">Cancel</string>
+    <plurals name="os_feature_library_impl_notice_moved">
+        <item quantity="one">Moved %1$d document</item>
+        <item quantity="other">Moved %1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_notice_tagged">
+        <item quantity="one">Tagged %1$d document</item>
+        <item quantity="other">Tagged %1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_notice_untagged">
+        <item quantity="one">Tags taken off %1$d document</item>
+        <item quantity="other">Tags taken off %1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_notice_pinned">
+        <item quantity="one">Pinned %1$d document</item>
+        <item quantity="other">Pinned %1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_notice_unpinned">
+        <item quantity="one">Unpinned %1$d document</item>
+        <item quantity="other">Unpinned %1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_notice_shared">
+        <item quantity="one">Ready to share %1$d document</item>
+        <item quantity="other">Ready to share %1$d documents</item>
+    </plurals>
+    <string name="os_feature_library_impl_notice_colored">Colour label set</string>
+    <string name="os_feature_library_impl_notice_folder_deleted">Folder deleted</string>
+    <string name="os_feature_library_impl_notice_folder_created">Folder made</string>
+    <string name="os_feature_library_impl_notice_tag_deleted">Tag deleted</string>
+    <string name="os_feature_library_impl_notice_failed">That did not work. Nothing was changed.</string>
+    <string name="os_feature_library_impl_import_pdfs_label">PDF files</string>
+    <string name="os_feature_library_impl_import_pdfs_document">Keep as PDF</string>
+    <string name="os_feature_library_impl_import_pdfs_scan">Make a scan</string>
+    <string name="os_feature_library_impl_import_pdfs_document_hint">Kept exactly as it was, and opened in the viewer.</string>
+    <string name="os_feature_library_impl_import_pdfs_scan_hint">Each page becomes a scan page you can crop, enhance and read.</string>
 </resources>

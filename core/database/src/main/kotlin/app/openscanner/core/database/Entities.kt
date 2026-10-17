@@ -20,6 +20,8 @@ import androidx.room3.PrimaryKey
         Index(value = ["trashedAt"]),
         Index(value = ["updatedAt"]),
         Index(value = ["processingState"]),
+        // The library lists one folder at a time (schema 11).
+        Index(value = ["folderId"]),
     ],
 )
 data class DocumentEntity(
@@ -51,6 +53,87 @@ data class DocumentEntity(
     @ColumnInfo(name = "asn", defaultValue = "NULL") val asn: Long? = null,
     /** The first other code read on the document's pages, for the `{barcode}` token of a file name (schema 9). */
     @ColumnInfo(name = "barcode", defaultValue = "NULL") val barcode: String? = null,
+    /**
+     * True once the person has named the document, so automatic naming never renames it (schema 10). Rows that existed
+     * before this column are locked: an update the person did not ask for does not change the library's titles.
+     */
+    @ColumnInfo(name = "titleLocked", defaultValue = "1") val titleLocked: Boolean = false,
+    /**
+     * The folder the document sits in, or null for the top level (schema 11). Deliberately **not** a foreign key: adding one
+     * to an existing table needs a rebuild, and the folder repository clears this column in the same transaction that removes
+     * a folder, so no row can point at a folder that is gone.
+     */
+    @ColumnInfo(name = "folderId", defaultValue = "NULL") val folderId: String? = null,
+)
+
+/**
+ * A folder in the library's tree (FR-LIB-002, schema 11).
+ *
+ * [parentId] is null for a top-level folder. The tree is walked by the repository, which keeps it acyclic; the foreign key
+ * only guarantees that a parent exists. [sortOrder] is kept for a future manual order and is 0 for every folder today.
+ */
+@Entity(
+    tableName = "folder",
+    foreignKeys = [
+        ForeignKey(
+            entity = FolderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["parentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["parentId"])],
+)
+data class FolderEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "parentId") val parentId: String?,
+    @ColumnInfo(name = "name") val name: String,
+    /** A `DocumentColor` name, or null for no colour label. */
+    @ColumnInfo(name = "color") val color: String?,
+    @ColumnInfo(name = "sortOrder", defaultValue = "0") val sortOrder: Int = 0,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
+ * A tag (FR-LIB-002, schema 11). The name is unique; the repository compares names without regard to case before it writes,
+ * so "Tax" and "tax" are one tag.
+ */
+@Entity(
+    tableName = "tag",
+    indices = [Index(value = ["name"], unique = true)],
+)
+data class TagEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+)
+
+/**
+ * The tags a document carries (FR-LIB-002, schema 11). A row goes with either end: deleting a document or a tag removes it.
+ */
+@Entity(
+    tableName = "document_tag",
+    primaryKeys = ["documentId", "tagId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = TagEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tagId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["tagId"])],
+)
+data class DocumentTagEntity(
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "tagId") val tagId: String,
 )
 
 /**
@@ -169,8 +252,10 @@ data class ExportPresetEntity(
 /**
  * One thing the barcode mode read (M1 1.7-09).
  *
- * [text] is stored as read, because "copy" and "share" from the history must give back exactly what the code held; the
- * list on screen is what hides a Wi-Fi password, not the table.
+ * [text] is what the code held, sealed under the app's Tink key (FR-SEC-005): a Wi-Fi password in a QR code is a credential, so the
+ * table holds `v1:` followed by ciphertext, bound to the row's id. The repository seals and opens it; the table only stores it.
+ * "Copy" and "share" from the history still give back exactly what the code held. Rows written before sealing hold plain text
+ * until the repository's one-time pass seals them.
  */
 @Entity(
     tableName = "barcode_scan",
@@ -258,4 +343,52 @@ data class PageTextEntity(
     @ColumnInfo(name = "title") val title: String,
     @ColumnInfo(name = "text") val text: String,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
+ * One value read from a document's text, with where it was read and how sure the reader was (M1 2.3-02, FR-AI-004).
+ *
+ * One row per field per document: the document date, the issuer and the title. [literal] is the text the value was read
+ * from, as the recogniser wrote it, and the box is where on the page it was. The grounding rule (NFR-AI-001) is that a value
+ * is kept only while that text is there. Rows go with their document and with their page (schema 10).
+ */
+@Entity(
+    tableName = "extracted_field",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = PageEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["pageId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["documentId", "field"], unique = true),
+        Index(value = ["pageId"]),
+    ],
+)
+data class ExtractedFieldEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "pageId") val pageId: String,
+    /** `MetadataField.name`: `DATE`, `ISSUER` or `TITLE`. */
+    @ColumnInfo(name = "field") val field: String,
+    /** The value as stored: an ISO date for a date, the text itself for the others. */
+    @ColumnInfo(name = "value") val value: String,
+    /** The text on the page the value was read from. */
+    @ColumnInfo(name = "literal") val literal: String,
+    @ColumnInfo(name = "pageIndex") val pageIndex: Int,
+    /** Where on the page the literal is, as fractions of the page. */
+    @ColumnInfo(name = "boxLeft") val boxLeft: Float,
+    @ColumnInfo(name = "boxTop") val boxTop: Float,
+    @ColumnInfo(name = "boxRight") val boxRight: Float,
+    @ColumnInfo(name = "boxBottom") val boxBottom: Float,
+    @ColumnInfo(name = "confidence") val confidence: Float,
+    @ColumnInfo(name = "extractedAt") val extractedAt: Long,
 )

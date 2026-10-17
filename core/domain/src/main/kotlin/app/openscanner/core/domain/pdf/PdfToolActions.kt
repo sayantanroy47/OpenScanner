@@ -67,8 +67,8 @@ class PdfToolActions(
     }
 
     override suspend fun inspect(documentId: DocumentId, password: String?): PdfOpenResult = withContext(dispatchers.io) {
-        val file = repository.pdfFile(documentId)
-        if (!file.isFile) PdfOpenResult.Unreadable(REASON_MISSING) else editor.inspect(file.absolutePath, password)
+        val file = repository.pdfFile(documentId) ?: return@withContext PdfOpenResult.Unreadable(REASON_MISSING)
+        editor.inspect(file.absolutePath, password)
     }
 
     override suspend fun editPages(
@@ -95,7 +95,8 @@ class PdfToolActions(
         compression: PdfCompression?,
     ): OsResult<Long> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
-        OsResult.success(predictor.predict(allPages(documentId, password, info), title, compression))
+        val source = sourceOf(documentId, password, info) ?: return@withContext missing()
+        OsResult.success(predictor.predict(source, title, compression))
     }
 
     override suspend fun fitToTarget(
@@ -105,7 +106,7 @@ class PdfToolActions(
         targetBytes: Long,
     ): OsResult<CompressFit> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
-        val source = allPages(documentId, password, info)
+        val source = sourceOf(documentId, password, info) ?: return@withContext missing()
         OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
     }
 
@@ -150,7 +151,7 @@ class PdfToolActions(
         pages: List<OutputPage>,
     ): OsResult<Unit> {
         if (!PagePlan.isValid(info.pageCount, pages)) return fail(REASON_EDIT_INVALID)
-        val file = repository.pdfFile(documentId)
+        val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
         val incremental = PagePlan.canSaveIncrementally(PagePlan.removed(info.pageCount, pages), info.bookmarks)
         if (info.encrypted && !incremental) return fail(REASON_ENCRYPTED_REWRITE)
@@ -182,7 +183,7 @@ class PdfToolActions(
         val inputs = ArrayList<MergeInput>(requests.size)
         for (request in requests) {
             val name = titleOf(request.documentId) ?: return missing()
-            val file = repository.pdfFile(request.documentId)
+            val file = repository.pdfFile(request.documentId) ?: return missing()
             val opened = editor.inspect(file.absolutePath, request.password)
             if (opened !is PdfOpenResult.Opened) return fail(openFailure(opened))
             inputs += MergeInput(
@@ -198,7 +199,7 @@ class PdfToolActions(
         if (plan.pageCount == 0) return fail(REASON_NO_PAGES)
         val target = scratchFile("merge")
         return when (val written = editor.assemble(PdfAssembly(target.absolutePath, title, plan.sources, plan.bookmarks))) {
-            is PdfWriteResult.Written -> repository.createPdfDocument(title, File(written.path), plan.pageCount)
+            is PdfWriteResult.Written -> repository.createToolDocument(title, File(written.path), plan.pageCount)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
         }
     }
@@ -209,7 +210,7 @@ class PdfToolActions(
         info: PdfInfo,
         mode: SplitMode,
     ): OsResult<SplitOutcome> {
-        val file = repository.pdfFile(documentId)
+        val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
         val plan = SplitPlanner.plan(mode, info) { page ->
             val single = PdfSource(file.absolutePath, password, listOf(PdfSourcePage(page, info.pages[page].rotation)))
@@ -239,7 +240,7 @@ class PdfToolActions(
             val documents = ArrayList<Document>(written.size)
             for ((position, pair) in written.withIndex()) {
                 val partName = partTitle(title, position + 1, written.size)
-                val document = repository.createPdfDocument(partName, pair.first, pair.second).getOrNull()
+                val document = repository.createToolDocument(partName, pair.first, pair.second).getOrNull()
                     ?: return fail(REASON_WRITE)
                 documents += document
             }
@@ -257,7 +258,7 @@ class PdfToolActions(
         protection: PdfProtection?,
         compression: PdfCompression?,
     ): OsResult<Document> {
-        val file = repository.pdfFile(documentId)
+        val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
         val copyTitle = "$title ($label)"
         val target = scratchFile("copy")
@@ -270,15 +271,16 @@ class PdfToolActions(
             compression = compression,
         )
         return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> repository.createPdfDocument(copyTitle, File(written.path), info.pageCount)
+            is PdfWriteResult.Written -> repository.createToolDocument(copyTitle, File(written.path), info.pageCount)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
         }
     }
 
     private suspend fun titleOf(documentId: DocumentId): String? = repository.document(documentId)?.title
 
-    private fun allPages(documentId: DocumentId, password: String?, info: PdfInfo): PdfSource =
-        PdfSource(repository.pdfFile(documentId).absolutePath, password, allPageList(info))
+    /** The whole document as a source, or null when the document has no file. */
+    private suspend fun sourceOf(documentId: DocumentId, password: String?, info: PdfInfo): PdfSource? =
+        repository.pdfFile(documentId)?.let { PdfSource(it.absolutePath, password, allPageList(info)) }
 
     private fun allPageList(info: PdfInfo): List<PdfSourcePage> =
         info.pages.mapIndexed { index, page -> PdfSourcePage(index = index, rotation = page.rotation) }

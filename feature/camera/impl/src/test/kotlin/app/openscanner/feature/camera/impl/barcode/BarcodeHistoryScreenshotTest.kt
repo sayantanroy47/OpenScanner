@@ -7,6 +7,7 @@ import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.testing.testSealedText
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -40,7 +41,7 @@ class BarcodeHistoryScreenshotTest(
     private fun screen(seed: suspend (BarcodeHistory) -> Unit = {}) {
         // The rows show the local time of each read; a fixed zone keeps the baseline the same on every machine.
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        val history = BarcodeHistory(FakeDocumentStore().barcodeScans, TestDispatchers(eager = true), now = { READ_AT })
+        val history = BarcodeHistory(FakeDocumentStore().barcodeScans, TestDispatchers(eager = true), sealer = testSealedText(), now = { READ_AT })
         runBlocking { seed(history) }
         val factory = TestViewModelFactory(BarcodeHistoryViewModel::class to { BarcodeHistoryViewModel(history) })
         screenshot.setContent {

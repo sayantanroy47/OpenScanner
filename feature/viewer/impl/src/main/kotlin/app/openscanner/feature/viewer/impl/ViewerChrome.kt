@@ -1,0 +1,671 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.glass.GlassState
+import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.AppType
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.tiles.TileKey
+import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfSize
+import kotlin.math.roundToInt
+import app.openscanner.feature.viewer.impl.R as ViewerR
+
+private val BAR_SHAPE = RoundedCornerShape(28.dp)
+private val PANEL_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val BAR_INSET = 12.dp
+private val ITEM_HEIGHT = 48.dp
+private val THUMBNAIL_CELL = 104.dp
+private val THUMBNAIL_IMAGE = 88.dp
+
+/** The top bar: back, the title, and the search, outline and pages buttons; it becomes the search field while searching. */
+@Composable
+fun ChromeTop(
+    state: PdfViewerState,
+    onBack: () -> Unit,
+    onAction: (PdfViewerAction) -> Unit,
+    glass: GlassState,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = state.chromeVisible,
+        enter = fadeIn() + slideInVertically { -it },
+        exit = fadeOut() + slideOutVertically { -it },
+        modifier = modifier,
+    ) {
+        if (state.search.open) {
+            SearchBar(state = state, onAction = onAction, glass = glass)
+        } else {
+            GlassSurface(
+                state = glass,
+                modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
+                shape = BAR_SHAPE,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OsIconButton(
+                        icon = OsIcons.Back,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_back),
+                        onClick = onBack,
+                    )
+                    Text(
+                        text = state.title.ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_untitled) },
+                        style = TITLE_STYLE,
+                        color = OsTheme.colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    )
+                    OsIconButton(
+                        icon = OsIcons.Search,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_search),
+                        onClick = { onAction(PdfViewerAction.Search(open = true)) },
+                    )
+                    if (state.outline?.isNotEmpty() == true) {
+                        OsIconButton(
+                            icon = OsIcons.Outline,
+                            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_outline),
+                            onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.OUTLINE)) },
+                        )
+                    }
+                    OsIconButton(
+                        icon = OsIcons.Pages,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pages),
+                        onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.THUMBNAILS)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The search field with its options, the count, and the previous and next buttons. */
+@Composable
+private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit, glass: GlassState) {
+    val search = state.search
+    val focus = LocalFocusManager.current
+    GlassSurface(
+        state = glass,
+        modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
+        shape = BAR_SHAPE,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OsIconButton(
+                    icon = OsIcons.Close,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_search_close),
+                    onClick = {
+                        focus.clearFocus()
+                        onAction(PdfViewerAction.Search(open = false))
+                    },
+                )
+                Box(modifier = Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                    if (search.query.isEmpty()) {
+                        Text(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_search_hint),
+                            style = BODY_STYLE,
+                            color = OsTheme.colors.inkMuted,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = search.query,
+                        onValueChange = { onAction(PdfViewerAction.SearchText(it)) },
+                        singleLine = true,
+                        textStyle = BODY_STYLE.copy(color = OsTheme.colors.ink),
+                        cursorBrush = SolidColor(OsTheme.colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text(
+                    text = resultsText(search),
+                    style = AppType.pageCounter,
+                    color = OsTheme.colors.inkMuted,
+                    maxLines = 1,
+                )
+                OsIconButton(
+                    icon = OsIcons.ChevronUp,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_search_previous),
+                    enabled = search.hits.isNotEmpty(),
+                    onClick = { onAction(PdfViewerAction.SearchStep(-1)) },
+                )
+                OsIconButton(
+                    icon = OsIcons.ChevronDown,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_search_next),
+                    enabled = search.hits.isNotEmpty(),
+                    onClick = { onAction(PdfViewerAction.SearchStep(1)) },
+                )
+            }
+            Row(
+                modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_match_case),
+                    selected = search.caseSensitive,
+                    onClick = { onAction(PdfViewerAction.SearchOption(!search.caseSensitive, search.wholeWord)) },
+                )
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_whole_word),
+                    selected = search.wholeWord,
+                    onClick = { onAction(PdfViewerAction.SearchOption(search.caseSensitive, !search.wholeWord)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun resultsText(search: SearchUi): String = when {
+    search.query.isBlank() -> ""
+    search.running -> stringResource(ViewerR.string.os_feature_viewer_impl_search_running, search.hits.size)
+    search.hits.isEmpty() -> stringResource(ViewerR.string.os_feature_viewer_impl_search_none)
+    search.active < 0 -> stringResource(ViewerR.string.os_feature_viewer_impl_search_found, search.hits.size)
+    else -> stringResource(ViewerR.string.os_feature_viewer_impl_search_position, search.active + 1, search.hits.size)
+}
+
+/**
+ * The bottom tools: the page the person is on (its label and number, and the zoom), the scrubber, the way back and forward,
+ * the three view modes, and go to page.
+ */
+@Composable
+fun ChromeBottom(
+    state: PdfViewerState,
+    onAction: (PdfViewerAction) -> Unit,
+    glass: GlassState,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = state.chromeVisible,
+        enter = fadeIn() + slideInVertically { it },
+        exit = fadeOut() + slideOutVertically { it },
+        modifier = modifier,
+    ) {
+        GlassSurface(
+            state = glass,
+            modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
+            shape = BAR_SHAPE,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = pageIndicator(state),
+                        style = AppType.pageCounter,
+                        color = OsTheme.colors.ink,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_zoom, ViewerZoom.percent(state.zoom)),
+                        style = AppType.pageCounter,
+                        color = OsTheme.colors.inkMuted,
+                        maxLines = 1,
+                    )
+                }
+                PageScrubber(
+                    page = state.currentPage,
+                    pageCount = state.pageCount,
+                    onPage = { onAction(PdfViewerAction.GoTo(it)) },
+                    modifier = Modifier.fillMaxWidth().height(SCRUBBER_HEIGHT),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OsIconButton(
+                            icon = OsIcons.Back,
+                            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_history_back),
+                            enabled = state.canGoBack,
+                            onClick = { onAction(PdfViewerAction.Back) },
+                        )
+                        OsIconButton(
+                            icon = OsIcons.ChevronRight,
+                            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_history_forward),
+                            enabled = state.canGoForward,
+                            onClick = { onAction(PdfViewerAction.Forward) },
+                        )
+                    }
+                    ViewModeChips(mode = state.viewMode, onAction = onAction)
+                    OsIconButton(
+                        icon = OsIcons.Page,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_go_to),
+                        onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.GO_TO)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun pageIndicator(state: PdfViewerState): String {
+    val number = state.currentPage + 1
+    return if (state.currentLabel.isNotBlank() && state.currentLabel != number.toString()) {
+        stringResource(ViewerR.string.os_feature_viewer_impl_page_labelled, state.currentLabel, number, state.pageCount)
+    } else {
+        stringResource(ViewerR.string.os_feature_viewer_impl_page_of, number, state.pageCount)
+    }
+}
+
+@Composable
+private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OsChip(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_mode_continuous),
+            selected = mode == PdfViewMode.CONTINUOUS,
+            onClick = { onAction(PdfViewerAction.ViewMode(PdfViewMode.CONTINUOUS)) },
+        )
+        OsChip(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_mode_single),
+            selected = mode == PdfViewMode.SINGLE_PAGE,
+            onClick = { onAction(PdfViewerAction.ViewMode(PdfViewMode.SINGLE_PAGE)) },
+        )
+        OsChip(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_mode_spread),
+            selected = mode == PdfViewMode.SPREAD,
+            onClick = { onAction(PdfViewerAction.ViewMode(PdfViewMode.SPREAD)) },
+        )
+    }
+}
+
+/**
+ * The scrubber: a line for the document with a mark for the page; a touch or a drag moves to the page under the finger.
+ */
+@Composable
+private fun PageScrubber(page: Int, pageCount: Int, onPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val ink = OsTheme.colors.inkFaint
+    val mark = OsTheme.colors.accent
+    val label = stringResource(ViewerR.string.os_feature_viewer_impl_scrubber)
+    fun pageAt(x: Float, width: Float): Int {
+        if (pageCount <= 1 || width <= 0f) return 0
+        return (x / width * (pageCount - 1)).toInt().coerceIn(0, pageCount - 1)
+    }
+    Canvas(
+        modifier = modifier
+            .semantics { contentDescription = label }
+            .pointerInput(pageCount) {
+                detectTapGestures(onTap = { onPage(pageAt(it.x, size.width.toFloat())) })
+            }
+            .pointerInput(pageCount) {
+                detectDragGestures(
+                    onDrag = { change, _ ->
+                        change.consume()
+                        onPage(pageAt(change.position.x, size.width.toFloat()))
+                    },
+                )
+            },
+    ) {
+        val y = size.height / 2f
+        drawLine(color = ink, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = TRACK_STROKE.toPx())
+        val fraction = if (pageCount <= 1) 0f else page.toFloat() / (pageCount - 1)
+        val x = fraction * size.width
+        drawCircle(color = mark, radius = KNOB_RADIUS.toPx(), center = Offset(x, y))
+    }
+}
+
+/** The panels that slide up over the pages: the outline, the pages, and go to page. */
+@Composable
+fun PanelHost(
+    state: PdfViewerState,
+    images: Map<TileKey, Bitmap>,
+    onAction: (PdfViewerAction) -> Unit,
+    glass: GlassState,
+) {
+    val panel = state.panel ?: return
+    Box(modifier = Modifier.fillMaxWidth()) {
+        when (panel) {
+            ViewerPanel.OUTLINE -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_outline),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                OutlineList(outline = state.outline, onAction = onAction)
+            }
+            ViewerPanel.THUMBNAILS -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_pages),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                ThumbnailGrid(state = state, images = images, onAction = onAction)
+            }
+            ViewerPanel.GO_TO -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_go_to),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                GoToField(missing = state.goToMissing, onAction = onAction)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelSheet(
+    title: String,
+    glass: GlassState,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        GlassSurface(
+            state = glass,
+            modifier = Modifier.fillMaxWidth().heightIn(max = PANEL_MAX_HEIGHT),
+            shape = PANEL_SHAPE,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = TITLE_STYLE,
+                        color = OsTheme.colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OsIconButton(
+                        icon = OsIcons.Close,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_panel_close),
+                        onClick = onClose,
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutlineList(outline: List<PdfOutlineItem>?, onAction: (PdfViewerAction) -> Unit) {
+    when {
+        outline == null -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_outline_loading),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        outline.isEmpty() -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_outline_empty),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+        else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
+            itemsIndexed(outline) { _, item ->
+                val untitled = stringResource(ViewerR.string.os_feature_viewer_impl_untitled)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = ITEM_HEIGHT)
+                        .clickable(enabled = item.target != null) { onAction(PdfViewerAction.OutlineItem(item)) }
+                        .padding(start = (item.depth * OUTLINE_INDENT_DP).dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item.title.ifBlank { untitled },
+                        style = BODY_STYLE,
+                        color = if (item.target == null) OsTheme.colors.inkFaint else OsTheme.colors.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThumbnailGrid(
+    state: PdfViewerState,
+    images: Map<TileKey, Bitmap>,
+    onAction: (PdfViewerAction) -> Unit,
+) {
+    val gridState = rememberLazyGridState()
+    val visible by remember {
+        derivedStateOf {
+            val infos = gridState.layoutInfo.visibleItemsInfo
+            (infos.firstOrNull()?.index ?: 0) to (infos.lastOrNull()?.index ?: 0)
+        }
+    }
+    LaunchedEffect(visible) {
+        onAction(PdfViewerAction.ThumbnailsVisible(visible.first, visible.second))
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = THUMBNAIL_CELL),
+        state = gridState,
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(List(state.pageCount) { it }) { _, page ->
+            val label = stringResource(ViewerR.string.os_feature_viewer_impl_thumbnail, page + 1)
+            val size = state.sizes[page] ?: state.sizes[0] ?: PdfSize(FALLBACK_WIDTH, FALLBACK_HEIGHT)
+            val key = TileKey.preview(page, ViewerPlan.previewLevel(size, ViewerPlan.THUMBNAIL_EDGE_PX))
+            val bitmap = images[key]
+            Column(
+                modifier = Modifier
+                    .clickable { onAction(PdfViewerAction.GoTo(page)) }
+                    .semantics {
+                        contentDescription = label
+                        role = Role.Button
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(THUMBNAIL_IMAGE)
+                        .background(OsTheme.colors.surfaceRaised),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (bitmap != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            // The page's picture, fitted inside the cell and centred in it.
+                            val fit = minOf(this.size.width / bitmap.width, this.size.height / bitmap.height)
+                            val width = (bitmap.width * fit).roundToInt().coerceAtLeast(1)
+                            val height = (bitmap.height * fit).roundToInt().coerceAtLeast(1)
+                            drawImage(
+                                image = bitmap.asImageBitmap(),
+                                dstOffset = IntOffset(
+                                    ((this.size.width - width) / 2f).roundToInt(),
+                                    ((this.size.height - height) / 2f).roundToInt(),
+                                ),
+                                dstSize = IntSize(width, height),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = (page + 1).toString(),
+                    style = AppType.pageCounter,
+                    color = if (page == state.currentPage) OsTheme.colors.accent else OsTheme.colors.inkMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val submit = {
+        focus.clearFocus()
+        onAction(PdfViewerAction.GoToText(text))
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(OsTheme.colors.field, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (text.isEmpty()) {
+                    Text(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_go_to_hint),
+                        style = BODY_STYLE,
+                        color = OsTheme.colors.inkMuted,
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    textStyle = BODY_STYLE.copy(color = OsTheme.colors.ink),
+                    cursorBrush = SolidColor(OsTheme.colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OsPrimaryButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_go),
+                onClick = submit,
+            )
+        }
+        if (missing) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_go_to_missing),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The question asked before a link that leads outside the document is opened. The app never fetches the address itself: the
+ * person's browser does, if they say so.
+ */
+@Composable
+fun ExternalLinkQuestion(
+    uri: String?,
+    glass: GlassState,
+    onOpen: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    if (uri == null) return
+    Box(
+        modifier = Modifier.fillMaxSize().clickable(onClick = onCancel),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        GlassSurface(
+            state = glass,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(BAR_INSET)
+                // Taps on the panel itself stay on the panel and do not reach the scrim, which would close it.
+                .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+            shape = PANEL_SHAPE,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_external_title),
+                    style = TITLE_STYLE,
+                    color = OsTheme.colors.ink,
+                )
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_external_message, uri),
+                    style = BODY_STYLE,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OsTextButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_cancel),
+                        onClick = onCancel,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OsPrimaryButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_external_open),
+                        onClick = { onOpen(uri) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val TITLE_STYLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+private val BODY_STYLE = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Start)
+private val SCRUBBER_HEIGHT: Dp = 28.dp
+private val PANEL_MAX_HEIGHT: Dp = 480.dp
+private val TRACK_STROKE: Dp = 2.dp
+private val KNOB_RADIUS: Dp = 6.dp
+private const val OUTLINE_INDENT_DP = 16
+private const val FALLBACK_WIDTH = 612f
+private const val FALLBACK_HEIGHT = 792f
