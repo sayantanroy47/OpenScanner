@@ -43,6 +43,12 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The expense ledger's categories and entries (M2 6.2, FR-AI-012), warranties (FR-AI-013) and what was read from financial
+        // paper (FR-AI-008, FR-AI-009). Schema 12, by MIGRATION_11_12, see MigrationMoney.kt.
+        ExpenseCategoryEntity::class,
+        ExpenseEntryEntity::class,
+        WarrantyEntity::class,
+        FinancialReadEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -89,6 +95,12 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun tagDao(): TagDao
 
+    abstract fun expenseDao(): ExpenseDao
+
+    abstract fun warrantyDao(): WarrantyDao
+
+    abstract fun financialReadDao(): FinancialReadDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -107,7 +119,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 11
+        const val VERSION: Int = 12
 
         const val NAME: String = "openscanner.db"
 
@@ -150,7 +162,8 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
+            // 11 -> 12 (M2 6.2): the expense ledger, warranties and financial reads. Hand-written, see MigrationMoney.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

@@ -65,6 +65,11 @@ object Ids {
 
     /** The id of a history entry for something the barcode mode read. */
     fun barcodeScan(): String = next("b")
+
+    /** An expense category, an expense entry and a warranty (M2 6.2): the ledger's and the tracker's own ids. */
+    fun expenseCategory(): ExpenseCategoryId = ExpenseCategoryId(next("c"))
+    fun expense(): ExpenseId = ExpenseId(next("e"))
+    fun warranty(): WarrantyId = WarrantyId(next("w"))
     fun version(): VersionId = VersionId(next("v"))
     fun step(): StepId = StepId(next("s"))
 
