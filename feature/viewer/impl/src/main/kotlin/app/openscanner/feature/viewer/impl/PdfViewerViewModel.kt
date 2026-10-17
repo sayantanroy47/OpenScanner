@@ -9,6 +9,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -113,6 +114,9 @@ class PdfViewerViewModel(
 
     private var document: PdfDocument? = null
     private var renderer: TileRenderer<Bitmap>? = null
+
+    /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
+    private var annotations: AnnotateSession? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -131,6 +135,10 @@ class PdfViewerViewModel(
 
     init {
         viewModelScope.launch { open() }
+        // A signature finalised over this library document replaces its file: the pages are read again from the new one (M3 3.4).
+        (source as? ViewerSource.Library)?.documentId?.let { id ->
+            viewModelScope.launch { library.fileChanges(id).collect { reopen() } }
+        }
     }
 
     fun onAction(action: PdfViewerAction) {
@@ -158,6 +166,7 @@ class PdfViewerViewModel(
             }
             is PdfViewerAction.SearchStep -> stepSearch(action.delta)
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
+            is PdfViewerAction.Annotate -> annotations?.onAction(action.action)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -174,10 +183,14 @@ class PdfViewerViewModel(
         renderer?.close()
         renderer = null
         val closing = document
+        val session = annotations
+        annotations = null
         document = null
-        // The place is saved and the document released after the scope is cancelled, so both run in a non-cancellable coroutine.
+        // The place is saved, unsaved annotations are written, and the document released after the scope is cancelled, so all of
+        // them run in a non-cancellable coroutine.
         val place = placeNow()
         viewModelScope.launch(NonCancellable) {
+            session?.finish()
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
@@ -220,6 +233,8 @@ class PdfViewerViewModel(
             PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
             PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
             PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+            // The parser stopped on this file in its own process (FR-SEC-013): the file is not opened, and the app is untouched.
+            PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
         }
     }
 
@@ -227,6 +242,9 @@ class PdfViewerViewModel(
      * Opens the source with [password] (null for none). Null on success, with the document held and its renderer made; otherwise the
      * reason it did not open. Nothing about the screen changes here.
      */
+    /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
+    private var openedWith: String? = null
+
     private suspend fun attempt(password: String?): PdfOpenFailure? {
         val opened = try {
             when (val s = source) {
@@ -248,6 +266,7 @@ class PdfViewerViewModel(
             return refused.reason
         }
         adopt(opened)
+        openedWith = password
         return null
     }
 
@@ -281,6 +300,22 @@ class PdfViewerViewModel(
                 viewMode = mode,
             )
         }
+        // Annotate mode is offered only for a document that can be written back into its own file (M3 3.3).
+        if (opened is PdfAnnotationDocument && source is ViewerSource.Library) {
+            val session = AnnotateSession(
+                document = opened,
+                scope = viewModelScope,
+                pageCount = opened.pageCount,
+                styles = library.annotationStyles(),
+                onStylesChanged = { styles -> viewModelScope.launch { library.saveAnnotationStyles(styles) } },
+                onPageWritten = { page ->
+                    renderer?.forgetPage(page)
+                    refreshTiles()
+                },
+            )
+            annotations = session
+            viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(annotate = ui) } } }
+        }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.
         viewModelScope.launch { readSizes(opened) }
@@ -289,6 +324,28 @@ class PdfViewerViewModel(
             mutable.update { it.copy(outline = outline) }
         }
         labelChanged(mutable.value.currentPage)
+    }
+
+    /**
+     * Closes the document it has open and reads the file again, for when the file was replaced under it (M3 3.4). The person's place
+     * and zoom stay where they were; the pages, their sizes and the tiles drawn from the old file are dropped. The file is opened with
+     * the password it already opened with, so a protected PDF does not ask again; only if that no longer works does the normal open
+     * (which asks) run.
+     */
+    private suspend fun reopen() {
+        val closing = document
+        document = null
+        renderer?.close()
+        renderer = null
+        withContext(NonCancellable) { closing?.close() }
+        mutableImages.value = emptyMap()
+        links.clear()
+        labels.clear()
+        thumbnails = null
+        mutable.update {
+            it.copy(loading = true, failure = null, passwordPrompt = null, sizes = emptyMap(), layout = null, outline = null, pageCount = 0)
+        }
+        if (attempt(openedWith) == null) ready() else open()
     }
 
     private fun askForPassword(refused: Boolean) {
@@ -316,6 +373,7 @@ class PdfViewerViewModel(
                 PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
                 PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
                 PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+                PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
             }
         }
     }

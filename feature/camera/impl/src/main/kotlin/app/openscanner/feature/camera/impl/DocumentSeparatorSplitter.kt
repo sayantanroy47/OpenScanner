@@ -44,7 +44,9 @@ class DocumentSeparatorSplitter(
         runCatching {
             val luma = decodeLuma(page.originalPath, EDGE) ?: return@runCatching PageReading()
             val reader = barcodes.takeIf { it.isAvailable() }
-            val texts = reader?.decode(luma.luminance, luma.width, luma.height)?.map { it.text }.orEmpty()
+            val decoded = reader?.decode(luma.luminance, luma.width, luma.height).orEmpty()
+            val texts = decoded.map { it.text }
+            val formats = decoded.associate { it.text to it.symbology.name }
             val points = page.recipe.quad?.points
             val cropped = if (points == null) {
                 luma
@@ -57,7 +59,7 @@ class DocumentSeparatorSplitter(
                     bottom = points.maxOf { it.y },
                 )
             }
-            SeparatorReader.read(texts, patchT = PatchT.detect(cropped))
+            SeparatorReader.read(texts, patchT = PatchT.detect(cropped), formats = formats)
         }.getOrDefault(PageReading())
     }
 

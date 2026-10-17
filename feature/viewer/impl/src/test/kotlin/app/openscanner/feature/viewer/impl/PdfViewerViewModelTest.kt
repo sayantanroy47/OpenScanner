@@ -138,6 +138,14 @@ class PdfViewerViewModelTest {
             this.mode = mode
         }
 
+        override fun fileChanges(id: DocumentId): kotlinx.coroutines.flow.Flow<Unit> = changes
+
+        val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+        override suspend fun annotationStyles(): RecentStyles = RecentStyles()
+
+        override suspend fun saveAnnotationStyles(styles: RecentStyles) = Unit
+
         override suspend fun reading(id: DocumentId): PdfReadingState = reading
 
         override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) {
@@ -227,6 +235,37 @@ class PdfViewerViewModelTest {
     }
 
     @Test
+    fun a_written_file_is_read_again_so_the_pages_come_from_the_new_file() = runTest(dispatcher) {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val model = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(engine.sources).hasSize(1)
+        // A signature was finalised over the document: the viewer hears it and opens the file again.
+        library.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        assertThat(engine.sources).hasSize(2)
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.failure).isNull()
+    }
+
+    @Test
+    fun a_written_file_is_reopened_with_the_password_it_opened_with_and_does_not_ask_again() = runTest(dispatcher) {
+        val engine = FakeEngine(password = "secret")
+        val library = FakeLibrary()
+        library.passwords[app.openscanner.core.data.pdf.PdfPasswordRepository.documentKey(id)] = "secret"
+        val model = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(model.state.value.failure).isNull()
+        library.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        // Both opens used the password the document was already open with: no prompt, no failure.
+        assertThat(engine.passwordsGiven).containsExactly("secret", "secret").inOrder()
+        assertThat(model.state.value.passwordPrompt).isNull()
+        assertThat(model.state.value.failure).isNull()
+    }
+
+    @Test
     fun a_document_with_no_file_is_not_found() = runTest(dispatcher) {
         val model = viewModel(library = FakeLibrary(file = null))
         advanceUntilIdle()
@@ -236,10 +275,11 @@ class PdfViewerViewModelTest {
 
     @Test
     fun each_refusal_of_the_engine_has_its_own_failure() = runTest(dispatcher) {
+        // A password refusal is not a failure any more: it asks for the password (its own tests cover that).
         val expected = mapOf(
-            PdfOpenFailure.PASSWORD_REQUIRED to ViewerFailure.PASSWORD,
             PdfOpenFailure.UNREADABLE to ViewerFailure.UNREADABLE,
             PdfOpenFailure.NO_PAGES to ViewerFailure.NO_PAGES,
+            PdfOpenFailure.UNSAFE to ViewerFailure.UNSAFE,
         )
         for ((reason, failure) in expected) {
             val model = viewModel(engine = FakeEngine(refuse = reason))

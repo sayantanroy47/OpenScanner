@@ -2,6 +2,9 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
@@ -23,8 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.navigation3.runtime.NavKey
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -56,12 +61,17 @@ import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.viewer.ViewerOverlayContext
+import app.openscanner.core.ui.viewer.ViewerPageOverlay
+import app.openscanner.core.ui.viewer.ViewerPageSize
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
@@ -76,6 +86,7 @@ fun PdfViewerScreen(
     source: ViewerSource,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    overlays: List<ViewerPageOverlay> = emptyList(),
     /** The page tools that apply to this document, for the overflow menu. Null shows none. */
     toolMenu: ViewerToolMenu? = null,
     /** Opens the screen a chosen tool goes to. */
@@ -87,17 +98,33 @@ fun PdfViewerScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
-    val tools by produceState(initialValue = emptyList<ViewerTool>(), documentId, toolMenu) {
-        value = toolMenu?.toolsFor(documentId).orEmpty()
+    // Only a library document has a DocumentId: the page layers, the page tools and the tool menu are for it, not for an outside file.
+    val libraryId = (source as? ViewerSource.Library)?.documentId
+    val tools by produceState(initialValue = emptyList<ViewerTool>(), libraryId, toolMenu) {
+        value = if (libraryId != null) toolMenu?.toolsFor(libraryId).orEmpty() else emptyList()
     }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The photo picker: the system's own picker, so the app never reads the library. A cancelled pick changes nothing.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val picture = withContext(Dispatchers.IO) { decodePicture(context.contentResolver, uri) }
+                viewModel.onAction(PdfViewerAction.Annotate(AnnotateAction.PictureChosen(picture)))
+            }
+        }
+    }
     PdfViewerContent(
         state = state,
         images = images,
         onAction = viewModel::onAction,
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
+        onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         modifier = modifier,
+        documentId = libraryId,
+        overlays = overlays,
         tools = tools,
         onOpenTool = onOpenTool,
     )
@@ -107,7 +134,12 @@ private fun extrasOf(source: ViewerSource): CreationExtras = MutableCreationExtr
     set(PdfViewerViewModel.SOURCE, source)
 }
 
-/** The viewer's screen given its state: the pages, the glass chrome, the panels, the selection and the questions it may ask. */
+/**
+ * The viewer's screen given its state: the pages, the glass chrome, the panels, the selection and the questions it may ask.
+ *
+ * [overlays] are layers drawn over the pages for [documentId] (M3 3.4 placed signatures). They sit above the pages and below the
+ * chrome, so a screenshot without any overlays is the plain viewer.
+ */
 @Composable
 fun PdfViewerContent(
     state: PdfViewerState,
@@ -116,6 +148,9 @@ fun PdfViewerContent(
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
+    documentId: DocumentId? = null,
+    overlays: List<ViewerPageOverlay> = emptyList(),
+    onPickImage: () -> Unit = {},
     tools: List<ViewerTool> = emptyList(),
     onOpenTool: (NavKey) -> Unit = {},
 ) {
@@ -149,6 +184,21 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            // The signature layers sit over the pages and under the chrome. They are suspended while annotate mode owns the pages, so
+            // the two never draw or take touches at the same time (placement and annotation are exclusive).
+            if (documentId != null && overlays.isNotEmpty()) {
+                PageOverlays(
+                    documentId = documentId,
+                    state = state,
+                    overlays = overlays,
+                    glass = glass,
+                    suspended = state.annotate.active,
+                )
+            }
+            // Annotate mode's drawing layer sits over the pages and under the chrome, so the chrome still takes its own taps.
+            if (state.annotate.active) {
+                AnnotateOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+            }
             SelectionHandles(state = state, onAction = onAction)
             ChromeTop(
                 state = state,
@@ -159,12 +209,46 @@ fun PdfViewerContent(
                 tools = tools,
                 onOpenTool = onOpenTool,
             )
-            ChromeBottom(
-                state = state,
-                onAction = onAction,
-                glass = glass,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            if (state.annotate.active) {
+                AnnotateToolbar(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onPickImage = onPickImage,
+                )
+            } else {
+                ChromeBottom(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            state.annotate.pending?.let { pending ->
+                AnnotatePendingPanel(
+                    pending = pending,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (state.annotate.listOpen) {
+                AnnotateListPanel(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            state.annotate.message?.let { message ->
+                AnnotateMessageBar(
+                    message = message,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
             state.selection?.let { selection ->
                 SelectionBar(
                     selection = selection,
@@ -216,15 +300,18 @@ private fun PagesCanvas(
             .onSizeChanged { onAction(PdfViewerAction.Viewport(it.width.toFloat(), it.height.toFloat())) }
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
+                // While annotating, taps belong to the annotation layer, not to the chrome.
                 detectTapGestures(
-                    onTap = { onAction(PdfViewerAction.Tap(it.x, it.y)) },
-                    onDoubleTap = { onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
-                    onLongPress = { onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
+                    onTap = { if (!latest.annotate.active) onAction(PdfViewerAction.Tap(it.x, it.y)) },
+                    onDoubleTap = { if (!latest.annotate.active) onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
+                    // Text selection is off while annotate mode is on: the pen draws, and a long press is not a selection.
+                    onLongPress = { if (!latest.annotate.active) onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
                 )
             }
             .pointerInput(Unit) {
                 val fling = FlingState()
                 detectViewerGestures(
+                    pans = { type -> !latest.annotate.active || (type == PointerType.Touch && !latest.annotate.fingerDraws) },
                     onGestureStart = { fling.stop() },
                     onMove = { centroid, pan, zoom ->
                         if (zoom != 1f) onAction(PdfViewerAction.Zoom(latest.zoom * zoom, centroid.x, centroid.y))
@@ -384,16 +471,53 @@ private fun HandleGrip(
 }
 
 /**
+ * The contributed page layers, given what the viewer shows right now: the zoom, the scroll and where each page is laid out. A
+ * layer is recomposed only when that changes, so a drawn signature follows the page as it scrolls and zooms.
+ */
+@Composable
+private fun PageOverlays(
+    documentId: DocumentId,
+    state: PdfViewerState,
+    overlays: List<ViewerPageOverlay>,
+    glass: GlassState,
+    suspended: Boolean,
+) {
+    val layout = state.layout ?: return
+    val scroll = state.scroll
+    val sizes = state.sizes
+    val context = remember(documentId, layout, scroll, sizes, state.pageCount, state.currentPage, glass, suspended) {
+        ViewerOverlayContext(
+            documentId = documentId,
+            pageCount = state.pageCount,
+            currentPage = state.currentPage,
+            pixelsPerPoint = layout.pixelsPerPoint,
+            glass = glass,
+            suspended = suspended,
+            origins = { page ->
+                layout.frames.getOrNull(page)?.let { Offset(it.left - scroll.x, it.top - scroll.y) }
+            },
+            sizes = { page -> sizes[page]?.let { ViewerPageSize(it.width, it.height) } },
+        )
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        overlays.forEach { overlay -> overlay.Overlay(context = context, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+/**
  * Reads one gesture from the first touch to the last finger up: pinches zoom about their centre, drags pan, and the velocity at
  * release is handed on for the fling. Movement is consumed so nothing else takes it.
  */
 private suspend fun PointerInputScope.detectViewerGestures(
+    pans: (PointerType) -> Boolean,
     onGestureStart: () -> Unit,
     onMove: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
     onRelease: (velocity: Offset) -> Unit,
 ) {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        // A pointer the viewer does not pan with (a stylus while annotating) is left to the annotation layer.
+        if (!pans(down.type)) return@awaitEachGesture
         onGestureStart()
         val tracker = VelocityTracker()
         var pressed: Boolean
@@ -456,6 +580,7 @@ private fun FailureMessage(failure: ViewerFailure, onBack: () -> Unit) {
         ViewerFailure.PASSWORD -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_password)
         ViewerFailure.UNREADABLE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unreadable)
         ViewerFailure.NO_PAGES -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_pages)
+        ViewerFailure.UNSAFE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unsafe)
     }
     OsEmptyState(
         title = stringResource(ViewerR.string.os_feature_viewer_impl_failure_title),

@@ -56,6 +56,17 @@ class ExtractedFieldRepository(
         )
     }
 
+    /**
+     * Settles one field's value at [confidence]: the person accepted it or corrected it (M6 6.1-01). The row keeps its page and box,
+     * so the details sheet still shows where the value came from.
+     */
+    suspend fun settle(documentId: DocumentId, field: MetadataField, value: String, confidence: Float) = withContext(dispatchers.io) {
+        dao.setValue(documentId.value, field.name, value, confidence)
+    }
+
+    /** The current value and confidence of one field, or null when the document has none for it. */
+    suspend fun valueOf(documentId: DocumentId, field: MetadataField): ExtractedField? = get(documentId).firstOrNull { it.field == field }
+
     /** A row this build cannot read (a field a newer build added) is no value, not a crash. */
     private fun toDomain(row: ExtractedFieldEntity): ExtractedField? {
         val field = MetadataField.entries.firstOrNull { it.name == row.field } ?: return null
