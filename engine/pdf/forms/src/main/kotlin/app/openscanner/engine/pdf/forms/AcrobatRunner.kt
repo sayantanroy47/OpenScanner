@@ -33,6 +33,21 @@ object AcrobatRunner {
     /** The calculation functions the subset runs. Other names are unsupported. */
     val CALCULATE_FUNCTION: String = "AFSimple_Calculate"
 
+    private val DATE_FUNCTIONS = setOf("AFDate_FormatEx", "AFDate_Format", "AFDate_KeystrokeEx", "AFDate_Keystroke")
+
+    /**
+     * The date pattern a script writes its date in (FR-FRM-001): the text of `AFDate_FormatEx` or `AFDate_KeystrokeEx`, or the pattern an
+     * index names in `AFDate_Format` or `AFDate_Keystroke`. Null when the script has no date call, or names no pattern this app knows.
+     */
+    fun datePattern(script: String): String? {
+        val call = find(script) { it in DATE_FUNCTIONS } ?: return null
+        return when (call.function) {
+            "AFDate_FormatEx", "AFDate_KeystrokeEx" -> call.text(0).takeIf { it.isNotEmpty() }
+            "AFDate_Format", "AFDate_Keystroke" -> AcrobatDateTime.dateFormat(call.int(0, -1))
+            else -> null
+        }
+    }
+
     /** True when [script] is in the subset and calls at least one function the app runs. A script that is not is left unrun, and the form says so. */
     fun isSupported(script: String): Boolean =
         AcrobatScript.parse(script)?.any { it.function in FORMAT_FUNCTIONS || it.function in KEYSTROKE_FUNCTIONS || it.function == CALCULATE_FUNCTION } == true

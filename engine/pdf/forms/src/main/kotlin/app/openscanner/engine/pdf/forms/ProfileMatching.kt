@@ -14,6 +14,8 @@ enum class ProfileField {
     DRIVING_LICENCE_NUMBER,
     NATIONAL_ID_NUMBER,
     TAX_ID_NUMBER,
+    POSTCODE,
+    IBAN,
 }
 
 /**
@@ -67,6 +69,8 @@ object ProfileMatching {
         if (isLicence(words)) found += ProfileField.DRIVING_LICENCE_NUMBER
         if (isNationalId(words, joined)) found += ProfileField.NATIONAL_ID_NUMBER
         if (isTaxId(words, joined)) found += ProfileField.TAX_ID_NUMBER
+        if (isPostcode(words, joined)) found += ProfileField.POSTCODE
+        if (isIban(words, joined)) found += ProfileField.IBAN
         return found
     }
 
@@ -154,5 +158,15 @@ object ProfileMatching {
     private fun isTaxId(words: List<String>, joined: String): Boolean {
         if (joined in setOf("taxid", "taxnumber", "taxidnumber", "ssn", "socialsecuritynumber", "socialsecurity")) return true
         return "ssn" in words || "tin" in words || "ein" in words || ("tax" in words && ("id" in words || "number" in words))
+    }
+
+    private fun isPostcode(words: List<String>, joined: String): Boolean {
+        if (joined in setOf("postcode", "postalcode", "zipcode", "zip", "pincode", "postzip")) return true
+        return "postcode" in words || "zip" in words || ("postal" in words && "code" in words) || ("pin" in words && "code" in words)
+    }
+
+    private fun isIban(words: List<String>, joined: String): Boolean {
+        if (joined in setOf("iban", "ibannumber", "bankaccountnumber")) return true
+        return "iban" in words
     }
 }
