@@ -335,4 +335,13 @@
     <string name="os_feature_document_impl_proactive_link_kind_warranty">Warranty for</string>
     <string name="os_feature_document_impl_proactive_link_kind_service">Service for</string>
     <string name="os_feature_document_impl_proactive_link_kind_amends">Amends</string>
+    <string name="os_feature_document_impl_proactive_actions_title">Things to do</string>
+    <string name="os_feature_document_impl_proactive_not_an_action">Not an action</string>
+    <string name="os_feature_document_impl_proactive_action_kind_sign">Sign</string>
+    <string name="os_feature_document_impl_proactive_action_kind_pay">Pay</string>
+    <string name="os_feature_document_impl_proactive_action_kind_reply">Reply</string>
+    <string name="os_feature_document_impl_proactive_action_kind_return">Return</string>
+    <string name="os_feature_document_impl_proactive_action_kind_bring">Bring</string>
+    <string name="os_feature_document_impl_proactive_action_kind_call">Call</string>
+    <string name="os_feature_document_impl_proactive_action_kind_confirm">Confirm</string>
 </resources>

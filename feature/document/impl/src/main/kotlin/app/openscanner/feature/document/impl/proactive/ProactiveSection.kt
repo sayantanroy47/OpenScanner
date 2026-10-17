@@ -35,6 +35,7 @@ import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.domain.proactive.ActionKind
 import app.openscanner.core.domain.proactive.DueKind
 import app.openscanner.core.domain.proactive.DueRecord
 import app.openscanner.core.domain.proactive.DueState
@@ -135,6 +136,7 @@ internal fun ProactiveSection(
 
     Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         DueDatesBlock(state = state, zone = zone, locale = locale, onAction = onAction, onStart = start)
+        ActionsBlock(state = state, zone = zone, locale = locale, onAction = onAction, onStart = start)
         EntitiesBlock(
             entities = state.entities,
             onStart = start,
@@ -259,6 +261,84 @@ private fun ConfirmReminderRow(
             text = stringResource(R.string.os_feature_document_impl_proactive_not_now),
             onClick = { onAction(ProactiveAction.CancelAskReminder) },
         )
+    }
+}
+
+// ------------------------------------------------------------------ things to do
+
+/**
+ * The requests in the text that are not dates (FR-AI-011), each with the line it is on. Remind me asks first, as a date's does, and
+ * the confirm button sets it for nine the next morning. Share as task hands the line to the share sheet; Not an action removes it.
+ */
+@Composable
+private fun ActionsBlock(
+    state: ProactiveUiState,
+    zone: ZoneId,
+    locale: Locale,
+    onAction: (ProactiveAction) -> Unit,
+    onStart: (Intent) -> Unit,
+) {
+    if (state.actions.isEmpty()) return
+    OsSectionHeader(text = stringResource(R.string.os_feature_document_impl_proactive_actions_title))
+    val taskChooser = stringResource(R.string.os_feature_document_impl_proactive_task_chooser)
+    state.actions.forEach { action ->
+        val kind = stringResource(action.kind.labelRes())
+        OsListRow(
+            title = action.literal,
+            subtitle = kind,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val reminderAt = action.reminderAt
+            if (action.state == DueState.REMINDER_SET && reminderAt != null) {
+                OsChip(
+                    text = stringResource(
+                        R.string.os_feature_document_impl_proactive_reminder_set_for,
+                        formatInstant(reminderAt, zone, locale),
+                    ),
+                    onClick = {},
+                    selected = true,
+                    enabled = false,
+                )
+                OsChip(
+                    text = stringResource(R.string.os_feature_document_impl_proactive_take_back),
+                    onClick = { onAction(ProactiveAction.TakeBackActionReminder(action, UserConfirmation.fromTap())) },
+                )
+            } else {
+                OsChip(
+                    text = stringResource(R.string.os_feature_document_impl_proactive_remind),
+                    onClick = { onAction(ProactiveAction.AskActionReminder(action)) },
+                )
+            }
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_proactive_task),
+                onClick = { onStart(ProactiveIntents.taskShare(subject = kind, text = action.literal, chooserTitle = taskChooser)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_proactive_not_an_action),
+                onClick = { onAction(ProactiveAction.DismissAction(action)) },
+            )
+        }
+        if (state.pendingAction?.id == action.id) {
+            val fireAt = ReminderPlan.tomorrowAt(System.currentTimeMillis(), zone)
+            WarningLine(stringResource(R.string.os_feature_document_impl_proactive_confirm_question, formatInstant(fireAt, zone, locale)))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_document_impl_proactive_confirm),
+                    onClick = { onAction(ProactiveAction.ConfirmActionReminder(UserConfirmation.fromTap())) },
+                )
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_document_impl_proactive_not_now),
+                    onClick = { onAction(ProactiveAction.CancelAskActionReminder) },
+                )
+            }
+        }
     }
 }
 
@@ -429,6 +509,16 @@ private fun LinkPicker(state: ProactiveUiState, onAction: (ProactiveAction) -> U
 }
 
 // ------------------------------------------------------------------ labels and formats
+
+private fun ActionKind.labelRes(): Int = when (this) {
+    ActionKind.SIGN -> R.string.os_feature_document_impl_proactive_action_kind_sign
+    ActionKind.PAY -> R.string.os_feature_document_impl_proactive_action_kind_pay
+    ActionKind.REPLY -> R.string.os_feature_document_impl_proactive_action_kind_reply
+    ActionKind.RETURN -> R.string.os_feature_document_impl_proactive_action_kind_return
+    ActionKind.BRING -> R.string.os_feature_document_impl_proactive_action_kind_bring
+    ActionKind.CALL -> R.string.os_feature_document_impl_proactive_action_kind_call
+    ActionKind.CONFIRM -> R.string.os_feature_document_impl_proactive_action_kind_confirm
+}
 
 private fun DueKind.labelRes(): Int = when (this) {
     DueKind.DUE -> R.string.os_feature_document_impl_proactive_kind_due

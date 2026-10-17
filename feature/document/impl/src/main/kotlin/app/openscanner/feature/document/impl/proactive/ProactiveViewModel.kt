@@ -8,6 +8,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.proactive.ActionRecord
 import app.openscanner.core.domain.proactive.ChainStep
 import app.openscanner.core.domain.proactive.DocumentLink
 import app.openscanner.core.domain.proactive.DocumentReport
@@ -65,6 +66,10 @@ data class ProactiveUiState(
     /** The dates read from the text that are not dismissed, in date order. */
     val dueDates: List<DueRecord> = emptyList(),
     val pendingReminder: DueRecord? = null,
+    /** The requests read from the text that are not dismissed, in the order they are on the pages (FR-AI-011). */
+    val actions: List<ActionRecord> = emptyList(),
+    /** The request whose reminder is being confirmed, if any. */
+    val pendingAction: ActionRecord? = null,
     /** The phone numbers, e-mails, links, addresses, dates and amounts in the text, in reading order (FR-OCR-018). */
     val entities: List<FoundEntity> = emptyList(),
     val pageSet: PageSetReport = PageSetReport.NONE,
@@ -97,6 +102,19 @@ sealed interface ProactiveAction {
 
     /** The person waved a suggested date away. It is not offered again. */
     data class DismissDue(val due: DueRecord) : ProactiveAction
+
+    /** A request's reminder chip was pressed. The confirmation asks first; nothing is set yet. */
+    data class AskActionReminder(val action: ActionRecord) : ProactiveAction
+
+    data object CancelAskActionReminder : ProactiveAction
+
+    /** The person confirmed a request's reminder with a tap. It fires at nine the next morning. */
+    data class ConfirmActionReminder(val confirmation: UserConfirmation) : ProactiveAction
+
+    data class TakeBackActionReminder(val action: ActionRecord, val confirmation: UserConfirmation) : ProactiveAction
+
+    /** The person said a line is not a request. It is not offered again. */
+    data class DismissAction(val action: ActionRecord) : ProactiveAction
 
     data object StartLinking : ProactiveAction
 
@@ -145,6 +163,7 @@ class ProactiveViewModel(
     /** The screen's own state: what is being confirmed, whether links are being picked, and the last notice. */
     private data class Screen(
         val pending: DueRecord? = null,
+        val pendingAction: ActionRecord? = null,
         val linking: Boolean = false,
         val notice: ProactiveNotice? = null,
     )
@@ -177,14 +196,17 @@ class ProactiveViewModel(
     /** Everything the section draws, as it changes. */
     val state: StateFlow<ProactiveUiState> = combine(
         store.observeDue(documentId),
+        store.observeActions(documentId),
         screen,
         analysis,
         repository.observeLive(),
-    ) { due, local, result, live ->
+    ) { due, actions, local, result, live ->
         val inChain = result.chain.mapTo(HashSet()) { it.documentId }
         ProactiveUiState(
             dueDates = due.filter { it.state != DueState.DISMISSED }.sortedBy { it.date },
             pendingReminder = local.pending,
+            actions = actions.filter { it.state != DueState.DISMISSED },
+            pendingAction = local.pendingAction,
             entities = result.entities,
             pageSet = result.report.pageSet,
             duplicates = result.report.duplicates,
@@ -225,6 +247,31 @@ class ProactiveViewModel(
             is ProactiveAction.DismissDue -> {
                 viewModelScope.launch {
                     store.setDueState(action.due.id, DueState.DISMISSED, reminderAt = null, now = now())
+                }
+            }
+
+            is ProactiveAction.AskActionReminder -> {
+                screen.update { it.copy(pendingAction = action.action) }
+            }
+
+            ProactiveAction.CancelAskActionReminder -> {
+                screen.update { it.copy(pendingAction = null) }
+            }
+
+            is ProactiveAction.ConfirmActionReminder -> {
+                viewModelScope.launch { confirmAction(action.confirmation) }
+            }
+
+            is ProactiveAction.TakeBackActionReminder -> {
+                viewModelScope.launch {
+                    reminders.cancelAction(action.confirmation, action.action, now())
+                    screen.update { it.copy(notice = ProactiveNotice.REMINDER_TAKEN_BACK) }
+                }
+            }
+
+            is ProactiveAction.DismissAction -> {
+                viewModelScope.launch {
+                    store.setActionState(action.action.id, DueState.DISMISSED, reminderAt = null, now = now())
                 }
             }
 
@@ -269,6 +316,20 @@ class ProactiveViewModel(
         screen.update {
             it.copy(
                 pending = null,
+                notice = if (set) ProactiveNotice.REMINDER_SET else ProactiveNotice.REMINDER_TOO_LATE,
+            )
+        }
+    }
+
+    /** Sets a request's reminder for nine the next morning. Only a confirmation reaches this. */
+    private suspend fun confirmAction(confirmation: UserConfirmation) {
+        val action = screen.value.pendingAction ?: return
+        val instant = now()
+        val fireAt = ReminderPlan.tomorrowAt(instant, ZoneId.systemDefault())
+        val set = reminders.scheduleAction(confirmation, action, fireAt, instant)
+        screen.update {
+            it.copy(
+                pendingAction = null,
                 notice = if (set) ProactiveNotice.REMINDER_SET else ProactiveNotice.REMINDER_TOO_LATE,
             )
         }

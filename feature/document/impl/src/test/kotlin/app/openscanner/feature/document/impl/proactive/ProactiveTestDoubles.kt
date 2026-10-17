@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.proactive
 
+import app.openscanner.core.domain.proactive.ActionCandidate
+import app.openscanner.core.domain.proactive.ActionPlan
+import app.openscanner.core.domain.proactive.ActionRecord
 import app.openscanner.core.domain.proactive.DocumentLink
 import app.openscanner.core.domain.proactive.DueCandidate
 import app.openscanner.core.domain.proactive.DuePlan
@@ -21,8 +24,15 @@ import kotlinx.coroutines.flow.map
  */
 internal class ProactiveFakeStore : ProactiveStore {
     private val due = MutableStateFlow<List<DueRecord>>(emptyList())
+    private val actions = MutableStateFlow<List<ActionRecord>>(emptyList())
     private val links = MutableStateFlow<List<DocumentLink>>(emptyList())
     private var nextId = 1L
+    private var nextActionId = 1L
+
+    /** Puts a request in place as the pipeline would, for a test that starts with one. */
+    suspend fun keepAction(documentId: DocumentId, candidate: ActionCandidate) {
+        applyActions(documentId, ActionPlan(insert = listOf(candidate), delete = emptyList()), now = 0L)
+    }
 
     override fun observeDue(documentId: DocumentId): Flow<List<DueRecord>> =
         due.map { rows -> rows.filter { it.documentId == documentId } }
@@ -59,7 +69,38 @@ internal class ProactiveFakeStore : ProactiveStore {
 
     override suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint> = emptyList()
 
-    override suspend fun firstPageHashesExcept(documentId: DocumentId): List<Pair<DocumentId, Long>> = emptyList()
+    override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> = emptyMap()
+
+    override fun observeActions(documentId: DocumentId): Flow<List<ActionRecord>> =
+        actions.map { rows -> rows.filter { it.documentId == documentId } }
+
+    override suspend fun actionsOf(documentId: DocumentId): List<ActionRecord> = actions.value.filter { it.documentId == documentId }
+
+    override suspend fun actionById(id: Long): ActionRecord? = actions.value.firstOrNull { it.id == id }
+
+    override suspend fun applyActions(documentId: DocumentId, plan: ActionPlan, now: Long) {
+        val kept = actions.value.filterNot { it.id in plan.delete }
+        val added = plan.insert.map { candidate ->
+            ActionRecord(
+                id = nextActionId++,
+                documentId = documentId,
+                kind = candidate.kind,
+                literal = candidate.literal,
+                itemKey = candidate.itemKey,
+                pageIndex = candidate.pageIndex,
+                confidence = candidate.confidence,
+                state = DueState.SUGGESTED,
+                reminderAt = null,
+            )
+        }
+        actions.value = kept + added
+    }
+
+    override suspend fun setActionState(id: Long, state: DueState, reminderAt: Long?, now: Long) {
+        actions.value = actions.value.map { row ->
+            if (row.id != id) row else row.copy(state = state, reminderAt = if (state == DueState.REMINDER_SET) reminderAt else null)
+        }
+    }
 
     override suspend fun replaceReferences(documentId: DocumentId, values: Set<String>) = Unit
 
