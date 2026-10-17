@@ -76,8 +76,16 @@ const val BLANK_PAGE_WIDTH_PT = 612f
 /** A blank page's height in points: US Letter. */
 const val BLANK_PAGE_HEIGHT_PT = 792f
 
-/** One page of a source, in the order it appears in the output, turned to [rotation] degrees (0, 90, 180 or 270). */
-data class PdfSourcePage(val index: Int, val rotation: Int)
+/**
+ * One page of a source, in the order it appears in the output, turned to [rotation] degrees (0, 90, 180 or 270).
+ *
+ * [crop], when set, is the part of the page the output shows, in the page as a viewer displays it (after [rotation]); the writer
+ * stores it as the page's crop box, so the rest of the page stays in the file (phase 5.1, FR-PDF-011, 015). A blank page ignores it.
+ */
+data class PdfSourcePage(val index: Int, val rotation: Int, val crop: PdfCropRegion? = null)
+
+/** A rectangle of a page as it is displayed, in points from its lower-left corner. */
+data class PdfCropRegion(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 
 /** A file the output's pages come from. [password] is needed only when the file is encrypted. */
 data class PdfSource(val path: String, val password: String?, val pages: List<PdfSourcePage>)

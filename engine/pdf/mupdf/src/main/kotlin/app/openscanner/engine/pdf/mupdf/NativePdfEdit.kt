@@ -104,4 +104,52 @@ internal object NativePdfEdit {
 
     /** Appends the changes made by [editInPlace] to the file document [document] was opened from. */
     @JvmStatic external fun saveIncremental(session: Long, document: Int): Int
+
+    /**
+     * Makes a form XObject of page [page] of source [document], in the output: its content and resources are copied once, and its
+     * matrix turns it to the displayed frame (phase 5.1). Returns the handle [drawPage] uses, or [FAILED].
+     */
+    @JvmStatic external fun registerPage(session: Long, output: Int, document: Int, page: Int): Int
+
+    /** Makes an image XObject of a JPEG of [components] (1 or 3) colour channels, embedded unchanged. Returns its handle, or [FAILED]. */
+    @JvmStatic external fun registerJpeg(
+        session: Long,
+        output: Int,
+        jpeg: ByteArray,
+        widthPx: Int,
+        heightPx: Int,
+        components: Int,
+    ): Int
+
+    /**
+     * Replaces the content and resources of output page [page] (a blank page from [appendBlank]) with [content]. [pieceIds] names the
+     * XObjects the content draws (`OsX<id>`), [handles] are their handles, and [alphas] the opacities (`OsGS<k>`).
+     */
+    @JvmStatic external fun drawPage(
+        session: Long,
+        output: Int,
+        page: Int,
+        content: ByteArray,
+        pieceIds: IntArray,
+        handles: IntArray,
+        alphas: FloatArray,
+    ): Int
+
+    /**
+     * Sets the visible area of output page [index] to the rectangle (x0, y0)-(x1, y1), in the displayed frame of the page (after its
+     * rotation). The crop box is written in the page's stored space.
+     */
+    @JvmStatic external fun setDisplayCrop(session: Long, output: Int, index: Int, x0: Float, y0: Float, x1: Float, y1: Float): Int
+
+    /** Lists the image XObjects of page [page] of [document], including those in forms; returns how many, or [FAILED]. */
+    @JvmStatic external fun listImages(session: Long, document: Int, page: Int): Int
+
+    /** The raw bytes of image [index] of the last list, exactly as the file stores them; null when unreadable. */
+    @JvmStatic external fun imageBytes(session: Long, index: Int): ByteArray?
+
+    /** The filter names of image [index], joined with commas; empty when it has none. */
+    @JvmStatic external fun imageFilter(session: Long, index: Int): String
+
+    /** `[width, height, bitsPerComponent]` of image [index]; zeros where the image lacks an entry. */
+    @JvmStatic external fun imageGeometry(session: Long, index: Int): IntArray
 }
