@@ -47,6 +47,10 @@ import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.rules.RuleDocuments
+import app.openscanner.core.domain.rules.RuleEngine
+import app.openscanner.core.domain.rules.RuleSender
+import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.table.DocumentTablesStage
@@ -272,6 +276,25 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun extractedFieldRepository(container: AppContainer): ExtractedFieldRepository = container.extractedFieldRepository
 
+    /** The automation rules and their log (M6 6.5, FR-WFL-001): the store the engine and the Rules screens share. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleStore(container: AppContainer): RuleStore = container.ruleRepository
+
+    /** The documents as the rules see them: facts to read, and the few writes a rule makes. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleDocuments(container: AppContainer): RuleDocuments = container.ruleDocuments
+
+    /**
+     * The rules engine, built from the store, the documents and the send queue (through [RuleSender], which the sending feature
+     * contributes). One instance: its lock is what keeps two events from interleaving.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleEngine(store: RuleStore, documents: RuleDocuments, sender: RuleSender): RuleEngine =
+        RuleEngine(store = store, documents = documents, sender = sender)
+
     @Provides
     @SingleIn(AppScope::class)
     fun pageMoves(container: AppContainer): PageMoves = container.pageMoves
@@ -448,6 +471,9 @@ interface AppGraph : ViewModelGraph {
 
     /** The document pipeline, for the pipeline worker's resolver (the same reasoning as above). */
     val documentPipelineAccessor: DocumentPipeline
+
+    /** The rules engine, for the document pipeline's finish hook and the scheduled-rules worker (the same reasoning as above). */
+    val ruleEngineAccessor: RuleEngine
 
     /** The language pack manager, for the pack download worker's resolver (the same reasoning as above). */
     val languagePacksAccessor: LanguagePackManager

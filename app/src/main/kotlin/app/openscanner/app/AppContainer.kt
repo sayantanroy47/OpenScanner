@@ -90,6 +90,12 @@ import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.rules.DocumentFinishedHook
+import app.openscanner.core.domain.rules.RepositoryRuleDocuments
+import app.openscanner.core.domain.rules.RuleDocuments
+import app.openscanner.core.domain.rules.RuleScheduleWorker
+import app.openscanner.core.data.rules.RuleRepository
+import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
@@ -383,6 +389,11 @@ class AppContainer(
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
+            // The rules run once a document is whole. The engine is reached through the graph, which is built from this container,
+            // so the hook asks for it when a document finishes rather than at construction (M6 6.5, FR-WFL-001).
+            finished = DocumentFinishedHook { id ->
+                (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.documentFinished(id)
+            },
         )
     }
 
@@ -428,6 +439,16 @@ class AppContainer(
     /** The date, issuer and title read from each document's text, with their sources (FR-AI-004, M1 2.3-02). */
     val extractedFieldRepository: ExtractedFieldRepository by lazy {
         ExtractedFieldRepository(database.extractedFieldDao(), dispatchers)
+    }
+
+    /** The automation rules and their log (M6 6.5, FR-WFL-001, schema 14). */
+    val ruleRepository: RuleStore by lazy {
+        RuleRepository(database.automationRuleDao(), database.ruleLogDao(), dispatchers)
+    }
+
+    /** The documents as the rules read and change them (FR-WFL-001). */
+    val ruleDocuments: RuleDocuments by lazy {
+        RepositoryRuleDocuments(documentRepository, tagRepository, folderRepository, extractedFieldRepository, ocrJob)
     }
 
     /** Reads those values and names each saved document from them, at the end of the pipeline (M1 2.3-03). */
@@ -831,6 +852,10 @@ class AppContainer(
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
         Workers.register(
+            RuleScheduleWorker::class.java,
+            RuleScheduleWorker.resolver { app?.graphOrNull()?.ruleEngineAccessor },
+        )
+        Workers.register(
             ImportWorker::class.java,
             ImportWorker.resolver { app?.container?.importJob },
         )
@@ -905,6 +930,8 @@ class AppContainer(
             // WorkManager — on demand, never at process start (ARD 12.5, 16, NFR-PERF-001). The scheduler
             // initialises internally so there is no way to enqueue work without having done so.
             runCatching { trashScheduler.schedulePeriodic() }
+            // Scheduled rules (monthly reports and the like) run once a day when they are due (M6 6.5, FR-WFL-002).
+            RuleScheduleWorker.schedulePeriodic(application)
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
