@@ -257,4 +257,13 @@
     <string name="os_feature_document_impl_verify_hardware_other">Not shown to be in secure hardware</string>
     <string name="os_feature_document_impl_verify_hardware_none">No certificate chain kept</string>
     <string name="os_feature_document_impl_verify_hardware_invalid">Its certificate chain does not hold</string>
+    <!-- The colour label in the details sheet (M2 2.1, FR-LIB-002). -->
+    <string name="os_feature_document_impl_details_colour">Colour label</string>
+    <string name="os_feature_document_impl_color_saffron">Saffron</string>
+    <string name="os_feature_document_impl_color_clay">Clay</string>
+    <string name="os_feature_document_impl_color_sage">Sage</string>
+    <string name="os_feature_document_impl_color_slate">Slate</string>
+    <string name="os_feature_document_impl_color_plum">Plum</string>
+    <string name="os_feature_document_impl_color_none">No colour</string>
+    <string name="os_feature_document_impl_notice_colored">Colour label set</string>
 </resources>

@@ -14,6 +14,7 @@ import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.stack.SeparatorSplitter
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
@@ -60,6 +61,9 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
         CUT_AT_SEPARATORS,
         NO_SEPARATORS,
         CUT_FAILED,
+
+        /** The document's colour label was set or cleared (M2 2.1, FR-LIB-002). */
+        COLORED,
     }
 }
 
@@ -142,6 +146,9 @@ sealed interface DocumentAction {
 
     /** Combines the selected shots of one print into a page without glare (M1 1.20-01). */
     data object RemoveGlareSelected : DocumentAction
+
+    /** Gives the document a colour label, or clears it for null (FR-LIB-002). The notice that follows takes it back. */
+    data class SetColor(val color: DocumentColor?) : DocumentAction
 
     data object NoticeShown : DocumentAction
 }
@@ -471,6 +478,18 @@ class DocumentViewModel(
                                 MoveNotice(kind, 0, null)
                             },
                         )
+                    }
+                }
+            }
+
+            is DocumentAction.SetColor -> {
+                viewModelScope.launch {
+                    // The colour it had is read first, so the notice's undo puts exactly that back.
+                    val before = repository.document(documentId)?.color
+                    if (repository.setColor(documentId, action.color).isSuccess) {
+                        screen.update {
+                            it.copy(notice = MoveNotice(MoveNotice.Kind.COLORED, 0, { repository.setColor(documentId, before) }))
+                        }
                     }
                 }
             }
