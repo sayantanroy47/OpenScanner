@@ -76,6 +76,13 @@ data class DocumentRoute(val documentId: String) : NavKey
 @Serializable
 data class ViewerRoute(val documentId: String) : NavKey
 
+/**
+ * One PDF another app shared with OpenScanner to be read, without importing it (M3 3.2, FR-VWR-008). [uri] is the content or file
+ * address the sender granted; the viewer reads it through a descriptor and only copies it into the library when asked.
+ */
+@Serializable
+data class ExternalViewerRoute(val uri: String) : NavKey
+
 /** The review screen for one page of one document (FR-EDT-001, Phase 5). */
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey
