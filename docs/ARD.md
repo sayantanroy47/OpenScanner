@@ -755,6 +755,14 @@ cycle of a CVE fix. Features we plan to use arrived across releases (verify at e
 run in an `isolatedProcess` service that returns rendered tiles and extracted text, so a MuPDF crash or
 exploit can't touch app data. MuPDF updates are tracked against CVEs (NFR-SEC).
 
+*Realised in phase 4.5 (FR-SEC-013), with these decisions:* the worker is `isolatedProcess` in process `:pdfparse`
+(the name lets the app skip its startup in that process). The app passes a read-only `ParcelFileDescriptor` and nothing
+else; the worker opens it as `/proc/self/fd/<n>`, so it never takes a path. Calls travel over a Messenger, and rendered
+tiles and page text travel in `SharedMemory` because a Binder transaction is capped near 1 MB. The client is
+`engine:pdf:isolated`, which holds the connection, the watchdogs (open 15 s, render 10 s, query 5 s) and the restart rule;
+a dead worker makes the file `UNSAFE`, and the next open starts a new one. Imports rasterize PDFs through the worker. Module
+layout and the open questions for the device are in `docs/implementation/phases/4.5.md`.
+
 ---
 
 ## 11. Digital signatures (PAdES)
