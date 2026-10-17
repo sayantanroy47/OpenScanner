@@ -76,6 +76,8 @@ class DocumentEntries(
                     onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
                     onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
                     onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                    // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
                 )
             }
         }
@@ -118,6 +120,7 @@ private fun DocumentScreenHost(
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
+    onOpenDocument: (String) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -130,6 +133,7 @@ private fun DocumentScreenHost(
         onOpenTable = onOpenTable,
         onVerify = onVerify,
         onAddPages = onAddPages,
+        onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
     )
 }

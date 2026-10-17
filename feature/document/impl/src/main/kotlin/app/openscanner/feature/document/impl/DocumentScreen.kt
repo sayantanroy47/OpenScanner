@@ -122,6 +122,7 @@ import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
+import app.openscanner.feature.document.impl.proactive.ProactiveSectionHost
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -179,6 +180,8 @@ fun DocumentScreen(
     onVerify: () -> Unit = {},
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
+    /** Opens another document, from the "See also", duplicate and linked lists in the details sheet (M6 6.3). */
+    onOpenDocument: (String) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -507,6 +510,13 @@ fun DocumentScreen(
                 },
                 onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
+                proactive = {
+                    ProactiveSectionHost(
+                        documentId = documentId,
+                        onOpenDocument = { target -> onOpenDocument(target.value) },
+                        onMessage = { message -> undoHost?.show(message) },
+                    )
+                },
             )
         }
     }
@@ -1147,6 +1157,8 @@ private fun DetailsSheet(
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
     onColor: (DocumentColor?) -> Unit,
+    /** The proactive section: due dates, the text's actions, page checks, duplicates, related and linked documents (M6 6.3). */
+    proactive: @Composable () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1164,6 +1176,7 @@ private fun DetailsSheet(
             onColor = onColor,
             extracted = extracted,
             onOpenPage = onOpenPage,
+            proactiveSection = proactive,
         )
     }
 }
@@ -1185,6 +1198,8 @@ internal fun DetailsContent(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    /** The proactive section, placed after the values read from the text (M6 6.3). Empty when a screenshot draws the bare content. */
+    proactiveSection: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1254,6 +1269,7 @@ internal fun DetailsContent(
             )
         }
         ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        proactiveSection()
         OsTextButton(
             text = stringResource(R.string.os_feature_document_impl_action_insert_file),
             onClick = onInsertFile,
