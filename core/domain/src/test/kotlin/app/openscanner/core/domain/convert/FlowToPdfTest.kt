@@ -8,6 +8,17 @@ import androidx.core.graphics.createBitmap
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.flow.FlowLayout
 import app.openscanner.engine.flow.FlowTypefaces
+import app.openscanner.engine.pdf.PdfAssembly
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfImageInfo
+import app.openscanner.engine.pdf.PdfInPlaceResult
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfReadResult
+import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfTextLine
+import app.openscanner.engine.pdf.PdfWriteResult
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -46,8 +57,57 @@ class FlowToPdfTest {
             replies[url] ?: WebReply.Failed("no reply for $url")
     }
 
-    private fun converter(replies: Map<String, WebReply> = emptyMap()) =
-        FlowToPdf(typefaces, WebPages(FakeTransport(replies)), dispatchers)
+    /** What [RecordingEditor] does with a bookmark write. */
+    private enum class Answer {
+        /** Writes the source's pages to the destination, as the editor does, so the PDF stays readable. */
+        COPY,
+
+        /** Answers with a failure and writes nothing. */
+        FAILS,
+
+        /** Leaves a partial file at the destination and throws. */
+        THROWS_AFTER_WRITING,
+    }
+
+    /** Records each bookmark write the converter asks for, in order, and answers it as [answer] says. Other calls are not used. */
+    private class RecordingEditor(private val answer: Answer = Answer.COPY) : PdfEditor {
+        val assemblies = mutableListOf<PdfAssembly>()
+
+        override suspend fun assemble(assembly: PdfAssembly): PdfWriteResult {
+            assemblies += assembly
+            val destination = File(assembly.destination)
+            return when (answer) {
+                Answer.COPY -> {
+                    File(assembly.sources.single().path).copyTo(destination, overwrite = true)
+                    PdfWriteResult.Written(assembly.destination, destination.length())
+                }
+
+                Answer.FAILS -> PdfWriteResult.Failed("pdf_write_failed")
+
+                Answer.THROWS_AFTER_WRITING -> {
+                    destination.writeText("partial")
+                    throw IllegalStateException("the bookmark writer broke")
+                }
+            }
+        }
+
+        override suspend fun inspect(path: String, password: String?): PdfOpenResult = error("not used by this test")
+
+        override suspend fun editInPlace(path: String, password: String?, pages: List<PdfSourcePage>): PdfInPlaceResult =
+            error("not used by this test")
+
+        override suspend fun images(path: String, password: String?): PdfReadResult<List<PdfImageInfo>> =
+            error("not used by this test")
+
+        override suspend fun textLines(path: String, password: String?, pageIndex: Int): PdfReadResult<List<PdfTextLine>> =
+            error("not used by this test")
+
+        override suspend fun editContent(path: String, password: String?, edits: List<PdfContentEdit>): PdfContentResult =
+            error("not used by this test")
+    }
+
+    private fun converter(replies: Map<String, WebReply> = emptyMap(), editor: PdfEditor = RecordingEditor()) =
+        FlowToPdf(typefaces, WebPages(FakeTransport(replies)), editor, dispatchers)
 
     private fun writeText(name: String, bytes: ByteArray): File = File(temp.root, name).apply { writeBytes(bytes) }
 
@@ -185,6 +245,226 @@ class FlowToPdfTest {
         }.exceptionOrNull() as ConversionException
 
         assertThat(refused.failure).isEqualTo(ConversionFailure.ARCHIVE_TOO_LARGE)
+    }
+
+    /** Paragraphs of XHTML: enough of them for a chapter to run over several pages. */
+    private fun paragraphsHtml(count: Int): String = (1..count).joinToString("") {
+        "<p>Paragraph $it carries enough words to wrap across more than one line of the page, so the layout has real work to do.</p>"
+    }
+
+    private val container = """
+        <?xml version="1.0"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+        </container>
+    """.trimIndent()
+
+    /** A book file whose package is [opf] and whose other files are [files]: the container is the standard one. */
+    private fun bookOf(name: String, opf: String, files: Map<String, String>): File {
+        val entries = linkedMapOf(
+            "mimetype" to "application/epub+zip".toByteArray(),
+            "META-INF/container.xml" to container.toByteArray(),
+            "OEBPS/content.opf" to opf.trimIndent().toByteArray(),
+        )
+        files.forEach { (path, text) -> entries[path] = text.toByteArray() }
+        val file = File(temp.root, name)
+        ZipOutputStream(file.outputStream()).use { zip ->
+            for ((entryName, bytes) in entries) {
+                zip.putNextEntry(ZipEntry(entryName))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return file
+    }
+
+    private fun xhtml(body: String): String = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>$body</body></html>"
+
+    @Test
+    fun an_epub_with_contents_gets_one_bookmark_per_chapter_titled_from_the_contents_at_their_levels() = runTest {
+        val opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest>
+                <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                <item id="three" href="three.xhtml" media-type="application/xhtml+xml"/>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+              </manifest>
+              <spine><itemref idref="one"/><itemref idref="two"/><itemref idref="three"/></spine>
+            </package>
+        """
+        val nav = xhtml(
+            """<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol>
+                 <li><a href="one.xhtml">Part I</a>
+                   <ol><li><a href="two.xhtml#a">Middle</a></li></ol>
+                 </li>
+                 <li><a href="three.xhtml">Closing</a></li>
+               </ol></nav>""",
+        )
+        val files = mapOf(
+            "OEBPS/one.xhtml" to xhtml("<h1>Heading in the text</h1>" + paragraphsHtml(80)),
+            "OEBPS/two.xhtml" to xhtml("<p>Second chapter text.</p>"),
+            "OEBPS/three.xhtml" to xhtml("<p>Last words.</p>"),
+            "OEBPS/nav.xhtml" to nav,
+        )
+        val editor = RecordingEditor()
+        val destination = File(temp.root, "contents.pdf")
+
+        val made = converter(editor = editor).convert(FlowSource.Epub(bookOf("contents.epub", opf, files)), FlowLayout(), destination)
+
+        assertPdf(destination)
+        val bookmarks = editor.assemblies.single().bookmarks
+        assertThat(bookmarks.map { it.title }).containsExactly("Part I", "Middle", "Closing").inOrder()
+        assertThat(bookmarks.map { it.depth }).containsExactly(0, 1, 0).inOrder()
+        assertThat(bookmarks[0].pageIndex).isEqualTo(0)
+        // The first chapter runs over several pages, so the chapter after it starts on a later page than the first.
+        assertThat(bookmarks[1].pageIndex).isGreaterThan(0)
+        assertThat(bookmarks[2].pageIndex).isAtLeast(bookmarks[1].pageIndex)
+        assertThat(bookmarks.all { it.pageIndex < made.pageCount }).isTrue()
+    }
+
+    @Test
+    fun an_epub_chapter_with_no_contents_entry_takes_its_first_heading_or_its_number() = runTest {
+        val opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest>
+                <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                <item id="three" href="three.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="one"/><itemref idref="two"/><itemref idref="three"/></spine>
+            </package>
+        """
+        val files = mapOf(
+            "OEBPS/one.xhtml" to xhtml("<p>Intro words.</p><h2>Named by heading</h2><p>Body.</p>"),
+            "OEBPS/two.xhtml" to xhtml(""),
+            "OEBPS/three.xhtml" to xhtml("<h1>   </h1><h3>Third</h3>"),
+        )
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(FlowSource.Epub(bookOf("headings.epub", opf, files)), FlowLayout(), File(temp.root, "h.pdf"))
+
+        val bookmarks = editor.assemblies.single().bookmarks
+        assertThat(bookmarks.map { it.title }).containsExactly("Named by heading", "Chapter 2", "Third").inOrder()
+        assertThat(bookmarks.map { it.depth }).containsExactly(0, 0, 0).inOrder()
+    }
+
+    @Test
+    fun an_empty_chapter_is_bookmarked_on_the_page_its_text_would_start_on() = runTest {
+        val opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest>
+                <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                <item id="three" href="three.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="one"/><itemref idref="two"/><itemref idref="three"/></spine>
+            </package>
+        """
+        val files = mapOf(
+            "OEBPS/one.xhtml" to xhtml(paragraphsHtml(3)),
+            "OEBPS/two.xhtml" to xhtml(""),
+            "OEBPS/three.xhtml" to xhtml("<h1>After the gap</h1>"),
+        )
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(FlowSource.Epub(bookOf("gap.epub", opf, files)), FlowLayout(), File(temp.root, "gap.pdf"))
+
+        val bookmarks = editor.assemblies.single().bookmarks
+        assertThat(bookmarks.map { it.title }).containsExactly("Chapter 1", "Chapter 2", "After the gap").inOrder()
+        assertThat(bookmarks[1].pageIndex).isAtLeast(bookmarks[0].pageIndex)
+        assertThat(bookmarks[2].pageIndex).isAtLeast(bookmarks[1].pageIndex)
+    }
+
+    @Test
+    fun an_fb2_file_gets_a_bookmark_per_titled_section_at_its_level() = runTest {
+        val source = writeText(
+            "nested.fb2",
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+              <body>
+                <section><title><p>Part One</p></title>
+                  <section><title><p>Chapter A</p></title><p>Words.</p></section>
+                  <section><title><p>Chapter B</p></title><p>More.</p></section>
+                </section>
+                <section><title><p>Part Two</p></title><p>Tail.</p></section>
+              </body>
+            </FictionBook>
+            """.trimIndent().toByteArray(),
+        )
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(FlowSource.Fb2(source), FlowLayout(), File(temp.root, "nested.pdf"))
+
+        val bookmarks = editor.assemblies.single().bookmarks
+        assertThat(bookmarks.map { it.title }).containsExactly("Part One", "Chapter A", "Chapter B", "Part Two").inOrder()
+        assertThat(bookmarks.map { it.depth }).containsExactly(0, 1, 1, 0).inOrder()
+    }
+
+    @Test
+    fun a_book_or_text_with_no_chapters_or_titled_sections_writes_no_outline() = runTest {
+        val untitled = writeText("untitled.fb2", "<FictionBook><body><section><p>Only words.</p></section></body></FictionBook>".toByteArray())
+        val plain = writeText("plain.txt", "Just some text.".toByteArray())
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(FlowSource.Fb2(untitled), FlowLayout(), File(temp.root, "untitled.pdf"))
+        converter(editor = editor).convert(FlowSource.PlainText(plain), FlowLayout(), File(temp.root, "plain.pdf"))
+
+        assertThat(editor.assemblies).isEmpty()
+        assertPdf(File(temp.root, "untitled.pdf"))
+        assertPdf(File(temp.root, "plain.pdf"))
+    }
+
+    @Test
+    fun the_outline_is_written_into_the_pdf_just_made_from_a_copy_of_it() = runTest {
+        val fb2 = writeText(
+            "one.fb2",
+            "<FictionBook><body><section><title><p>Only</p></title><p>Words.</p></section></body></FictionBook>".toByteArray(),
+        )
+        val destination = File(temp.root, "one.pdf")
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(FlowSource.Fb2(fb2), FlowLayout(), destination)
+
+        val assembly = editor.assemblies.single()
+        assertThat(assembly.sources.single().path).isEqualTo(destination.absolutePath)
+        assertThat(assembly.sources.single().password).isNull()
+        assertThat(assembly.destination).isNotEqualTo(destination.absolutePath)
+        assertThat(assembly.protection).isNull()
+        assertThat(File(temp.root, "one.pdf.outline").exists()).isFalse()
+        assertPdf(destination)
+    }
+
+    @Test
+    fun a_bookmark_write_that_fails_leaves_a_valid_pdf_and_the_conversion_succeeds() = runTest {
+        val fb2 = writeText(
+            "fails.fb2",
+            "<FictionBook><body><section><title><p>Only</p></title><p>Words.</p></section></body></FictionBook>".toByteArray(),
+        )
+        val destination = File(temp.root, "fails.pdf")
+
+        val made = converter(editor = RecordingEditor(Answer.FAILS)).convert(FlowSource.Fb2(fb2), FlowLayout(), destination)
+
+        assertPdf(destination)
+        assertThat(made.pageCount).isAtLeast(1)
+        assertThat(File(temp.root, "fails.pdf.outline").exists()).isFalse()
+    }
+
+    @Test
+    fun a_bookmark_write_that_throws_leaves_the_pdf_as_it_was_made_and_removes_its_copy() = runTest {
+        val fb2 = writeText(
+            "throws.fb2",
+            "<FictionBook><body><section><title><p>Only</p></title><p>Words.</p></section></body></FictionBook>".toByteArray(),
+        )
+        val destination = File(temp.root, "throws.pdf")
+
+        val made = converter(editor = RecordingEditor(Answer.THROWS_AFTER_WRITING)).convert(FlowSource.Fb2(fb2), FlowLayout(), destination)
+
+        assertPdf(destination)
+        assertThat(destination.readText(Charsets.ISO_8859_1)).doesNotContain("partial")
+        assertThat(made.path).isEqualTo(destination.absolutePath)
+        assertThat(File(temp.root, "throws.pdf.outline").exists()).isFalse()
     }
 
     private fun epub(name: String): File {

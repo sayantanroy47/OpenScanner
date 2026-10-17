@@ -111,4 +111,17 @@ class HtmlFlowTest {
         assertThat(HtmlFlow.bodyOf("<html><head><title>T</title></head><body class=\"x\">inside</body></html>")).isEqualTo("inside")
         assertThat(HtmlFlow.bodyOf("no body here")).isEqualTo("no body here")
     }
+
+    @Test
+    fun the_first_heading_with_any_text_is_the_chapter_title_with_its_entities_resolved() {
+        val html = "<body><p>Lead in.</p><h2>   </h2><h3>Tom &amp;  <em>Jerry</em></h3><h1>Later</h1></body>"
+
+        assertThat(HtmlFlow.firstHeading(html)).isEqualTo("Tom & Jerry")
+    }
+
+    @Test
+    fun a_chapter_with_no_heading_has_no_title_from_its_text() {
+        assertThat(HtmlFlow.firstHeading("<body><p>Only a paragraph.</p></body>")).isNull()
+        assertThat(HtmlFlow.firstHeading("<body><h1>  </h1></body>")).isNull()
+    }
 }

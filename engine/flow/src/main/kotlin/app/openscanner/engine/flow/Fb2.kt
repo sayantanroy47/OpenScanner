@@ -123,12 +123,25 @@ object Fb2 {
     }
 
     /** The FictionBook as styled text. A picture is placed where the body puts it, sized to fit [maxWidthPt] by [maxHeightPt]. */
-    fun toSpans(book: Fb2Book, maxWidthPt: Int, maxHeightPt: Int): Spanned {
+    fun toSpans(book: Fb2Book, maxWidthPt: Int, maxHeightPt: Int): Spanned = build(book, maxWidthPt, maxHeightPt).first
+
+    /**
+     * The FictionBook as styled text, with an outline entry for each heading (FR-CNV-011): a section's title starts the section, and its
+     * depth is the section's level below the top, so a section inside a section is one level further down.
+     */
+    fun toFlow(book: Fb2Book, maxWidthPt: Int, maxHeightPt: Int): FlowContent {
+        val (text, marks) = build(book, maxWidthPt, maxHeightPt)
+        return FlowContent(text, marks)
+    }
+
+    private fun build(book: Fb2Book, maxWidthPt: Int, maxHeightPt: Int): Pair<Spanned, List<FlowMark>> {
         val out = SpannableStringBuilder()
+        val marks = ArrayList<FlowMark>()
         for (block in book.blocks) {
             when (block) {
                 is Fb2Block.Heading -> {
                     val start = out.length
+                    marks += FlowMark(block.text, offset = start, depth = block.level - 1)
                     out.append(block.text)
                     out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, FLAGS)
                     out.setSpan(RelativeSizeSpan(HEADING_SCALE - (block.level - 1) * HEADING_STEP), start, out.length, FLAGS)
@@ -149,7 +162,7 @@ object Fb2 {
                 }
             }
         }
-        return out
+        return out to marks
     }
 
     private fun hrefOf(parser: XmlPullParser): String? {

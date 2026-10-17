@@ -1139,7 +1139,7 @@ class AppContainer(
     val webPages: WebPages by lazy { WebPages(EgressWebTransport(egressHttp)) }
 
     /** Plain text, Markdown, HTML, EPUB, FB2 and web pages as PDFs (FR-CNV-011). */
-    val flowToPdf: FlowToPdf by lazy { FlowToPdf(flowTypefaces, webPages, dispatchers) }
+    val flowToPdf: FlowToPdf by lazy { FlowToPdf(flowTypefaces, webPages, pdfEditor, dispatchers) }
 
     /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
     val conversionWorkspace: ConversionWorkspace by lazy {

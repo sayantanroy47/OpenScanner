@@ -24,7 +24,13 @@ class FlowPdfWriter(
     private val typefaces: FlowTypefaces,
 ) {
     /** Writes [text] to [out] as a PDF and returns how many pages it has. The stream is not closed. */
-    fun write(text: CharSequence, out: OutputStream): Int {
+    fun write(text: CharSequence, out: OutputStream): Int = writeWithMarks(text, out, emptyList()).pageCount
+
+    /**
+     * Writes [text] to [out] as a PDF, and returns how many pages it has and the page each of [marks] starts on. The stream is not closed.
+     * The marks are placed by the same layout that draws the pages, so an entry is on the page its first line is drawn on.
+     */
+    fun writeWithMarks(text: CharSequence, out: OutputStream, marks: List<FlowMark>): FlowWritten {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = typefaces.regular
             textSize = layout.fontSizePt
@@ -48,7 +54,8 @@ class FlowPdfWriter(
         } finally {
             document.close()
         }
-        return pages.size
+        val lineOf = { offset: Int -> body.getLineForOffset(offset.coerceIn(0, text.length)) }
+        return FlowWritten(pages.size, pageMarks(marks, lineOf, pages))
     }
 
     private fun drawPage(canvas: Canvas, body: Layout, lines: IntRange) {
@@ -67,6 +74,9 @@ class FlowPdfWriter(
         const val LINE_SPACING = 1.2f
     }
 }
+
+/** What [FlowPdfWriter.writeWithMarks] made: the page count, and the page each outline entry starts on, in the order given. */
+data class FlowWritten(val pageCount: Int, val marks: List<FlowPageMark>)
 
 /**
  * Groups consecutive lines into pages. Line `i` runs from [top] to [bottom] in the layout's units, and a page is as many whole lines

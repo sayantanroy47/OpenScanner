@@ -4,19 +4,31 @@ package app.openscanner.core.domain.convert
 import android.text.SpannableStringBuilder
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.flow.EpubBook
+import app.openscanner.engine.flow.EpubNavPoint
 import app.openscanner.engine.flow.Fb2
+import app.openscanner.engine.flow.FlowContent
 import app.openscanner.engine.flow.FlowLayout
+import app.openscanner.engine.flow.FlowMark
 import app.openscanner.engine.flow.FlowPdfWriter
 import app.openscanner.engine.flow.FlowTypefaces
+import app.openscanner.engine.flow.FlowWritten
 import app.openscanner.engine.flow.HtmlFlow
 import app.openscanner.engine.flow.Markdown
 import app.openscanner.engine.flow.PictureLookup
 import app.openscanner.engine.flow.TextDecoding
 import app.openscanner.engine.flow.decodePicture
 import app.openscanner.engine.flow.pictureFromDataUri
+import app.openscanner.engine.pdf.PdfAssembly
+import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfSource
+import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** What a flowed-text conversion reads. */
 sealed interface FlowSource {
@@ -54,10 +66,15 @@ data class FlowConversion(
  * Each source becomes styled text with its pictures placed, and the text is laid out and written by [FlowPdfWriter] on the page
  * the [FlowLayout] describes. The fonts come from the app's bundled face, which the caller loads, so the PDF uses the same type as the rest
  * of the app. A file is read whole, and one larger than [MAX_FILE_BYTES] is refused before it is read.
+ *
+ * An EPUB, a FB2 file and a MOBI book get one bookmark per chapter (or per section heading, for FB2), written into the PDF through [editor]
+ * once the PDF is made. The bookmark titles come from the EPUB's contents where it has them, else from the chapter's first heading. A PDF
+ * whose bookmarks cannot be written is kept without them: the conversion still succeeds.
  */
 class FlowToPdf(
     private val typefaces: FlowTypefaces,
     private val web: WebPages,
+    private val editor: PdfEditor,
     private val dispatchers: AppDispatchers,
 ) {
     /**
@@ -69,30 +86,56 @@ class FlowToPdf(
         layout: FlowLayout,
         destination: File,
     ): FlowConversion {
-        val text = contentOf(source, layout)
+        val content = contentOf(source, layout)
         return withContext(dispatchers.default) {
             destination.absoluteFile.parentFile?.mkdirs()
-            val pages = destination.outputStream().use { out ->
-                FlowPdfWriter(layout, typefaces).write(text, out)
+            val written = destination.outputStream().use { out ->
+                FlowPdfWriter(layout, typefaces).writeWithMarks(content.text, out, content.marks)
             }
-            FlowConversion(destination.absolutePath, pages)
+            if (written.marks.isNotEmpty()) writeOutline(destination, written)
+            FlowConversion(destination.absolutePath, written.pageCount)
         }
     }
 
-    /** The styled text of [source], with its pictures placed. Failures are the caller's [ConversionException]s. */
-    private suspend fun contentOf(source: FlowSource, layout: FlowLayout): CharSequence = withContext(dispatchers.io) {
+    /**
+     * Writes the bookmarks of [written] into [file], the PDF just made, through the editor's bookmark writer. The editor writes a copy beside
+     * [file] and the copy replaces [file] only when it is whole, so a failure leaves [file] as it was: a valid PDF without its outline.
+     */
+    private suspend fun writeOutline(file: File, written: FlowWritten) {
+        val copy = File(file.parentFile, "${file.name}.outline")
+        try {
+            val assembly = PdfAssembly(
+                destination = copy.absolutePath,
+                title = file.nameWithoutExtension,
+                sources = listOf(PdfSource(file.absolutePath, null, List(written.pageCount) { PdfSourcePage(it, 0) })),
+                bookmarks = written.marks.map { PdfBookmark(it.title, it.pageIndex, it.depth) },
+            )
+            if (editor.assemble(assembly) is PdfWriteResult.Written) {
+                Files.move(copy.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // The outline is an addition: a failure here leaves the PDF as the writer made it, without its bookmarks.
+        } finally {
+            copy.delete()
+        }
+    }
+
+    /** The styled text of [source], with its pictures placed and its outline marks. Failures are the caller's [ConversionException]s. */
+    private suspend fun contentOf(source: FlowSource, layout: FlowLayout): FlowContent = withContext(dispatchers.io) {
         val maxWidth = layout.contentWidthPt
         val maxHeight = layout.contentHeightPt * PICTURE_HEIGHT_SHARE / 100
         val dataPictures = PictureLookup { src -> pictureFromDataUri(src, maxWidth, maxHeight) }
         try {
             when (source) {
-                is FlowSource.PlainText -> TextDecoding.decode(readBounded(source.file))
-                is FlowSource.Markdown -> Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures)
-                is FlowSource.Html -> HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures)
+                is FlowSource.PlainText -> FlowContent(TextDecoding.decode(readBounded(source.file)))
+                is FlowSource.Markdown -> FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures))
+                is FlowSource.Html -> FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures))
                 is FlowSource.Epub -> epubContent(source.file, maxWidth, maxHeight)
-                is FlowSource.Fb2 -> Fb2.toSpans(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight)
+                is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight)
                 is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight)
-                is FlowSource.Web -> webContent(source.url, maxWidth, maxHeight)
+                is FlowSource.Web -> FlowContent(webContent(source.url, maxWidth, maxHeight))
             }
         } catch (failure: ConversionException) {
             throw failure
@@ -103,29 +146,48 @@ class FlowToPdf(
         }
     }
 
-    /** Every chapter, in reading order, each with its pictures taken from the archive. */
-    private fun epubContent(file: File, maxWidth: Int, maxHeight: Int): CharSequence {
+    /**
+     * Every chapter, in reading order, each with its pictures taken from the archive. A chapter's mark is its contents entry's title and
+     * depth when the book's contents name its file, else its first heading, else its number; the chapter's text starts at the mark.
+     */
+    private fun epubContent(file: File, maxWidth: Int, maxHeight: Int): FlowContent {
         val out = SpannableStringBuilder()
+        val marks = ArrayList<FlowMark>()
         EpubBook.open(file).use { book: EpubBook ->
-            for (chapter in book.chapters) {
+            val contentsByPath: Map<String, EpubNavPoint> = book.navigation.distinctBy { it.path }.associateBy { it.path }
+            book.chapters.forEachIndexed { index, chapter ->
+                val entry = contentsByPath[chapter.path]
+                val title = entry?.title?.takeIf { it.isNotEmpty() } ?: HtmlFlow.firstHeading(chapter.html) ?: chapterTitle(index + 1)
+                marks += FlowMark(title, offset = out.length, depth = entry?.depth ?: 0)
                 out.append(HtmlFlow.toSpans(chapter.html, book.picturesOf(chapter, maxWidth, maxHeight)))
                 out.append("\n\n")
             }
         }
-        return out
+        return FlowContent(out, marks)
     }
 
-    /** Every chapter of a MOBI book, in reading order, each with its pictures taken from the book's own records. */
-    private fun mobiContent(file: File, maxWidth: Int, maxHeight: Int): CharSequence {
+    /**
+     * Every chapter of a MOBI book, in reading order, each with its pictures taken from the book's own records. A chapter's mark is its
+     * first heading, else its number: the book's own contents are not read.
+     */
+    private fun mobiContent(file: File, maxWidth: Int, maxHeight: Int): FlowContent {
         val book = MobiBook.open(readBounded(file))
         val pictures = PictureLookup { src -> book.pictureBytes(src)?.let { decodePicture(it, maxWidth, maxHeight) } }
         val out = SpannableStringBuilder()
-        for (chapter in book.chapters) {
+        val marks = ArrayList<FlowMark>()
+        book.chapters.forEachIndexed { index, chapter ->
+            marks += FlowMark(HtmlFlow.firstHeading(chapter) ?: chapterTitle(index + 1), offset = out.length, depth = 0)
             out.append(HtmlFlow.toSpans(chapter, pictures))
             out.append("\n\n")
         }
-        return out
+        return FlowContent(out, marks)
     }
+
+    /**
+     * The title of a chapter that has no title in its book. It is written into the PDF's outline, which is not part of the app's
+     * interface, so it is a plain English label.
+     */
+    private fun chapterTitle(number: Int): String = "Chapter $number"
 
     private suspend fun webContent(url: String, maxWidth: Int, maxHeight: Int): CharSequence {
         val page = web.fetch(url)
