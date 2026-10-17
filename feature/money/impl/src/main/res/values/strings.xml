@@ -31,7 +31,6 @@
     <string name="os_feature_money_impl_category_health">Health</string>
     <string name="os_feature_money_impl_category_other">Other</string>
     <string name="os_feature_money_impl_category_none">No category</string>
-    <string name="os_feature_money_impl_category_new">New category</string>
     <string name="os_feature_money_impl_category_name_hint">Category name</string>
     <string name="os_feature_money_impl_category_add">Add</string>
 

@@ -95,7 +95,7 @@ internal fun checkText(check: ReadCheck): String = when (check.rule) {
 @Composable
 internal fun reportLabels(): ReportLabels = ReportLabels(
     reportHeading = stringResource(R.string.os_feature_money_impl_pdf_report_heading),
-    period = stringResource(R.string.os_feature_money_impl_period_month),
+    period = stringResource(R.string.os_feature_money_impl_pdf_period),
     entries = stringResource(R.string.os_feature_money_impl_pdf_entries),
     totals = stringResource(R.string.os_feature_money_impl_pdf_totals),
     date = stringResource(R.string.os_feature_money_impl_pdf_date),
