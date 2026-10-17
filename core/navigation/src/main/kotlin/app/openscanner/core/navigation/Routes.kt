@@ -22,6 +22,10 @@ data object LibraryRoute : NavKey
 @Serializable
 data object SearchRoute : NavKey
 
+/** The timeline (FR-LIB-011): the library's documents grouped by the month each was scanned. Opened from search. */
+@Serializable
+data object TimelineRoute : NavKey
+
 /**
  * The viewfinder (FR-CAP-009, FR-CAP-010).
  *

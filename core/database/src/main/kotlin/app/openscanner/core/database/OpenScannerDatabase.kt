@@ -48,6 +48,10 @@ import kotlinx.coroutines.Dispatchers
         UploadJobEntity::class,
         // How each PDF document was laid out in the viewer (M3 3.1, schema 13): one row per PDF document.
         PdfViewStateEntity::class,
+        // The chunks of each page's text and, once an embedder has run, their vectors (M6 6.4, schema 14).
+        TextChunkEntity::class,
+        // The smart folders: saved searches that are run again whenever the library changes (M6 6.4, FR-LIB-010).
+        SavedSearchEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -68,7 +72,6 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 7, to = 8),
         // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
         AutoMigration(from = 8, to = 9),
-        // 9 -> 10 (M3 3.1) is written by hand in `MigrationPdfDocuments.kt`: `pdf_view_state` is one new table.
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -96,6 +99,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun uploadJobDao(): UploadJobDao
     abstract fun pdfViewStateDao(): PdfViewStateDao
+    abstract fun semanticDao(): SemanticDao
 
     companion object {
         /**
@@ -115,7 +119,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 13
+        const val VERSION: Int = 14
 
         const val NAME: String = "openscanner.db"
 
@@ -160,7 +164,8 @@ object DatabaseFactory {
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
                         // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the
