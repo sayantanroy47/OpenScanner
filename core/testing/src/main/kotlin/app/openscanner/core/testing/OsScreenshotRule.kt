@@ -4,6 +4,7 @@ package app.openscanner.core.testing
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,6 +16,7 @@ import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.designsystem.theme.ThemeRegistry
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.adaptive.ProvideOsWindowSize
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziRule
@@ -155,7 +157,18 @@ class OsScreenshotRule(
                 if (window == null) {
                     content()
                 } else {
-                    ProvideOsWindowSize { content() }
+                    ProvideOsWindowSize {
+                        // A tabletop is a window whose posture has a horizontal hinge across its middle; Robolectric
+                        // has no folding feature, so the hinge is provided here, at half the window's height.
+                        val size = LocalOsWindowSize.current
+                        val fold = if (window.tabletop) {
+                            val hinge = size.heightDp * LocalDensity.current.density / 2f
+                            size.copy(isTabletop = true, tabletopHingeBottomPx = hinge)
+                        } else {
+                            size
+                        }
+                        CompositionLocalProvider(LocalOsWindowSize provides fold) { content() }
+                    }
                 }
             }
         }

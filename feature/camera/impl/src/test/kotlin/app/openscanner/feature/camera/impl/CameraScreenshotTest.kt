@@ -253,11 +253,9 @@ class CameraScreenshotTest(
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
         fun variants(): List<Array<Any?>> =
             ThemeVariant.all.map { arrayOf<Any?>(it, null) } +
-                // The camera is dark in every window, so the window classes are taken in the dark theme only: a phone
-                // in
-                // portrait, a medium window, and a landscape window where the controls move to the trailing edge
-                // (FR-UX-008).
-                TestWindow.entries.map { arrayOf<Any?>(ThemeVariant.of(dark = true), it) }
+                // Every variant at every window: a phone, a medium window, a landscape window (the controls move to the
+                // trailing edge) and a tabletop fold (the controls move below the hinge) (FR-UX-008).
+                ThemeVariant.all.flatMap { variant -> TestWindow.entries.map { arrayOf<Any?>(variant, it) } }
     }
 }
 

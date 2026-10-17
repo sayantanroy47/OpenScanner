@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -473,11 +474,12 @@ fun CameraScreen(
             }
 
             // Landscape puts the controls on the trailing edge, where a wide window has the room; portrait keeps the
-            // bar at
-            // the bottom. A tabletop fold keeps the bar too: its posture puts the controls in the bottom half
-            // (FR-UX-008).
+            // bar at the bottom. A tabletop fold keeps the bar in its bottom half, below the hinge, so the viewfinder
+            // is the top half (FR-UX-008).
             val windowSize = LocalOsWindowSize.current
-            val sideControls = windowSize.isLandscape && !windowSize.isTabletop
+            val density = LocalDensity.current
+            val sideControls = windowSize.isLandscape && !windowSize.hasTabletopHinge
+            val hingeTop = windowSize.tabletopHingeBottomPx?.let { with(density) { it.toDp() } }
             CameraBottomSheet(
                 state = state,
                 glass = glass,
@@ -493,7 +495,9 @@ fun CameraScreen(
                         .navigationBarsPadding()
                         .padding(end = 16.dp)
                 } else {
-                    Modifier.align(Alignment.BottomCenter)
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .then(if (hingeTop != null) Modifier.padding(top = hingeTop) else Modifier)
                 },
             )
 

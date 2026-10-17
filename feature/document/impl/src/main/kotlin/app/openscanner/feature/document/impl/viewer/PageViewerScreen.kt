@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -50,9 +51,11 @@ import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +73,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrSelection
@@ -130,14 +134,24 @@ fun PageViewerScreen(
             )
         },
     ) { contentModifier ->
+        // On a tabletop fold the pages are the top half, above the hinge, and the bar takes the bottom half. The hinge
+        // is in window pixels, so the top of this area is measured in the window (FR-UX-008).
+        val windowSize = LocalOsWindowSize.current
+        val density = LocalDensity.current
+        var areaTopPx by remember { mutableFloatStateOf(0f) }
         Box(contentModifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().onGloballyPositioned { areaTopPx = it.positionInWindow().y }) {
                 var zoomed by remember { mutableStateOf(false) }
+                val pagesHeight = windowSize.tabletopHingeBottomPx?.let { hinge ->
+                    with(density) { (hinge - areaTopPx).coerceAtLeast(0f).toDp() }
+                }
                 HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = !zoomed,
                     // A zoomed page stays in its window: it must not draw over the header or the bar.
-                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                    modifier = (if (pagesHeight != null) Modifier.height(pagesHeight) else Modifier.weight(1f))
+                        .fillMaxWidth()
+                        .clipToBounds(),
                 ) { index ->
                     val page = state.pages.getOrNull(index)
                     if (page != null) {
@@ -155,20 +169,25 @@ fun PageViewerScreen(
                         )
                     }
                 }
-                ViewerBar(
-                    hasText = state.result?.isEmpty == false,
-                    reading = state.reading,
-                    selectedText = state.selectedText,
-                    pageText = state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) },
-                    onCopy = ::copy,
-                    onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
-                    onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
-                    onEdit = { viewModel.onAction(PageViewerAction.OpenEditor) },
-                    proofreading = state.proofreading,
-                    doubtfulCount = state.doubtful.size,
-                    onToggleProofreading = { viewModel.onAction(PageViewerAction.ToggleProofreading) },
-                    onNextDoubtful = { viewModel.onAction(PageViewerAction.NextDoubtful) },
-                )
+                Box(
+                    if (pagesHeight != null) Modifier.weight(1f).fillMaxWidth() else Modifier,
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    ViewerBar(
+                        hasText = state.result?.isEmpty == false,
+                        reading = state.reading,
+                        selectedText = state.selectedText,
+                        pageText = state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) },
+                        onCopy = ::copy,
+                        onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
+                        onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
+                        onEdit = { viewModel.onAction(PageViewerAction.OpenEditor) },
+                        proofreading = state.proofreading,
+                        doubtfulCount = state.doubtful.size,
+                        onToggleProofreading = { viewModel.onAction(PageViewerAction.ToggleProofreading) },
+                        onNextDoubtful = { viewModel.onAction(PageViewerAction.NextDoubtful) },
+                    )
+                }
             }
             state.checkingWord?.let { word ->
                 WordSheet(

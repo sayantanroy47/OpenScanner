@@ -74,4 +74,28 @@ class OsWindowSizeTest {
         val size = OsWindowSize.of(widthDp = 1280f, heightDp = 800f, posture = Posture(isTabletop = true))
         assertTrue(size.isTabletop)
     }
+
+    @Test
+    fun a_tabletop_fold_reports_the_bottom_edge_of_its_horizontal_hinge_for_the_controls() {
+        val posture = Posture(
+            isTabletop = true,
+            hingeList = listOf(hinge(horizontalHinge, vertical = false, separating = true)),
+        )
+        val size = OsWindowSize.of(widthDp = 800f, heightDp = 1280f, posture = posture)
+        assertTrue(size.hasTabletopHinge)
+        assertEquals(460f, size.tabletopHingeBottomPx)
+    }
+
+    @Test
+    fun a_tabletop_without_a_known_hinge_keeps_the_bottom_bar_because_there_is_no_split_to_use() {
+        val size = OsWindowSize.of(widthDp = 800f, heightDp = 1280f, posture = Posture(isTabletop = true))
+        assertFalse(size.hasTabletopHinge)
+    }
+
+    @Test
+    fun a_flat_window_with_a_horizontal_hinge_is_not_a_tabletop_split() {
+        val posture = Posture(hingeList = listOf(hinge(horizontalHinge, vertical = false, separating = true)))
+        val size = OsWindowSize.of(widthDp = 800f, heightDp = 1280f, posture = posture)
+        assertFalse(size.hasTabletopHinge)
+    }
 }

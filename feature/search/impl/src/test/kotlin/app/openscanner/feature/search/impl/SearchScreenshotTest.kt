@@ -246,15 +246,16 @@ class SearchScreenshotTest(
 
     companion object {
         /**
-         * The matrix the first baselines were taken at (no window), and then both themes at each window class, so
-         * the results list is seen at a phone, a medium window and a wide one (FR-UX-008).
+          * The no-window baselines over the full matrix, then the same matrix at each window class (FR-UX-008), so the
+          * results list is seen at a phone, a medium window and a wide one in every theme, glass tier, direction and
+          * font scale.
          */
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
         fun cases(): List<Array<Any?>> =
             ThemeVariant.all.map { arrayOf<Any?>(it, null) } +
-                listOf(false, true).flatMap { dark ->
-                    TestWindow.entries.map { window -> arrayOf<Any?>(ThemeVariant.of(dark = dark), window) }
+                ThemeVariant.all.flatMap { variant ->
+                    TestWindow.windowClasses.map { window -> arrayOf<Any?>(variant, window) }
                 }
     }
 }

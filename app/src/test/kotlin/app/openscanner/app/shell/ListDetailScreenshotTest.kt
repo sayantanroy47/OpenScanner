@@ -116,11 +116,13 @@ class ListDetailScreenshotTest(
         private const val T2 = 1_760_100_000_000L
         private const val T3 = 1_760_200_000_000L
 
-        /** Both themes, each at every window class. */
+        /**
+         * The full matrix (theme, glass tier, direction, font scale), each variant at every window class (FR-UX-008).
+         */
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
-        fun cases(): List<Array<Any>> = listOf(false, true).flatMap { dark ->
-            TestWindow.entries.map { window -> arrayOf(ThemeVariant.of(dark = dark), window) }
+        fun cases(): List<Array<Any>> = ThemeVariant.all.flatMap { variant ->
+            TestWindow.windowClasses.map { window -> arrayOf(variant, window) }
         }
     }
 }

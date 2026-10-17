@@ -4,6 +4,7 @@ package app.openscanner.core.ui.adaptive
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.Posture
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.separatingHorizontalHingeBounds
 import androidx.compose.material3.adaptive.separatingVerticalHingeBounds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +31,11 @@ data class OsWindowSize(
     val isTabletop: Boolean = false,
     /** Bounds of the vertical hinges that separate two halves of the window. Content stays off them. */
     val verticalHingeBounds: List<Rect> = emptyList(),
+    /**
+     * The bottom edge, in window pixels, of the horizontal hinge a tabletop fold rests on: the top half is the screen
+     * and the bottom half is for controls. Null when the window is not a tabletop with a separating hinge.
+     */
+    val tabletopHingeBottomPx: Float? = null,
 ) {
     val width: OsWindowClass get() = OsWindowClass.forWidth(widthDp)
 
@@ -40,6 +46,9 @@ data class OsWindowSize(
 
     /** True when a vertical hinge splits the window, so a two-pane layout must not straddle it. */
     val hasVerticalHinge: Boolean get() = verticalHingeBounds.isNotEmpty()
+
+    /** True when the window is a tabletop fold with its hinge known: controls go in the bottom half (FR-UX-008). */
+    val hasTabletopHinge: Boolean get() = tabletopHingeBottomPx != null
 
     companion object {
         /** A compact portrait phone: what a screen gets when nothing above it provided a size. */
@@ -52,6 +61,11 @@ data class OsWindowSize(
             heightDp = heightDp,
             isTabletop = posture.isTabletop,
             verticalHingeBounds = posture.separatingVerticalHingeBounds,
+            tabletopHingeBottomPx = if (posture.isTabletop) {
+                posture.separatingHorizontalHingeBounds.firstOrNull()?.bottom
+            } else {
+                null
+            },
         )
     }
 }
