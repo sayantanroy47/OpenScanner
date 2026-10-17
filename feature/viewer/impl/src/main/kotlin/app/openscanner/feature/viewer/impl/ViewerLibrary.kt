@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
@@ -19,6 +20,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 /**
@@ -60,6 +62,9 @@ interface ViewerLibrary {
     suspend fun trimMargins(id: DocumentId): Boolean
 
     suspend fun setTrimMargins(id: DocumentId, trim: Boolean)
+    /** One value each time the document's file is written over, so the viewer reads the pages again (M3 3.4, FR-SIG-004). */
+    fun fileChanges(id: DocumentId): Flow<Unit>
+
     /** How the document was last read: its theme, the place it was left at and the keep-awake switch. */
     suspend fun reading(id: DocumentId): PdfReadingState
 
@@ -88,6 +93,7 @@ interface ViewerLibrary {
 class DocumentViewerLibrary(
     private val documents: DocumentRepository,
     private val viewStates: PdfViewStateRepository,
+    private val changes: DocumentFileChanges,
     private val readings: PdfReadingRepository,
     private val passwords: PdfPasswordRepository,
     private val styleStore: TypedSettingsStore<AnnotationStyleSettings>,
@@ -115,6 +121,8 @@ class DocumentViewerLibrary(
     override suspend fun trimMargins(id: DocumentId): Boolean = viewStates.trimMargins(id)
 
     override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = viewStates.setTrimMargins(id, trim)
+    override fun fileChanges(id: DocumentId): Flow<Unit> = changes.changes(id)
+
     override suspend fun reading(id: DocumentId): PdfReadingState = readings.state(id)
 
     override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) = readings.setTheme(id, theme)

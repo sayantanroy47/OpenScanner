@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The bar over the pages -->
+    <string name="os_feature_signature_impl_sign">Sign</string>
+    <string name="os_feature_signature_impl_placed_count">%1$d placed</string>
+    <string name="os_feature_signature_impl_finalize">Write into document</string>
+    <string name="os_feature_signature_impl_done">Done</string>
+    <string name="os_feature_signature_impl_remove">Remove</string>
+    <string name="os_feature_signature_impl_busy">Writing signatures…</string>
+    <string name="os_feature_signature_impl_finalized">Signatures written into the document. Reopen it to see them on the page.</string>
+    <string name="os_feature_signature_impl_finalize_failed">The signatures could not be written. The document is unchanged.</string>
+    <string name="os_feature_signature_impl_nothing_placed">Nothing is placed yet.</string>
+
+    <!-- The confirmation before Finalize -->
+    <string name="os_feature_signature_impl_confirm_title">Write these signatures into the document?</string>
+    <string name="os_feature_signature_impl_confirm_body">A version of the document is kept first. Once written, the signatures are part of the page and can\'t be moved.</string>
+    <string name="os_feature_signature_impl_confirm_action">Write</string>
+    <string name="os_feature_signature_impl_cancel">Cancel</string>
+
+    <!-- A placed signature and its handles -->
+    <string name="os_feature_signature_impl_placed_description">Signature on page %1$d. Drag to move it.</string>
+    <string name="os_feature_signature_impl_resize_handle">Resize the signature</string>
+    <string name="os_feature_signature_impl_rotate_handle">Rotate the signature</string>
+    <string name="os_feature_signature_impl_selected_on_page">Placed on page %1$d</string>
+
+    <!-- The library sheet -->
+    <string name="os_feature_signature_impl_library_title">Signatures</string>
+    <string name="os_feature_signature_impl_new">New signature</string>
+    <string name="os_feature_signature_impl_close">Close</string>
+    <string name="os_feature_signature_impl_empty_title">No signatures yet</string>
+    <string name="os_feature_signature_impl_empty_message">Draw, type, photograph or import one. It is kept encrypted on this device.</string>
+    <string name="os_feature_signature_impl_entry_description">%1$s, made %2$s</string>
+    <string name="os_feature_signature_impl_place_entry">Place on this page</string>
+    <string name="os_feature_signature_impl_remove_entry">Remove from the library</string>
+
+    <!-- Kinds -->
+    <string name="os_feature_signature_impl_kind_signature">Signature</string>
+    <string name="os_feature_signature_impl_kind_initials">Initials</string>
+
+    <!-- Making a signature -->
+    <string name="os_feature_signature_impl_tab_draw">Draw</string>
+    <string name="os_feature_signature_impl_tab_type">Type</string>
+    <string name="os_feature_signature_impl_tab_camera">Camera</string>
+    <string name="os_feature_signature_impl_tab_import">Import</string>
+    <string name="os_feature_signature_impl_draw_hint">Draw with your finger or a stylus. Lift to finish a stroke.</string>
+    <string name="os_feature_signature_impl_draw_pad_description">A pad to draw your signature on</string>
+    <string name="os_feature_signature_impl_clear">Clear</string>
+    <string name="os_feature_signature_impl_type_label">Type your name</string>
+    <string name="os_feature_signature_impl_type_preview_description">A preview of the typed signature</string>
+    <string name="os_feature_signature_impl_camera_message">Photograph your signature on plain paper, in good light. The paper and any lines are removed.</string>
+    <string name="os_feature_signature_impl_camera_take">Take a photo</string>
+    <string name="os_feature_signature_impl_import_message">Choose a picture of a signature. The paper and any lines are removed.</string>
+    <string name="os_feature_signature_impl_import_choose">Choose a picture</string>
+    <string name="os_feature_signature_impl_save">Save to the library</string>
+    <string name="os_feature_signature_impl_saved">Saved to the library</string>
+    <string name="os_feature_signature_impl_no_ink">No ink was found in that picture. Try a closer photo on plain paper.</string>
+    <string name="os_feature_signature_impl_picture_unreadable">That picture could not be read.</string>
+    <string name="os_feature_signature_impl_kind_stamp">Stamp</string>
+    <string name="os_feature_signature_impl_face_mona">Mona Sans</string>
+    <string name="os_feature_signature_impl_face_caveat">Caveat</string>
+    <string name="os_feature_signature_impl_face_dancing">Dancing Script</string>
+    <string name="os_feature_signature_impl_stamp_message">A stamp is a word in a frame. Type it and it is kept in the library like any other signature.</string>
+
+    <!-- Renaming a library entry -->
+    <string name="os_feature_signature_impl_rename">Rename</string>
+    <string name="os_feature_signature_impl_rename_label">Name</string>
+    <string name="os_feature_signature_impl_rename_save">Save name</string>
+
+    <!-- The confirmation before use (FR-SIG-002) -->
+    <string name="os_feature_signature_impl_confirm_switch">Confirm before use</string>
+    <string name="os_feature_signature_impl_confirm_switch_hint">Ask for your fingerprint or face before a signature is placed.</string>
+    <string name="os_feature_signature_impl_confirm_switch_unavailable">Needs an app lock with a fingerprint or face.</string>
+    <string name="os_feature_signature_impl_confirm_use_title">Confirm to place this signature</string>
+    <string name="os_feature_signature_impl_confirm_use_subtitle">Use your fingerprint or face to place it on the page.</string>
+
+    <!-- Date stamps and colour (FR-SIG-003) -->
+    <string name="os_feature_signature_impl_date_title">Date stamp</string>
+    <string name="os_feature_signature_impl_date_place">Place date on this page</string>
+    <string name="os_feature_signature_impl_colour_title">Ink colour</string>
+    <string name="os_feature_signature_impl_colour_keep">Keep</string>
+    <string name="os_feature_signature_impl_colour_navy">Navy</string>
+    <string name="os_feature_signature_impl_colour_blue">Blue</string>
+    <string name="os_feature_signature_impl_colour_black">Black</string>
+    <string name="os_feature_signature_impl_colour_red">Red</string>
+    <string name="os_feature_signature_impl_stamp_placed_description">Date stamp on page %1$d. Drag to move it.</string>
+</resources>

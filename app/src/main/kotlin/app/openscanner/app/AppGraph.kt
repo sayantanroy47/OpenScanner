@@ -27,6 +27,10 @@ import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.document.DocumentFileChanges
+import app.openscanner.core.data.signature.SignatureRepository
+import app.openscanner.core.datastore.signature.SignatureSettings
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
@@ -92,6 +96,8 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.ImageImporter
+import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
@@ -261,6 +267,36 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
+    /** The signature library and the pending placements (M3 3.4, FR-SIG-002 and FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun signatureRepository(container: AppContainer): SignatureRepository = container.signatureRepository
+
+    /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfOverlayWriter(container: AppContainer): PdfOverlayWriter = container.pdfOverlayWriter
+
+    /** Brings a picture file in as an upright JPEG, for a signature photographed or imported (M3 3.4, FR-SIG-001). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun imageImporter(container: AppContainer): ImageImporter = container.imageImporter
+
+    /** Tells open viewers that a document's file was written over (M3 3.4, FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentFileChanges(container: AppContainer): DocumentFileChanges = container.documentFileChanges
+
+    /** The signature library's switches: the confirmation before use and the date-stamp format (M3 3.4, FR-SIG-002, FR-SIG-003). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun signatureSettings(container: AppContainer): TypedSettingsStore<SignatureSettings> = container.signatureSettings
+
+    /** The app lock's confirmation before a signature is used (M3 3.4, FR-SIG-002). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun appLockConfirmation(container: AppContainer): AppLockConfirmation = container.appLockConfirmation
 
     /** Where each PDF was read, its colours and keep-awake switch (M3 3.2, FR-VWR-006). */
     @Provides

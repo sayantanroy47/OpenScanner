@@ -121,6 +121,11 @@ data class PdfViewerState(
     val trimBoxes: Map<Int, PdfRect> = emptyMap(),
     /** Annotate mode (M3 3.3): off by default, and it reads as the viewer does when it is off. */
     val annotate: AnnotateUi = AnnotateUi(),
+    /**
+     * The tool on screen for the library document (M4 4.4): the table selection, the tool sheet's panel. Null when none is open. It
+     * and annotate mode own the pages one at a time, and so do the signature layers: while a tool is open they are suspended.
+     */
+    val proTool: ViewerProTool? = null,
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -210,6 +215,9 @@ sealed interface PdfViewerAction {
 
     /** The document's file was replaced under the viewer by an edit to its embedded files (FR-VWR-014): open it again. */
     data object DocumentChanged : PdfViewerAction
+
+    /** Opens a tool ([tool]), or closes the one open when null. Opening one ends annotate mode (M4 4.4). */
+    data class OpenProTool(val tool: ViewerProTool?) : PdfViewerAction
 
     /** Annotate mode's own actions (M3 3.3): the tool, the gestures, the text and the undo. */
     data class Annotate(val action: AnnotateAction) : PdfViewerAction

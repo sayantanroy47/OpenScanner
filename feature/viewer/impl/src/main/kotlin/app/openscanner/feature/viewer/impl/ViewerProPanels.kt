@@ -111,7 +111,8 @@ internal fun ViewerProHost(
         key = "pdf-tools-${documentId.value}",
     )
     val ui by tools.state.collectAsStateWithLifecycle()
-    var open by remember { mutableStateOf<ViewerProTool?>(null) }
+    // The open tool lives in the viewer's state, so the page layers can be suspended while it is open (M4 4.4, M3 3.4).
+    val open = state.proTool
     val content = ui.inspection?.activeContent
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -136,7 +137,7 @@ internal fun ViewerProHost(
             OsIconButton(
                 icon = OsIcons.Book,
                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
-                onClick = { open = ViewerProTool.REFLOW },
+                onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
             )
         } else {
@@ -145,12 +146,12 @@ internal fun ViewerProHost(
                 ui = ui,
                 state = state,
                 tools = tools,
-                onSelectTool = { open = it },
+                onSelectTool = { onAction(PdfViewerAction.OpenProTool(it)) },
                 onAction = onAction,
                 glass = glass,
                 onClose = {
                     if (tool == ViewerProTool.TABLES) tools.clearTable()
-                    open = null
+                    onAction(PdfViewerAction.OpenProTool(null))
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )

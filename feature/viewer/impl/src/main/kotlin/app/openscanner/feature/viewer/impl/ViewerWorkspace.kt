@@ -29,6 +29,7 @@ import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
+import app.openscanner.core.ui.viewer.ViewerPageOverlay
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
 /**
@@ -46,6 +47,8 @@ fun ViewerWorkspaceScreen(
     modifier: Modifier = Modifier,
     /** The page tools of phase 3.5 for the viewer's overflow menu. Null shows none. */
     toolMenu: ViewerToolMenu? = null,
+    /** The page layers features contributed (M3 3.4), drawn over each document's pages. */
+    overlays: List<ViewerPageOverlay> = emptyList(),
     /** Opens the screen a page tool goes to. */
     onOpenTool: (NavKey) -> Unit = {},
     /** The viewer for one open document. The app draws the viewer for it; a test may draw any content in its place. */
@@ -59,6 +62,7 @@ fun ViewerWorkspaceScreen(
             source = ViewerSource.Library(id),
             onBack = paneBack,
             modifier = paneModifier,
+            overlays = overlays,
             toolMenu = toolMenu,
             onOpenTool = onOpenTool,
         )

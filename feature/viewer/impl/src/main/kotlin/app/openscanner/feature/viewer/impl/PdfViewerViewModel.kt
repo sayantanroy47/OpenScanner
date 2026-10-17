@@ -140,6 +140,10 @@ class PdfViewerViewModel(
 
     init {
         viewModelScope.launch { open() }
+        // A signature finalised over this library document replaces its file: the pages are read again from the new one (M3 3.4).
+        (source as? ViewerSource.Library)?.documentId?.let { id ->
+            viewModelScope.launch { library.fileChanges(id).collect { reopen() } }
+        }
     }
 
     fun onAction(action: PdfViewerAction) {
@@ -171,7 +175,8 @@ class PdfViewerViewModel(
             is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
             is PdfViewerAction.TrimMargins -> trimMargins(action.on)
             PdfViewerAction.DocumentChanged -> reopen()
-            is PdfViewerAction.Annotate -> annotations?.onAction(action.action)
+            is PdfViewerAction.Annotate -> annotate(action.action)
+            is PdfViewerAction.OpenProTool -> openProTool(action.tool)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -182,6 +187,20 @@ class PdfViewerViewModel(
             PdfViewerAction.AddToLibrary -> addToLibrary()
             PdfViewerAction.ForgetPassword -> forgetPassword()
         }
+    }
+
+    /**
+     * Annotate mode and the Pro tools own the pages one at a time (M4 4.4): turning annotate on closes the tool open.
+     */
+    private fun annotate(action: AnnotateAction) {
+        if (action is AnnotateAction.Activate && action.on) mutable.update { it.copy(proTool = null) }
+        annotations?.onAction(action)
+    }
+
+    /** Opens a Pro tool, which ends annotate mode first; null closes the tool open. */
+    private fun openProTool(tool: ViewerProTool?) {
+        if (tool != null && mutable.value.annotate.active) annotations?.onAction(AnnotateAction.Activate(false))
+        mutable.update { it.copy(proTool = tool) }
     }
 
     /**
@@ -320,6 +339,9 @@ class PdfViewerViewModel(
      * Opens the source with [password] (null for none). Null on success, with the document held and its renderer made; otherwise the
      * reason it did not open. Nothing about the screen changes here.
      */
+    /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
+    private var openedWith: String? = null
+
     private suspend fun attempt(password: String?): PdfOpenFailure? {
         val opened = try {
             when (val s = source) {
@@ -341,6 +363,7 @@ class PdfViewerViewModel(
             return refused.reason
         }
         adopt(opened)
+        openedWith = password
         return null
     }
 
@@ -410,6 +433,28 @@ class PdfViewerViewModel(
             mutable.update { it.copy(layers = layers) }
         }
         labelChanged(mutable.value.currentPage)
+    }
+
+    /**
+     * Closes the document it has open and reads the file again, for when the file was replaced under it (M3 3.4). The person's place
+     * and zoom stay where they were; the pages, their sizes and the tiles drawn from the old file are dropped. The file is opened with
+     * the password it already opened with, so a protected PDF does not ask again; only if that no longer works does the normal open
+     * (which asks) run.
+     */
+    private suspend fun reopen() {
+        val closing = document
+        document = null
+        renderer?.close()
+        renderer = null
+        withContext(NonCancellable) { closing?.close() }
+        mutableImages.value = emptyMap()
+        links.clear()
+        labels.clear()
+        thumbnails = null
+        mutable.update {
+            it.copy(loading = true, failure = null, passwordPrompt = null, sizes = emptyMap(), layout = null, outline = null, pageCount = 0)
+        }
+        if (attempt(openedWith) == null) ready() else open()
     }
 
     private fun askForPassword(refused: Boolean) {
