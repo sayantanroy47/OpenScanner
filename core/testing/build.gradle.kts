@@ -21,6 +21,8 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:common"))
     api(project(":core:designsystem"))
+    // The window size a screenshot is taken at (FR-UX-008) is provided through `core:ui`'s CompositionLocal.
+    implementation(project(":core:ui"))
     // `TemporaryFileStoreRule` is the only reason this module knows about storage. It is a test-only
     // module, so this does not put `core:data` on any shipped classpath.
     api(project(":core:data"))
