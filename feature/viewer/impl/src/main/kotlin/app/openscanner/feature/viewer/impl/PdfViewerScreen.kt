@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -91,12 +92,17 @@ fun PdfViewerScreen(
     toolMenu: ViewerToolMenu? = null,
     /** Opens the screen a chosen tool goes to. */
     onOpenTool: (NavKey) -> Unit = {},
+    /** True when the screen is opened as the Fill and sign tool, so Fill & Sign is on from the start (M4 4.1). */
+    startFillSign: Boolean = false,
 ) {
     val viewModel = osAssistedViewModel<PdfViewerViewModel>(
         extras = extrasOf(source),
         key = "pdf-viewer-${source.passwordKey}",
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(startFillSign) {
+        if (startFillSign) viewModel.onAction(PdfViewerAction.FillSign(FillSignAction.Activate(true)))
+    }
     val images by viewModel.images.collectAsStateWithLifecycle()
     // Only a library document has a DocumentId: the page layers, the page tools and the tool menu are for it, not for an outside file.
     val libraryId = (source as? ViewerSource.Library)?.documentId
@@ -192,12 +198,16 @@ fun PdfViewerContent(
                     state = state,
                     overlays = overlays,
                     glass = glass,
-                    suspended = state.annotate.active,
+                    suspended = state.annotate.active || state.fill.active,
                 )
             }
             // Annotate mode's drawing layer sits over the pages and under the chrome, so the chrome still takes its own taps.
             if (state.annotate.active) {
                 AnnotateOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+            }
+            // Fill & Sign's layer outlines the fields and takes the taps that focus them or place a mark (M4 4.1).
+            if (state.fill.active) {
+                FillSignOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
             }
             SelectionHandles(state = state, onAction = onAction)
             ChromeTop(
@@ -217,12 +227,35 @@ fun PdfViewerContent(
                     modifier = Modifier.align(Alignment.BottomCenter),
                     onPickImage = onPickImage,
                 )
+            } else if (state.fill.active) {
+                FillSignPanel(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             } else {
                 ChromeBottom(
                     state = state,
                     onAction = onAction,
                     glass = glass,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            if (state.fill.profileOpen) {
+                FillProfileSheet(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (state.fill.applyOpen) {
+                FillApplySheet(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
             state.annotate.pending?.let { pending ->
@@ -302,10 +335,10 @@ private fun PagesCanvas(
             .pointerInput(Unit) {
                 // While annotating, taps belong to the annotation layer, not to the chrome.
                 detectTapGestures(
-                    onTap = { if (!latest.annotate.active) onAction(PdfViewerAction.Tap(it.x, it.y)) },
-                    onDoubleTap = { if (!latest.annotate.active) onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
+                    onTap = { if (!latest.annotate.active && !latest.fill.active) onAction(PdfViewerAction.Tap(it.x, it.y)) },
+                    onDoubleTap = { if (!latest.annotate.active && !latest.fill.active) onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
                     // Text selection is off while annotate mode is on: the pen draws, and a long press is not a selection.
-                    onLongPress = { if (!latest.annotate.active) onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
+                    onLongPress = { if (!latest.annotate.active && !latest.fill.active) onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
                 )
             }
             .pointerInput(Unit) {

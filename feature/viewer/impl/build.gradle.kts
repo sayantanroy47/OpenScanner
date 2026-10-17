@@ -19,6 +19,10 @@ dependencies {
     implementation(project(":core:navigation"))
     // The reader's contract: documents, pages, tiles, search. The engine's implementation is provided by `app`.
     implementation(project(":engine:pdf:api"))
+    // Fill & Sign's form logic: field order, comb cells, flat-form marks, page selection and the profile matching (M4 4.1).
+    implementation(project(":engine:pdf:forms"))
+    // The signature kinds (signature, initials, stamp) the library's pictures are read as (M4 4.1, FR-SIG-005).
+    implementation(project(":engine:signature:api"))
     implementation(platform(libs.compose.bom))
     // Front-buffered ink (FR-ANN-002): the wet stroke is drawn on the display's front buffer; the Compose overlay is the fallback.
     implementation(libs.graphics.core)

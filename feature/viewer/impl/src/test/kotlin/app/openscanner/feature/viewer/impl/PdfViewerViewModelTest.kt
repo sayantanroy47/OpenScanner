@@ -216,7 +216,8 @@ class PdfViewerViewModelTest {
         engine: PdfEngine = FakeEngine(),
         library: ViewerLibrary = FakeLibrary(),
         externals: ExternalPdfs = FakeExternals(),
-    ) = PdfViewerViewModel(ViewerSource.Library(id), library, externals, engine)
+        fills: FillSignLibrary = FakeFillSignLibrary(),
+    ) = PdfViewerViewModel(ViewerSource.Library(id), library, externals, engine, fills)
 
     /** Lays the pages out in a 400 by 700 viewport, which is what a phone gives the viewer. */
     private fun PdfViewerViewModel.laidOut() {
@@ -606,7 +607,7 @@ class PdfViewerViewModelTest {
         externals: FakeExternals = FakeExternals(),
         engine: PdfEngine = FakeEngine(),
         library: ViewerLibrary = FakeLibrary(),
-    ) = PdfViewerViewModel(ViewerSource.External(uri), library, externals, engine)
+    ) = PdfViewerViewModel(ViewerSource.External(uri), library, externals, engine, FakeFillSignLibrary())
 
     /** The screen point of a point on [page] at the current scroll, as the screen reports a touch there. */
     private fun PdfViewerViewModel.screenAt(page: Int, pointX: Float, pointY: Float): Pair<Float, Float> {

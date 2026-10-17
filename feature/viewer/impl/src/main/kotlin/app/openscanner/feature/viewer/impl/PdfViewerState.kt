@@ -109,6 +109,8 @@ data class PdfViewerState(
     val search: SearchUi = SearchUi(),
     /** Annotate mode (M3 3.3): off by default, and it reads as the viewer does when it is off. */
     val annotate: AnnotateUi = AnnotateUi(),
+    /** Fill & Sign (M4 4.1): off by default, and it reads as the viewer does when it is off. */
+    val fill: FillSignUi = FillSignUi(),
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -179,6 +181,9 @@ sealed interface PdfViewerAction {
 
     /** Annotate mode's own actions (M3 3.3): the tool, the gestures, the text and the undo. */
     data class Annotate(val action: AnnotateAction) : PdfViewerAction
+
+    /** Fill & Sign (M4 4.1): the form, the flat-form marks and the stamps. Ignored when the document is not a PDF form or annotable. */
+    data class FillSign(val action: FillSignAction) : PdfViewerAction
 
     /** A long press at ([x], [y]) on screen: selects the word under it. */
     data class SelectAt(val x: Float, val y: Float) : PdfViewerAction
