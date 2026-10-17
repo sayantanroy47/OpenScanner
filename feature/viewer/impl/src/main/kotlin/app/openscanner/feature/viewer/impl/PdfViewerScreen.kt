@@ -2,6 +2,9 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
@@ -30,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +58,9 @@ import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
@@ -77,12 +83,24 @@ fun PdfViewerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The photo picker: the system's own picker, so the app never reads the library. A cancelled pick changes nothing.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val picture = withContext(Dispatchers.IO) { decodePicture(context.contentResolver, uri) }
+                viewModel.onAction(PdfViewerAction.Annotate(AnnotateAction.PictureChosen(picture)))
+            }
+        }
+    }
     PdfViewerContent(
         state = state,
         images = images,
         onAction = viewModel::onAction,
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
+        onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         modifier = modifier,
     )
 }
@@ -100,6 +118,7 @@ fun PdfViewerContent(
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onPickImage: () -> Unit = {},
 ) {
     val glass = rememberGlassState()
     Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
@@ -131,6 +150,7 @@ fun PdfViewerContent(
                     onAction = onAction,
                     glass = glass,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    onPickImage = onPickImage,
                 )
             } else {
                 ChromeBottom(
