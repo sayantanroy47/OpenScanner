@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.domain.pdf.FallbackPdfDocument
+import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
@@ -67,6 +69,7 @@ class PdfViewerViewModel(
     private val library: ViewerLibrary,
     private val externals: ExternalPdfs,
     private val engine: PdfEngine,
+    private val fallback: GarbledPageFallback,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(PdfViewerViewModel::class)
@@ -115,6 +118,14 @@ class PdfViewerViewModel(
         (Runtime.getRuntime().maxMemory() / TILE_BUDGET_SHARE).coerceIn(MIN_TILE_BUDGET, MAX_TILE_BUDGET)
 
     private var document: PdfDocument? = null
+
+    /** The file the document was opened from, when it is in the library: an unusable page's OCR text is read from its picture. */
+    private var textFile: java.io.File? = null
+
+    private val replacedPages = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** The pages whose text is read from OCR because their own text is unusable: the screen says so, quietly. */
+    val ocrPages: StateFlow<Set<Int>> = replacedPages.asStateFlow()
     private var renderer: TileRenderer<Bitmap>? = null
 
     /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
@@ -321,6 +332,7 @@ class PdfViewerViewModel(
             when (val s = source) {
                 is ViewerSource.Library -> {
                     val file = library.pdfFile(s.documentId) ?: return PdfOpenFailure.UNREADABLE
+                    textFile = file
                     engine.open(PdfSource.FilePath(file), password)
                 }
                 is ViewerSource.External -> {
@@ -760,7 +772,7 @@ class PdfViewerViewModel(
         mutable.update { it.copy(search = it.search.copy(hits = emptyList(), active = -1, running = true)) }
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            val doc = document ?: return@launch
+            val doc = textDocument() ?: return@launch
             val options = SearchQuery(query.query, caseSensitive = query.caseSensitive, wholeWord = query.wholeWord)
             doc.search(options).collect { hit ->
                 mutable.update { it.copy(search = it.search.copy(hits = it.search.hits + hit)) }
@@ -789,11 +801,21 @@ class PdfViewerViewModel(
 
     // --- Text selection (M3 3.2, FR-VWR-005) -------------------------------------------------------------------------------
 
+    /**
+     * The open document as the text readers see it (search, selection, copy, pictures): a page whose own text is unusable reads its
+     * OCR text instead, and [ocrPages] records it. The document itself is untouched, so drawing and annotating are unchanged.
+     */
+    private fun textDocument(): PdfDocument? {
+        val opened = document ?: return null
+        val file = textFile ?: return opened
+        return FallbackPdfDocument(opened, file, fallback) { page -> replacedPages.update { it + page } }
+    }
+
     /** The text of [page], read once and kept while it is recent; null when the page cannot be read. */
     private suspend fun textOf(page: Int): PdfPageText? {
         texts[page]?.let { return it }
         val read: PdfPageText? = try {
-            document?.pageText(page)
+            textDocument()?.pageText(page)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {

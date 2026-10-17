@@ -298,3 +298,7 @@ enum class DockDestination(val route: NavKey, val labelKey: String) {
         fun forRoute(route: NavKey?): DockDestination? = entries.firstOrNull { it.route == route }
     }
 }
+
+/** PDF structure tools for one document: making it searchable, its bookmarks, or its page labels (M3 5.2). [section] names the tab. */
+@Serializable
+data class PdfStructureRoute(val documentId: String, val section: String) : NavKey

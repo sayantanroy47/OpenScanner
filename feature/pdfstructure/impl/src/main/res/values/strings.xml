@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the PDF structure tools (M3 5.2): making an imported PDF searchable, its bookmarks, and its page labels
+  (FR-OCR-015, FR-AI-017, FR-PDF-022). The tools' names are the descriptors' titles in the Tools hub; the screen uses the rest.
+-->
+<resources>
+    <string name="os_feature_pdfstructure_impl_cd_back">Back</string>
+
+    <string name="os_feature_pdfstructure_impl_missing_title">This document has no PDF file</string>
+    <string name="os_feature_pdfstructure_impl_missing_message">Only imported PDF documents can be changed here.</string>
+
+    <string name="os_feature_pdfstructure_impl_tool_searchable_title">Make searchable</string>
+    <string name="os_feature_pdfstructure_impl_tool_searchable_subtitle">Add a text layer to a PDF that has none or has unusable text</string>
+    <string name="os_feature_pdfstructure_impl_tool_bookmarks_title">Bookmarks</string>
+    <string name="os_feature_pdfstructure_impl_tool_bookmarks_subtitle">Edit the outline, or build it from the headings</string>
+    <string name="os_feature_pdfstructure_impl_tool_labels_title">Page labels</string>
+    <string name="os_feature_pdfstructure_impl_tool_labels_subtitle">Number pages as printed: roman, letters, prefixes</string>
+
+    <string name="os_feature_pdfstructure_impl_searchable_mode">Pages to read</string>
+    <string name="os_feature_pdfstructure_impl_mode_skip">Only pages with no text</string>
+    <string name="os_feature_pdfstructure_impl_mode_redo">Pages with no text or unusable text</string>
+    <string name="os_feature_pdfstructure_impl_mode_force">Every page, read again</string>
+    <string name="os_feature_pdfstructure_impl_sidecars">Also save beside the PDF</string>
+    <string name="os_feature_pdfstructure_impl_sidecar_txt">Plain text</string>
+    <string name="os_feature_pdfstructure_impl_sidecar_hocr">hOCR</string>
+    <string name="os_feature_pdfstructure_impl_sidecar_alto">ALTO XML</string>
+    <string name="os_feature_pdfstructure_impl_searchable_start">Make searchable</string>
+    <string name="os_feature_pdfstructure_impl_searchable_running">Reading page %1$d of %2$d</string>
+    <string name="os_feature_pdfstructure_impl_searchable_done">Read %1$d pages. %2$d pages kept their own text.</string>
+    <string name="os_feature_pdfstructure_impl_searchable_garbled">These pages had unusable text and were read again: %1$s</string>
+    <string name="os_feature_pdfstructure_impl_searchable_failed_pages">These pages could not be read: %1$s</string>
+    <string name="os_feature_pdfstructure_impl_searchable_nothing">Every page already has text. Nothing needed reading.</string>
+    <string name="os_feature_pdfstructure_impl_undo">Undo last change</string>
+
+    <string name="os_feature_pdfstructure_impl_bookmarks_add">Add a bookmark</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_title">Bookmark title</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_page">Page number</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_add_action">Add bookmark</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_rename_action">Rename bookmark</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_list">Bookmarks</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_empty">No bookmarks yet.</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_unmapped">%1$d bookmarks lead outside this document and are not kept when saved.</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_generate">Build from headings</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_save">Save bookmarks</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_preview">Preview: headings found</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_use">Use these</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_discard">Discard</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_nest">Indent</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_outdent">Outdent</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_up">Move up</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_down">Move down</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_delete">Delete</string>
+    <string name="os_feature_pdfstructure_impl_page_number">Page %1$d</string>
+
+    <string name="os_feature_pdfstructure_impl_labels_add">Add a range of labels</string>
+    <string name="os_feature_pdfstructure_impl_label_start_page">Starts at page</string>
+    <string name="os_feature_pdfstructure_impl_label_prefix">Prefix</string>
+    <string name="os_feature_pdfstructure_impl_label_first_number">First number</string>
+    <string name="os_feature_pdfstructure_impl_label_add_action">Add range</string>
+    <string name="os_feature_pdfstructure_impl_labels_list">Ranges</string>
+    <string name="os_feature_pdfstructure_impl_labels_empty">Pages are numbered 1, 2, 3 unless a range says otherwise.</string>
+    <string name="os_feature_pdfstructure_impl_label_range">From page %1$d</string>
+    <string name="os_feature_pdfstructure_impl_label_remove">Remove</string>
+    <string name="os_feature_pdfstructure_impl_labels_preview">Labels for the first pages: %1$s</string>
+    <string name="os_feature_pdfstructure_impl_labels_save">Save page labels</string>
+    <string name="os_feature_pdfstructure_impl_style_none">Prefix only</string>
+    <string name="os_feature_pdfstructure_impl_style_decimal">1, 2, 3</string>
+    <string name="os_feature_pdfstructure_impl_style_roman_upper">I, II, III</string>
+    <string name="os_feature_pdfstructure_impl_style_roman_lower">i, ii, iii</string>
+    <string name="os_feature_pdfstructure_impl_style_alpha_upper">A, B, C</string>
+    <string name="os_feature_pdfstructure_impl_style_alpha_lower">a, b, c</string>
+
+    <string name="os_feature_pdfstructure_impl_message_saved">Saved.</string>
+    <string name="os_feature_pdfstructure_impl_message_undone">The file is back to how it was before the last change.</string>
+    <string name="os_feature_pdfstructure_impl_message_nothing_to_undo">There is no change to undo.</string>
+    <string name="os_feature_pdfstructure_impl_message_failed">That could not be done. The file has not changed.</string>
+    <string name="os_feature_pdfstructure_impl_message_not_eligible">Bookmarks are built from headings for documents of ten pages or more.</string>
+    <string name="os_feature_pdfstructure_impl_message_no_page">That page is not in this document.</string>
+
+    <string name="os_feature_pdfstructure_impl_action_searchable">Make searchable</string>
+    <string name="os_feature_pdfstructure_impl_action_outline">Bookmarks</string>
+    <string name="os_feature_pdfstructure_impl_action_labels">Page labels</string></resources>

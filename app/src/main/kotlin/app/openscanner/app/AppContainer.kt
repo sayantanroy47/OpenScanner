@@ -230,9 +230,13 @@ import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
+import app.openscanner.engine.pdf.mupdf.MuPdfEditEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
+import app.openscanner.engine.pdf.edit.PdfEditEngine
+import app.openscanner.core.domain.pdf.GarbledPageFallback
+import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.api.AppLockConfirmation
@@ -882,6 +886,19 @@ class AppContainer(
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
     val pdfEngine: PdfEngine by lazy {
         RoutingPdfEngine(library = MuPdfEngine(dispatchers), external = isolatedPdfEngine)
+    }
+
+    /** Opens PDF documents for editing: the text layer, the bookmarks and the page labels, saved incrementally (M3 5.2). */
+    val pdfEditEngine: PdfEditEngine by lazy { MuPdfEditEngine(dispatchers) }
+
+    /** The OCR text of a PDF page whose own text is unusable, for the viewer's search, selection and copy (M3 5.2, FR-OCR-008). */
+    val garbledPageFallback: GarbledPageFallback by lazy {
+        GarbledPageFallback(dispatchers, documentRasterizer, recognizerRegistry)
+    }
+
+    /** The PDF structure use cases: make searchable, bookmarks from headings, and the outline and page-label editors (M3 5.2). */
+    val pdfStructureActions: PdfStructureActions by lazy {
+        PdfStructureActions(dispatchers, pdfEngine, pdfEditEngine, documentRasterizer, pdfExporter, recognizerRegistry)
     }
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */

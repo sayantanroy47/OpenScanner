@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+plugins {
+    id("openscanner.android.compose")
+    // Contributes its EntryInstaller, its tool descriptors and its ViewModel factory to the app's graph (ADR-0014).
+    id("openscanner.metro")
+}
+
+dependencies {
+    implementation(project(":core:ui"))
+    implementation(project(":core:domain"))
+    implementation(project(":core:data"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:navigation"))
+    implementation(project(":core:model"))
+    implementation(project(":core:common"))
+    implementation(project(":engine:pdf:api"))
+    implementation(project(":engine:ocr:api"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.core)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core)
+
+    // `@ViewModelKey` and `@Inject` for the ViewModel this module contributes.
+    implementation(libs.metrox.viewmodel)
+
+    // The fixtures for the reducer, ViewModel and screenshot tests: `TestDispatchers`, `OsScreenshotRule`, `ThemeVariant`.
+    testImplementation(project(":core:testing"))
+
+    debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
