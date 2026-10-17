@@ -8,6 +8,8 @@
     <string name="os_feature_convert_impl_tool_images_to_pdf_subtitle">Put pictures in order and make one PDF</string>
     <string name="os_feature_convert_impl_tool_pdf_to_images_title">PDF to pictures</string>
     <string name="os_feature_convert_impl_tool_pdf_to_images_subtitle">Save each page as JPG, PNG or WebP</string>
+    <string name="os_feature_convert_impl_tool_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_tool_archival_subtitle">Keep every pixel: lossless PNG or a multi-page TIFF</string>
 
     <string name="os_feature_convert_impl_cd_back">Back</string>
 
@@ -84,5 +86,24 @@
     <plurals name="os_feature_convert_impl_pdf_saved">
         <item quantity="one">Saved %d picture.</item>
         <item quantity="other">Saved %d pictures.</item>
+    </plurals>
+
+    <!-- Archival images (FR-CNV-013) -->
+    <string name="os_feature_convert_impl_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_archival_subtitle">Save pages without losing detail</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_colour">TIFF, colour</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_bilevel">TIFF, black and white</string>
+    <string name="os_feature_convert_impl_archival_note_png">Each page is one PNG file, saved exactly as it is drawn.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_colour">All pages go into one TIFF with LZW compression. Nothing is lost.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_bilevel">All pages go into one TIFF with CCITT Group 4 compression. Each page is made black and white.</string>
+    <string name="os_feature_convert_impl_archival_save_png">Save PNG files</string>
+    <string name="os_feature_convert_impl_archival_save_tiff">Save TIFF</string>
+    <plurals name="os_feature_convert_impl_archival_saved_png">
+        <item quantity="one">Saved %d PNG file.</item>
+        <item quantity="other">Saved %d PNG files.</item>
+    </plurals>
+    <plurals name="os_feature_convert_impl_archival_saved_tiff">
+        <item quantity="one">Saved a TIFF of %d page.</item>
+        <item quantity="other">Saved a TIFF of %d pages.</item>
     </plurals>
 </resources>

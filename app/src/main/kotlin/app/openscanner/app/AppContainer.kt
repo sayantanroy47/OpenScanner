@@ -63,6 +63,7 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
@@ -157,6 +158,7 @@ import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
@@ -576,6 +578,14 @@ class AppContainer(
 
     /** A PDF's pages to pictures (FR-CNV-002). */
     val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+
+    /** A PDF's pages as raw pixels, for the archival exports, which must not pass through a JPEG (FR-CNV-013). */
+    val pageRasterizer: RgbPageRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+
+    /** A PDF's pages as lossless PNG files or one multi-page TIFF (FR-CNV-013). */
+    val archivalImages: ArchivalImages by lazy {
+        ArchivalImages(pageRasterizer, documentRasterizer, imageOps, conversionWorkspace, dispatchers)
+    }
 
     /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
     val conversionWorkspace: ConversionWorkspace by lazy {
