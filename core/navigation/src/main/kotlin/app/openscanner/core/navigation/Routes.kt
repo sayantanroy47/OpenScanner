@@ -131,6 +131,18 @@ data class ShareRoute(
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
 
+/** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
+@Serializable
+data object ToolsRoute : NavKey
+
+/** Images to PDF: pick pictures, put them in order, choose the page and add the PDF to the library (FR-CNV-001). */
+@Serializable
+data object ImagesToPdfRoute : NavKey
+
+/** PDF to pictures: pick a PDF and save its pages as JPG, PNG or WebP, one file per page or in a ZIP (FR-CNV-002). */
+@Serializable
+data object PdfToImagesRoute : NavKey
+
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
