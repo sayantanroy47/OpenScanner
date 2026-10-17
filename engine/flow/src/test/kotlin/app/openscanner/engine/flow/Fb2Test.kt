@@ -104,4 +104,33 @@ class Fb2Test {
 
         assertThat(text).contains("[image]")
     }
+
+    @Test
+    fun each_titled_section_is_an_outline_entry_at_its_level_and_starts_where_its_title_does() {
+        val source = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+              <body>
+                <section><title><p>Part One</p></title>
+                  <section><title><p>Chapter A</p></title><p>Words.</p></section>
+                  <section><title><p>Chapter B</p></title><p>More words.</p></section>
+                </section>
+                <section><title><p>Part Two</p></title><p>Tail.</p></section>
+              </body>
+            </FictionBook>
+        """.trimIndent().toByteArray()
+
+        val flow = Fb2.toFlow(Fb2.parse(source), maxWidthPt = 400, maxHeightPt = 400)
+
+        assertThat(flow.marks.map { it.title }).containsExactly("Part One", "Chapter A", "Chapter B", "Part Two").inOrder()
+        assertThat(flow.marks.map { it.depth }).containsExactly(0, 1, 1, 0).inOrder()
+        flow.marks.forEach { mark -> assertThat(flow.text.toString().substring(mark.offset)).startsWith(mark.title) }
+    }
+
+    @Test
+    fun a_book_with_no_titled_section_has_no_outline_entries() {
+        val source = "<FictionBook><body><section><p>Words only.</p></section></body></FictionBook>".toByteArray()
+
+        assertThat(Fb2.toFlow(Fb2.parse(source), 400, 400).marks).isEmpty()
+    }
 }

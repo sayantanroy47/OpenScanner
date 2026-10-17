@@ -36,6 +36,18 @@ object HtmlFlow {
     private fun pictureFor(source: String, pictures: PictureLookup): FlowPicture? =
         pictureFromDataUri(source.trim(), MAX_PICTURE_WIDTH_PT, MAX_PICTURE_HEIGHT_PT) ?: pictures.picture(source)
 
+    /**
+     * The text of the first heading (`<h1>` to `<h6>`) in [html] that has any text, with its tags and entities resolved; null when the
+     * document has none. This is the title of a chapter that its book does not name in its contents (FR-CNV-011).
+     */
+    fun firstHeading(html: String): String? {
+        for (match in HEADING.findAll(bodyOf(html))) {
+            val text = Html.fromHtml(match.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString().replace(WHITESPACE, " ").trim()
+            if (text.isNotEmpty()) return text
+        }
+        return null
+    }
+
     /** The content of `<body>`, or the whole document when it has none. */
     internal fun bodyOf(html: String): String =
         BODY.find(html)?.groupValues?.get(1) ?: html
@@ -67,6 +79,8 @@ object HtmlFlow {
         Regex("""(?is)<style\b[^>]*>.*?</style\s*>"""),
     )
     private val PRE = Regex("""(?is)<pre\b[^>]*>(.*?)</pre\s*>""")
+    private val HEADING = Regex("""(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>""")
+    private val WHITESPACE = Regex("""\s+""")
     private val TAG = Regex("""(?s)<[^>]+>""")
     private val META_CHARSET = Regex("""(?i)<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9._-]+)""")
     private const val META_SCAN_BYTES = 4096

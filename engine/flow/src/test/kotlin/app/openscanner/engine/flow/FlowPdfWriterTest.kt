@@ -65,6 +65,65 @@ class FlowPdfWriterTest {
     }
 
     @Test
+    fun an_outline_entry_is_on_the_page_its_text_starts_on_and_a_later_chapter_is_on_a_later_page() {
+        val first = paragraphs(120)
+        val second = "CHAPTER TWO STARTS HERE"
+        val text = "$first\n\n$second\n\n${paragraphs(3)}"
+        val marks = listOf(
+            FlowMark("One", offset = 0, depth = 0),
+            FlowMark("Two", offset = text.indexOf(second), depth = 0),
+        )
+
+        val written = FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(text, ByteArrayOutputStream(), marks)
+
+        assertThat(written.pageCount).isGreaterThan(1)
+        assertThat(written.marks.map { it.title }).containsExactly("One", "Two").inOrder()
+        assertThat(written.marks[0].pageIndex).isEqualTo(0)
+        assertThat(written.marks[1].pageIndex).isGreaterThan(0)
+        assertThat(written.marks[1].pageIndex).isLessThan(written.pageCount)
+    }
+
+    @Test
+    fun a_chapter_at_the_end_of_a_long_text_is_on_the_last_page() {
+        val text = "${paragraphs(200)}\n\nLAST CHAPTER"
+        val marks = listOf(FlowMark("Last", offset = text.indexOf("LAST CHAPTER"), depth = 0))
+
+        val written = FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(text, ByteArrayOutputStream(), marks)
+
+        assertThat(written.marks.single().pageIndex).isEqualTo(written.pageCount - 1)
+    }
+
+    @Test
+    fun empty_chapters_sit_on_the_page_of_the_text_that_follows_them() {
+        val text = "Only chapter.\n\n\n\nAfter the empty ones."
+        val afterEmpty = text.indexOf("After")
+        val marks = listOf(
+            FlowMark("A", offset = 0, depth = 0),
+            FlowMark("Empty", offset = afterEmpty, depth = 0),
+            FlowMark("Empty too", offset = afterEmpty, depth = 0),
+        )
+
+        val written = FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(text, ByteArrayOutputStream(), marks)
+
+        assertThat(written.pageCount).isEqualTo(1)
+        assertThat(written.marks.map { it.pageIndex }).containsExactly(0, 0, 0).inOrder()
+        assertThat(written.marks.map { it.title }).containsExactly("A", "Empty", "Empty too").inOrder()
+    }
+
+    @Test
+    fun nested_levels_come_back_as_they_were_given_and_no_marks_leaves_the_page_count_as_write_makes_it() {
+        val text = paragraphs(10)
+        val marks = listOf(FlowMark("Part", 0, 0), FlowMark("Chapter", text.indexOf("Paragraph 5"), 1))
+
+        val withMarks = FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(text, ByteArrayOutputStream(), marks)
+        val without = FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(text, ByteArrayOutputStream(), emptyList())
+
+        assertThat(withMarks.marks.map { it.depth }).containsExactly(0, 1).inOrder()
+        assertThat(without.marks).isEmpty()
+        assertThat(without.pageCount).isEqualTo(withMarks.pageCount)
+    }
+
+    @Test
     fun an_empty_text_is_one_empty_page_that_is_still_a_pdf() {
         val out = ByteArrayOutputStream()
 

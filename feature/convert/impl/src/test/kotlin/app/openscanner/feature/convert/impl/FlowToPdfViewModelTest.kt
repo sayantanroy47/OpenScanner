@@ -17,6 +17,7 @@ import app.openscanner.core.domain.convert.WebTransport
 import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.navigation.FlowKind
+import app.openscanner.core.testing.FakeMarkerPdfEditor
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.flow.FlowLayout
 import app.openscanner.engine.flow.FlowMargin
@@ -130,7 +131,7 @@ class FlowToPdfViewModelTest {
         val workspace = ConversionWorkspace(temp.newFolder("ws-${System.nanoTime()}"))
         return FlowToPdfViewModel(
             picks = FakePicks(copies),
-            flow = FlowToPdf(FlowTypefaces(regular = Typeface.SANS_SERIF), WebPages(FakeTransport(web)), dispatchers),
+            flow = FlowToPdf(FlowTypefaces(regular = Typeface.SANS_SERIF), WebPages(FakeTransport(web)), FakeMarkerPdfEditor(), dispatchers),
             comic = ComicToPdf(ImagesToPdf(FakeImporter(), RecordingPdf(), dispatchers), workspace, dispatchers),
             xps = XpsToPdf(NoDocumentConverter, dispatchers),
             workspace = workspace,
