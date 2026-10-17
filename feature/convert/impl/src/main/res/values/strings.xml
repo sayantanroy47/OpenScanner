@@ -27,6 +27,8 @@
     <string name="os_feature_convert_impl_failure_web_unavailable">This page could not be fetched. Check the address starts with https:// and that the page is there.</string>
     <string name="os_feature_convert_impl_failure_web_refused">The page was not fetched, because it was not approved.</string>
     <string name="os_feature_convert_impl_failure_no_text">This PDF has no text to convert. Make it searchable first.</string>
+    <string name="os_feature_convert_impl_failure_encrypted">This book is protected by DRM or a password, so it cannot be converted. Only DRM-free books can be.</string>
+    <string name="os_feature_convert_impl_failure_unsupported_compression">This Kindle book uses a compression this app cannot read yet.</string>
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
@@ -143,6 +145,10 @@
     <string name="os_feature_convert_impl_tool_web_subtitle">Fetch one https page you name, and make it a PDF</string>
     <string name="os_feature_convert_impl_tool_comic_title">Comic to PDF</string>
     <string name="os_feature_convert_impl_tool_comic_subtitle">A CBZ comic, one page per picture</string>
+    <string name="os_feature_convert_impl_tool_mobi_title">MOBI to PDF</string>
+    <string name="os_feature_convert_impl_tool_mobi_subtitle">A DRM-free Kindle book (MOBI, AZW or PRC), chapter by chapter, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_xps_title">XPS to PDF</string>
+    <string name="os_feature_convert_impl_tool_xps_subtitle">An XPS document, page for page, with its bookmarks</string>
 
     <string name="os_feature_convert_impl_flow_choose_text">Choose a text file</string>
     <string name="os_feature_convert_impl_flow_choose_markdown">Choose a Markdown file</string>
@@ -150,6 +156,8 @@
     <string name="os_feature_convert_impl_flow_choose_epub">Choose an EPUB</string>
     <string name="os_feature_convert_impl_flow_choose_fb2">Choose an FB2 book</string>
     <string name="os_feature_convert_impl_flow_choose_comic">Choose a CBZ comic</string>
+    <string name="os_feature_convert_impl_flow_choose_mobi">Choose a MOBI, AZW or PRC book</string>
+    <string name="os_feature_convert_impl_flow_choose_xps">Choose an XPS document</string>
     <string name="os_feature_convert_impl_flow_address_label">Web address</string>
     <string name="os_feature_convert_impl_flow_address_hint">Must start with https://. The page and its pictures are fetched when you make the PDF.</string>
     <string name="os_feature_convert_impl_flow_section_paper">Paper</string>

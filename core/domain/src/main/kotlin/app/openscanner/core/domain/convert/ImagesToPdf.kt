@@ -98,6 +98,11 @@ enum class ConversionFailure {
 
     /** The pages have no text to read: a PDF with no text layer, or a document never recognised. Making it searchable comes first (M5 5.3). */
     NO_TEXT,
+    /** A Kindle book is encrypted (DRM or a password). It is refused, never decrypted. */
+    ENCRYPTED_FILE,
+
+    /** A Kindle book is packed with a compression the reader does not do (the Huffman and CDIC form). */
+    UNSUPPORTED_COMPRESSION,
 }
 
 /** A conversion that could not finish. */

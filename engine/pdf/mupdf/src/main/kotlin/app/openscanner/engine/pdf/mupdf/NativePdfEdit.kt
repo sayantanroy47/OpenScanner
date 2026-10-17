@@ -78,6 +78,19 @@ internal object NativePdfEdit {
     @JvmStatic external fun setBookmarks(session: Long, output: Int, titles: Array<String>, layout: IntArray): Int
 
     /**
+     * Converts every page of the document at [source] (opened by the handler [format] names, `.xps` or `.oxps`) into a PDF written
+     * to [destination] and titled [title] (phase 5.4b, FR-CNV-011). Returns the number of pages written, or [FAILED] with the reason
+     * in [lastError]. The outline, when it can be read, becomes the PDF's bookmarks.
+     */
+    @JvmStatic external fun convertToPdf(
+        session: Long,
+        source: String,
+        format: String,
+        destination: String,
+        title: String,
+    ): Int
+
+    /**
      * Recompresses the images of [output]: downsampled above [maxDpi] and re-encoded as JPEG at [quality]. [colorMode] is
      * `PdfColorMode.code` (0 keep, 1 grey, 2 black and white), applied first as a pixel pass.
      */

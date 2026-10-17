@@ -13,6 +13,7 @@ import app.openscanner.core.domain.convert.FlowSource
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagePageSize
 import app.openscanner.core.domain.convert.ImagesToPdfOptions
+import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.navigation.FlowKind
@@ -89,6 +90,7 @@ class FlowToPdfViewModel
         private val picks: PickedFiles,
         private val flow: FlowToPdf,
         private val comic: ComicToPdf,
+        private val xps: XpsToPdf,
         private val workspace: ConversionWorkspace,
         private val queue: ImportQueue,
         private val dispatchers: AppDispatchers,
@@ -144,11 +146,18 @@ class FlowToPdfViewModel
                 try {
                     val destination = workspace.newFile("pdf")
                     val title = titleOf(current)
-                    val path = if (current.kind == FlowKind.COMIC) {
-                        val source = current.source ?: throw ConversionException(ConversionFailure.UNREADABLE_FILE)
-                        comic.convert(source.file, title, ImagesToPdfOptions(pageSize = current.comicPageSize), destination).path
-                    } else {
-                        flow.convert(sourceOf(current), current.layout, destination).path
+                    val path = when (current.kind) {
+                        FlowKind.COMIC -> {
+                            val source = current.source ?: throw ConversionException(ConversionFailure.UNREADABLE_FILE)
+                            comic.convert(source.file, title, ImagesToPdfOptions(pageSize = current.comicPageSize), destination).path
+                        }
+
+                        FlowKind.XPS -> {
+                            val source = current.source ?: throw ConversionException(ConversionFailure.UNREADABLE_FILE)
+                            xps.convert(source.file, title, destination).path
+                        }
+
+                        else -> flow.convert(sourceOf(current), current.layout, destination).path
                     }
                     val queued = queue.enqueue(
                         ImportRequest(
@@ -178,7 +187,8 @@ class FlowToPdfViewModel
                 FlowKind.HTML -> FlowSource.Html(file)
                 FlowKind.EPUB -> FlowSource.Epub(file)
                 FlowKind.FB2 -> FlowSource.Fb2(file)
-                FlowKind.WEB, FlowKind.COMIC -> throw ConversionException(ConversionFailure.UNREADABLE_FILE)
+                FlowKind.MOBI -> FlowSource.Mobi(file)
+                FlowKind.WEB, FlowKind.COMIC, FlowKind.XPS -> throw ConversionException(ConversionFailure.UNREADABLE_FILE)
             }
         }
 

@@ -727,6 +727,155 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setBo
     return result;
 }
 
+// ---------------------------------------------------------------- conversion to PDF (phase 5.4b, FR-CNV-011)
+
+// Appends page [index] of [src] to [dst] as a PDF page of the same bounds. The source page is run into a PDF device, so what
+// the page draws (paths, text, pictures) is written as PDF content. The page's objects are released here either way.
+static void convert_page(fz_context *ctx, fz_document *src, pdf_document *dst, int index) {
+    fz_page *page = NULL;
+    fz_device *dev = NULL;
+    pdf_obj *resources = NULL;
+    fz_buffer *contents = NULL;
+    pdf_obj *added = NULL;
+    fz_var(page);
+    fz_var(dev);
+    fz_var(resources);
+    fz_var(contents);
+    fz_var(added);
+    fz_try(ctx) {
+        page = fz_load_page(ctx, src, index);
+        fz_rect box = fz_bound_page(ctx, page);
+        dev = pdf_page_write(ctx, dst, box, &resources, &contents);
+        fz_run_page(ctx, page, dev, fz_identity, NULL);
+        fz_close_device(ctx, dev);
+        added = pdf_add_page(ctx, dst, box, 0, resources, contents);
+        pdf_insert_page(ctx, dst, -1, added);
+    }
+    fz_always(ctx) {
+        if (dev != NULL) fz_drop_device(ctx, dev);
+        if (added != NULL) pdf_drop_obj(ctx, added);
+        if (contents != NULL) fz_drop_buffer(ctx, contents);
+        if (resources != NULL) pdf_drop_obj(ctx, resources);
+        if (page != NULL) fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// The outline of the source document, as bookmarks. A page the outline names but the document does not have comes back as -1.
+static void collect_source_outline(fz_context *ctx, fz_document *src, Bookmarks *b) {
+    fz_outline *outline = NULL;
+    fz_var(outline);
+    fz_try(ctx) {
+        outline = fz_load_outline(ctx, src);
+        walk_outline(ctx, src, outline, 0, b);
+    }
+    fz_always(ctx) {
+        if (outline != NULL) fz_drop_outline(ctx, outline);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// Drops the bookmarks that name no page of the output, so every entry left has a page to point at. Their titles are freed.
+static void keep_resolved_bookmarks(Bookmarks *b) {
+    int kept = 0;
+    for (int i = 0; i < b->count; i++) {
+        if (b->pages[i] < 0) {
+            free(b->titles[i]);
+            continue;
+        }
+        b->titles[kept] = b->titles[i];
+        b->pages[kept] = b->pages[i];
+        b->depths[kept] = b->depths[i];
+        kept++;
+    }
+    b->count = kept;
+}
+
+// Converts every page of the document at [source] to a PDF written to [destination], titled [title]. [format] is the magic MuPDF
+// picks the document handler by (".xps" or ".oxps"). The pages keep their size and their drawing; the outline, when it can be
+// read, becomes the PDF's bookmarks, and an outline that cannot be read is left out rather than failing the conversion.
+// Returns the number of pages written, or OS_FAILED with the reason in lastError(). A document with no pages fails.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_convertToPdf(
+    JNIEnv *env, jclass clazz, jlong handle, jstring source, jstring format, jstring destination, jstring title) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    const char *path = (*env)->GetStringUTFChars(env, source, NULL);
+    const char *magic = (*env)->GetStringUTFChars(env, format, NULL);
+    const char *out = (*env)->GetStringUTFChars(env, destination, NULL);
+    const char *name = (*env)->GetStringUTFChars(env, title, NULL);
+    if (path == NULL || magic == NULL || out == NULL || name == NULL) {
+        set_error(s, "out of memory");
+        if (path != NULL) (*env)->ReleaseStringUTFChars(env, source, path);
+        if (magic != NULL) (*env)->ReleaseStringUTFChars(env, format, magic);
+        if (out != NULL) (*env)->ReleaseStringUTFChars(env, destination, out);
+        if (name != NULL) (*env)->ReleaseStringUTFChars(env, title, name);
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    fz_stream *stream = NULL;
+    fz_document *document = NULL;
+    pdf_document *dst = NULL;
+    Bookmarks marks;
+    memset(&marks, 0, sizeof(marks));
+    int pages = 0;
+    fz_var(stream);
+    fz_var(document);
+    fz_var(dst);
+    fz_var(pages);
+    fz_try(ctx) {
+        fz_register_document_handlers(ctx);
+        stream = fz_open_file(ctx, path);
+        document = fz_open_document_with_stream(ctx, magic, stream);
+        pages = fz_count_pages(ctx, document);
+        if (pages < 1) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no pages");
+        dst = pdf_create_document(ctx);
+        for (int i = 0; i < pages; i++) convert_page(ctx, document, dst, i);
+        // The outline is optional: one that cannot be read leaves the PDF without bookmarks.
+        fz_try(ctx) {
+            collect_source_outline(ctx, document, &marks);
+        }
+        fz_catch(ctx) {
+            bookmarks_free(&marks);
+        }
+        keep_resolved_bookmarks(&marks);
+        if (marks.count > 0) {
+            write_bookmarks(ctx, dst, marks.count, (const char **)marks.titles, marks.pages, marks.depths);
+        }
+        pdf_obj *trailer = pdf_trailer(ctx, dst);
+        pdf_obj *info = pdf_dict_put_dict(ctx, trailer, PDF_NAME(Info), 2);
+        pdf_dict_put_text_string(ctx, info, PDF_NAME(Title), name);
+        pdf_dict_put_text_string(ctx, info, PDF_NAME(Producer), "OpenScanner");
+        pdf_write_options opts = pdf_default_write_options;
+        opts.do_incremental = 0;
+        opts.do_compress = 1;
+        opts.do_compress_images = 1;
+        opts.do_compress_fonts = 1;
+        opts.do_garbage = 3;
+        opts.reproducible = 1;
+        pdf_save_document(ctx, dst, out, &opts);
+    }
+    fz_always(ctx) {
+        bookmarks_free(&marks);
+        if (dst != NULL) pdf_drop_document(ctx, dst);
+        // The document keeps its own reference to the stream, so this one is released here either way.
+        if (document != NULL) fz_drop_document(ctx, document);
+        if (stream != NULL) fz_drop_stream(ctx, stream);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        pages = OS_FAILED;
+    }
+    (*env)->ReleaseStringUTFChars(env, source, path);
+    (*env)->ReleaseStringUTFChars(env, format, magic);
+    (*env)->ReleaseStringUTFChars(env, destination, out);
+    (*env)->ReleaseStringUTFChars(env, title, name);
+    return pages;
+}
+
 // ---------------------------------------------------------------- grayscale and black-and-white (phase 3.5, FR-PDF-004)
 
 // The colour modes, as Kotlin's PdfColorMode codes them.
