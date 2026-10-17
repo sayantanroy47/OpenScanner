@@ -454,6 +454,12 @@ interface VersionDao {
     @Query("SELECT * FROM version WHERE documentId = :documentId ORDER BY createdAt DESC")
     suspend fun forDocument(documentId: String): List<VersionEntity>
 
+    @Query("SELECT * FROM version WHERE id = :id")
+    suspend fun get(id: String): VersionEntity?
+
+    @Query("SELECT * FROM version ORDER BY createdAt ASC")
+    suspend fun all(): List<VersionEntity>
+
     @Insert
     suspend fun insert(version: VersionEntity)
 
@@ -557,6 +563,10 @@ interface ExtractedFieldDao {
 
     @Query("DELETE FROM extracted_field WHERE documentId = :documentId")
     suspend fun deleteFor(documentId: String)
+
+    /** Records the person's settled value and confidence for one field (M6 6.1-01: an accepted or edited date). */
+    @Query("UPDATE extracted_field SET value = :value, confidence = :confidence WHERE documentId = :documentId AND field = :field")
+    suspend fun setValue(documentId: String, field: String, value: String, confidence: Float)
 
     @Insert
     suspend fun insertAll(rows: List<ExtractedFieldEntity>)

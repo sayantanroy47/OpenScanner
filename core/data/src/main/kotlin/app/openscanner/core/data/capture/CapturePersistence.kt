@@ -194,7 +194,7 @@ class CapturePersistence(
                 )
                 repository.movePages(group.pageIds, document.id).getOrThrow()
                 if (group.asn != null || group.barcode != null) {
-                    repository.setLabels(document.id, group.asn, group.barcode).getOrThrow()
+                    repository.setLabels(document.id, group.asn, group.barcode, group.barcodeFormat).getOrThrow()
                 }
                 repository.setDraft(document.id, false).getOrThrow()
                 document.id
@@ -246,4 +246,10 @@ data class ResumedSession(
 )
 
 /** One document cut from a session: its pages in order, and what was read off the paper for it (M1 1.16-04). */
-data class SplitGroup(val pageIds: List<PageId>, val asn: Long?, val barcode: String?)
+data class SplitGroup(
+    val pageIds: List<PageId>,
+    val asn: Long?,
+    val barcode: String?,
+    /** The symbology the barcode was read as (FR-LIB-016), or null when unknown. */
+    val barcodeFormat: String? = null,
+)

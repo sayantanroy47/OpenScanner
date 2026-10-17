@@ -103,6 +103,15 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(WarrantyRoute::class)
         subclass(ReceiptReadRoute::class)
         subclass(InvoiceFileRoute::class)
+        subclass(ShelfRoute::class)
+        subclass(CardRoute::class)
+        subclass(PeopleRoute::class)
+        subclass(PersonRoute::class)
+        subclass(KitsRoute::class)
+        subclass(KitRoute::class)
+        subclass(NotesRoute::class)
+        subclass(StorageRoute::class)
+        subclass(InboxRoute::class)
         subclass(PdfOrganizeRoute::class)
         subclass(PdfMergeRoute::class)
         subclass(PdfSplitRoute::class)
@@ -112,6 +121,10 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(ToolsRoute::class)
         subclass(ImagesToPdfRoute::class)
         subclass(PdfToImagesRoute::class)
+        subclass(PdfStructureRoute::class)
+        subclass(ArchivalImagesRoute::class)
+        subclass(FlowToPdfRoute::class)
+        subclass(SmartFolderRoute::class)
     }
 }
 

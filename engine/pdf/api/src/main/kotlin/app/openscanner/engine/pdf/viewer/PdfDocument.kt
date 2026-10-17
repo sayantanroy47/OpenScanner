@@ -48,6 +48,12 @@ enum class PdfOpenFailure {
 
     /** The file reads as a PDF and has no pages. */
     NO_PAGES,
+
+    /**
+     * The parser stopped while reading the file, or stopped answering, so the file could not be opened safely (FR-SEC-013). The
+     * app is unaffected: the parser ran in its own process, which has been stopped and will start again for the next file.
+     */
+    UNSAFE,
 }
 
 /**
@@ -144,10 +150,19 @@ class PdfPageText(
     val codePoints: IntArray,
     val boxes: FloatArray,
     val images: List<PdfRect> = emptyList(),
+    /**
+     * Per character, true when its font is bold (M3 5.2, headings). Empty when the engine did not say, in which case no character
+     * is bold.
+     */
+    val bold: BooleanArray = BooleanArray(0),
 ) {
     init {
         require(boxes.size == codePoints.size * 4) { "Each character needs four box values" }
+        require(bold.isEmpty() || bold.size == codePoints.size) { "Each character needs a bold flag, or none" }
     }
+
+    /** True when character [index] is set in a bold font. */
+    fun isBold(index: Int): Boolean = bold.isNotEmpty() && bold[index]
 
     val size: Int get() = codePoints.size
 

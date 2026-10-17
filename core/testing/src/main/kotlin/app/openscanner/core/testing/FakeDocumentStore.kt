@@ -735,6 +735,10 @@ class FakeDocumentStore {
         override suspend fun forDocument(documentId: String): List<VersionEntity> =
             versionEntities.values.filter { it.documentId == documentId }.sortedByDescending { it.createdAt }
 
+        override suspend fun get(id: String): VersionEntity? = versionEntities[id]
+
+        override suspend fun all(): List<VersionEntity> = versionEntities.values.sortedBy { it.createdAt }
+
         override suspend fun insert(version: VersionEntity) {
             versionEntities[version.id] = version
         }
@@ -798,6 +802,14 @@ class FakeDocumentStore {
                 require(list.none { it.field == row.field }) { "document ${row.documentId} already has ${row.field}" }
                 list.add(row)
             }
+            extractedFlow.value = extractedRows.toMap()
+        }
+
+        override suspend fun setValue(documentId: String, field: String, value: String, confidence: Float) {
+            val list = extractedRows[documentId] ?: return
+            val index = list.indexOfFirst { it.field == field }
+            if (index < 0) return
+            list[index] = list[index].copy(value = value, confidence = confidence)
             extractedFlow.value = extractedRows.toMap()
         }
     }

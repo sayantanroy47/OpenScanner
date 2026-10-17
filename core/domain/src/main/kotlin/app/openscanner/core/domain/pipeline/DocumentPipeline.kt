@@ -10,6 +10,7 @@ import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.naming.DocumentNamingStage
 import app.openscanner.core.domain.rules.DocumentFinishedHook
+import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -46,6 +47,8 @@ class DocumentPipeline(
     private val fields: DocumentFieldsStage? = null,
     /** Reads the document's date, issuer and title from the text, and names the document (FR-AI-003, M1 2.3); null without naming. */
     private val naming: DocumentNamingStage? = null,
+    /** Turns the text into suggestions for the inbox and applies the few that may apply on their own (M6 6.1-01); null without it. */
+    private val suggestions: SuggestionStage? = null,
     /** Reads the tables of a document made in Table mode, once its text is read (M1 1.22). */
     private val tables: DocumentTablesStage? = null,
     /** Signs the originals of an evidence document once it is finished (M1 1.23-02). */
@@ -78,6 +81,8 @@ class DocumentPipeline(
         fields?.run(documentId)
         // After the text and the fields: the name is taken from what was read, and a document the person has named is left alone.
         naming?.run(documentId)
+        // After the naming: the inbox holds the name's own suggestion, and this stage leaves that kind alone.
+        suggestions?.run(documentId)
         // The proactive reads come after the name, because the issuer they match on is the one naming has just kept (M6 6.3).
         // A failure here must not mark a document whose pages are fine as failed, so it is logged and left.
         proactive?.let { stage ->

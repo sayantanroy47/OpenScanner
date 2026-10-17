@@ -55,6 +55,13 @@ internal object NativePdfReader {
      * when the stream has none) and the bytes (`ByteArray`). Empty when the document carries no files.
      */
     @JvmStatic external fun embeddedFiles(handle: Long): Array<Any?>
+
+    /**
+     * Page [index] drawn at [dpi] as raw 8-bit RGB, three bytes a pixel, with the long side capped at [maxEdge] pixels (0 for no
+     * cap): `[byte[], width, height]`, or an empty array when the page cannot be drawn. No lossy step is taken.
+     */
+    @JvmStatic external fun renderRgb(handle: Long, index: Int, dpi: Int, maxEdge: Int): Array<Any?>
+
     /** True when the document cannot be read until a password is given (the viewer says so; it does not ask yet). */
     @JvmStatic external fun needsPassword(handle: Long): Boolean
 
@@ -107,4 +114,34 @@ internal object NativePdfReader {
      * picture on the page, four floats each. Empty when the page cannot be read.
      */
     @JvmStatic external fun pageText(handle: Long, index: Int): Array<Any?>
+
+    /** The optional content groups: two objects a layer, its name (String) and whether it is shown (Boolean). */
+    @JvmStatic external fun layers(handle: Long): Array<Any?>
+
+    /** Shows or hides layer [index]. The display lists drawn before the change show the old visibility. */
+    @JvmStatic external fun setLayerEnabled(handle: Long, index: Int, enabled: Boolean)
+
+    /** The embedded files: three objects a file, its name, its MIME type and its size (Integer, -1 when unknown). */
+    @JvmStatic external fun attachments(handle: Long): Array<Any?>
+
+    /** The bytes of embedded file [index], or null when they cannot be read. */
+    @JvmStatic external fun attachmentBytes(handle: Long, index: Int): ByteArray?
+
+    /** The font dictionaries: three objects a font, its base name, its subtype and whether its program is embedded. */
+    @JvmStatic external fun fonts(handle: Long): Array<Any?>
+
+    /** The inspector's facts as key and value pairs: a String key, then a String, Integer or Boolean value. */
+    @JvmStatic external fun inspection(handle: Long): Array<Any?>
+
+    /** Adds an embedded file in memory, replacing one of the same name. False when it could not be added. */
+    @JvmStatic external fun addAttachment(handle: Long, name: String, mime: String, bytes: ByteArray): Boolean
+
+    /** Removes embedded file [index] in memory. False when it could not be removed. */
+    @JvmStatic external fun deleteAttachment(handle: Long, index: Int): Boolean
+
+    /** Appends the in-memory edits to the file at [path], which must be the file this handle was opened from. */
+    @JvmStatic external fun saveIncremental(handle: Long, path: String): Boolean
+
+    /** The image count (Integer), then three objects per font: base name, subtype and whether its program is embedded. */
+    @JvmStatic external fun pageUsage(handle: Long, index: Int): Array<Any?>
 }

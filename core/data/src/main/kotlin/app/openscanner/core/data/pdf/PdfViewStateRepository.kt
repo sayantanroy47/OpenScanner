@@ -30,7 +30,22 @@ class PdfViewStateRepository(
 
     suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) {
         withContext(dispatchers.io) {
-            dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode.name, updatedAt = now()))
+            // The trim flag is kept when the mode changes: the two are set separately and share one row.
+            val trim = dao.get(id.value)?.trimMargins ?: false
+            dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode.name, updatedAt = now(), trimMargins = trim))
+        }
+    }
+
+    /** Whether trim margins are on for the document (FR-VWR-012). A document never changed reads as off. */
+    suspend fun trimMargins(id: DocumentId): Boolean = withContext(dispatchers.io) {
+        dao.get(id.value)?.trimMargins ?: false
+    }
+
+    suspend fun setTrimMargins(id: DocumentId, trim: Boolean) {
+        withContext(dispatchers.io) {
+            val current = dao.get(id.value)
+            val mode = current?.viewMode ?: PdfViewMode.DEFAULT.name
+            dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode, updatedAt = now(), trimMargins = trim))
         }
     }
 }

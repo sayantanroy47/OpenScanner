@@ -19,6 +19,8 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "text_font.h"
+
 typedef struct {
     fz_context *ctx;
     pdf_document *doc;
@@ -94,114 +96,25 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_lastEr
     return (*env)->NewStringUTF(env, w == NULL ? "no writer" : w->error);
 }
 
-// The shared text font: a Type 0 font over a glyphless TrueType program, so every code point has a defined (empty)
-// glyph and a defined width, and the ToUnicode map makes the text extract as what it says. Made once per document.
+// The shared text font: made once per document, in text_font.c, and kept for the pages that draw text with it.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_makeTextFont(
     JNIEnv *env, jclass clazz, jlong handle, jbyteArray program, jbyteArray cidToGid, jbyteArray toUnicode,
     jintArray zeroWidth) {
     (void)clazz;
     PdfWriter *w = (PdfWriter *)(intptr_t)handle;
-    fz_context *ctx = w->ctx;
-    pdf_document *doc = w->doc;
-    fz_buffer *program_buffer = NULL;
-    fz_buffer *map_buffer = NULL;
-    fz_buffer *unicode_buffer = NULL;
-    pdf_obj *file = NULL, *map = NULL, *unicode = NULL, *descriptor = NULL, *cid = NULL, *font = NULL;
-    fz_var(program_buffer);
-    fz_var(map_buffer);
-    fz_var(unicode_buffer);
-    fz_var(file);
-    fz_var(map);
-    fz_var(unicode);
-    fz_var(descriptor);
-    fz_var(cid);
-    fz_var(font);
     int result = 0;
-    fz_try(ctx) {
-        program_buffer = buffer_of(ctx, env, program);
-        map_buffer = buffer_of(ctx, env, cidToGid);
-        unicode_buffer = buffer_of(ctx, env, toUnicode);
-
-        file = pdf_add_new_dict(ctx, doc, 2);
-        pdf_dict_put_int(ctx, file, PDF_NAME(Length1), (int64_t)fz_buffer_storage(ctx, program_buffer, NULL));
-        pdf_update_stream(ctx, doc, file, program_buffer, 0);
-
-        map = pdf_add_new_dict(ctx, doc, 1);
-        pdf_update_stream(ctx, doc, map, map_buffer, 0);
-
-        unicode = pdf_add_new_dict(ctx, doc, 1);
-        pdf_update_stream(ctx, doc, unicode, unicode_buffer, 0);
-
-        descriptor = pdf_add_new_dict(ctx, doc, 10);
-        pdf_dict_put(ctx, descriptor, PDF_NAME(Type), PDF_NAME(FontDescriptor));
-        pdf_dict_put_name(ctx, descriptor, PDF_NAME(FontName), "OpenScannerGlyphless");
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(Flags), 4);
-        pdf_obj *box = pdf_dict_put_array(ctx, descriptor, PDF_NAME(FontBBox), 4);
-        pdf_array_push_int(ctx, box, 0);
-        pdf_array_push_int(ctx, box, 0);
-        pdf_array_push_int(ctx, box, 1000);
-        pdf_array_push_int(ctx, box, 1000);
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(ItalicAngle), 0);
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(Ascent), 1000);
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(Descent), 0);
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(CapHeight), 1000);
-        pdf_dict_put_int(ctx, descriptor, PDF_NAME(StemV), 80);
-        pdf_dict_put(ctx, descriptor, PDF_NAME(FontFile2), file);
-
-        cid = pdf_add_new_dict(ctx, doc, 8);
-        pdf_dict_put(ctx, cid, PDF_NAME(Type), PDF_NAME(Font));
-        pdf_dict_put(ctx, cid, PDF_NAME(Subtype), PDF_NAME(CIDFontType2));
-        pdf_dict_put_name(ctx, cid, PDF_NAME(BaseFont), "OpenScannerGlyphless");
-        pdf_obj *info = pdf_dict_put_dict(ctx, cid, PDF_NAME(CIDSystemInfo), 3);
-        pdf_dict_put_string(ctx, info, PDF_NAME(Registry), "Adobe", 5);
-        pdf_dict_put_string(ctx, info, PDF_NAME(Ordering), "Identity", 8);
-        pdf_dict_put_int(ctx, info, PDF_NAME(Supplement), 0);
-        pdf_dict_put(ctx, cid, PDF_NAME(FontDescriptor), descriptor);
-        pdf_dict_put_int(ctx, cid, PDF_NAME(DW), 1000);
-        // Codes that advance nothing (combining marks, the second half of a surrogate pair), as /W ranges: first, last, 0.
-        jsize pairs = (*env)->GetArrayLength(env, zeroWidth) / 2;
-        if (pairs > 0) {
-            jint *ranges = (*env)->GetIntArrayElements(env, zeroWidth, NULL);
-            if (ranges == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading the widths");
-            pdf_obj *widths = pdf_dict_put_array(ctx, cid, PDF_NAME(W), (int)pairs * 3);
-            for (jsize i = 0; i < pairs; i++) {
-                pdf_array_push_int(ctx, widths, ranges[2 * i]);
-                pdf_array_push_int(ctx, widths, ranges[2 * i + 1]);
-                pdf_array_push_int(ctx, widths, 0);
-            }
-            (*env)->ReleaseIntArrayElements(env, zeroWidth, ranges, JNI_ABORT);
-        }
-        pdf_dict_put(ctx, cid, PDF_NAME(CIDToGIDMap), map);
-
-        font = pdf_add_new_dict(ctx, doc, 6);
-        pdf_dict_put(ctx, font, PDF_NAME(Type), PDF_NAME(Font));
-        pdf_dict_put(ctx, font, PDF_NAME(Subtype), PDF_NAME(Type0));
-        pdf_dict_put_name(ctx, font, PDF_NAME(BaseFont), "OpenScannerGlyphless");
-        pdf_dict_put(ctx, font, PDF_NAME(Encoding), PDF_NAME(Identity_H));
-        pdf_obj *descendants = pdf_dict_put_array(ctx, font, PDF_NAME(DescendantFonts), 1);
-        pdf_array_push(ctx, descendants, cid);
-        pdf_dict_put(ctx, font, PDF_NAME(ToUnicode), unicode);
-
-        if (w->font != NULL) pdf_drop_obj(ctx, w->font);
-        w->font = pdf_keep_obj(ctx, font);
+    fz_try(w->ctx) {
+        pdf_obj *font = os_make_text_font(w->ctx, w->doc, env, program, cidToGid, toUnicode, zeroWidth);
+        if (w->font != NULL) pdf_drop_obj(w->ctx, w->font);
+        w->font = font;
     }
-    fz_always(ctx) {
-        fz_drop_buffer(ctx, program_buffer);
-        fz_drop_buffer(ctx, map_buffer);
-        fz_drop_buffer(ctx, unicode_buffer);
-        pdf_drop_obj(ctx, file);
-        pdf_drop_obj(ctx, map);
-        pdf_drop_obj(ctx, unicode);
-        pdf_drop_obj(ctx, descriptor);
-        pdf_drop_obj(ctx, cid);
-        pdf_drop_obj(ctx, font);
-    }
-    fz_catch(ctx) {
-        remember(w, ctx);
+    fz_catch(w->ctx) {
+        remember(w, w->ctx);
         result = -1;
     }
     return result;
 }
+
 
 // Builds the image XObject for one page and returns the indirect reference (owned by the caller).
 //

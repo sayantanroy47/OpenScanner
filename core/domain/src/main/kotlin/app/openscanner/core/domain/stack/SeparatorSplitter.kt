@@ -64,8 +64,8 @@ class SeparatorCutter(
         undos += { repository.rename(documentId, document.title) }
         val first = groups.first()
         if (first.asn != null || first.barcode != null) {
-            repository.setLabels(documentId, first.asn, first.barcode).getOrNull() ?: return failed(::rollBack)
-            undos += { repository.setLabels(documentId, document.asn, document.barcode) }
+            repository.setLabels(documentId, first.asn, first.barcode, first.barcodeFormat).getOrNull() ?: return failed(::rollBack)
+            undos += { repository.setLabels(documentId, document.asn, document.barcode, document.barcodeFormat) }
         }
         groups.drop(1).forEachIndexed { i, group ->
             val part = moves.splitOff(group.pages, title(i + 2)).getOrNull() ?: return failed(::rollBack)
@@ -73,7 +73,7 @@ class SeparatorCutter(
             if (group.asn != null ||
                 group.barcode != null
             )
-                repository.setLabels(part.document, group.asn, group.barcode)
+                repository.setLabels(part.document, group.asn, group.barcode, group.barcodeFormat)
             made += part.document
         }
         return OsResult.success(SeparatorCut(made) { rollBack() })

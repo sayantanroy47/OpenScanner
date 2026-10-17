@@ -15,6 +15,8 @@ import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
+import app.openscanner.engine.pdf.RgbPage
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,6 +79,14 @@ class PdfToImagesViewModelTest {
             RasterizedPage(jpeg, 64, 48)
     }
 
+    /** The raw-pixel renderer for PNG output: a flat grey page of the size the JPEG fake draws. */
+    private class FakePictures(private val pages: Int) : RgbPageRasterizer {
+        override suspend fun pageCount(file: File): Int = pages
+
+        override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage =
+            RgbPage(64, 48, ByteArray(64 * 48 * RgbPage.CHANNELS) { 0x80.toByte() })
+    }
+
     /** Keeps each picture in memory by its name, so a test can read what was saved. */
     private class MemorySink : PictureSink {
         val files = LinkedHashMap<String, ByteArrayOutputStream>()
@@ -93,7 +103,7 @@ class PdfToImagesViewModelTest {
     private fun viewModel(pages: Int, copies: List<StagedFile> = listOf(pdf("Report.pdf"))): PdfToImagesViewModel =
         PdfToImagesViewModel(
             FakePicks(copies),
-            PdfToImages(FakeRasterizer(pages), dispatchers),
+            PdfToImages(FakeRasterizer(pages), FakePictures(pages), dispatchers),
             dispatchers,
         )
 

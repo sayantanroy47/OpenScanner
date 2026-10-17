@@ -8,6 +8,8 @@
     <string name="os_feature_convert_impl_tool_images_to_pdf_subtitle">Put pictures in order and make one PDF</string>
     <string name="os_feature_convert_impl_tool_pdf_to_images_title">PDF to pictures</string>
     <string name="os_feature_convert_impl_tool_pdf_to_images_subtitle">Save each page as JPG, PNG or WebP</string>
+    <string name="os_feature_convert_impl_tool_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_tool_archival_subtitle">Keep every pixel: lossless PNG or a multi-page TIFF</string>
 
     <string name="os_feature_convert_impl_cd_back">Back</string>
 
@@ -19,6 +21,9 @@
     <string name="os_feature_convert_impl_failure_render">A page could not be drawn from this PDF.</string>
     <string name="os_feature_convert_impl_failure_write">The file could not be written. Check the free space on this phone.</string>
     <string name="os_feature_convert_impl_failure_queue">The PDF was made, but it could not be added to the library. Try again.</string>
+    <string name="os_feature_convert_impl_failure_too_large">This file is too large to convert at once.</string>
+    <string name="os_feature_convert_impl_failure_web_unavailable">This page could not be fetched. Check the address starts with https:// and that the page is there.</string>
+    <string name="os_feature_convert_impl_failure_web_refused">The page was not fetched, because it was not approved.</string>
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
@@ -85,4 +90,55 @@
         <item quantity="one">Saved %d picture.</item>
         <item quantity="other">Saved %d pictures.</item>
     </plurals>
+
+    <!-- Archival images (FR-CNV-013) -->
+    <string name="os_feature_convert_impl_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_archival_subtitle">Save pages without losing detail</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_colour">TIFF, colour</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_bilevel">TIFF, black and white</string>
+    <string name="os_feature_convert_impl_archival_note_png">Each page is one PNG file, saved exactly as it is drawn.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_colour">All pages go into one TIFF with LZW compression. Nothing is lost.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_bilevel">All pages go into one TIFF with CCITT Group 4 compression. Each page is made black and white.</string>
+    <string name="os_feature_convert_impl_archival_save_png">Save PNG files</string>
+    <string name="os_feature_convert_impl_archival_save_tiff">Save TIFF</string>
+    <plurals name="os_feature_convert_impl_archival_saved_png">
+        <item quantity="one">Saved %d PNG file.</item>
+        <item quantity="other">Saved %d PNG files.</item>
+    </plurals>
+    <plurals name="os_feature_convert_impl_archival_saved_tiff">
+        <item quantity="one">Saved a TIFF of %d page.</item>
+        <item quantity="other">Saved a TIFF of %d pages.</item>
+    </plurals>
+
+    <!-- Flowed text, books and web pages to PDF (FR-CNV-011). The tools' names are the descriptors' titles in the Tools hub. -->
+    <string name="os_feature_convert_impl_tool_text_title">Text to PDF</string>
+    <string name="os_feature_convert_impl_tool_text_subtitle">Plain text, in whatever encoding it was saved</string>
+    <string name="os_feature_convert_impl_tool_markdown_title">Markdown to PDF</string>
+    <string name="os_feature_convert_impl_tool_markdown_subtitle">Headings, lists, code and links, set as a document</string>
+    <string name="os_feature_convert_impl_tool_html_title">HTML to PDF</string>
+    <string name="os_feature_convert_impl_tool_html_subtitle">A saved web page or HTML file, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_epub_title">EPUB to PDF</string>
+    <string name="os_feature_convert_impl_tool_epub_subtitle">An e-book, chapter by chapter, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_fb2_title">FB2 to PDF</string>
+    <string name="os_feature_convert_impl_tool_fb2_subtitle">A FictionBook e-book, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_web_title">Web page to PDF</string>
+    <string name="os_feature_convert_impl_tool_web_subtitle">Fetch one https page you name, and make it a PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_title">Comic to PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_subtitle">A CBZ comic, one page per picture</string>
+
+    <string name="os_feature_convert_impl_flow_choose_text">Choose a text file</string>
+    <string name="os_feature_convert_impl_flow_choose_markdown">Choose a Markdown file</string>
+    <string name="os_feature_convert_impl_flow_choose_html">Choose an HTML file</string>
+    <string name="os_feature_convert_impl_flow_choose_epub">Choose an EPUB</string>
+    <string name="os_feature_convert_impl_flow_choose_fb2">Choose an FB2 book</string>
+    <string name="os_feature_convert_impl_flow_choose_comic">Choose a CBZ comic</string>
+    <string name="os_feature_convert_impl_flow_address_label">Web address</string>
+    <string name="os_feature_convert_impl_flow_address_hint">Must start with https://. The page and its pictures are fetched when you make the PDF.</string>
+    <string name="os_feature_convert_impl_flow_section_paper">Paper</string>
+    <string name="os_feature_convert_impl_flow_section_margin">Margins</string>
+    <string name="os_feature_convert_impl_flow_section_text_size">Text size</string>
+    <string name="os_feature_convert_impl_flow_margin_narrow">Narrow</string>
+    <string name="os_feature_convert_impl_flow_margin_normal">Normal</string>
+    <string name="os_feature_convert_impl_flow_margin_wide">Wide</string>
+    <string name="os_feature_convert_impl_flow_size_value">%1$d pt</string>
 </resources>

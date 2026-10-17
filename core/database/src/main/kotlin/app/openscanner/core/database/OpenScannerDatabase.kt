@@ -49,6 +49,23 @@ import kotlinx.coroutines.Dispatchers
         ExpenseEntryEntity::class,
         WarrantyEntity::class,
         FinancialReadEntity::class,
+        // Notes, voice notes and links, people and their assignments, kits and their checklists, and the Home tiles (M2 6.6,
+        // schema 21, by MIGRATION_20_21). See ShelfEntities.kt.
+        NoteEntity::class,
+        LinkedDocumentEntity::class,
+        PersonEntity::class,
+        DocumentPersonEntity::class,
+        KitEntity::class,
+        KitItemEntity::class,
+        HomeTileEntity::class,
+        // The inbox of proposals, the history of AI changes, the classifier's examples, correspondents and custom
+        // typed fields (M6 6.1). Schema 18, by MIGRATION_17_18.
+        SuggestionEntity::class,
+        AiChangeEntity::class,
+        ClassifierExampleEntity::class,
+        CorrespondentEntity::class,
+        CustomFieldDefEntity::class,
+        CustomFieldValueEntity::class,
         // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
         // a retry never sends the same content twice (NFR-REL-003).
         UploadJobEntity::class,
@@ -74,6 +91,14 @@ import kotlinx.coroutines.Dispatchers
         DocumentLinkEntity::class,
         // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 17.
         DocumentActionEntity::class,
+        // The signature library and the placements that wait for finalising (M3 3.4, schema 22): see Signatures.kt.
+        SignatureAssetEntity::class,
+        SignaturePlacementEntity::class,
+        // Saved PDF recipes, their batch runs and each run's per-document progress (M5 5.5, FR-WFL-003). Schema 24, by
+        // MIGRATION_23_24, which also gives `version` its size.
+        RecipeEntity::class,
+        RecipeRunEntity::class,
+        RecipeRunItemEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -123,6 +148,18 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun pdfViewStateDao(): PdfViewStateDao
     abstract fun semanticDao(): SemanticDao
 
+    abstract fun cardDao(): CardDao
+
+    abstract fun noteDao(): NoteDao
+
+    abstract fun linkDao(): LinkDao
+
+    abstract fun personDao(): PersonDao
+
+    abstract fun kitDao(): KitDao
+
+    abstract fun homeTileDao(): HomeTileDao
+
     abstract fun automationRuleDao(): AutomationRuleDao
 
     abstract fun ruleLogDao(): RuleLogDao
@@ -138,6 +175,19 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun warrantyDao(): WarrantyDao
 
     abstract fun financialReadDao(): FinancialReadDao
+    abstract fun recipeDao(): RecipeDao
+
+    abstract fun suggestionDao(): SuggestionDao
+
+    abstract fun aiChangeDao(): AiChangeDao
+
+    abstract fun classifierDao(): ClassifierDao
+
+    abstract fun correspondentDao(): CorrespondentDao
+
+    abstract fun customFieldDao(): CustomFieldDao
+
+    abstract fun signatureDao(): SignatureDao
 
     companion object {
         /**
@@ -157,7 +207,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 20
+        /** Schema 24: the signature library (22), and `version.sizeBytes` and the recipe tables (23 to 24, FR-LIB-012, FR-WFL-003). */
+        const val VERSION: Int = 24
 
         const val NAME: String = "openscanner.db"
 
@@ -200,15 +251,19 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
+            // 17 -> 18 (M6 6.1): the suggestion inbox, AI history, classifier examples, correspondents, custom fields.
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
             // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
             // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
             // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
             // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
             // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
+            // 17 -> 18 (M6 6.1): registered by its phase. See MigrationSuggestions.kt.
+            // 18 -> 19 (M4 4.4): the trim-margins flag on `pdf_view_state`. Hand-written, see MigrationViewerPro.kt.
             // 19 -> 20 (M2 6.2): the expense ledger, warranties and financial reads. Hand-written, see MigrationMoney.kt.
-            // 17 -> 18 (6.1) and 18 -> 19 (4.4) are registered by their own branches; they are not in this base yet, and
-            // the chain is checked at merge. This branch's migration is last.
+            // 20 -> 21 (M2 6.6): notes, links, people, kits, Home tiles, `document.sensitive`, the barcode symbology and
+            // the note soft delete. See MigrationShelves.kt.
+            // 21 -> 22 (M3 3.4): the signature library and pending placements. See MigrationSignatures.kt. Last, by the owner's numbering.
             .addMigrations(
                 MIGRATION_9_10,
                 MIGRATION_10_11,
@@ -221,6 +276,10 @@ object DatabaseFactory {
                 MIGRATION_17_18,
                 MIGRATION_18_19,
                 MIGRATION_19_20,
+                MIGRATION_20_21,
+                MIGRATION_21_22,
+                // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
+                MIGRATION_23_24,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

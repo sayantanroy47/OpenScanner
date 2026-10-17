@@ -20,6 +20,7 @@ import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.flow.Flow
+import app.openscanner.core.data.versions.DocumentVersions
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,6 +57,8 @@ class PdfToolActions(
     private val dispatchers: AppDispatchers,
     /** Where writes are made before they are adopted by the library, and where size predictions are measured. */
     private val scratchDirectory: File,
+    /** The one versioning service: a change to a PDF's file is snapshotted through it before the change (FR-LIB-012). */
+    private val versions: DocumentVersions,
 ) : PdfToolApi {
     private val predictor = PdfSizePredictor(editor, scratchDirectory)
 
@@ -159,7 +162,7 @@ class PdfToolActions(
         if (info.encrypted && !incremental) return fail(REASON_ENCRYPTED_REWRITE)
         val loaded = insertedFiles(own, documentId)
         val inserted = loaded.getOrNull() ?: return fail(loaded.errorOrNull()?.messageKey ?: REASON_UNREADABLE)
-        if (!repository.snapshotPdf(documentId, REASON_EDIT).isSuccess) return fail(REASON_SNAPSHOT)
+        if (versions.snapshotPdf(documentId.value, REASON_EDIT) == null) return fail(REASON_SNAPSHOT)
 
         val kept = own.map { PdfSourcePage(index = it.sourceIndex, rotation = it.rotation) }
         if (incremental) {

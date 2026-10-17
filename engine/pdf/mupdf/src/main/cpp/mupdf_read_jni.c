@@ -15,15 +15,9 @@
 #include <unistd.h>
 
 #include "mupdf/fitz.h"
+#include "mupdf_reader.h"
 #include "mupdf/pdf.h"
 
-typedef struct {
-    fz_context *ctx;
-    fz_document *doc;
-    /* Set when the document was opened from a descriptor: the duplicate MuPDF reads through, closed after the document. */
-    FILE *file;
-    char error[256];
-} PdfReader;
 
 static void remember_error(PdfReader *r) {
     const char *message = fz_caught_message(r->ctx);
@@ -465,6 +459,71 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     }
     if (tree != NULL) pdf_drop_obj(r->ctx, tree);
     return out;
+}
+
+// Page `index` drawn at `dpi` as raw 8-bit RGB, three bytes a pixel, rows from the top, with no encoding in between. The
+// archival path (lossless PNG, TIFF) reads these pixels: a JPEG of the page would already have lost what it keeps. The long
+// side is capped at `maxEdge` pixels, or not at all when `maxEdge` is 0. Returns Object[]{byte[], int width, int height},
+// or an empty array when the page cannot be drawn.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderRgb(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_page *page = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_var(page);
+    fz_var(pixmap);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    unsigned char *rgb = NULL;
+    size_t length = 0;
+    int width = 0, height = 0;
+    fz_var(rgb);
+    fz_var(length);
+    fz_var(width);
+    fz_var(height);
+    fz_try(ctx) {
+        page = fz_load_page(ctx, r->doc, index);
+        fz_rect bounds = fz_bound_page(ctx, page);
+        float pageWidth = bounds.x1 - bounds.x0;
+        float pageHeight = bounds.y1 - bounds.y0;
+        float scale = (float)dpi / 72.0f;
+        float longest = (pageWidth > pageHeight ? pageWidth : pageHeight) * scale;
+        if (maxEdge > 0 && longest > (float)maxEdge) scale *= (float)maxEdge / longest;
+        // alpha 0: the page is drawn over white and comes back as three components a pixel, with no alpha channel.
+        pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+        if (fz_pixmap_components(ctx, pixmap) != 3) fz_throw(ctx, FZ_ERROR_GENERIC, "unexpected pixel layout");
+        width = fz_pixmap_width(ctx, pixmap);
+        height = fz_pixmap_height(ctx, pixmap);
+        int stride = fz_pixmap_stride(ctx, pixmap);
+        unsigned char *samples = fz_pixmap_samples(ctx, pixmap);
+        size_t row = (size_t)width * 3;
+        length = row * (size_t)height;
+        rgb = (unsigned char *)malloc(length);
+        if (rgb == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (int y = 0; y < height; y++) memcpy(rgb + (size_t)y * row, samples + (size_t)y * stride, row);
+    }
+    fz_always(ctx) {
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        free(rgb);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)rgb);
+    free(rgb);
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jmethodID box = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    (*env)->SetObjectArrayElement(env, result, 0, bytes);
+    (*env)->SetObjectArrayElement(env, result, 1, (*env)->CallStaticObjectMethod(env, integer_class, box, width));
+    (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
+    return result;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The viewer (M3 3.1): password state, labels, outline, links, display lists, tiles and the text of a page.
 //
@@ -762,7 +821,9 @@ static int push_box(float **boxes, int *count, int *capacity, fz_rect box, fz_re
     return 1;
 }
 
-static int push_char(int **codes, float **boxes, int *count, int *capacity, int code, fz_rect box, fz_rect origin) {
+// Appends one character. [bold] is 1 when the character's font is bold, 0 otherwise (the fourth array of pageText).
+static int push_char(int **codes, float **boxes, unsigned char **bold, int *count, int *capacity, int code, fz_rect box,
+                     fz_rect origin, int is_bold) {
     if (*count == *capacity) {
         int next = *capacity * 2;
         int *grown_codes = (int *)realloc(*codes, sizeof(int) * next);
@@ -771,8 +832,12 @@ static int push_char(int **codes, float **boxes, int *count, int *capacity, int 
         float *grown_boxes = (float *)realloc(*boxes, sizeof(float) * 4 * next);
         if (grown_boxes == NULL) return 0;
         *boxes = grown_boxes;
+        unsigned char *grown_bold = (unsigned char *)realloc(*bold, (size_t)next);
+        if (grown_bold == NULL) return 0;
+        *bold = grown_bold;
         *capacity = next;
     }
+    (*bold)[*count] = (unsigned char)(is_bold ? 1 : 0);
     (*codes)[*count] = code;
     (*boxes)[4 * (*count) + 0] = box.x0 - origin.x0;
     (*boxes)[4 * (*count) + 1] = box.y0 - origin.y0;
@@ -798,8 +863,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     fz_var(count);
     int *codes = (int *)malloc(sizeof(int) * capacity);
     float *boxes = (float *)malloc(sizeof(float) * 4 * capacity);
+    // One byte a character: 1 when its font is bold (the fourth array of the result).
+    unsigned char *bold = (unsigned char *)malloc(sizeof(unsigned char) * capacity);
     fz_var(codes);
     fz_var(boxes);
+    fz_var(bold);
     // The pictures on the page, four floats each, in the same points as the characters.
     int image_capacity = 16, image_count = 0;
     fz_var(image_capacity);
@@ -807,9 +875,10 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     float *images = (float *)malloc(sizeof(float) * 4 * image_capacity);
     fz_var(images);
     jclass object_class = (*env)->FindClass(env, "java/lang/Object");
-    if (codes == NULL || boxes == NULL || images == NULL) {
+    if (codes == NULL || boxes == NULL || bold == NULL || images == NULL) {
         free(codes);
         free(boxes);
+        free(bold);
         free(images);
         return (*env)->NewObjectArray(env, 0, object_class, NULL);
     }
@@ -833,10 +902,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
             for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
                 for (fz_stext_char *ch = line->first_char; ch; ch = ch->next) {
                     fz_rect q = fz_rect_from_quad(ch->quad);
-                    if (!push_char(&codes, &boxes, &count, &capacity, ch->c, q, origin))
+                    int is_bold = ch->font != NULL && fz_font_is_bold(ctx, ch->font);
+                    if (!push_char(&codes, &boxes, &bold, &count, &capacity, ch->c, q, origin, is_bold))
                         fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
                 }
-                if (!push_char(&codes, &boxes, &count, &capacity, 10, empty, origin))
+                if (!push_char(&codes, &boxes, &bold, &count, &capacity, 10, empty, origin, 0))
                     fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
             }
         }
@@ -850,13 +920,15 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         count = 0;
         image_count = 0;
     }
-    jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    jobjectArray result = (*env)->NewObjectArray(env, 4, object_class, NULL);
     jintArray code_array = (*env)->NewIntArray(env, count);
     jfloatArray box_array = (*env)->NewFloatArray(env, 4 * count);
     jfloatArray image_array = (*env)->NewFloatArray(env, 4 * image_count);
+    jbyteArray bold_array = (*env)->NewByteArray(env, count);
     if (count > 0) {
         (*env)->SetIntArrayRegion(env, code_array, 0, count, codes);
         (*env)->SetFloatArrayRegion(env, box_array, 0, 4 * count, boxes);
+        (*env)->SetByteArrayRegion(env, bold_array, 0, count, (const jbyte *)bold);
     }
     if (image_count > 0) {
         (*env)->SetFloatArrayRegion(env, image_array, 0, 4 * image_count, images);
@@ -864,8 +936,10 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     (*env)->SetObjectArrayElement(env, result, 0, code_array);
     (*env)->SetObjectArrayElement(env, result, 1, box_array);
     (*env)->SetObjectArrayElement(env, result, 2, image_array);
+    (*env)->SetObjectArrayElement(env, result, 3, bold_array);
     free(codes);
     free(boxes);
+    free(bold);
     free(images);
     return result;
 }

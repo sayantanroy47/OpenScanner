@@ -28,6 +28,9 @@ internal object NativePdfEdit {
     /** [editInPlace]: the page tree is not a single flat list, so the file must be written again instead. */
     const val NOT_FLAT = -4
 
+    /** [addText]: the embedded font has no glyph for a character of the text; [lastError] names it. */
+    const val MISSING_GLYPH = -5
+
     /** A new session, or 0 when MuPDF could not start. */
     @JvmStatic external fun begin(): Long
 
@@ -94,7 +97,86 @@ internal object NativePdfEdit {
         permissions: Int,
         userPassword: String,
         ownerPassword: String,
+        objectStreams: Boolean,
     ): Int
+
+    /** Fonts of [output] are subset to the glyphs it draws (FR-PDF-020). */
+    @JvmStatic external fun subsetFonts(session: Long, output: Int): Int
+
+    /** Removes the thumbnail images of every page of [output] (FR-PDF-020). */
+    @JvmStatic external fun dropThumbnails(session: Long, output: Int): Int
+
+    /** The image XObject names the page's own resources hold, in the order [pageImageInfo] describes them; null when unreadable. */
+    @JvmStatic external fun pageImageNames(session: Long, document: Int, page: Int): Array<String>?
+
+    /**
+     * Eight floats per image named by [pageImageNames]: object number, pixel width, pixel height, bits per component, components,
+     * stored bytes, displayed width and height in points (0 when the page does not draw it directly). Null when unreadable.
+     */
+    @JvmStatic external fun pageImageInfo(session: Long, document: Int, page: Int): FloatArray?
+
+    /**
+     * Recompresses the image XObject [name] of [page] of [output]: scaled to at most [maxDpi] at its displayed size and encoded as
+     * JPEG at [quality]. Returns 1 when rewritten, 0 when left as it was, and a negative status on failure.
+     */
+    @JvmStatic external fun rewriteImageOn(
+        session: Long,
+        output: Int,
+        page: Int,
+        name: String,
+        maxDpi: Int,
+        quality: Int,
+        displayWidth: Float,
+        displayHeight: Float,
+    ): Int
+
+    /**
+     * Adds a line of text in the embedded TrueType font [font] to [page] of [document]. The baseline starts at (x, y), in page
+     * space (points, y down). Returns [MISSING_GLYPH] when the font has no glyph for a character, with the character in [lastError].
+     */
+    @JvmStatic external fun addText(
+        session: Long,
+        document: Int,
+        page: Int,
+        font: ByteArray,
+        text: ByteArray,
+        size: Float,
+        red: Float,
+        green: Float,
+        blue: Float,
+        x: Float,
+        y: Float,
+    ): Int
+
+    /** Adds the JPEG or PNG [bytes] to [page], drawn in the rectangle (x, y, width, height) of page space. */
+    @JvmStatic external fun addImage(
+        session: Long,
+        document: Int,
+        page: Int,
+        bytes: ByteArray,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+    ): Int
+
+    /** Replaces the image XObject [name] that [page] draws with the JPEG or PNG [bytes]. */
+    @JvmStatic external fun replaceImage(session: Long, document: Int, page: Int, name: String, bytes: ByteArray): Int
+
+    /** Removes what is drawn under the rectangle (x0, y0) to (x1, y1) of page space, for good (FR-PDF-018). */
+    @JvmStatic external fun redactRegion(session: Long, document: Int, page: Int, x0: Float, y0: Float, x1: Float, y1: Float): Int
+
+    /** The text lines of [page], joined by newlines; null when unreadable. */
+    @JvmStatic external fun pageTextLineTexts(session: Long, document: Int, page: Int): String?
+
+    /** Five floats per line of [pageTextLineTexts]: left, top, right, bottom in page space and the first character's size. */
+    @JvmStatic external fun pageTextLineBoxes(session: Long, document: Int, page: Int): FloatArray?
+
+    /** Whether [document] can be saved incrementally (not when it is redacted or repaired). */
+    @JvmStatic external fun canSaveIncrementally(session: Long, document: Int): Boolean
+
+    /** Writes [document] to [destination] in full, keeping its encryption. */
+    @JvmStatic external fun writeDocument(session: Long, document: Int, destination: String, objectStreams: Boolean): Int
 
     /**
      * Keeps pages [keep] (page indexes of document [document], in output order) turned to the matching absolute
