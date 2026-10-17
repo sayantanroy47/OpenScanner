@@ -240,10 +240,11 @@ class PdfViewerViewModelTest {
 
     @Test
     fun each_refusal_of_the_engine_has_its_own_failure() = runTest(dispatcher) {
+        // A password refusal is not a failure any more: it asks for the password (its own tests cover that).
         val expected = mapOf(
-            PdfOpenFailure.PASSWORD_REQUIRED to ViewerFailure.PASSWORD,
             PdfOpenFailure.UNREADABLE to ViewerFailure.UNREADABLE,
             PdfOpenFailure.NO_PAGES to ViewerFailure.NO_PAGES,
+            PdfOpenFailure.UNSAFE to ViewerFailure.UNSAFE,
         )
         for ((reason, failure) in expected) {
             val model = viewModel(engine = FakeEngine(refuse = reason))

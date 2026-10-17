@@ -1182,7 +1182,7 @@ class CameraViewModel(
         val made = persistence.finishSessionSplit(
             draft = session.documentId,
             separatorPageIds = readings.filter { it.second.separator }.map { it.first },
-            groups = groups.map { SplitGroup(it.pages, it.asn, it.barcode) },
+            groups = groups.map { SplitGroup(it.pages, it.asn, it.barcode, it.barcodeFormat) },
             titleFor = { index, count ->
                 String.format(java.util.Locale.getDefault(), splitTitleTemplate, base, index, count)
             },
@@ -1211,9 +1211,11 @@ class CameraViewModel(
         // A page that cannot be read is an ordinary page: finishing must never be stopped by a picture that will not decode.
         val luma = context.lumaOf(pageId, SEPARATOR_EDGE) ?: return@runCatching PageReading()
         val reader = barcodes?.takeIf { it.isAvailable() }
-        val texts = reader?.decode(luma.luminance, luma.width, luma.height)?.map { it.text }.orEmpty()
+        val decoded = reader?.decode(luma.luminance, luma.width, luma.height).orEmpty()
+        val texts = decoded.map { it.text }
+        val formats = decoded.associate { it.text to it.symbology.name }
         val page = pageLuma(context, pageId, SEPARATOR_EDGE)
-        SeparatorReader.read(texts, patchT = page != null && PatchT.detect(page))
+        SeparatorReader.read(texts, patchT = page != null && PatchT.detect(page), formats = formats)
     }.getOrDefault(PageReading())
 
     /**

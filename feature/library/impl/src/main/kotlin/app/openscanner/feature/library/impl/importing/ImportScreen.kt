@@ -20,7 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +44,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.feature.library.impl.R
@@ -61,12 +64,19 @@ fun ImportScreen(
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
+    /** Content URIs dropped onto the screen that opened this import (FR-UX-014), chosen at once as if picked. */
+    dropped: List<String> = emptyList(),
 ) {
     val viewModel = osAssistedViewModel<ImportViewModel>(
         key = "import-${target?.value}-$workId",
         extras = extrasOf(target, workId),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // The view model takes a pick only while it is still choosing, so a screen that is rebuilt does not import the drop twice.
+    LaunchedEffect(Unit) {
+        if (dropped.isNotEmpty()) viewModel.onAction(ImportAction.Picked(dropped.map(Uri::parse)))
+    }
 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         viewModel.onAction(ImportAction.Picked(uris))
@@ -75,15 +85,20 @@ fun ImportScreen(
         viewModel.onAction(ImportAction.Picked(uris))
     }
 
-    ImportContent(
-        state = state,
-        onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
-        onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
-        onBack = onBack,
-        onOpenDocument = onOpenDocument,
+    // A PDF or picture dropped from another window is imported exactly as a picked one is (FR-UX-014).
+    OsFileDropTarget(
+        onDrop = { uris -> viewModel.onAction(ImportAction.Picked(uris)) },
         modifier = modifier,
-    )
+    ) {
+        ImportContent(
+            state = state,
+            onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
+            onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
+            onBack = onBack,
+            onOpenDocument = onOpenDocument,
+        )
+    }
 }
 
 /** The import screen without its view model and pickers, so each of its phases can be drawn on its own (a screenshot). */

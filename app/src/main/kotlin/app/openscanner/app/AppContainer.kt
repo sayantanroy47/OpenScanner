@@ -5,24 +5,39 @@ import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
+import app.openscanner.app.drag.AppDragExports
+import app.openscanner.app.drag.AppDragOutSource
+import app.openscanner.app.drag.DocumentDragProvider
+import app.openscanner.app.drag.DragGrants
+import app.openscanner.app.drag.DragOutRouter
+import app.openscanner.app.pdf.PdfParseService
+import app.openscanner.app.pdf.RoutingPdfEngine
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.ui.DragOutSource
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.note.LinkRepository
+import app.openscanner.core.data.note.NoteRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.people.PersonRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
@@ -55,6 +70,7 @@ import app.openscanner.core.domain.export.TextExporter
 import app.openscanner.core.domain.export.ZipExporter
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -68,13 +84,20 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.designsystem.theme.bundledBodyTypeface
+import app.openscanner.core.domain.convert.ArchivalImages
+import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.EgressWebTransport
+import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.domain.naming.DocumentNamingStage
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
@@ -196,13 +219,17 @@ import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
+import app.openscanner.engine.flow.FlowTypefaces
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
+import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
-import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
@@ -297,6 +324,62 @@ class AppContainer(
     /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
     val tagRepository: TagRepository by lazy {
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** Notes and voice notes on a document (M2 6.6, FR-LIB-014). */
+    val noteRepository: NoteRepository by lazy {
+        NoteRepository(notes = database.noteDao(), fileStore = fileStore, dispatchers = dispatchers)
+    }
+
+    /** Documents linked to one another (M2 6.6, FR-LIB-014). */
+    val linkRepository: LinkRepository by lazy {
+        LinkRepository(links = database.linkDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** People, pets, vehicles and homes, and their documents (M2 6.6, FR-LIB-015). */
+    val personRepository: PersonRepository by lazy {
+        PersonRepository(people = database.personDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The IDs & Cards shelf and the sensitive flag (M2 6.6, FR-LIB-016). */
+    val cardRepository: CardRepository by lazy {
+        CardRepository(cards = database.cardDao(), dispatchers = dispatchers)
+    }
+
+    /** Application kits and their checklists (M2 6.6, FR-LIB-017). */
+    val kitRepository: KitRepository by lazy {
+        KitRepository(kits = database.kitDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** The tiles pinned to Home (M2 6.6, FR-UX-013). */
+    val homeTileRepository: HomeTileRepository by lazy {
+        HomeTileRepository(tiles = database.homeTileDao(), dispatchers = dispatchers)
+    }
+
+    /** The storage manager's numbers and clean-up (M2 6.6, FR-LIB-013). */
+    val storageRepository: StorageRepository by lazy {
+        StorageRepository(fileStore = fileStore, documents = documentRepository, dispatchers = dispatchers)
+    }
+
+    /** The expiry a person's document may be suggested, from its own text and dates (M2 6.6, FR-LIB-015). Never sets one. */
+    val expiryReader: ExpiryReader by lazy {
+        ExpiryReader(
+            documents = documentRepository,
+            fileStore = fileStore,
+            extracted = extractedFieldRepository,
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */
+    val kitExporter: KitExporter by lazy {
+        KitExporter(
+            kits = kitRepository,
+            documents = documentRepository,
+            exports = exportDocument,
+            fileStore = fileStore,
+            dispatchers = dispatchers,
+        )
     }
 
     /** The inbox of proposals and the history of AI changes (M6 6.1-01, 6.1-02). */
@@ -753,11 +836,46 @@ class AppContainer(
     /** Picture files in as upright JPEGs (M1 1.12-03). */
     val imageImporter: ImageImporter by lazy { AndroidImageImporter(dispatchers) }
 
-    /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
-    val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+    /**
+     * PDFs from outside the app, read in the isolated parser process (phase 4.5, FR-SEC-013). The external-open path of the viewer (3.2)
+     * reads through this via [pdfEngine]'s routing, and the drag-and-drop import through [documentRasterizer]. Library documents keep the
+     * in-process engine.
+     */
+    val isolatedPdfEngine: IsolatedPdfEngine by lazy {
+        IsolatedPdfEngine(
+            MessengerPdfWorkerLinkFactory(
+                application,
+                android.content.ComponentName(application, PdfParseService::class.java),
+            ),
+        )
+    }
+
+    /**
+     * The grants that let another app read one dragged document or page (FR-UX-014). Shared by the issuer that starts a drag and the
+     * provider that serves it, so a token issued by one is redeemed by the other.
+     */
+    val dragGrants: DragGrants by lazy { DragGrants() }
+
+    /** Serves a dragged document or page to the app it was dropped on: the export happens here, when that app opens it. */
+    val dragOutRouter: DragOutRouter by lazy {
+        DragOutRouter(dragGrants, AppDragExports(documentRepository, fileStore, exportDocument))
+    }
+
+    /** Issues the content URIs a drag carries out of the app (FR-UX-014). */
+    val dragOutSource: DragOutSource by lazy {
+        AppDragOutSource(dragGrants, application.packageName + DocumentDragProvider.AUTHORITY_SUFFIX)
+    }
+
+    /**
+     * The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). A PDF is parsed in the isolated process, because an import is
+     * where a file from outside first meets the app (FR-SEC-013).
+     */
+    val documentRasterizer: DocumentRasterizer by lazy { IsolatedDocumentRasterizer(isolatedPdfEngine) }
 
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
-    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+    val pdfEngine: PdfEngine by lazy {
+        RoutingPdfEngine(library = MuPdfEngine(dispatchers), external = isolatedPdfEngine)
+    }
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {
@@ -799,7 +917,27 @@ class AppContainer(
     val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
 
     /** A PDF's pages to pictures (FR-CNV-002). */
-    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, pageRasterizer, dispatchers) }
+
+    /** A PDF's pages as raw pixels, for the archival exports, which must not pass through a JPEG (FR-CNV-013). */
+    val pageRasterizer: RgbPageRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+
+    /** A PDF's pages as lossless PNG files or one multi-page TIFF (FR-CNV-013). */
+    val archivalImages: ArchivalImages by lazy {
+        ArchivalImages(pageRasterizer, documentRasterizer, imageOps, conversionWorkspace, dispatchers)
+    }
+
+    /** A comic archive (.cbz) as a PDF, through the same picture path as Images to PDF (FR-CNV-011). */
+    val comicToPdf: ComicToPdf by lazy { ComicToPdf(imagesToPdf, conversionWorkspace, dispatchers) }
+
+    /** The app's bundled face, as the typeface the flowed-text PDFs are set in (FR-CNV-011). */
+    val flowTypefaces: FlowTypefaces by lazy { FlowTypefaces(regular = bundledBodyTypeface(application)) }
+
+    /** A web page the person asked to import, fetched through the egress client with their approval (FR-CNV-011). */
+    val webPages: WebPages by lazy { WebPages(EgressWebTransport(egressHttp)) }
+
+    /** Plain text, Markdown, HTML, EPUB, FB2 and web pages as PDFs (FR-CNV-011). */
+    val flowToPdf: FlowToPdf by lazy { FlowToPdf(flowTypefaces, webPages, dispatchers) }
 
     /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
     val conversionWorkspace: ConversionWorkspace by lazy {

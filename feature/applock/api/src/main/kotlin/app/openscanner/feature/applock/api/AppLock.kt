@@ -16,6 +16,13 @@ interface AppLock {
 
     /** Locks the app now, if the person has a lock set up. Used by the shell and by a Quick Settings tile. */
     fun lockNow()
+
+    /**
+     * Whether the person has an app lock set up: the switch is on, or a PIN is on record. A feature that protects an item behind the
+     * lock (a sensitive card, FR-LIB-016) offers that protection only when this is true, because a lock that is not set up cannot
+     * ask for anything.
+     */
+    suspend fun isLockSet(): Boolean
 }
 
 /** The lock's state. */

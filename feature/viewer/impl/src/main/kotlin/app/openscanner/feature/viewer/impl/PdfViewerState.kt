@@ -22,6 +22,9 @@ enum class ViewerFailure {
 
     /** The file reads as a PDF and has no pages. */
     NO_PAGES,
+
+    /** The parser stopped on the file, so it could not be opened safely (FR-SEC-013). The app itself is unaffected. */
+    UNSAFE,
 }
 
 /** The search panel: what was typed, its two options, the hits found so far, and which one is shown. */

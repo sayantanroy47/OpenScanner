@@ -67,6 +67,16 @@ data class DocumentEntity(
      */
     @ColumnInfo(name = "folderId", defaultValue = "NULL") val folderId: String? = null,
     /**
+     * A card marked sensitive (FR-LIB-016, schema 12): the shelf asks for the app lock before it shows the card. Every row
+     * that existed before this column is not sensitive.
+     */
+    @ColumnInfo(name = "sensitive", defaultValue = "0") val sensitive: Boolean = false,
+    /**
+     * The symbology the reader reported for [barcode], as its `Symbology` name, or null for a row captured before schema 21 (FR-LIB-016).
+     * The card redraw uses it, so a code is drawn in the format it was printed in.
+     */
+    @ColumnInfo(name = "barcodeFormat", defaultValue = "NULL") val barcodeFormat: String? = null,
+    /**
      * The correspondent the document comes from, or null (schema 18, FR-AI-006). Like [folderId] it is not a foreign key: the
      * correspondent repository clears it in the same transaction that removes a correspondent.
      */
