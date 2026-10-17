@@ -48,8 +48,10 @@ internal object ReadAloudPlan {
                     end = space?.plus(1) ?: end
                 }
                 add(out, block, text, start, end)
+                // The next utterance begins at its first word, not at the space that separated the sentences.
                 start = end
-                i = end
+                while (start < text.length && text[start].isWhitespace()) start++
+                i = start
                 continue
             }
             i++
