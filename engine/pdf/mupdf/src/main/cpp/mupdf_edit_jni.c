@@ -1396,12 +1396,13 @@ static int image_xobjects(fz_context *ctx, pdf_obj *page, char **names, pdf_obj 
     return found;
 }
 
-#define OS_IMAGE_FIELDS 8
+#define OS_IMAGE_FIELDS 10
 #define OS_IMAGE_CAPACITY 512
 
 // Describes every image XObject the page names: [object number, pixel width, pixel height, bits per component, components,
-// stored bytes, displayed width in points, displayed height in points], eight floats per image, in the order of
-// [pageImageNames]. The displayed size is 0 when the page does not draw the image itself (a form draws it, for instance).
+// stored bytes, displayed width in points, displayed height in points, left and top of the box it is drawn in], ten floats per
+// image, in the order of [pageImageNames]. The displayed size and the box are 0 when the page does not draw the image itself
+// (a form draws it, for instance). The box is in page space, points, y down, the same space as the text lines' boxes.
 JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageImageInfo(
     JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
     (void)clazz;
@@ -1419,6 +1420,7 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
     fz_device *dev = NULL;
     float *values = NULL;
     jfloatArray result = NULL;
+    fz_var(count);
     fz_var(pg);
     fz_var(dev);
     fz_var(values);
@@ -1450,6 +1452,17 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
                     fz_matrix m = placements->matrices[p];
                     row[6] = sqrtf(m.a * m.a + m.b * m.b);
                     row[7] = sqrtf(m.c * m.c + m.d * m.d);
+                    // The unit square of the image maps to four corners; their bounds are the box the image is drawn in.
+                    float xs[4] = { m.e, m.e + m.a, m.e + m.c, m.e + m.a + m.c };
+                    float ys[4] = { m.f, m.f + m.b, m.f + m.d, m.f + m.b + m.d };
+                    float left = xs[0];
+                    float top = ys[0];
+                    for (int corner = 1; corner < 4; corner++) {
+                        left = fminf(left, xs[corner]);
+                        top = fminf(top, ys[corner]);
+                    }
+                    row[8] = left;
+                    row[9] = top;
                 }
             }
             fz_drop_image(ctx, image);
@@ -2028,6 +2041,7 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pa
     fz_var(pg);
     fz_var(text);
     fz_var(out);
+    fz_var(result);
     fz_try(ctx) {
         pg = pdf_load_page(ctx, doc, page);
         fz_stext_options options;

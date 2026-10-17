@@ -262,4 +262,32 @@
     <string name="os_feature_pagetools_impl_workbench_ocr">Searchable text layer</string>
     <string name="os_feature_pagetools_impl_workbench_remove_images">Remove the images</string>
     <string name="os_feature_pagetools_impl_workbench_documents_made">%1$d documents written</string>
+    <!-- Expert compression (phase 5.5, FR-PDF-020) -->
+    <string name="os_feature_pagetools_impl_action_expert">Expert compression</string>
+    <string name="os_feature_pagetools_impl_tool_expert_title">Expert compression</string>
+    <string name="os_feature_pagetools_impl_tool_expert_subtitle">Resize each image and choose what the file keeps</string>
+    <string name="os_feature_pagetools_impl_expert_title">Expert compression</string>
+    <string name="os_feature_pagetools_impl_expert_intro">Changes this file in place. The file is kept as a version first, so the change can be undone from its history.</string>
+    <string name="os_feature_pagetools_impl_expert_images">Images</string>
+    <string name="os_feature_pagetools_impl_expert_none">This document has no images to resize.</string>
+    <string name="os_feature_pagetools_impl_expert_row_title">Page %1$d, %2$d × %3$d px</string>
+    <string name="os_feature_pagetools_impl_expert_row_drawn">Drawn at %1$d dpi, stored at %2$s</string>
+    <string name="os_feature_pagetools_impl_expert_row_not_drawn">Not drawn on the page, stored at %1$s</string>
+    <string name="os_feature_pagetools_impl_expert_row_untouched">Kept as it is</string>
+    <string name="os_feature_pagetools_impl_expert_row_target">Target %1$d dpi, quality %2$d</string>
+    <string name="os_feature_pagetools_impl_expert_dpi_chip">%1$d dpi</string>
+    <string name="os_feature_pagetools_impl_expert_quality_chip">Quality %1$d</string>
+    <string name="os_feature_pagetools_impl_expert_keep">Keep as it is</string>
+    <string name="os_feature_pagetools_impl_expert_file">File</string>
+    <string name="os_feature_pagetools_impl_expert_subset">Subset fonts</string>
+    <string name="os_feature_pagetools_impl_expert_subset_note">Keep only the glyphs the pages use</string>
+    <string name="os_feature_pagetools_impl_expert_object_streams">Object streams</string>
+    <string name="os_feature_pagetools_impl_expert_object_streams_note">Store many small objects together, which makes the file smaller</string>
+    <string name="os_feature_pagetools_impl_expert_thumbnails">Drop thumbnails</string>
+    <string name="os_feature_pagetools_impl_expert_thumbnails_note">Remove the small page previews some files carry</string>
+    <string name="os_feature_pagetools_impl_expert_measure">Measure size</string>
+    <string name="os_feature_pagetools_impl_expert_measure_note">Measures what these settings would write, before anything changes.</string>
+    <string name="os_feature_pagetools_impl_expert_predicted">Would write %1$s, from %2$s</string>
+    <string name="os_feature_pagetools_impl_expert_apply">Compress in place</string>
+    <string name="os_feature_pagetools_impl_expert_applied">Compressed. The earlier version is kept in the file\'s history.</string>
 </resources>

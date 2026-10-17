@@ -3,6 +3,7 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.CompressFit
+import app.openscanner.core.domain.pdf.ContentEditOutcome
 import app.openscanner.core.domain.pdf.MergeRequest
 import app.openscanner.core.domain.pdf.OutputPage
 import app.openscanner.core.domain.pdf.PdfToolApi
@@ -13,10 +14,15 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfCompression
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfImageInfo
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfReadResult
+import app.openscanner.engine.pdf.PdfTextLine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
@@ -184,5 +190,49 @@ class FakePdfToolApi : PdfToolApi {
     override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> {
         unlockCalls += documentId to password
         return unlockResult
+    }
+
+    /** What [images] answers: the images the document's pages draw. */
+    var imagesAnswer: PdfReadResult<List<PdfImageInfo>> = PdfReadResult.Read(emptyList())
+    val imagesCalls = mutableListOf<Pair<DocumentId, String?>>()
+
+    override suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>> {
+        imagesCalls += documentId to password
+        return imagesAnswer
+    }
+
+    var textLinesAnswer: PdfReadResult<List<PdfTextLine>> = PdfReadResult.Read(emptyList())
+
+    override suspend fun textLines(documentId: DocumentId, password: String?, pageIndex: Int): PdfReadResult<List<PdfTextLine>> =
+        textLinesAnswer
+
+    /** What [editContent] answers. */
+    var contentOutcome: ContentEditOutcome = ContentEditOutcome(PdfContentResult.Saved(sizeBytes = 2_000L, wholeFile = false), "snapshot-1")
+    val contentCalls = mutableListOf<List<PdfContentEdit>>()
+
+    override suspend fun editContent(documentId: DocumentId, password: String?, edits: List<PdfContentEdit>): ContentEditOutcome {
+        contentCalls += edits
+        return contentOutcome
+    }
+
+    var restoreResult: OsResult<Unit> = OsResult.success(Unit)
+    val restoreCalls = mutableListOf<String>()
+
+    override suspend fun restoreVersion(documentId: DocumentId, snapshotId: String): OsResult<Unit> {
+        restoreCalls += snapshotId
+        return restoreResult
+    }
+
+    var inPlaceResult: OsResult<Unit> = OsResult.success(Unit)
+    val inPlaceCalls = mutableListOf<PdfCompression>()
+
+    override suspend fun compressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+    ): OsResult<Unit> {
+        inPlaceCalls += compression
+        return inPlaceResult
     }
 }

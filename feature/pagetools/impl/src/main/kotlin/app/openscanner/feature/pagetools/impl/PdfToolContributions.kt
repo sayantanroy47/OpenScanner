@@ -6,8 +6,9 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
-import app.openscanner.core.navigation.NavKey
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.PdfCompressRoute
+import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute
 import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
@@ -68,6 +69,17 @@ object CompressPdfAction : DocumentAction {
     override val icon: ImageVector get() = OsIcons.Download
     override fun isAvailable(document: Document): Boolean = document.isPdf()
     override fun destination(document: Document): NavKey = PdfCompressRoute(document.id.value)
+}
+
+@ContributesIntoSet(AppScope::class)
+@SingleIn(AppScope::class)
+object ExpertCompressPdfAction : DocumentAction {
+    override val id: String = "pdf.expert-compress"
+    override val order: Int = 45
+    override val labelRes: Int = R.string.os_feature_pagetools_impl_action_expert
+    override val icon: ImageVector get() = OsIcons.Sliders
+    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    override fun destination(document: Document): NavKey = PdfExpertCompressRoute(document.id.value)
 }
 
 @ContributesIntoSet(AppScope::class)

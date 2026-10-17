@@ -8,6 +8,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PdfCompressRoute
+import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute
 import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
@@ -50,6 +51,9 @@ class PagetoolsEntries
             }
             entry<PdfCompressRoute> { route ->
                 CompressScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+            }
+            entry<PdfExpertCompressRoute> { route ->
+                ExpertCompressScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
             }
             entry<PdfProtectRoute> { route ->
                 ProtectScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })

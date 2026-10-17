@@ -5,10 +5,21 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfCompression
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfImageInfo
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfReadResult
+import app.openscanner.engine.pdf.PdfTextLine
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * What [PdfToolApi.editContent] did: the editor's result, and the id of the version the file was kept as before the edit, which is
+ * what an undo restores. [snapshotId] is null when the version could not be taken, and then nothing was edited.
+ */
+data class ContentEditOutcome(val result: PdfContentResult, val snapshotId: String?)
 
 /**
  * The PDF tools as the screens see them (M3 phase 3.5).
@@ -52,6 +63,27 @@ interface PdfToolApi {
 
     /** The best compression setting whose predicted size is under [targetBytes] (FR-PDF-004). */
     suspend fun fitToTarget(documentId: DocumentId, password: String?, info: PdfInfo, targetBytes: Long): OsResult<CompressFit>
+
+    /** The images each page draws, with the size and the box each is drawn in (phase 5.5, FR-PDF-020, FR-PDF-012). */
+    suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>>
+
+    /** The text lines of page [pageIndex] in reading order, with their boxes (phase 5.5, FR-PDF-012). Reading changes nothing. */
+    suspend fun textLines(documentId: DocumentId, password: String?, pageIndex: Int): PdfReadResult<List<PdfTextLine>>
+
+    /**
+     * Applies [edits] to the document's own file, after a version snapshot of it (FR-PDF-012). The file changes only when every edit
+     * succeeds; [ContentEditOutcome.snapshotId] is the version an undo restores.
+     */
+    suspend fun editContent(documentId: DocumentId, password: String?, edits: List<PdfContentEdit>): ContentEditOutcome
+
+    /** Restores version [snapshotId] as the document's file: the undo of a content edit (FR-PDF-012, FR-LIB-012). */
+    suspend fun restoreVersion(documentId: DocumentId, snapshotId: String): OsResult<Unit>
+
+    /**
+     * Writes [compression] over the document's own file, after a version snapshot (FR-PDF-020). A file that is encrypted is refused,
+     * because a rewrite would drop its protection.
+     */
+    suspend fun compressInPlace(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression): OsResult<Unit>
 
     /** Writes a compressed copy as a new document (FR-PDF-004). */
     suspend fun compress(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression): OsResult<Document>
