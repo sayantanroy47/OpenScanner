@@ -31,6 +31,7 @@ import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pack.PackDownloadScheduler
@@ -221,6 +222,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentFieldsStage(container: AppContainer): DocumentFieldsStage = container.documentFieldsStage
+
+    /** The values read from each document's text, with their sources; the details sheet lists them (M1 2.3-02). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun extractedFieldRepository(container: AppContainer): ExtractedFieldRepository = container.extractedFieldRepository
 
     @Provides
     @SingleIn(AppScope::class)

@@ -22,6 +22,7 @@ import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.naming.NamingSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
@@ -60,6 +61,10 @@ import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
+import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.naming.NamingPolicy
+import app.openscanner.core.domain.naming.NamingTemplate
 import app.openscanner.core.domain.ocr.OcrBackfill
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrBackfillWorker
@@ -330,6 +335,7 @@ class AppContainer(
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
+            naming = documentNamingStage,
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
@@ -368,6 +374,32 @@ class AppContainer(
     /** Reads those fields from the recognised text, at the end of the pipeline (M1 1.14). */
     val documentFieldsStage: DocumentFieldsStage by lazy {
         DocumentFieldsStage(documentRepository, ocrJob, documentFieldsRepository)
+    }
+
+    /** The naming choice the person made in Settings: whether documents are named, and the template (FR-AI-003). */
+    val namingSettings: TypedSettingsStore<NamingSettings> by lazy {
+        settingsStoreFactory.create("naming", NamingSettings.serializer(), NamingSettings.Default)
+    }
+
+    /** The date, issuer and title read from each document's text, with their sources (FR-AI-004, M1 2.3-02). */
+    val extractedFieldRepository: ExtractedFieldRepository by lazy {
+        ExtractedFieldRepository(database.extractedFieldDao(), dispatchers)
+    }
+
+    /** Reads those values and names each saved document from them, at the end of the pipeline (M1 2.3-03). */
+    val documentNamingStage: DocumentNamingStage by lazy {
+        DocumentNamingStage(
+            documents = documentRepository,
+            ocr = ocrJob,
+            fields = extractedFieldRepository,
+            policy = {
+                val settings = namingSettings.get()
+                NamingPolicy(
+                    enabled = settings.enabled,
+                    template = settings.template?.takeIf { it.isNotBlank() } ?: NamingTemplate.DEFAULT,
+                )
+            },
+        )
     }
 
     /** Which way up a page is: PaddleOCR's four-class document orientation model (M1 1.6-09). */
