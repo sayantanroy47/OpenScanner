@@ -66,6 +66,23 @@ import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.ImportWorker
 import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.learn.ClassifierRepository
+import app.openscanner.core.domain.suggest.CorrespondentSuggestions
+import app.openscanner.core.domain.suggest.CustomFieldSuggestions
+import app.openscanner.core.domain.suggest.DocumentText
+import app.openscanner.core.domain.suggest.ExtractionSuggestions
+import app.openscanner.core.domain.suggest.LearnedSuggestions
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionStage
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.PageId
+import app.openscanner.feature.inbox.impl.InboxDependencies
+import app.openscanner.feature.inbox.impl.PageImage
+import kotlinx.coroutines.flow.first
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.naming.NamingPolicy
 import app.openscanner.core.domain.naming.NamingTemplate
@@ -235,6 +252,95 @@ class AppContainer(
         TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
     }
 
+    /** The inbox of proposals and the history of AI changes (M6 6.1-01, 6.1-02). */
+    val suggestionRepository: SuggestionRepository by lazy {
+        SuggestionRepository(
+            suggestions = database.suggestionDao(),
+            history = database.aiChangeDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
+    /** The personal classifier's examples, which it learns from each filing (M6 6.1-03, FR-AI-005). */
+    val classifierRepository: ClassifierRepository by lazy {
+        ClassifierRepository(dao = database.classifierDao(), dispatchers = dispatchers)
+    }
+
+    /** Correspondents, matched by name, IBAN and tax ID (M6 6.1-04, FR-AI-006). */
+    val correspondentRepository: CorrespondentRepository by lazy {
+        CorrespondentRepository(dao = database.correspondentDao(), dispatchers = dispatchers)
+    }
+
+    /** Custom typed fields per document type, and their values (M6 6.1-05, FR-AI-007). */
+    val customFieldRepository: CustomFieldRepository by lazy {
+        CustomFieldRepository(dao = database.customFieldDao(), dispatchers = dispatchers)
+    }
+
+    /** The recognised text of a document, page by page, for the suggestion stages and the inbox. */
+    val documentText: DocumentText by lazy { DocumentText(documents = documentRepository, ocr = ocrJob) }
+
+    /** What the inbox does with a suggestion: applies, records, undoes and learns (M6 6.1-01..03). */
+    val suggestionActions: SuggestionActions by lazy {
+        SuggestionActions(
+            store = suggestionRepository,
+            documents = documentRepository,
+            tags = tagRepository,
+            correspondents = correspondentRepository,
+            fields = customFieldRepository,
+            classifier = classifierRepository,
+            extracted = extractedFieldRepository,
+            text = documentText,
+        )
+    }
+
+    /**
+     * The name a learned label is shown by: a folder's or a tag's name, a correspondent's name, or the document type's id, which is
+     * what the type is called in the database.
+     */
+    private suspend fun learnedLabelName(kind: String, label: String): String? = when (kind) {
+        SuggestionKinds.FOLDER -> folderRepository.folder(FolderId(label))?.name
+        SuggestionKinds.TAG -> tagRepository.observeAll().first().firstOrNull { it.id.value == label }?.name
+        SuggestionKinds.CORRESPONDENT -> correspondentRepository.byId(label)?.name
+        else -> label
+    }
+
+    /**
+     * Every suggestion source this build has (M6 6.1-01, ADR-0014). A new kind of suggestion is a new source in this list.
+     */
+    val suggestionStage: SuggestionStage by lazy {
+        SuggestionStage(
+            documents = documentRepository,
+            text = documentText,
+            extracted = extractedFieldRepository,
+            store = suggestionRepository,
+            actions = suggestionActions,
+            correspondents = correspondentRepository,
+            tags = tagRepository,
+            sources = listOf(
+                ExtractionSuggestions(),
+                CorrespondentSuggestions(correspondents = correspondentRepository),
+                LearnedSuggestions(classifier = classifierRepository, nameOf = ::learnedLabelName),
+                CustomFieldSuggestions(fields = customFieldRepository),
+            ),
+        )
+    }
+
+    /** What the review inbox needs, handed to its destination and its Settings row (M6 6.1). */
+    val inboxDependencies: InboxDependencies by lazy {
+        InboxDependencies(
+            suggestions = suggestionRepository,
+            actions = suggestionActions,
+            correspondents = correspondentRepository,
+            fields = customFieldRepository,
+            pageImage = { pageId ->
+                documentRepository.page(PageId(pageId))?.let { page ->
+                    PageImage(path = page.renderPath ?: page.originalPath, width = page.width, height = page.height)
+                }
+            },
+            pendingCount = suggestionRepository.observePendingCount(),
+        )
+    }
+
     /** The organising use cases, with the undo of each (M2 2.1, FR-LIB-004). */
     val organizeActions: OrganizeActions by lazy {
         OrganizeActions(
@@ -371,6 +477,7 @@ class AppContainer(
             text = OcrPageTextStage(ocrJob),
             fields = documentFieldsStage,
             naming = documentNamingStage,
+            suggestions = suggestionStage,
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
@@ -434,6 +541,7 @@ class AppContainer(
                     template = settings.template?.takeIf { it.isNotBlank() } ?: NamingTemplate.DEFAULT,
                 )
             },
+            suggestions = suggestionRepository,
         )
     }
 

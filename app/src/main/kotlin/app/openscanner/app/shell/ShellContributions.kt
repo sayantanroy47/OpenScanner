@@ -20,6 +20,9 @@ import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.InboxRoute
+import app.openscanner.feature.inbox.impl.InboxEntries
+import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.applock.impl.AppLockSection
@@ -64,7 +67,9 @@ fun appContainerEntryInstallers(
 ): List<EntryInstaller> {
     requireContributed(contributedInstallers, "the contributed installers")
     // The return screen needs the scan request this activity is serving, which only the container holds (1.13-05).
-    return (contributedInstallers + ReturnEntries(container)).sortedBy { it.order }
+    // The inbox is hand-installed for the same reason: its dependencies are the container's repositories (M6 6.1).
+    return (contributedInstallers + ReturnEntries(container) + InboxEntries(container.navigator, container.inboxDependencies))
+        .sortedBy { it.order }
 }
 
 /**
@@ -125,6 +130,11 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     ScanningSection(),
     RecognitionSection(),
     NamingSection(),
+    // The review inbox's row (M6 6.1): the count of suggestions waiting, and the way into the inbox.
+    InboxSettingsSection(
+        pendingCount = container.inboxDependencies.pendingCount,
+        onOpen = { container.navigator.goTo(InboxRoute) },
+    ),
     PrivacySection(),
     AppLockSection(),
     PerformanceSection(),

@@ -131,6 +131,13 @@ data class ShareRoute(
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
 
+/**
+ * The review inbox: the suggestions waiting for a tap, the history of AI changes with undo, the correspondents, and the custom
+ * fields per document type (M6 6.1, FR-AI-002, FR-AI-006, FR-AI-007).
+ */
+@Serializable
+data object InboxRoute : NavKey
+
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
