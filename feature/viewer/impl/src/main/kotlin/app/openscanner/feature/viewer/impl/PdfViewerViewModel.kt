@@ -174,7 +174,7 @@ class PdfViewerViewModel(
             is PdfViewerAction.LayerVisible -> layerVisible(action.index, action.visible)
             is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
             is PdfViewerAction.TrimMargins -> trimMargins(action.on)
-            PdfViewerAction.DocumentChanged -> reopen()
+            PdfViewerAction.DocumentChanged -> viewModelScope.launch { reopen() }
             is PdfViewerAction.Annotate -> annotate(action.action)
             is PdfViewerAction.OpenProTool -> openProTool(action.tool)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
@@ -268,32 +268,6 @@ class PdfViewerViewModel(
         super.onCleared()
     }
 
-    /**
-     * The file was replaced under the viewer (an edit to its embedded files, FR-VWR-014): the old document is let go and the file is
-     * opened again, so the pages show the change at once. The pages stay on screen meanwhile; the renderer and its tiles are made
-     * again from the new document.
-     */
-    private fun reopen() {
-        viewModelScope.launch {
-            val old = document
-            document = null
-            renderer?.close()
-            renderer = null
-            // The annotation session is dropped without saving: its document's path now names the replaced file, and a save
-            // from the old document would append to it. Unsaved annotations are lost with the old copy.
-            annotateJob?.cancel()
-            annotateJob = null
-            annotations = null
-            mutable.update { it.copy(annotate = AnnotateUi()) }
-            links.clear()
-            labels.clear()
-            texts.clear()
-            mutableImages.value = emptyMap()
-            old?.close()
-            open()
-        }
-    }
-
     private suspend fun open() {
         val title = when (val s = source) {
             is ViewerSource.Library -> library.title(s.documentId).orEmpty()
@@ -335,13 +309,13 @@ class PdfViewerViewModel(
         }
     }
 
+    /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
+    private var openedWith: String? = null
+
     /**
      * Opens the source with [password] (null for none). Null on success, with the document held and its renderer made; otherwise the
      * reason it did not open. Nothing about the screen changes here.
      */
-    /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
-    private var openedWith: String? = null
-
     private suspend fun attempt(password: String?): PdfOpenFailure? {
         val opened = try {
             when (val s = source) {
@@ -446,13 +420,28 @@ class PdfViewerViewModel(
         document = null
         renderer?.close()
         renderer = null
+        // The annotation session is dropped without saving: its document's path now names the file that was replaced, and a save
+        // from the old document would append to it. Unsaved annotations go with the old copy.
+        annotateJob?.cancel()
+        annotateJob = null
+        annotations = null
         withContext(NonCancellable) { closing?.close() }
         mutableImages.value = emptyMap()
         links.clear()
         labels.clear()
+        texts.clear()
         thumbnails = null
         mutable.update {
-            it.copy(loading = true, failure = null, passwordPrompt = null, sizes = emptyMap(), layout = null, outline = null, pageCount = 0)
+            it.copy(
+                loading = true,
+                failure = null,
+                passwordPrompt = null,
+                sizes = emptyMap(),
+                layout = null,
+                outline = null,
+                pageCount = 0,
+                annotate = AnnotateUi(),
+            )
         }
         if (attempt(openedWith) == null) ready() else open()
     }
