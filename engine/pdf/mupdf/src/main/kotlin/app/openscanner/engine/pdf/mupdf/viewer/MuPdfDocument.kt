@@ -3,7 +3,11 @@ package app.openscanner.engine.pdf.mupdf.viewer
 
 import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
+import app.openscanner.engine.pdf.viewer.PdfAttachment
 import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfInspection
+import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
@@ -42,7 +46,8 @@ internal class MuPdfDocument private constructor(
     private val handle: Long,
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
-) : PdfDocument, EngineMemory.Releasable {
+    private val tools: PdfNativeTools,
+) : PdfDocument, PdfAdvancedDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
 
@@ -88,6 +93,28 @@ internal class MuPdfDocument private constructor(
         checkPage(index)
         return onActor { PdfNativeMapping.pageText(native.pageText(handle, index)) }
     }
+
+    override suspend fun inspection(): PdfInspection = onActor {
+        val attachments = PdfToolsMapping.attachments(tools.attachments(handle))
+        val fonts = PdfToolsMapping.fonts(tools.fonts(handle))
+        PdfToolsMapping.inspection(tools.inspection(handle), fonts, attachments)
+    }
+
+    override suspend fun layers(): List<PdfLayer> = onActor { PdfToolsMapping.layers(tools.layers(handle)) }
+
+    override suspend fun setLayerVisible(index: Int, visible: Boolean) {
+        onActor {
+            tools.setLayerEnabled(handle, index, visible)
+            // Display lists record the visible layers when they are made, so the ones kept are stale now.
+            lists.clear()
+        }
+    }
+
+    override suspend fun attachments(): List<PdfAttachment> = onActor {
+        PdfToolsMapping.attachments(tools.attachments(handle))
+    }
+
+    override suspend fun attachmentBytes(index: Int): ByteArray? = onActor { tools.attachmentBytes(handle, index) }
 
     override suspend fun renderTile(request: TileRequest): RenderedTile? {
         checkPage(request.page)
@@ -189,7 +216,12 @@ internal class MuPdfDocument private constructor(
          * Opens [file] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
          * [PdfOpenException] when the file cannot be read, is locked by a password, or has no pages.
          */
-        suspend fun open(native: PdfNative, file: File, actor: CoroutineDispatcher): MuPdfDocument =
+        suspend fun open(
+            native: PdfNative,
+            file: File,
+            actor: CoroutineDispatcher,
+            tools: PdfNativeTools = JniPdfNativeTools,
+        ): MuPdfDocument =
             withContext(actor) {
                 val handle = native.open(file.absolutePath)
                 if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
@@ -212,7 +244,7 @@ internal class MuPdfDocument private constructor(
                     native.close(handle)
                     throw PdfOpenException(PdfOpenFailure.NO_PAGES)
                 }
-                MuPdfDocument(native, handle, actor, count).also { it.registration = EngineMemory.register(it) }
+                MuPdfDocument(native, handle, actor, count, tools).also { it.registration = EngineMemory.register(it) }
             }
     }
 }

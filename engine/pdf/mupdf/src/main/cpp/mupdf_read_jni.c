@@ -13,12 +13,7 @@
 #include <string.h>
 
 #include "mupdf/fitz.h"
-
-typedef struct {
-    fz_context *ctx;
-    fz_document *doc;
-    char error[256];
-} PdfReader;
+#include "mupdf_reader.h"
 
 static void remember_error(PdfReader *r) {
     const char *message = fz_caught_message(r->ctx);

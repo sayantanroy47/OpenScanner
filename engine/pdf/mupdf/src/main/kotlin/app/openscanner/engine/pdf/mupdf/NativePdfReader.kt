@@ -83,4 +83,22 @@ internal object NativePdfReader {
      * from the top-left. A line ends with code point 10 and an empty box. Empty when the page cannot be read.
      */
     @JvmStatic external fun pageText(handle: Long, index: Int): Array<Any?>
+
+    /** The optional content groups: two objects a layer, its name (String) and whether it is shown (Boolean). */
+    @JvmStatic external fun layers(handle: Long): Array<Any?>
+
+    /** Shows or hides layer [index]. The display lists drawn before the change show the old visibility. */
+    @JvmStatic external fun setLayerEnabled(handle: Long, index: Int, enabled: Boolean)
+
+    /** The embedded files: three objects a file, its name, its MIME type and its size (Integer, -1 when unknown). */
+    @JvmStatic external fun attachments(handle: Long): Array<Any?>
+
+    /** The bytes of embedded file [index], or null when they cannot be read. */
+    @JvmStatic external fun attachmentBytes(handle: Long, index: Int): ByteArray?
+
+    /** The font dictionaries: three objects a font, its base name, its subtype and whether its program is embedded. */
+    @JvmStatic external fun fonts(handle: Long): Array<Any?>
+
+    /** The inspector's facts as key and value pairs: a String key, then a String, Integer or Boolean value. */
+    @JvmStatic external fun inspection(handle: Long): Array<Any?>
 }
