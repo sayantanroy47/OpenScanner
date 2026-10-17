@@ -20,7 +20,9 @@ import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.signature.SignatureRepository
+import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
@@ -161,7 +163,9 @@ import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.BiometricAppLockConfirmation
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -553,6 +557,25 @@ class AppContainer(
 
     /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004): an incremental save on a copy, replacing the original last. */
     val pdfOverlayWriter: PdfOverlayWriter by lazy { MuPdfOverlayWriter(dispatchers) }
+
+    /** The signature library's switches: the optional confirmation before use, and the date-stamp format (FR-SIG-002, FR-SIG-003). */
+    val signatureSettings: TypedSettingsStore<SignatureSettings> by lazy {
+        settingsStoreFactory.create(SignatureSettings.STORE, SignatureSettings.serializer(), SignatureSettings.Default)
+    }
+
+    /** Tells the open viewers that a document's file was written over (M3 3.4, FR-SIG-004). */
+    val documentFileChanges: DocumentFileChanges by lazy { DocumentFileChanges() }
+
+    /**
+     * The app lock's confirmation, asked with the lock's own biometric prompt before a signature is used (M3 3.4, FR-SIG-002). Available
+     * only while the lock is set and a strong biometric is usable.
+     */
+    val appLockConfirmation: AppLockConfirmation by lazy {
+        BiometricAppLockConfirmation(
+            lockEnabled = { appLockController.securitySettings.value.lockEnabled },
+            biometricAvailable = { BiometricPrompting.canUse(application) },
+        )
+    }
 
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()

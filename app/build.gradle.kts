@@ -54,6 +54,8 @@ dependencies {
         ":engine:ocr:api", ":engine:ocr:paddle", ":engine:ocr:table",
         // The camera contract, so the shell can build the mode registry and the launcher.
         ":feature:camera:api",
+        // The app lock's confirmation contract, which the container holds for the signature library (3.4, FR-SIG-002).
+        ":feature:applock:api",
     ).forEach { implementation(project(it)) }
     // The navigation core re-exports Navigation 3 types (NavBackStack, NavKey) the shell names.
     api(project(":core:navigation"))

@@ -17,7 +17,10 @@ import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
 import android.content.Context
 import app.openscanner.core.data.pdf.PdfViewStateRepository
+import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.signature.SignatureRepository
+import app.openscanner.core.datastore.signature.SignatureSettings
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
@@ -214,6 +217,21 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun imageImporter(container: AppContainer): ImageImporter = container.imageImporter
+
+    /** Tells open viewers that a document's file was written over (M3 3.4, FR-SIG-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentFileChanges(container: AppContainer): DocumentFileChanges = container.documentFileChanges
+
+    /** The signature library's switches: the confirmation before use and the date-stamp format (M3 3.4, FR-SIG-002, FR-SIG-003). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun signatureSettings(container: AppContainer): TypedSettingsStore<SignatureSettings> = container.signatureSettings
+
+    /** The app lock's confirmation before a signature is used (M3 3.4, FR-SIG-002). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun appLockConfirmation(container: AppContainer): AppLockConfirmation = container.appLockConfirmation
 
     @Provides
     @SingleIn(AppScope::class)
