@@ -43,6 +43,12 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The due dates read from the text, the page fingerprints, the reference numbers and the links the person made
+        // (M6 6.3, FR-AI-011, 015, 016). Schema 12, by MIGRATION_11_12.
+        DocumentDueEntity::class,
+        PageFingerprintEntity::class,
+        DocumentReferenceEntity::class,
+        DocumentLinkEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -89,6 +95,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun tagDao(): TagDao
 
+    abstract fun proactiveDao(): ProactiveDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -107,7 +115,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 11
+        const val VERSION: Int = 12
 
         const val NAME: String = "openscanner.db"
 
@@ -150,7 +158,8 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
+            // 11 -> 12 (M6 6.3): due dates, page fingerprints, reference numbers and document links. See MigrationProactive.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the
