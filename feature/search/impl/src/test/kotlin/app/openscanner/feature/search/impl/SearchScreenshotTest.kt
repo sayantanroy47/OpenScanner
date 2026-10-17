@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.search.impl
 
-import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
@@ -10,6 +9,7 @@ import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestWindow
 import app.openscanner.core.testing.ThemeVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,8 +45,13 @@ import kotlin.test.assertTrue
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchScreenshotTest(
     private val variant: ThemeVariant,
+    /** The window class (FR-UX-008), or null for the device default that the first baselines were taken at. */
+    private val window: TestWindow?,
 ) {
-    private val screenshot = OsScreenshotRule(variant)
+    private val screenshot = OsScreenshotRule(variant, window)
+
+    /** A baseline name, with the window class after it when the screen was taken at one. */
+    private fun named(base: String): String = window?.let { "${base}_${it.name.lowercase()}" } ?: base
 
     /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */
     @get:Rule
@@ -57,7 +62,7 @@ class SearchScreenshotTest(
         // Nothing typed: the field is focused and the screen says what to do rather than showing an empty
         // list, which is the state a user sees on every visit.
         screenshot.setContent { SearchScreen(viewModel = viewModel(indexed = 12)) }
-        screenshot.capture("search_prompt")
+        screenshot.capture(named("search_prompt"))
     }
 
     @Test
@@ -75,7 +80,7 @@ class SearchScreenshotTest(
             model.uiState.value.hasSearched,
             "the query must have run, or this baseline is the prompt state wearing a different filename",
         )
-        screenshot.capture("search_no_results")
+        screenshot.capture(named("search_no_results"))
     }
 
     @Test
@@ -129,7 +134,7 @@ class SearchScreenshotTest(
                 "hasSearched=${model.uiState.value.hasSearched} searching=${model.uiState.value.searching} — " +
                 "without this the baseline silently pins the prompt state again.",
         )
-        screenshot.capture("search_results")
+        screenshot.capture(named("search_results"))
     }
 
     /**
@@ -257,8 +262,17 @@ class SearchScreenshotTest(
     )
 
     companion object {
+        /**
+          * The no-window baselines over the full matrix, then the same matrix at each window class (FR-UX-008), so the
+          * results list is seen at a phone, a medium window and a wide one in every theme, glass tier, direction and
+          * font scale.
+         */
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun variants(): List<ThemeVariant> = ThemeVariant.all
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
+        fun cases(): List<Array<Any?>> =
+            ThemeVariant.all.map { arrayOf<Any?>(it, null) } +
+                ThemeVariant.all.flatMap { variant ->
+                    TestWindow.windowClasses.map { window -> arrayOf<Any?>(variant, window) }
+                }
     }
 }

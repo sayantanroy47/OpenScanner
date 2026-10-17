@@ -14,6 +14,7 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestWindow
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
@@ -60,8 +61,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CameraScreenshotTest(
     private val variant: ThemeVariant,
+    /** The window class (FR-UX-008), or null for the device default the first baselines were taken at. */
+    private val window: TestWindow?,
 ) {
-    private val screenshot = OsScreenshotRule(variant)
+    private val screenshot = OsScreenshotRule(variant, window)
+
+    /** A baseline name, with the window class after it when the screen was taken at one. */
+    private fun named(base: String): String = window?.let { "${base}_${it.name.lowercase()}" } ?: base
 
     /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */
     @get:Rule
@@ -113,7 +119,7 @@ class CameraScreenshotTest(
     @Test
     fun cameraChrome() {
         camera()
-        screenshot.capture("camera_chrome")
+        screenshot.capture(named("camera_chrome"))
     }
 
     /** The mode that reads codes: no shutter, no pages, the mode row and the history chip (M1 1.7-08). */
@@ -142,21 +148,21 @@ class CameraScreenshotTest(
                 detectors = null,
             )
         }
-        screenshot.capture("camera_barcode_mode")
+        screenshot.capture(named("camera_barcode_mode"))
     }
 
     /** A web address as the result sheet shows it, with the host first (M1 1.7-08). */
     @Test
     fun barcodeSheetUrl() {
         barcodeSheet("https://example.org/openscanner?ref=qr")
-        screenshot.capture("barcode_sheet_url")
+        screenshot.capture(named("barcode_sheet_url"))
     }
 
     /** A Wi-Fi network: the name and security, with Join and Copy password (never the password itself). */
     @Test
     fun barcodeSheetWifi() {
         barcodeSheet("WIFI:T:WPA;S:Cafe Network;P:correct horse;;")
-        screenshot.capture("barcode_sheet_wifi")
+        screenshot.capture(named("barcode_sheet_wifi"))
     }
 
     private fun barcodeSheet(text: String) {
@@ -214,7 +220,7 @@ class CameraScreenshotTest(
                 detectors = null,
             )
         }
-        screenshot.capture("camera_unavailable")
+        screenshot.capture(named("camera_unavailable"))
     }
 
     /**
@@ -239,13 +245,17 @@ class CameraScreenshotTest(
                 QuadOverlay(quad = page)
             }
         }
-        screenshot.capture("camera_quad_overlay")
+        screenshot.capture(named("camera_quad_overlay"))
     }
 
     companion object {
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun variants(): List<ThemeVariant> = ThemeVariant.all
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
+        fun variants(): List<Array<Any?>> =
+            ThemeVariant.all.map { arrayOf<Any?>(it, null) } +
+                // Every variant at every window: a phone, a medium window, a landscape window (the controls move to the
+                // trailing edge) and a tabletop fold (the controls move below the hinge) (FR-UX-008).
+                ThemeVariant.all.flatMap { variant -> TestWindow.entries.map { arrayOf<Any?>(variant, it) } }
     }
 }
 
