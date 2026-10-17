@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
+import app.openscanner.core.ui.adaptive.OsWindowSize
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -23,8 +21,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The viewer's workspace (FR-VWR-011): two documents side by side on a wide window, with their tab strip, and one document on a
- * compact window. The panes are plain pages here; the viewer itself is drawn by [PdfViewerScreenshotTest].
+ * Two documents side by side on an expanded window, and one on a compact window, drawn through [ViewerWorkspaceScreen] with the
+ * real viewer ([PdfViewerContent]) as each pane (FR-VWR-011). Written, not run; baselines are not recorded.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
@@ -37,54 +35,57 @@ class ViewerWorkspaceScreenshotTest(
     @get:Rule
     val rule: TestRule get() = screenshot.rule
 
-    private val quarterly = DocumentId("quarterly")
+    private val contract = DocumentId("contract")
     private val invoice = DocumentId("invoice")
+    private val library = FixtureLibrary(mapOf(contract to "Contract", invoice to "Invoice 2026-01"))
+    private val states = mapOf(contract to fixtureViewer("Contract"), invoice to fixtureViewer("Invoice 2026-01"))
 
-    @Composable
-    private fun titleOf(id: DocumentId): String = if (id == quarterly) "Quarterly report" else "Invoice 2026-01"
-
-    @Composable
-    private fun PlainPane(id: DocumentId, modifier: Modifier) {
-        Box(modifier = modifier.background(OsTheme.colors.surface).padding(16.dp)) {
-            Column {
-                Text(text = titleOf(id), color = OsTheme.colors.ink)
-                Text(text = "Page 1 of 3", color = OsTheme.colors.inkMuted)
-            }
-        }
-    }
-
-    private fun content(state: ViewerTabsState, wide: Boolean) {
+    private fun workspace(windowWidthDp: Float, partner: Boolean) {
+        val tabs = ViewerTabs()
+        tabs.open(contract)
+        tabs.open(invoice)
+        if (partner) tabs.setPartner(contract)
         screenshot.setContent {
-            Box(Modifier.fillMaxSize().background(OsTheme.colors.background)) {
-                WorkspaceLayout(
-                    state = state,
-                    wide = wide,
-                    titleOf = { id -> titleOf(id) },
-                    onSelect = {},
-                    onClose = {},
-                    onPartner = {},
-                    pane = { id, modifier, _ -> PlainPane(id, modifier) },
-                    onBack = {},
-                )
+            CompositionLocalProvider(
+                LocalOsWindowSize provides OsWindowSize(widthDp = windowWidthDp, heightDp = WINDOW_HEIGHT_DP),
+            ) {
+                Box(Modifier.fillMaxSize().background(OsTheme.colors.background)) {
+                    ViewerWorkspaceScreen(
+                        documentId = invoice,
+                        tabs = tabs,
+                        library = library,
+                        onBack = {},
+                        pane = { id, paneModifier, _ ->
+                            PdfViewerContent(
+                                state = checkNotNull(states[id]),
+                                images = emptyMap(),
+                                onAction = {},
+                                onBack = {},
+                                onOpenExternal = {},
+                                modifier = paneModifier,
+                            )
+                        },
+                    )
+                }
             }
         }
     }
 
     @Test
-    fun two_documents_side_by_side_on_a_wide_window() {
-        content(
-            ViewerTabsState(tabs = listOf(quarterly, invoice), active = invoice, partner = quarterly),
-            wide = true,
-        )
+    fun two_documents_side_by_side_on_an_expanded_window() {
+        workspace(windowWidthDp = EXPANDED_WIDTH_DP, partner = true)
         screenshot.capture("viewer_workspace_side_by_side")
     }
 
     @Test
-    fun one_document_on_a_compact_window_keeps_the_partner_for_later() {
-        content(
-            ViewerTabsState(tabs = listOf(quarterly, invoice), active = invoice, partner = quarterly),
-            wide = false,
-        )
+    fun one_document_on_a_compact_window_while_the_partner_waits() {
+        workspace(windowWidthDp = COMPACT_WIDTH_DP, partner = true)
         screenshot.capture("viewer_workspace_compact")
+    }
+
+    private companion object {
+        const val EXPANDED_WIDTH_DP = 1280f
+        const val COMPACT_WIDTH_DP = 360f
+        const val WINDOW_HEIGHT_DP = 800f
     }
 }

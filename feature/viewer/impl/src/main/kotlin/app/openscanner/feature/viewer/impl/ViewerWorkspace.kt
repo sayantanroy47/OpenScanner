@@ -43,6 +43,10 @@ fun ViewerWorkspaceScreen(
     library: ViewerLibrary,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The viewer for one open document. The app draws the viewer for it; a test may draw any content in its place. */
+    pane: @Composable (DocumentId, Modifier, () -> Unit) -> Unit = { id, paneModifier, paneBack ->
+        PdfViewerScreen(documentId = id, onBack = paneBack, modifier = paneModifier)
+    },
 ) {
     LaunchedEffect(documentId) { tabs.open(documentId) }
     val state by tabs.state.collectAsStateWithLifecycle()
@@ -56,9 +60,7 @@ fun ViewerWorkspaceScreen(
             if (state.tabs.size <= 1) onBack() else tabs.close(id)
         },
         onPartner = { tabs.setPartner(it) },
-        pane = { id, paneModifier, paneBack ->
-            PdfViewerScreen(documentId = id, onBack = paneBack, modifier = paneModifier)
-        },
+        pane = pane,
         onBack = onBack,
         modifier = modifier,
     )
