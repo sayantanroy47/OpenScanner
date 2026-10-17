@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -14,7 +15,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,8 +26,8 @@ import java.util.concurrent.atomic.AtomicLong
  * render that the app no longer wants. The documents themselves serialise their native work (see the MuPDF document actor), so the host
  * does not add a lock of its own.
  *
- * A document is opened from the descriptor the app sent, through `/proc/self/fd/<n>`, so the engine reads the same bytes the app holds and
- * nothing is copied to disk. The descriptor stays open until its document is closed.
+ * A document is opened from the descriptor the app sent, as a [PdfSource.Descriptor], with the password the open request carried. The engine
+ * reads the same bytes the app holds and nothing is copied to disk. The descriptor stays open until its document is closed.
  */
 class PdfWorkerHost(
     private val engine: PdfEngine,
@@ -110,8 +110,8 @@ class PdfWorkerHost(
         val descriptor: ParcelFileDescriptor = request.descriptor()
         var kept = false
         try {
-            val file = File("/proc/self/fd/${descriptor.fd}")
-            val document = engine.open(file)
+            // The engine duplicates the descriptor for as long as the document is open, so this copy is released with the document.
+            val document = engine.open(PdfSource.Descriptor(descriptor.fd), request.password)
             val handle = nextHandle.getAndIncrement()
             documents[handle] = Held(document) { descriptor.close() }
             kept = true
@@ -142,6 +142,7 @@ class PdfWorkerHost(
 
     private fun PdfOpenFailure.toWorkerFailure(): PdfWorkerFailure = when (this) {
         PdfOpenFailure.PASSWORD_REQUIRED -> PdfWorkerFailure.PASSWORD_REQUIRED
+        PdfOpenFailure.WRONG_PASSWORD -> PdfWorkerFailure.WRONG_PASSWORD
         PdfOpenFailure.UNREADABLE -> PdfWorkerFailure.UNREADABLE
         PdfOpenFailure.NO_PAGES -> PdfWorkerFailure.NO_PAGES
         PdfOpenFailure.UNSAFE -> PdfWorkerFailure.PARSER_ERROR

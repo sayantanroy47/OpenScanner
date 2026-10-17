@@ -22,8 +22,15 @@ typealias DescriptorProvider = () -> ParcelFileDescriptor
 sealed interface PdfWorkerRequest {
     val requestId: Int
 
-    /** Opens the PDF the descriptor reads. The worker replies [PdfWorkerReply.Opened] or [PdfWorkerReply.Failed]. */
-    data class Open(override val requestId: Int, val descriptor: DescriptorProvider) : PdfWorkerRequest
+    /**
+     * Opens the PDF the descriptor reads, with [password] when the document is encrypted (phase 4.5 with the password flow of 3.2: the
+     * password crosses the wire in this request and nowhere else). The worker replies [PdfWorkerReply.Opened] or [PdfWorkerReply.Failed].
+     */
+    data class Open(
+        override val requestId: Int,
+        val descriptor: DescriptorProvider,
+        val password: String? = null,
+    ) : PdfWorkerRequest
 
     data class PageSize(override val requestId: Int, val handle: Long, val page: Int) : PdfWorkerRequest
 
@@ -65,6 +72,7 @@ sealed interface PdfWorkerReply {
 /** Why the worker could not answer. [PARSER_ERROR] is the catch-all for anything the parser threw. */
 enum class PdfWorkerFailure {
     PASSWORD_REQUIRED,
+    WRONG_PASSWORD,
     UNREADABLE,
     NO_PAGES,
     PARSER_ERROR,

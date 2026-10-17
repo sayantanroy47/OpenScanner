@@ -22,6 +22,10 @@ data object LibraryRoute : NavKey
 @Serializable
 data object SearchRoute : NavKey
 
+/** The timeline (FR-LIB-011): the library's documents grouped by the month each was scanned. Opened from search. */
+@Serializable
+data object TimelineRoute : NavKey
+
 /**
  * The viewfinder (FR-CAP-009, FR-CAP-010).
  *
@@ -70,6 +74,14 @@ data object DesignGalleryRoute : NavKey
 @Serializable
 data object LicensesRoute : NavKey
 
+/** The editor for one automation rule, or for a new rule when [ruleId] is null (M6 6.5, FR-WFL-001). */
+@Serializable
+data class RuleEditRoute(val ruleId: String? = null) : NavKey
+
+/** The rule log: what each rule did to which document and when, with undo and the held matches (M6 6.5, FR-WFL-001). */
+@Serializable
+data object RuleLogRoute : NavKey
+
 /** The trash (FR-LIB-006). */
 @Serializable
 data object TrashRoute : NavKey
@@ -84,6 +96,13 @@ data class DocumentRoute(val documentId: String) : NavKey
  */
 @Serializable
 data class ViewerRoute(val documentId: String) : NavKey
+
+/**
+ * One PDF another app shared with OpenScanner to be read, without importing it (M3 3.2, FR-VWR-008). [uri] is the content or file
+ * address the sender granted; the viewer reads it through a descriptor and only copies it into the library when asked.
+ */
+@Serializable
+data class ExternalViewerRoute(val uri: String) : NavKey
 
 /** The review screen for one page of one document (FR-EDT-001, Phase 5). */
 @Serializable
@@ -163,6 +182,30 @@ data object SendingRoute : NavKey
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey
+
+/** Reordering, rotating and deleting the pages of one PDF document, saved as an incremental update (FR-PDF-001). */
+@Serializable
+data class PdfOrganizeRoute(val documentId: String) : NavKey
+
+/** Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set. */
+@Serializable
+data class PdfMergeRoute(val initialDocumentId: String? = null) : NavKey
+
+/** Splitting one PDF document by ranges, every N pages, target size or bookmarks (FR-PDF-003). */
+@Serializable
+data class PdfSplitRoute(val documentId: String) : NavKey
+
+/** Compressing one PDF document with a size prediction before anything is written (FR-PDF-004). */
+@Serializable
+data class PdfCompressRoute(val documentId: String) : NavKey
+
+/** Password-protecting one PDF document with AES-256 and permissions (FR-PDF-007). */
+@Serializable
+data class PdfProtectRoute(val documentId: String) : NavKey
+
+/** Removing the password and restrictions from one PDF document, as an explicit action (FR-PDF-007). */
+@Serializable
+data class PdfUnlockRoute(val documentId: String) : NavKey
 
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable

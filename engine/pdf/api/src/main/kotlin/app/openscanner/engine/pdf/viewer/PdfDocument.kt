@@ -11,18 +11,37 @@ import java.io.File
  */
 interface PdfEngine {
     /**
-     * Opens [file]. Throws [PdfOpenException] when the file is not a PDF this engine can read, or is locked by a password the
-     * app cannot yet supply.
+     * Opens [source]. [password] is tried when the document is encrypted; a document that needs one and is opened without it
+     * throws [PdfOpenException] with [PdfOpenFailure.PASSWORD_REQUIRED], and one given a password it does not accept throws
+     * [PdfOpenFailure.WRONG_PASSWORD]. Throws [PdfOpenException] too when the source is not a PDF this engine can read.
      */
-    suspend fun open(file: File): PdfDocument
+    suspend fun open(source: PdfSource, password: String? = null): PdfDocument
+}
+
+/**
+ * Where a PDF is read from. The engine never copies it: a file is opened by its path, and a descriptor is read through its own
+ * stream, so a document the app does not own (a content URI another app grants) is read in place.
+ */
+sealed interface PdfSource {
+    /** A file the app can open by its path. */
+    data class FilePath(val path: File) : PdfSource
+
+    /**
+     * A readable, seekable descriptor the caller holds. The engine duplicates it for as long as the document is open, so the
+     * caller may close its own copy as soon as [PdfEngine.open] returns.
+     */
+    data class Descriptor(val fd: Int) : PdfSource
 }
 
 /** Why a document could not be opened. */
 class PdfOpenException(val reason: PdfOpenFailure, message: String = reason.name) : Exception(message)
 
 enum class PdfOpenFailure {
-    /** The document is encrypted with a password the app does not hold. Supplying one is not built yet (M4 forms phase). */
+    /** The document is encrypted and no password was given, or the one given was not tried. The viewer asks for one. */
     PASSWORD_REQUIRED,
+
+    /** A password was given and the document does not accept it. */
+    WRONG_PASSWORD,
 
     /** The file is not a readable PDF, or is damaged beyond what the parser can recover. */
     UNREADABLE,
@@ -123,8 +142,15 @@ class RenderedTile(val width: Int, val height: Int, val rgba: ByteArray) {
  * The characters of one page, in reading order. [codePoints] and the boxes line up: the box of character `i` is the four
  * floats at `4 * i` (left, top, right, bottom, in points from the top-left). A line ends with code point [NEWLINE], whose box
  * is empty.
+ *
+ * [images] are the boxes of the pictures on the page (in the same points), which the reading themes leave natural. Empty when
+ * the page has none, or when the engine did not look for them.
  */
-class PdfPageText(val codePoints: IntArray, val boxes: FloatArray) {
+class PdfPageText(
+    val codePoints: IntArray,
+    val boxes: FloatArray,
+    val images: List<PdfRect> = emptyList(),
+) {
     init {
         require(boxes.size == codePoints.size * 4) { "Each character needs four box values" }
     }

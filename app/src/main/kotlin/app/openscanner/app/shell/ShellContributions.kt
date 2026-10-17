@@ -27,6 +27,7 @@ import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.settings.ScanningSection
 import app.openscanner.feature.document.impl.settings.RecognitionSection
+import app.openscanner.feature.rules.impl.RulesSection
 import app.openscanner.feature.sendto.impl.DestinationsSection
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
@@ -126,6 +127,7 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     ScanningSection(),
     RecognitionSection(),
     NamingSection(),
+    RulesSection(),
     DestinationsSection(),
     PrivacySection(),
     AppLockSection(),

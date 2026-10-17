@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CoroutineDispatcher
@@ -77,7 +78,7 @@ class IsolatedDocumentRasterizer(
     /** Opens [file] in the worker, runs [block] on it and closes it again. Null when the file cannot be opened. */
     private suspend fun <T> withDocument(file: File, block: suspend (PdfDocument) -> T?): T? {
         val document = try {
-            engine.open(file)
+            engine.open(PdfSource.FilePath(file))
         } catch (refused: PdfOpenException) {
             return null
         }

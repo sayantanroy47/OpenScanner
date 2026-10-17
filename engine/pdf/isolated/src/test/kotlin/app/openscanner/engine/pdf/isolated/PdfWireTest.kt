@@ -128,6 +128,22 @@ class PdfWireTest {
     }
 
     @Test
+    fun `an open request carries its password in the bundle, and an open without one carries none`() {
+        val with = PdfWire.requestMessage(PdfWorkerRequest.Open(1, { error("unused") }, "pw"), replyTo, null)
+        val without = PdfWire.requestMessage(PdfWorkerRequest.Open(2, { error("unused") }), replyTo, null)
+
+        assertThat(with.data.getString("password")).isEqualTo("pw")
+        assertThat(without.data.containsKey("password")).isFalse()
+    }
+
+    @Test
+    fun `a wrong-password refusal keeps its reason across the wire`() {
+        val reply = PdfWorkerReply.Failed(PdfWorkerFailure.WRONG_PASSWORD, "WRONG_PASSWORD")
+
+        assertThat(roundTrip(reply)).isEqualTo(reply)
+    }
+
+    @Test
     fun `a request with an unknown operation is not decoded`() {
         val message = PdfWire.requestMessage(PdfWorkerRequest.Close(1, 1L), replyTo, null)
         message.arg2 = 0

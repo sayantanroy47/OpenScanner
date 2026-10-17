@@ -3,12 +3,12 @@ package app.openscanner.engine.pdf.isolated
 
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import java.io.File
 
 /**
  * The worker's request handling (phase 4.5). Opening a real descriptor needs a ParcelFileDescriptor, which only the device has, so the
@@ -16,7 +16,7 @@ import java.io.File
  */
 class PdfWorkerHostTest {
     private object UnusedEngine : PdfEngine {
-        override suspend fun open(file: File): PdfDocument = error("The host test never opens a file")
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = error("The host test never opens a document")
     }
 
     @Test

@@ -35,6 +35,17 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
+    <!--
+      Package visibility (Android 11 and later): the apps that take selected text through PROCESS_TEXT are listed in the viewer's
+      "Define or translate" sheet (M3 3.2, FR-VWR-005). Without this entry the query finds nothing.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:name=".OpenScannerApplication"
         android:allowBackup="false"
@@ -61,6 +72,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!--
+              "Open with OpenScanner" for a PDF (M3 3.2, FR-VWR-008): Gmail, WhatsApp, the Files app and Chrome's downloads send a PDF
+              as a VIEW of its address. The file is read in place through the sender's grant and is copied into the library only when
+              the person asks. Only PDFs are claimed; other binary types are not.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="file" android:mimeType="application/pdf" />
             </intent-filter>
             <!-- One shortcut per capture mode, on a long press of the icon (M1 1.13-01). -->
             <meta-data
@@ -177,8 +199,8 @@
         <!--
           The share target (M1 1.12-05): "Share to OpenScanner" from the gallery, the Files app or any other app. It has no
           screen: it copies what it was sent into the app, queues the import and opens MainActivity on its progress. The
-          translucent theme keeps the sender's screen visible for the moment that takes. `VIEW` of a PDF is not claimed
-          until the viewer exists (Phase 3.1).
+          translucent theme keeps the sender's screen visible for the moment that takes. `VIEW` of a PDF is claimed by
+          MainActivity instead, where it opens in the viewer (Phase 3.2).
         -->
         <activity
             android:name=".ImportActivity"
@@ -205,8 +227,8 @@
           The PDF parser for files from outside the app (phase 4.5, FR-SEC-013). MuPDF runs here, in an isolated process with its own
           process name, so a malformed or hostile PDF that crashes the parser ends this process and nothing else. Not exported: only
           this app binds it, with a read-only descriptor. The process name is `:pdfparse`; OpenScannerApplication keys off that suffix
-          (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. Reading the descriptor through /proc/self/fd needs no
-          file access the isolated process lacks; that is confirmed on the device (see docs/implementation/phases/4.5.md).
+          (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. The worker reads the descriptor it is handed and never a
+          path; whether an isolated process can read it is confirmed on the device (see docs/implementation/phases/4.5.md).
         -->
         <service
             android:name=".pdf.PdfParseService"

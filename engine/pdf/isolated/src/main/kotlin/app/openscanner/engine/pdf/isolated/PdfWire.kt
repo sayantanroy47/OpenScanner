@@ -54,6 +54,7 @@ internal object PdfWire {
     const val RE_FAILED = 9
 
     private const val K_FD = "fd"
+    private const val K_PASSWORD = "password"
     private const val K_HANDLE = "handle"
     private const val K_PAGE = "page"
     private const val K_SCALE = "scale"
@@ -109,7 +110,7 @@ internal object PdfWire {
         return when (message.arg2) {
             OP_OPEN -> {
                 val descriptor = data.getParcelable<ParcelFileDescriptor>(K_FD) ?: return null
-                PdfWorkerRequest.Open(id) { descriptor }
+                PdfWorkerRequest.Open(id, { descriptor }, data.getString(K_PASSWORD))
             }
             OP_PAGE_SIZE -> PdfWorkerRequest.PageSize(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
             OP_PAGE_LABEL -> PdfWorkerRequest.PageLabel(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
@@ -236,7 +237,11 @@ internal object PdfWire {
     private fun requestBundle(request: PdfWorkerRequest, descriptor: ParcelFileDescriptor?): Bundle {
         val bundle = Bundle()
         when (request) {
-            is PdfWorkerRequest.Open -> if (descriptor != null) bundle.putParcelable(K_FD, descriptor)
+            is PdfWorkerRequest.Open -> {
+                if (descriptor != null) bundle.putParcelable(K_FD, descriptor)
+                // The password is sent only in this request, and only when the viewer has one to try.
+                request.password?.let { bundle.putString(K_PASSWORD, it) }
+            }
             is PdfWorkerRequest.PageSize -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)

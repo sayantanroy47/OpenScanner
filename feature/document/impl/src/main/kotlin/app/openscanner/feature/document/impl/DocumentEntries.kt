@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
@@ -67,6 +68,7 @@ import dev.zacsweers.metro.SingleIn
 class DocumentEntries(
     private val navigator: AppNavigator,
     private val documents: DocumentRepository,
+    private val toolMenu: DocumentToolMenu,
 ) : EntryInstaller {
     override val order: Int = 150
 
@@ -82,6 +84,7 @@ class DocumentEntries(
                 // Scoped so the library card's cover can land on the first page (idea board 25).
                 NavScoped {
                     // A PDF or picture dropped on the open document is inserted into it, as "Insert from file" does (FR-UX-014).
+                    // The screen keeps its parameters from the main line (the see-also list, the tool menu and the outside-tool route).
                     OsFileDropTarget(
                         onDrop = { uris ->
                             navigator.goTo(ImportRoute(target = route.documentId, dropped = uris.map(Uri::toString)))
@@ -102,6 +105,10 @@ class DocumentEntries(
                             onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
                             onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
                             onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                            // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
+                            onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                            toolMenu = toolMenu,
+                            onOpenTool = { destination -> navigator.goTo(destination) },
                         )
                     }
                 }
@@ -167,7 +174,14 @@ private fun DocumentScreenHost(
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
+    onOpenDocument: (String) -> Unit,
+    toolMenu: DocumentToolMenu,
+    onOpenTool: (NavKey) -> Unit,
 ) {
+    // The tools that apply to this document, read once for it; the screen offers them in its overflow menu.
+    val tools by produceState(initialValue = emptyList<DocumentTool>(), documentId, toolMenu) {
+        value = toolMenu.toolsFor(documentId)
+    }
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
@@ -179,6 +193,9 @@ private fun DocumentScreenHost(
         onOpenTable = onOpenTable,
         onVerify = onVerify,
         onAddPages = onAddPages,
+        onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
+        tools = tools,
+        onOpenTool = onOpenTool,
     )
 }

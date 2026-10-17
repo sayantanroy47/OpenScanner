@@ -2,6 +2,7 @@
 package app.openscanner.app.pdf
 
 import android.content.ComponentName
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
@@ -9,6 +10,7 @@ import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -54,7 +56,7 @@ class MalformedPdfSurvivalTest {
 
     @Test
     fun a_valid_pdf_opens_and_renders_through_the_worker() = runBlocking {
-        val document = engine.open(write("valid.pdf", valid))
+        val document = openFile(write("valid.pdf", valid))
         try {
             assertEquals(1, document.pageCount)
             assertNotNull(document.renderTile(TileRequest(page = 0, scale = 1f, left = 0, top = 0, width = 32, height = 32)))
@@ -99,7 +101,7 @@ class MalformedPdfSurvivalTest {
     fun a_valid_pdf_still_opens_after_the_worker_has_seen_hostile_input() = runBlocking {
         exerciseSurviving(write("before.pdf", valid.copyOf(valid.size / 2)))
 
-        val document = engine.open(write("after.pdf", valid))
+        val document = openFile(write("after.pdf", valid))
         try {
             assertEquals(1, document.pageCount)
         } finally {
@@ -107,15 +109,33 @@ class MalformedPdfSurvivalTest {
         }
     }
 
+    /**
+     * The external route (phase 4.5 with 3.2): a document another app grants arrives as a descriptor, and the worker reads it through the
+     * descriptor the app duplicates, not through a path. The caller may close its own descriptor as soon as the open returns.
+     */
+    @Test
+    fun an_external_descriptor_opens_in_the_worker_and_the_caller_may_close_its_copy() = runBlocking {
+        val file = write("external.pdf", valid)
+        val document = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            engine.open(PdfSource.Descriptor(descriptor.fd))
+        }
+        try {
+            assertEquals(1, document.pageCount)
+            assertNotNull(document.renderTile(TileRequest(page = 0, scale = 1f, left = 0, top = 0, width = 32, height = 32)))
+        } finally {
+            document.close()
+        }
+    }
+
     @Test
     fun a_stopped_worker_is_restarted_for_the_next_file() = runBlocking {
-        val first = engine.open(write("first.pdf", valid))
+        val first = openFile(write("first.pdf", valid))
         engine.shutdown()
 
         val failure = runCatching { first.pageSize(0) }.exceptionOrNull()
         assertTrue(failure is PdfOpenException || failure is CancellationException || failure == null)
 
-        val second = engine.open(write("second.pdf", valid))
+        val second = openFile(write("second.pdf", valid))
         try {
             assertEquals(1, second.pageCount)
         } finally {
@@ -130,7 +150,7 @@ class MalformedPdfSurvivalTest {
      */
     private suspend fun exerciseSurviving(file: File) {
         val document = try {
-            engine.open(file)
+            openFile(file)
         } catch (refused: PdfOpenException) {
             assertTrue("refusal must carry a reason", refused.reason in PdfOpenFailure.values())
             return
@@ -154,12 +174,15 @@ class MalformedPdfSurvivalTest {
     }
 
     private suspend fun assertRefused(file: File): PdfOpenFailure {
-        val refused = runCatching { engine.open(file) }.exceptionOrNull()
+        val refused = runCatching { openFile(file) }.exceptionOrNull()
         assertTrue("an unreadable file must be refused", refused is PdfOpenException)
         return (refused as PdfOpenException).reason
     }
 
     private fun write(name: String, bytes: ByteArray): File = File(scratch, name).apply { writeBytes(bytes) }
+
+    /** Opens a file the way the app opens its own documents: by path, in the worker, for the external route. */
+    private suspend fun openFile(file: File): PdfDocument = engine.open(PdfSource.FilePath(file))
 
     private companion object {
         const val SEED = 4_521L
