@@ -4,7 +4,7 @@ package app.openscanner.core.data.barcode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.database.BarcodeScanEntity
-import app.openscanner.core.database.OpenScannerDatabase
+import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.testSealedText
 import kotlinx.coroutines.test.runTest
@@ -36,7 +36,7 @@ class BarcodeTextOnDiskDeviceTest {
 
     @Test
     fun wifiPasswordsAreNotReadableInTheDatabaseFile() = runTest {
-        val database = OpenScannerDatabase.create(context, DATABASE)
+        val database = DatabaseFactory.create(context, DATABASE)
         val history = BarcodeHistory(database.barcodeScanDao(), TestDispatchers(eager = true), testSealedText(), now = { 1_000L })
         history.record("WIFI:S:Cafe;T:WPA;P:hunter2-on-disk;;", "QR_CODE")
         // A row from before sealing existed, which the one-time pass must seal.
