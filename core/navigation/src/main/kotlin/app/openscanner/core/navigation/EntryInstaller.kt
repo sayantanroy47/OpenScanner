@@ -60,6 +60,7 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
     polymorphic(NavKey::class) {
         subclass(LibraryRoute::class)
         subclass(SearchRoute::class)
+        subclass(TimelineRoute::class)
         subclass(CameraRoute::class)
         subclass(SettingsRoute::class)
         subclass(DesignGalleryRoute::class)

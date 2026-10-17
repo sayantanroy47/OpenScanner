@@ -83,10 +83,13 @@ import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
 import app.openscanner.core.domain.search.SearchReindexer
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
@@ -260,6 +263,7 @@ class AppContainer(
             pages = database.pageDao(),
             documents = database.documentDao(),
             dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
         )
     }
 
@@ -648,8 +652,37 @@ class AppContainer(
         SearchProvider(database.searchDao(), dispatchers)
     }
 
+    /**
+     * The semantic index (M6 6.4): each indexed page's text, cut into chunks, and the vectors a model writes for them.
+     *
+     * Chunks are written as the text is indexed, by [ocrStore] and by the reindexer. No embedder is installed in this build,
+     * so the chunks carry no vectors and the vector search finds nothing; see [SemanticIndex].
+     */
+    val semanticIndex: SemanticIndex by lazy { SemanticIndex(database.semanticDao(), dispatchers) }
+
+    /** Saved searches (FR-LIB-010): the query is stored, and the library is searched again each time it is opened. */
+    val smartFolders: SmartFolders by lazy { SmartFolders(database.semanticDao(), dispatchers) }
+
+    /** Questions in plain words: filters, words, the vector index when it has vectors, and an answer with citations (M6 6.4). */
+    val naturalSearch: NaturalSearch by lazy {
+        NaturalSearch(
+            words = searchProvider,
+            semantic = semanticIndex,
+            semanticDao = database.semanticDao(),
+            documents = database.documentDao(),
+            pages = database.pageDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
     /** Builds the search index from the text on disk, which an upgrade and a crash both leave to be done (M1 1.10-05). */
-    val searchReindexer: SearchReindexer by lazy { SearchReindexer(database.searchDao(), dispatchers) }
+    val searchReindexer: SearchReindexer by lazy {
+        SearchReindexer(
+            dao = database.searchDao(),
+            dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
+        )
+    }
 
     val searchReindexScheduler: SearchReindexScheduler by lazy { SearchReindexScheduler(application) }
 

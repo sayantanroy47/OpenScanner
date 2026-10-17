@@ -30,6 +30,11 @@ class OcrStore(
     private val documents: DocumentDao,
     private val dispatchers: AppDispatchers,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /**
+     * Called with a page's text each time it is indexed, so the semantic index can cut it into chunks (M6 6.4). The app
+     * wires it to the chunker; a caller that only needs word search leaves it out.
+     */
+    private val onIndexed: suspend (pageId: String, documentId: String, text: String) -> Unit = { _, _, _ -> },
 ) {
     /**
      * Records a page's recognition and indexes its [text].
@@ -71,8 +76,10 @@ class OcrStore(
         val title = documents.byId(documentId)?.title.orEmpty()
         // A page with no text (a photo, a blank back) still carries its document's title; the search field promises
         // titles as well as page text, so it is indexed whenever there is either.
-        if (text.isBlank() && title.isBlank()) return
-        search.addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = now())
+        if (!(text.isBlank() && title.isBlank())) {
+            search.addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = now())
+        }
+        onIndexed(pageId, documentId, text)
     }
 
     /** Takes a page out of the index (it was deleted, or its text was cleared). */

@@ -36,7 +36,9 @@ import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
@@ -289,6 +291,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun searchProvider(container: AppContainer): SearchProvider = container.searchProvider
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun naturalSearch(container: AppContainer): NaturalSearch = container.naturalSearch
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun smartFolders(container: AppContainer): SmartFolders = container.smartFolders
 
     @Provides
     @SingleIn(AppScope::class)
