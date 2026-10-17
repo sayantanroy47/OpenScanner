@@ -9,6 +9,7 @@ import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.navigation.ShareRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -36,6 +37,9 @@ class SendToEntries(
                 quick = route.quick,
                 onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
             )
+        }
+        entry<SendingRoute> {
+            SendingScreen(onBack = { navigator.back() })
         }
     }
 }

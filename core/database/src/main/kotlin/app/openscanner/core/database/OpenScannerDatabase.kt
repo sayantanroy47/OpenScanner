@@ -44,7 +44,7 @@ import kotlinx.coroutines.Dispatchers
         TagEntity::class,
         DocumentTagEntity::class,
         // Notes, voice notes and links, people and their assignments, kits and their checklists, and the Home tiles (M2 6.6,
-        // schema 12, by MIGRATION_11_12). See ShelfEntities.kt.
+        // schema 15, by MIGRATION_14_15). See ShelfEntities.kt.
         NoteEntity::class,
         DocumentLinkEntity::class,
         PersonEntity::class,
@@ -52,6 +52,15 @@ import kotlinx.coroutines.Dispatchers
         KitEntity::class,
         KitItemEntity::class,
         HomeTileEntity::class,
+        // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
+        // a retry never sends the same content twice (NFR-REL-003).
+        UploadJobEntity::class,
+        // How each PDF document was laid out in the viewer (M3 3.1, schema 13): one row per PDF document.
+        PdfViewStateEntity::class,
+        // The chunks of each page's text and, once an embedder has run, their vectors (M6 6.4, schema 14).
+        TextChunkEntity::class,
+        // The smart folders: saved searches that are run again whenever the library changes (M6 6.4, FR-LIB-010).
+        SavedSearchEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -97,6 +106,9 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
 
     abstract fun tagDao(): TagDao
+    abstract fun uploadJobDao(): UploadJobDao
+    abstract fun pdfViewStateDao(): PdfViewStateDao
+    abstract fun semanticDao(): SemanticDao
 
     abstract fun cardDao(): CardDao
 
@@ -128,7 +140,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 12
+        const val VERSION: Int = 15
 
         const val NAME: String = "openscanner.db"
 
@@ -171,8 +183,18 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
-            // 11 -> 12 (M2 6.6): notes, links, people, kits, Home tiles, and `document.sensitive`. See MigrationShelves.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
+            // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
+            // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
+            // 14 -> 15 (M2 6.6): notes, links, people, kits, Home tiles, `document.sensitive`, the barcode symbology. See MigrationShelves.kt.
+            .addMigrations(
+                MIGRATION_9_10,
+                MIGRATION_10_11,
+                MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
+                MIGRATION_14_15,
+            )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

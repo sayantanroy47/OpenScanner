@@ -23,6 +23,7 @@ import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.data.note.LinkRepository
 import app.openscanner.core.data.note.NoteRepository
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.people.PersonRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
 import app.openscanner.core.data.storage.StorageRepository
@@ -48,6 +49,7 @@ import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.MaskingPageSource
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.TableExporter
@@ -68,6 +70,9 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
@@ -101,10 +106,13 @@ import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
 import app.openscanner.core.domain.search.SearchReindexWorker
 import app.openscanner.core.domain.search.SearchReindexer
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.domain.trash.TrashPurgeWorker
 import app.openscanner.core.domain.trash.TrashScheduler
@@ -121,6 +129,11 @@ import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressClient
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressHttp
+import app.openscanner.core.security.KeystoreSecretVault
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.feature.sendto.impl.UploadWorker
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
@@ -156,17 +169,28 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.convert.impl.SchedulerImportQueue
+import app.openscanner.feature.convert.impl.StagerPickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.RepositoryToolDocuments
+import app.openscanner.feature.tools.impl.SettingsRecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
+import app.openscanner.feature.tools.impl.ToolUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -354,6 +378,7 @@ class AppContainer(
             pages = database.pageDao(),
             documents = database.documentDao(),
             dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
         )
     }
 
@@ -580,6 +605,14 @@ class AppContainer(
     /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
     val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
 
+    /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
+    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    val pdfViewStateRepository: PdfViewStateRepository by lazy {
+        PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
+
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()
 
@@ -589,6 +622,31 @@ class AppContainer(
     }
 
     val importScheduler: ImportScheduler by lazy { ImportScheduler(application) }
+
+    /** Copies the pictures or PDF a conversion tool was given into the app, as the import does (FR-CNV-001, FR-CNV-002). */
+    val pickedFiles: PickedFiles by lazy { StagerPickedFiles(importStager) }
+
+    /** Queues the import that adds a converted PDF to the library (FR-CNV-001). */
+    val importQueue: ImportQueue by lazy { SchedulerImportQueue(importScheduler) }
+
+    /** Pictures to a PDF (FR-CNV-001). */
+    val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
+
+    /** A PDF's pages to pictures (FR-CNV-002). */
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+
+    /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
+    val conversionWorkspace: ConversionWorkspace by lazy {
+        ConversionWorkspace(File(application.filesDir, "conversions"))
+    }
+
+    /** The Tools hub's Recent row, kept in its own settings file (FR-LIB-009). */
+    val recentTools: RecentTools by lazy {
+        SettingsRecentTools(settingsStoreFactory.create("tools", ToolUsage.serializer(), ToolUsage()))
+    }
+
+    /** The library's documents, for a tool that works on one (FR-LIB-009). */
+    val toolDocuments: ToolDocuments by lazy { RepositoryToolDocuments(documentRepository) }
 
     val importJob: ImportJob by lazy {
         ImportJob(
@@ -611,10 +669,14 @@ class AppContainer(
         ExportDocument(
             exporters = exporters,
             fileStore = fileStore,
-            pageSource = RenderedPageSource(
-                renderer = pageRenderer,
-                pagesOf = { document -> documentRepository.pages(document.id) },
-                dispatchers = dispatchers,
+            // A share-safe copy's masks are painted here, on the copy the writer receives; the render itself is never changed.
+            pageSource = MaskingPageSource(
+                base = RenderedPageSource(
+                    renderer = pageRenderer,
+                    pagesOf = { document -> documentRepository.pages(document.id) },
+                    dispatchers = dispatchers,
+                    imageOps = imageOps,
+                ),
                 imageOps = imageOps,
             ),
             dispatchers = dispatchers,
@@ -784,6 +846,18 @@ class AppContainer(
 
     val packInstaller: PackInstaller by lazy { PackInstaller(egressClient, packStore, dispatchers) }
 
+    /** The application context, for a graph binding that needs Android resources or the content resolver (phase 2.4). */
+    val androidContext: android.content.Context get() = application
+
+    /** The HTTP helper every destination request goes through, so each one is in the ledger (phase 2.4, NFR-PRIV-001). */
+    val egressHttp: EgressHttp by lazy { EgressHttp(egressClient) }
+
+    /** Where a destination keeps its sign-in: Keystore-backed, and a value that cannot be read reads as signed out (FR-SND-006). */
+    val secretVault: SecretVault by lazy { KeystoreSecretVault(application) }
+
+    /** The upload queue's storage (phase 2.4, FR-SND-007): one row per document and destination. */
+    val uploadQueue: UploadQueueRepository by lazy { UploadQueueRepository(database.uploadJobDao(), dispatchers) }
+
     val packDownloads: PackDownloadScheduler by lazy { PackDownloadScheduler(application) }
 
     val languagePacks: LanguagePackManager by lazy {
@@ -806,8 +880,37 @@ class AppContainer(
         SearchProvider(database.searchDao(), dispatchers)
     }
 
+    /**
+     * The semantic index (M6 6.4): each indexed page's text, cut into chunks, and the vectors a model writes for them.
+     *
+     * Chunks are written as the text is indexed, by [ocrStore] and by the reindexer. No embedder is installed in this build,
+     * so the chunks carry no vectors and the vector search finds nothing; see [SemanticIndex].
+     */
+    val semanticIndex: SemanticIndex by lazy { SemanticIndex(database.semanticDao(), dispatchers) }
+
+    /** Saved searches (FR-LIB-010): the query is stored, and the library is searched again each time it is opened. */
+    val smartFolders: SmartFolders by lazy { SmartFolders(database.semanticDao(), dispatchers) }
+
+    /** Questions in plain words: filters, words, the vector index when it has vectors, and an answer with citations (M6 6.4). */
+    val naturalSearch: NaturalSearch by lazy {
+        NaturalSearch(
+            words = searchProvider,
+            semantic = semanticIndex,
+            semanticDao = database.semanticDao(),
+            documents = database.documentDao(),
+            pages = database.pageDao(),
+            dispatchers = dispatchers,
+        )
+    }
+
     /** Builds the search index from the text on disk, which an upgrade and a crash both leave to be done (M1 1.10-05). */
-    val searchReindexer: SearchReindexer by lazy { SearchReindexer(database.searchDao(), dispatchers) }
+    val searchReindexer: SearchReindexer by lazy {
+        SearchReindexer(
+            dao = database.searchDao(),
+            dispatchers = dispatchers,
+            onIndexed = { pageId, documentId, text -> semanticIndex.indexPage(pageId, documentId, text) },
+        )
+    }
 
     val searchReindexScheduler: SearchReindexScheduler by lazy { SearchReindexScheduler(application) }
 
@@ -854,6 +957,10 @@ class AppContainer(
         Workers.register(
             ImportWorker::class.java,
             ImportWorker.resolver { app?.container?.importJob },
+        )
+        Workers.register(
+            UploadWorker::class.java,
+            UploadWorker.resolver { app?.graphOrNull()?.sendQueueAccessor },
         )
         Workers.register(
             SearchReindexWorker::class.java,

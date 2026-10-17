@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.search
+
+import app.openscanner.core.model.DocumentType
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import java.time.LocalDate
+
+class SearchFilterTest {
+    private val receipt = SearchSubject(
+        documentId = "d1",
+        title = "IKEA",
+        docType = DocumentType.RECEIPT,
+        pinned = false,
+        scannedOn = LocalDate.of(2025, 6, 2),
+        amounts = listOf(42.0, 512.5),
+    )
+
+    @Test
+    fun `a scanned-between filter includes both of its ends`() {
+        val inside = SearchFilter.ScannedBetween(LocalDate.of(2025, 6, 2), LocalDate.of(2025, 6, 2), "x")
+        val before = SearchFilter.ScannedBetween(LocalDate.of(2025, 6, 3), null, "x")
+        val after = SearchFilter.ScannedBetween(null, LocalDate.of(2025, 6, 1), "x")
+
+        assertThat(inside.matches(receipt)).isTrue()
+        assertThat(before.matches(receipt)).isFalse()
+        assertThat(after.matches(receipt)).isFalse()
+    }
+
+    @Test
+    fun `an open scanned-between filter accepts every date`() {
+        assertThat(SearchFilter.ScannedBetween(null, null, "x").matches(receipt)).isTrue()
+    }
+
+    @Test
+    fun `a kind filter needs the same kind`() {
+        assertThat(SearchFilter.OfType(DocumentType.RECEIPT, "x").matches(receipt)).isTrue()
+        assertThat(SearchFilter.OfType(DocumentType.PASSPORT, "x").matches(receipt)).isFalse()
+    }
+
+    @Test
+    fun `an amount filter needs one amount in the text within its bounds`() {
+        assertThat(SearchFilter.AmountBetween(500.0, null, "x").matches(receipt)).isTrue()
+        assertThat(SearchFilter.AmountBetween(null, 42.0, "x").matches(receipt)).isTrue()
+        assertThat(SearchFilter.AmountBetween(600.0, null, "x").matches(receipt)).isFalse()
+        assertThat(SearchFilter.AmountBetween(43.0, 500.0, "x").matches(receipt)).isFalse()
+    }
+
+    @Test
+    fun `an amount filter fails for a document whose text was never read`() {
+        val unread = receipt.copy(amounts = emptyList())
+
+        assertThat(SearchFilter.AmountBetween(1.0, null, "x").matches(unread)).isFalse()
+    }
+
+    @Test
+    fun `a pinned filter needs a pinned document`() {
+        assertThat(SearchFilter.Pinned("pinned").matches(receipt)).isFalse()
+        assertThat(SearchFilter.Pinned("pinned").matches(receipt.copy(pinned = true))).isTrue()
+    }
+
+    @Test
+    fun `a query accepts a document only when every filter holds, and an empty query accepts everything`() {
+        val parsed = QueryParser.parse("receipts over 500 in 2025", LocalDate.of(2026, 10, 17))
+
+        assertThat(parsed.accepts(receipt)).isTrue()
+        assertThat(parsed.accepts(receipt.copy(docType = DocumentType.PASSPORT))).isFalse()
+        assertThat(parsed.accepts(receipt.copy(scannedOn = LocalDate.of(2024, 6, 2)))).isFalse()
+        assertThat(QueryParser.parse("", LocalDate.of(2026, 10, 17)).accepts(receipt)).isTrue()
+    }
+
+    @Test
+    fun `amounts are read from currency signs, separators and decimals, not from bare integers`() {
+        val text = "Total \$1,234.56 paid, tax 12.5, 2025 and 3,000 items and £7 change"
+
+        assertThat(MoneyText.amountsIn(text)).containsExactly(1234.56, 12.5, 3000.0, 7.0).inOrder()
+    }
+
+    @Test
+    fun `a bare integer with no separator is not an amount`() {
+        assertThat(MoneyText.amountsIn("page 12 of 2025")).isEmpty()
+    }
+
+    @Test
+    fun `a money value is parsed in both the English and the European notation`() {
+        assertThat(MoneyText.parse("1,234.56")).isEqualTo(1234.56)
+        assertThat(MoneyText.parse("1.234,56")).isEqualTo(1234.56)
+        assertThat(MoneyText.parse("1,234")).isEqualTo(1234.0)
+        assertThat(MoneyText.parse("500.")).isEqualTo(500.0)
+        assertThat(MoneyText.parse("12.5")).isEqualTo(12.5)
+        assertThat(MoneyText.parse("\$500")).isEqualTo(500.0)
+    }
+
+    @Test
+    fun `text with no digits has no money value`() {
+        assertThat(MoneyText.parse("abc")).isNull()
+        assertThat(MoneyText.parse("")).isNull()
+    }
+}

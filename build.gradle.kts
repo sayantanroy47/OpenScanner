@@ -24,6 +24,26 @@ plugins {
 val nativeProvider = providers.gradleProperty("openscanner.native").orElse("prebuilt")
 extra["openscanner.native"] = nativeProvider.get()
 
+// The Google Drive OAuth client id (phase 2.4, FR-SND-006). It belongs to whoever publishes the build, so it is never in the
+// repository: `-Popenscanner.driveClientId=...` or the OPENSCANNER_DRIVE_CLIENT_ID environment variable. Empty means the build
+// does not offer Drive. The redirect scheme is derived here once, because the app's manifest placeholder and the Drive
+// module's BuildConfig must agree on it.
+val driveClientId: String = (
+    providers.gradleProperty("openscanner.driveClientId")
+        .orElse(providers.environmentVariable("OPENSCANNER_DRIVE_CLIENT_ID"))
+        .orNull ?: ""
+    ).trim()
+require(driveClientId.all { it.isLetterOrDigit() || it in ".-_" }) {
+    "openscanner.driveClientId may only hold letters, digits, '.', '-' and '_'"
+}
+extra["openscanner.driveClientId"] = driveClientId
+extra["openscanner.driveRedirectScheme"] = if (driveClientId.isEmpty()) {
+    "app.openscanner.drive.unconfigured"
+} else {
+    // Google's reversed client id: 123-abc.apps.googleusercontent.com becomes com.googleusercontent.apps.123-abc.
+    "com.googleusercontent.apps." + driveClientId.removeSuffix(".apps.googleusercontent.com").lowercase()
+}
+
 // ---------------------------------------------------------------------------------------------
 // Auto-wiring (ADR-0014): `app` depends on every feature impl and plug-in module.
 // The list is computed once, here, from the module set that settings.gradle.kts discovered, so
@@ -32,7 +52,8 @@ extra["openscanner.native"] = nativeProvider.get()
 extra["openscanner.autoWiredModules"] = project.allprojects
     .map { it.path }
     .filter { path ->
-        (path.startsWith(":feature:") && path.endsWith(":impl")) || path.startsWith(":capture:")
+        (path.startsWith(":feature:") && path.endsWith(":impl")) || path.startsWith(":capture:") ||
+            path.startsWith(":destinations:")
     }
     .sorted()
 
@@ -41,10 +62,12 @@ extra["openscanner.autoWiredModules"] = project.allprojects
 // the Konsist architecture tests and the module generator read one source of truth.
 // ---------------------------------------------------------------------------------------------
 extra["openscanner.moduleTaxonomy"] = mapOf(
-    "app" to setOf("core", "feature", "engine", "capture"),
+    "app" to setOf("core", "feature", "engine", "capture", "destinations"),
     "core" to setOf("core"),
     "feature" to setOf("core", "engine", "feature-api"),
     "capture" to setOf("feature-api", "engine", "core-ui"),
+    // A destination is a plug-in point (ADR-0014): one host `feature:sendto:api`, plus core and engine contracts.
+    "destinations" to setOf("core", "feature-api", "engine"),
     "engine" to setOf("core-model", "core-common"),
 )
 

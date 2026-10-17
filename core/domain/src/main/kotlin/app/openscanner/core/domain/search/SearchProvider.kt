@@ -170,4 +170,10 @@ enum class SearchSource {
 
     /** The bounded scan that serves queries of one or two characters. */
     SCAN,
+
+    /** The embedding index: a passage whose meaning is close to the question, found without sharing its words (M6 6.4). */
+    VECTOR,
+
+    /** A document that matched the question's filters alone, with no words to find (M6 6.4). */
+    FILTER,
 }

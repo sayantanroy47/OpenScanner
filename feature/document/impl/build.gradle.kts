@@ -8,6 +8,8 @@ plugins {
 dependencies {
     implementation(project(":feature:document:api"))
     implementation(project(":feature:editor:api"))
+    // A PDF document opens in the viewer, which this screen hands it to (M3 3.1). The api only; the viewer's impl stays out.
+    implementation(project(":feature:viewer:api"))
     implementation(project(":feature:sendto:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))

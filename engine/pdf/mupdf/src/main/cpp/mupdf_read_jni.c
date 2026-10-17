@@ -276,3 +276,370 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
     return result;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The viewer (M3 3.1): password state, labels, outline, links, display lists, tiles and the text of a page.
+//
+// Every geometry that crosses this boundary is in points from the page's top-left corner, so Kotlin never needs MuPDF's
+// own origin. The functions are called from one thread at a time: the document actor in Kotlin owns the handle.
+
+// Stores `value` in `out` at `index` and releases the local reference to it. A page with hundreds of links or outline
+// entries would otherwise hold several local references per entry until the native call returns, and the JVM's table is small.
+static void set_element(JNIEnv *env, jobjectArray out, int index, jobject value) {
+    (*env)->SetObjectArrayElement(env, out, index, value);
+    if (value != NULL) (*env)->DeleteLocalRef(env, value);
+}
+
+static jobject box_int(JNIEnv *env, int value) {
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jmethodID valueOf = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jobject boxed = (*env)->CallStaticObjectMethod(env, integer_class, valueOf, (jint)value);
+    (*env)->DeleteLocalRef(env, integer_class);
+    return boxed;
+}
+
+// The page index a URI leads to, or -1 when it is not a page of this document (an external address, or nothing).
+static int page_of_uri(PdfReader *r, const char *uri) {
+    if (uri == NULL || uri[0] == '\0') return -1;
+    int page = -1;
+    fz_try(r->ctx) {
+        float x = 0, y = 0;
+        fz_location location = fz_resolve_link(r->ctx, r->doc, uri, &x, &y);
+        page = fz_page_number_from_location(r->ctx, r->doc, location);
+    }
+    fz_catch(r->ctx) {
+        page = -1;
+    }
+    return page < 0 ? -1 : page;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_needsPassword(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return JNI_FALSE;
+    int needs = 0;
+    fz_try(r->ctx) {
+        needs = fz_needs_password(r->ctx, r->doc);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+    }
+    return needs ? JNI_TRUE : JNI_FALSE;
+}
+
+// The label the page shows (`iv`, `A-3`), or the page's number when the document gives it none.
+JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_pageLabel(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    char buffer[128];
+    buffer[0] = '\0';
+    fz_page *page = NULL;
+    fz_var(page);
+    fz_try(r->ctx) {
+        page = fz_load_page(r->ctx, r->doc, index);
+        const char *label = fz_page_label(r->ctx, page, buffer, sizeof(buffer));
+        if (label != NULL && label != buffer) {
+            strncpy(buffer, label, sizeof(buffer) - 1);
+            buffer[sizeof(buffer) - 1] = '\0';
+        }
+    }
+    fz_always(r->ctx) {
+        fz_drop_page(r->ctx, page);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        buffer[0] = '\0';
+    }
+    return (*env)->NewStringUTF(env, buffer);
+}
+
+static int count_outline(fz_outline *node) {
+    int n = 0;
+    for (; node != NULL; node = node->next) n += 1 + count_outline(node->down);
+    return n;
+}
+
+// Each outline entry as four objects: title (String), depth (Integer), page (Integer, -1 when none) and the external
+// address (String, or null when the entry leads to a page).
+static void fill_outline(JNIEnv *env, PdfReader *r, fz_outline *node, int depth, jobjectArray out, int *at) {
+    for (; node != NULL; node = node->next) {
+        int page = -1;
+        if (node->page.page >= 0) {
+            fz_try(r->ctx) {
+                page = fz_page_number_from_location(r->ctx, r->doc, node->page);
+            }
+            fz_catch(r->ctx) {
+                page = -1;
+            }
+        }
+        if (page < 0) page = page_of_uri(r, node->uri);
+        jstring title = (*env)->NewStringUTF(env, node->title != NULL ? node->title : "");
+        jstring uri = (page < 0 && node->uri != NULL) ? (*env)->NewStringUTF(env, node->uri) : NULL;
+        set_element(env, out, *at, title);
+        set_element(env, out, *at + 1, box_int(env, depth));
+        set_element(env, out, *at + 2, box_int(env, page < 0 ? -1 : page));
+        set_element(env, out, *at + 3, uri);
+        *at += 4;
+        fill_outline(env, r, node->down, depth + 1, out, at);
+    }
+}
+
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_outline(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_outline *root = NULL;
+    fz_try(r->ctx) {
+        root = fz_load_outline(r->ctx, r->doc);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        root = NULL;
+    }
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    int count = count_outline(root);
+    jobjectArray result = (*env)->NewObjectArray(env, 4 * count, object_class, NULL);
+    int at = 0;
+    fill_outline(env, r, root, 0, result, &at);
+    fz_drop_outline(r->ctx, root);
+    return result;
+}
+
+// The links on a page as three objects each: the box (float[4], points from the top-left), the URI (String) and the page
+// it leads to (Integer, -1 when it leads outside the document).
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_links(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_page *page = NULL;
+    fz_link *links = NULL;
+    fz_rect origin = {0, 0, 0, 0};
+    fz_var(page);
+    fz_var(links);
+    fz_try(r->ctx) {
+        page = fz_load_page(r->ctx, r->doc, index);
+        origin = fz_bound_page(r->ctx, page);
+        links = fz_load_links(r->ctx, page);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        links = NULL;
+    }
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    int count = 0;
+    for (fz_link *link = links; link != NULL; link = link->next) count++;
+    jobjectArray result = (*env)->NewObjectArray(env, 3 * count, object_class, NULL);
+    int at = 0;
+    for (fz_link *link = links; link != NULL; link = link->next) {
+        float box[4] = {
+            link->rect.x0 - origin.x0, link->rect.y0 - origin.y0,
+            link->rect.x1 - origin.x0, link->rect.y1 - origin.y0,
+        };
+        jfloatArray rect = (*env)->NewFloatArray(env, 4);
+        (*env)->SetFloatArrayRegion(env, rect, 0, 4, box);
+        int target = page_of_uri(r, link->uri);
+        jstring uri = (*env)->NewStringUTF(env, link->uri != NULL ? link->uri : "");
+        set_element(env, result, at, rect);
+        set_element(env, result, at + 1, uri);
+        set_element(env, result, at + 2, box_int(env, target));
+        at += 3;
+    }
+    fz_drop_link(r->ctx, links);
+    fz_drop_page(r->ctx, page);
+    return result;
+}
+
+// A page recorded once as a display list, which tiles are then drawn from at any scale. 0 when the page cannot be read.
+JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_displayList(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_page *page = NULL;
+    fz_display_list *list = NULL;
+    fz_var(page);
+    fz_var(list);
+    fz_try(r->ctx) {
+        page = fz_load_page(r->ctx, r->doc, index);
+        list = fz_new_display_list_from_page(r->ctx, page);
+    }
+    fz_always(r->ctx) {
+        fz_drop_page(r->ctx, page);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        fz_drop_display_list(r->ctx, list);
+        list = NULL;
+    }
+    return (jlong)(intptr_t)list;
+}
+
+JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_dropDisplayList(
+    JNIEnv *env, jclass clazz, jlong handle, jlong list) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || list == 0) return;
+    fz_drop_display_list(r->ctx, (fz_display_list *)(intptr_t)list);
+}
+
+// A cookie lets another thread stop a render: abortCookie sets it and the render returns early. It is allocated apart from
+// the document, so it can be aborted while the document's thread is busy drawing.
+JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_newCookie(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    fz_cookie *cookie = (fz_cookie *)calloc(1, sizeof(fz_cookie));
+    return (jlong)(intptr_t)cookie;
+}
+
+JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_abortCookie(
+    JNIEnv *env, jclass clazz, jlong cookie) {
+    (void)env;
+    (void)clazz;
+    fz_cookie *c = (fz_cookie *)(intptr_t)cookie;
+    if (c != NULL) c->abort = 1;
+}
+
+JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_freeCookie(
+    JNIEnv *env, jclass clazz, jlong cookie) {
+    (void)env;
+    (void)clazz;
+    free((void *)(intptr_t)cookie);
+}
+
+// Draws the tile of a display list whose top-left pixel is (tileX, tileY) at `scale` pixels per point, `width` by `height`
+// pixels, over white. The result is RGBA, four bytes a pixel, rows from the top. Null when the render was aborted or failed.
+JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderTile(
+    JNIEnv *env, jclass clazz, jlong handle, jlong list, jlong cookie, jfloat scale, jint tileX, jint tileY,
+    jint width, jint height) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_display_list *dl = (fz_display_list *)(intptr_t)list;
+    fz_cookie *ck = (fz_cookie *)(intptr_t)cookie;
+    fz_pixmap *pixmap = NULL;
+    fz_device *dev = NULL;
+    jbyteArray result = NULL;
+    fz_var(pixmap);
+    fz_var(dev);
+    fz_var(result);
+    fz_try(ctx) {
+        fz_rect bounds = fz_bound_display_list(ctx, dl);
+        fz_matrix ctm = fz_make_matrix(scale, 0, 0, scale, -bounds.x0 * scale - tileX, -bounds.y0 * scale - tileY);
+        fz_irect box = {0, 0, width, height};
+        pixmap = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), box, NULL, 1);
+        fz_clear_pixmap_with_value(ctx, pixmap, 0xff);
+        dev = fz_new_draw_device(ctx, fz_identity, pixmap);
+        fz_run_display_list(ctx, dl, dev, ctm, fz_infinite_rect, ck);
+        fz_close_device(ctx, dev);
+        if (ck == NULL || !ck->abort) {
+            int stride = fz_pixmap_stride(ctx, pixmap);
+            unsigned char *samples = fz_pixmap_samples(ctx, pixmap);
+            int row = width * 4;
+            result = (*env)->NewByteArray(env, row * height);
+            if (result == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+            for (int y = 0; y < height; y++) {
+                (*env)->SetByteArrayRegion(env, result, y * row, row, (const jbyte *)(samples + (size_t)y * stride));
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, dev);
+        fz_drop_pixmap(ctx, pixmap);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        result = NULL;
+    }
+    return result;
+}
+
+static int push_char(int **codes, float **boxes, int *count, int *capacity, int code, fz_rect box, fz_rect origin) {
+    if (*count == *capacity) {
+        int next = *capacity * 2;
+        int *grown_codes = (int *)realloc(*codes, sizeof(int) * next);
+        if (grown_codes == NULL) return 0;
+        *codes = grown_codes;
+        float *grown_boxes = (float *)realloc(*boxes, sizeof(float) * 4 * next);
+        if (grown_boxes == NULL) return 0;
+        *boxes = grown_boxes;
+        *capacity = next;
+    }
+    (*codes)[*count] = code;
+    (*boxes)[4 * (*count) + 0] = box.x0 - origin.x0;
+    (*boxes)[4 * (*count) + 1] = box.y0 - origin.y0;
+    (*boxes)[4 * (*count) + 2] = box.x1 - origin.x0;
+    (*boxes)[4 * (*count) + 3] = box.y1 - origin.y0;
+    (*count)++;
+    return 1;
+}
+
+// The characters of a page in reading order, as two objects: the code points (int[]) and their boxes (float[4] each, in
+// points from the top-left). A line ends with the code point 10 and an empty box. Empty when the page cannot be read.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_pageText(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_page *page = NULL;
+    fz_stext_page *text = NULL;
+    fz_var(page);
+    fz_var(text);
+    int capacity = 1024, count = 0;
+    fz_var(capacity);
+    fz_var(count);
+    int *codes = (int *)malloc(sizeof(int) * capacity);
+    float *boxes = (float *)malloc(sizeof(float) * 4 * capacity);
+    fz_var(codes);
+    fz_var(boxes);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    if (codes == NULL || boxes == NULL) {
+        free(codes);
+        free(boxes);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
+    fz_rect origin = {0, 0, 0, 0};
+    fz_rect empty = {0, 0, 0, 0};
+    fz_try(ctx) {
+        page = fz_load_page(ctx, r->doc, index);
+        origin = fz_bound_page(ctx, page);
+        fz_stext_options options;
+        memset(&options, 0, sizeof(options));
+        text = fz_new_stext_page_from_page(ctx, page, &options);
+        for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
+            for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
+                for (fz_stext_char *ch = line->first_char; ch; ch = ch->next) {
+                    fz_rect q = fz_rect_from_quad(ch->quad);
+                    if (!push_char(&codes, &boxes, &count, &capacity, ch->c, q, origin))
+                        fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                }
+                if (!push_char(&codes, &boxes, &count, &capacity, 10, empty, origin))
+                    fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_stext_page(ctx, text);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        count = 0;
+    }
+    jobjectArray result = (*env)->NewObjectArray(env, 2, object_class, NULL);
+    jintArray code_array = (*env)->NewIntArray(env, count);
+    jfloatArray box_array = (*env)->NewFloatArray(env, 4 * count);
+    if (count > 0) {
+        (*env)->SetIntArrayRegion(env, code_array, 0, count, codes);
+        (*env)->SetFloatArrayRegion(env, box_array, 0, 4 * count, boxes);
+    }
+    (*env)->SetObjectArrayElement(env, result, 0, code_array);
+    (*env)->SetObjectArrayElement(env, result, 1, box_array);
+    free(codes);
+    free(boxes);
+    return result;
+}

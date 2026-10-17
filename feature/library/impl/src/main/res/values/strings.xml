@@ -50,6 +50,7 @@
     </plurals>
     <string name="os_feature_library_impl_retry_action">Retry</string>
     <string name="os_feature_library_impl_import_action">Import</string>
+    <string name="os_feature_library_impl_tools_action">Tools</string>
     <string name="os_feature_library_impl_import_title">Import</string>
     <string name="os_feature_library_impl_import_photos">Photos</string>
     <string name="os_feature_library_impl_import_photos_subtitle">Choose pictures from your gallery</string>
@@ -216,4 +217,9 @@
     <string name="os_feature_library_impl_notice_folder_created">Folder made</string>
     <string name="os_feature_library_impl_notice_tag_deleted">Tag deleted</string>
     <string name="os_feature_library_impl_notice_failed">That did not work. Nothing was changed.</string>
+    <string name="os_feature_library_impl_import_pdfs_label">PDF files</string>
+    <string name="os_feature_library_impl_import_pdfs_document">Keep as PDF</string>
+    <string name="os_feature_library_impl_import_pdfs_scan">Make a scan</string>
+    <string name="os_feature_library_impl_import_pdfs_document_hint">Kept exactly as it was, and opened in the viewer.</string>
+    <string name="os_feature_library_impl_import_pdfs_scan_hint">Each page becomes a scan page you can crop, enhance and read.</string>
 </resources>

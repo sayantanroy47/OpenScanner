@@ -2,6 +2,7 @@
 package app.openscanner.feature.library.impl.importing
 
 import app.openscanner.core.domain.importing.ImportOutcome
+import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
@@ -35,6 +36,12 @@ class ImportScreenshotTest(
     fun choose() {
         draw(ImportUiState())
         screenshot.capture("import_choose")
+    }
+
+    @Test
+    fun choose_with_pdfs_made_into_scans() {
+        draw(ImportUiState(pdfs = PdfImportMode.SCAN))
+        screenshot.capture("import_choose_pdf_scan")
     }
 
     @Test
