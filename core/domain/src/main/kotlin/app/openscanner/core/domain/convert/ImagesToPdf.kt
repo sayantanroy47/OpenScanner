@@ -86,6 +86,9 @@ enum class ConversionFailure {
 
     /** The file was made but the background import that adds it to the library could not be queued. */
     QUEUE_FAILED,
+
+    /** A comic archive holds more pages, or more bytes of pictures, than a conversion will unpack. */
+    ARCHIVE_TOO_LARGE,
 }
 
 /** A conversion that could not finish. */

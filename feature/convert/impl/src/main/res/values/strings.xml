@@ -21,6 +21,7 @@
     <string name="os_feature_convert_impl_failure_render">A page could not be drawn from this PDF.</string>
     <string name="os_feature_convert_impl_failure_write">The file could not be written. Check the free space on this phone.</string>
     <string name="os_feature_convert_impl_failure_queue">The PDF was made, but it could not be added to the library. Try again.</string>
+    <string name="os_feature_convert_impl_failure_too_large">This file holds more pages or pictures than can be converted at once.</string>
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
