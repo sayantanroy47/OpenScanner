@@ -290,6 +290,7 @@ private suspend fun TestScope.viewModelFor(
             actions,
             noOcr(),
             noFields(repository),
+            noExtracted(),
             PageMoves(repository),
             noSeparators(),
         )

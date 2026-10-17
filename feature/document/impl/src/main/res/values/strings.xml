@@ -257,4 +257,10 @@
     <string name="os_feature_document_impl_verify_hardware_other">Not shown to be in secure hardware</string>
     <string name="os_feature_document_impl_verify_hardware_none">No certificate chain kept</string>
     <string name="os_feature_document_impl_verify_hardware_invalid">Its certificate chain does not hold</string>
+    <string name="os_feature_document_impl_extracted_title">Read from the text</string>
+    <string name="os_feature_document_impl_extracted_empty">No date, issuer or title was read from the text.</string>
+    <string name="os_feature_document_impl_extracted_date">Date</string>
+    <string name="os_feature_document_impl_extracted_issuer">Issuer</string>
+    <string name="os_feature_document_impl_extracted_title_field">Title</string>
+    <string name="os_feature_document_impl_extracted_row">%1$s, page %2$d, %3$d%% sure. Tap to see the page.</string>
 </resources>

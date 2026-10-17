@@ -89,6 +89,7 @@ import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.StatusBadge
@@ -107,6 +108,8 @@ import app.openscanner.core.designsystem.theme.rememberOsHaptics
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.extract.DocumentFields
+import app.openscanner.core.domain.extract.ExtractedField
+import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.stack.SeparatorReader
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -119,9 +122,11 @@ import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 import kotlin.time.toJavaInstant
 
 /**
@@ -480,6 +485,11 @@ fun DocumentScreen(
         state.document?.let { document ->
             DetailsSheet(
                 document = document,
+                extracted = state.extractedFields,
+                onOpenPage = { index ->
+                    viewModel.onAction(DocumentAction.DismissDetails)
+                    viewModel.onAction(DocumentAction.GoToPage(index))
+                },
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
@@ -1129,6 +1139,10 @@ private fun DetailsSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
     onSplit: () -> Unit = {},
+    /** What was read off the text, with its page (M1 2.3-02). */
+    extracted: List<ExtractedField> = emptyList(),
+    /** Shows the page a value was read from; the sheet is closed first. */
+    onOpenPage: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     ModalBottomSheet(
@@ -1201,6 +1215,7 @@ private fun DetailsSheet(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_action_insert_file),
                 onClick = onInsertFile,
@@ -1355,6 +1370,51 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
 
 /** How many shots of one print can be combined: two to four (M1 1.20-01). */
 private val GLARE_SHOTS = 2..4
+
+/**
+ * The date, issuer and title read from the text (M1 2.3-02, FR-AI-004). Each row says where the value was read, with how sure the
+ * reader was; a tap shows that page, so the person can check the value against the scan.
+ */
+@Composable
+internal fun ExtractedRows(fields: List<ExtractedField>, onOpenPage: (Int) -> Unit) {
+    OsSectionHeader(
+        text = stringResource(R.string.os_feature_document_impl_extracted_title),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+    if (fields.isEmpty()) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_extracted_empty),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+    }
+    fields.forEach { field ->
+        val label = stringResource(
+            when (field.field) {
+                MetadataField.DATE -> R.string.os_feature_document_impl_extracted_date
+                MetadataField.ISSUER -> R.string.os_feature_document_impl_extracted_issuer
+                MetadataField.TITLE -> R.string.os_feature_document_impl_extracted_title_field
+            },
+        )
+        val value = when (field.field) {
+            MetadataField.DATE -> LocalDate.parse(field.value)
+                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+            else -> field.value
+        }
+        OsListRow(
+            title = value,
+            subtitle = stringResource(
+                R.string.os_feature_document_impl_extracted_row,
+                label,
+                field.pageIndex + 1,
+                (field.confidence * 100f).roundToInt(),
+            ),
+            onClick = { onOpenPage(field.pageIndex) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
 
 /** The sheet for what was read off a card or a passport, and the hand-off to the Contacts app (M1 1.14). */
 @Composable
