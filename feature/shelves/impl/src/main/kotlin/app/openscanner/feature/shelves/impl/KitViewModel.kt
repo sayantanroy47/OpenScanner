@@ -9,6 +9,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.domain.kit.KitExport
+import app.openscanner.core.domain.kit.KitExportMode
 import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -46,6 +47,8 @@ data class KitUiState(
     val pinned: Boolean = false,
     val exporting: Boolean = false,
     val export: KitExport? = null,
+    /** The format the next export is made in: one PDF, unless the person chose separate files. */
+    val exportMode: KitExportMode = KitExportMode.MERGED_PDF,
     val deleted: Boolean = false,
     val failed: Boolean = false,
 ) {
@@ -71,7 +74,10 @@ sealed interface KitAction {
 
     data class Rename(val name: String) : KitAction
 
-    /** Builds the kit's ZIP. The result lands in [KitUiState.export]. */
+    /** Chooses the format the next export is made in: one PDF, or separate files in a ZIP. */
+    data class ChooseExportMode(val mode: KitExportMode) : KitAction
+
+    /** Builds the kit in the chosen format. The result lands in [KitUiState.export]. */
     data object Export : KitAction
 
     /** The share sheet has the archive; forget it so it is not offered twice. */
@@ -112,14 +118,21 @@ class KitViewModel(
     private val failed = MutableStateFlow(false)
     private val exporting = MutableStateFlow(false)
     private val export = MutableStateFlow<KitExport?>(null)
+    private val exportMode = MutableStateFlow(KitExportMode.MERGED_PDF)
     private val deleted = MutableStateFlow(false)
 
     /** The flags that are about the screen's own work rather than the kit's contents. */
-    private data class Flags(val failed: Boolean, val exporting: Boolean, val export: KitExport?, val deleted: Boolean)
+    private data class Flags(
+        val failed: Boolean,
+        val exporting: Boolean,
+        val export: KitExport?,
+        val exportMode: KitExportMode,
+        val deleted: Boolean,
+    )
 
     private val flags: kotlinx.coroutines.flow.Flow<Flags> =
-        combine(failed, exporting, export, deleted) { broken, busy, archive, gone ->
-            Flags(failed = broken, exporting = busy, export = archive, deleted = gone)
+        combine(failed, exporting, export, exportMode, deleted) { broken, busy, archive, mode, gone ->
+            Flags(failed = broken, exporting = busy, export = archive, exportMode = mode, deleted = gone)
         }
 
     val state: StateFlow<KitUiState> = combine(
@@ -137,6 +150,7 @@ class KitViewModel(
             pinned = pins.any { it.kind == HomeTileKind.KIT && it.targetId == kitId.value },
             exporting = own.exporting,
             export = own.export,
+            exportMode = own.exportMode,
             deleted = own.deleted,
             failed = own.failed,
         )
@@ -158,10 +172,20 @@ class KitViewModel(
                 is KitAction.Rename -> kits.rename(kitId, action.name)
                 KitAction.Export -> {
                     exporting.value = true
-                    val built = exporter.export(kitId, state.value.kit?.name.orEmpty(), state.value.kit?.sizeCapBytes)
+                    val built = exporter.export(
+                        kitId,
+                        state.value.kit?.name.orEmpty(),
+                        state.value.kit?.sizeCapBytes,
+                        exportMode.value,
+                    )
                     exporting.value = false
                     export.value = built.getOrNull()
                     failed.value = !built.isSuccess
+                    return@launch
+                }
+
+                is KitAction.ChooseExportMode -> {
+                    exportMode.value = action.mode
                     return@launch
                 }
 

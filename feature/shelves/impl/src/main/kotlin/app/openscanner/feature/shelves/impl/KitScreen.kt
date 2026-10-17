@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.item
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +45,8 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.kit.KitExport
+import app.openscanner.core.domain.kit.KitExportMode
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.KitId
@@ -52,8 +59,9 @@ import java.io.File
 /**
  * One application kit (M2 6.6, FR-LIB-017): the checklist, the document that answers each line, and the export.
  *
- * Each line can carry its own size cap. The export fits every document under its line's cap (or the kit's), then hands one ZIP to the
- * share sheet. Lines with no document are named in the notice; they are left out rather than stopping the export.
+ * Each line can carry its own size cap. The export fits every document under its line's cap (or the kit's), then hands the kit to the share
+ * sheet: one PDF with a bookmark per line, or a ZIP of separate PDFs, as the person chose. Lines with no document are named in the notice;
+ * they are left out rather than stopping the export.
  */
 @Composable
 fun KitScreen(
@@ -71,7 +79,7 @@ fun KitScreen(
 
     LaunchedEffect(state.export) {
         val archive = state.export ?: return@LaunchedEffect
-        shareArchive(context, archive.path)
+        shareArchive(context, archive)
         viewModel.onAction(KitAction.ExportHandled)
     }
     LaunchedEffect(state.deleted) {
@@ -142,9 +150,19 @@ internal fun KitContent(
                 )
             }
             item {
+                KitExportModeRow(
+                    mode = state.exportMode,
+                    onMode = { onAction(KitAction.ChooseExportMode(it)) },
+                )
+            }
+            item {
                 OsPrimaryButton(
                     text = stringResource(
-                        if (state.exporting) R.string.os_feature_shelves_impl_kit_exporting else R.string.os_feature_shelves_impl_kit_export,
+                        when {
+                            state.exporting -> R.string.os_feature_shelves_impl_kit_exporting
+                            state.exportMode == KitExportMode.ZIP -> R.string.os_feature_shelves_impl_kit_export_zip
+                            else -> R.string.os_feature_shelves_impl_kit_export_pdf
+                        },
                     ),
                     enabled = !state.exporting && state.items.isNotEmpty(),
                     onClick = { onAction(KitAction.Export) },
@@ -265,6 +283,42 @@ private fun KitCapRow(cap: Long?, onCap: (Long?) -> Unit) {
     }
 }
 
+/**
+ * The format the kit exports in: one PDF, or separate files in a ZIP (FR-LIB-017). A labelled radio-style choice, like the cap row above it:
+ * each option is a radio button to TalkBack, and says whether it is the chosen one.
+ */
+@Composable
+private fun KitExportModeRow(mode: KitExportMode, onMode: (KitExportMode) -> Unit) {
+    val options = listOf(
+        KitExportMode.MERGED_PDF to R.string.os_feature_shelves_impl_kit_format_pdf,
+        KitExportMode.ZIP to R.string.os_feature_shelves_impl_kit_format_zip,
+    )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_shelves_impl_kit_format_heading),
+            style = MaterialTheme.typography.labelLarge,
+            color = OsTheme.colors.inkMuted,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup(),
+        ) {
+            options.forEach { (option, label) ->
+                val picked = option == mode
+                OsChip(
+                    text = stringResource(label),
+                    selected = picked,
+                    onClick = { onMode(option) },
+                    modifier = Modifier.semantics {
+                        role = Role.RadioButton
+                        selected = picked
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LineRow(
     item: KitItem,
@@ -325,11 +379,11 @@ private fun LineRow(
     )
 }
 
-/** Hands the archive to the share sheet through the app's FileProvider, with a read grant for that one file. */
-private fun shareArchive(context: Context, path: String) {
-    val uri = FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, File(path))
+/** Hands the export to the share sheet through the app's FileProvider, with a read grant for that one file. */
+private fun shareArchive(context: Context, archive: KitExport) {
+    val uri = FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, File(archive.path))
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = ARCHIVE_MIME_TYPE
+        type = if (archive.mode == KitExportMode.ZIP) ARCHIVE_MIME_TYPE else PDF_MIME_TYPE
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
@@ -338,6 +392,7 @@ private fun shareArchive(context: Context, path: String) {
 
 private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
 private const val ARCHIVE_MIME_TYPE = "application/zip"
+private const val PDF_MIME_TYPE = "application/pdf"
 
 private fun KitId.asKitExtras(): CreationExtras =
     MutableCreationExtras().apply { set(KitViewModel.KIT_ID, this@asKitExtras) }
