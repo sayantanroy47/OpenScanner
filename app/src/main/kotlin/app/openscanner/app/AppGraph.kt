@@ -29,6 +29,7 @@ import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
@@ -424,6 +425,12 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun libraryViewSettings(container: AppContainer): TypedSettingsStore<LibraryViewSettings> =
         container.libraryViewSettings
+
+    /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun annotationStyleSettings(container: AppContainer): TypedSettingsStore<AnnotationStyleSettings> =
+        container.annotationStyleSettings
 
     @Provides
     @SingleIn(AppScope::class)

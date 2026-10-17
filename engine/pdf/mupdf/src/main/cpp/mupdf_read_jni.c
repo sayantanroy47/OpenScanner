@@ -17,13 +17,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
-typedef struct {
-    fz_context *ctx;
-    fz_document *doc;
-    /* Set when the document was opened from a descriptor: the duplicate MuPDF reads through, closed after the document. */
-    FILE *file;
-    char error[256];
-} PdfReader;
+#include "mupdf_reader.h"
 
 static void remember_error(PdfReader *r) {
     const char *message = fz_caught_message(r->ctx);

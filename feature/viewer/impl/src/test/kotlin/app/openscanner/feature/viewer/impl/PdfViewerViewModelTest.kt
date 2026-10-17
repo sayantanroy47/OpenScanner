@@ -138,6 +138,10 @@ class PdfViewerViewModelTest {
             this.mode = mode
         }
 
+        override suspend fun annotationStyles(): RecentStyles = RecentStyles()
+
+        override suspend fun saveAnnotationStyles(styles: RecentStyles) = Unit
+
         override suspend fun reading(id: DocumentId): PdfReadingState = reading
 
         override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) {

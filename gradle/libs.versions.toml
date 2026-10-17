@@ -16,6 +16,8 @@ minSdk = "26"
 composeBom = "2026.09.00"
 material3 = "1.4.0"
 graphicsShapes = "1.1.0"
+# Front-buffered ink (FR-ANN-002): 1.0.4 is the newest stable release, published 2025-12-03 (Apache-2.0). The 1.1.0 line is beta.
+graphicsCore = "1.0.4"
 navigation3 = "1.2.0"
 # Adaptive layouts (FR-UX-008): stable 1.3.0 (its release date was not checked; the rule is a release two weeks old). adaptive-navigation3 is the Navigation 3 scene strategy.
 composeMaterial3Adaptive = "1.3.0"
@@ -110,6 +112,7 @@ compose-material3-adaptive = { module = "androidx.compose.material3.adaptive:ada
 compose-material3-adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout", version.ref = "composeMaterial3Adaptive" }
 compose-material3-adaptive-navigation3 = { module = "androidx.compose.material3.adaptive:adaptive-navigation3", version.ref = "composeMaterial3Adaptive" }
 graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
+graphics-core = { module = "androidx.graphics:graphics-core", version.ref = "graphicsCore" }
 
 # --- Navigation 3 ---
 navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }

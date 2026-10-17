@@ -44,6 +44,7 @@ import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.naming.NamingSettings
+import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
@@ -1142,6 +1143,11 @@ class AppContainer(
     /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
     val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
         settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
+    }
+
+    /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005); kept per install, like the view settings. */
+    val annotationStyleSettings: TypedSettingsStore<AnnotationStyleSettings> by lazy {
+        settingsStoreFactory.create("annotation_styles", AnnotationStyleSettings.serializer(), AnnotationStyleSettings.Default)
     }
 
     /** Where installed packs live: `files/models/<pack id>/`. */

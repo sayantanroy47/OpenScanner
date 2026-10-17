@@ -9,6 +9,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -113,6 +114,9 @@ class PdfViewerViewModel(
 
     private var document: PdfDocument? = null
     private var renderer: TileRenderer<Bitmap>? = null
+
+    /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
+    private var annotations: AnnotateSession? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -158,6 +162,7 @@ class PdfViewerViewModel(
             }
             is PdfViewerAction.SearchStep -> stepSearch(action.delta)
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
+            is PdfViewerAction.Annotate -> annotations?.onAction(action.action)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -174,10 +179,14 @@ class PdfViewerViewModel(
         renderer?.close()
         renderer = null
         val closing = document
+        val session = annotations
+        annotations = null
         document = null
-        // The place is saved and the document released after the scope is cancelled, so both run in a non-cancellable coroutine.
+        // The place is saved, unsaved annotations are written, and the document released after the scope is cancelled, so all of
+        // them run in a non-cancellable coroutine.
         val place = placeNow()
         viewModelScope.launch(NonCancellable) {
+            session?.finish()
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
@@ -282,6 +291,22 @@ class PdfViewerViewModel(
                 pageCount = opened.pageCount,
                 viewMode = mode,
             )
+        }
+        // Annotate mode is offered only for a document that can be written back into its own file (M3 3.3).
+        if (opened is PdfAnnotationDocument && source is ViewerSource.Library) {
+            val session = AnnotateSession(
+                document = opened,
+                scope = viewModelScope,
+                pageCount = opened.pageCount,
+                styles = library.annotationStyles(),
+                onStylesChanged = { styles -> viewModelScope.launch { library.saveAnnotationStyles(styles) } },
+                onPageWritten = { page ->
+                    renderer?.forgetPage(page)
+                    refreshTiles()
+                },
+            )
+            annotations = session
+            viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(annotate = ui) } } }
         }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.

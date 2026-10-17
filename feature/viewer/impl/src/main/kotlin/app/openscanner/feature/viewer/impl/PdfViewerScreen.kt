@@ -2,6 +2,9 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
@@ -32,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -61,7 +65,9 @@ import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
@@ -87,16 +93,30 @@ fun PdfViewerScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
-    val tools by produceState(initialValue = emptyList<ViewerTool>(), documentId, toolMenu) {
-        value = toolMenu?.toolsFor(documentId).orEmpty()
+    // The page tools apply to a library document only; a file another app shared has none (it is not in the library).
+    val libraryId = (source as? ViewerSource.Library)?.documentId
+    val tools by produceState(initialValue = emptyList<ViewerTool>(), libraryId, toolMenu) {
+        value = if (libraryId != null) toolMenu?.toolsFor(libraryId).orEmpty() else emptyList()
     }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The photo picker: the system's own picker, so the app never reads the library. A cancelled pick changes nothing.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val picture = withContext(Dispatchers.IO) { decodePicture(context.contentResolver, uri) }
+                viewModel.onAction(PdfViewerAction.Annotate(AnnotateAction.PictureChosen(picture)))
+            }
+        }
+    }
     PdfViewerContent(
         state = state,
         images = images,
         onAction = viewModel::onAction,
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
+        onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         modifier = modifier,
         tools = tools,
         onOpenTool = onOpenTool,
@@ -116,6 +136,7 @@ fun PdfViewerContent(
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onPickImage: () -> Unit = {},
     tools: List<ViewerTool> = emptyList(),
     onOpenTool: (NavKey) -> Unit = {},
 ) {
@@ -149,6 +170,10 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Annotate mode's drawing layer sits over the pages and under the chrome, so the chrome still takes its own taps.
+            if (state.annotate.active) {
+                AnnotateOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+            }
             SelectionHandles(state = state, onAction = onAction)
             ChromeTop(
                 state = state,
@@ -159,12 +184,46 @@ fun PdfViewerContent(
                 tools = tools,
                 onOpenTool = onOpenTool,
             )
-            ChromeBottom(
-                state = state,
-                onAction = onAction,
-                glass = glass,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            if (state.annotate.active) {
+                AnnotateToolbar(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onPickImage = onPickImage,
+                )
+            } else {
+                ChromeBottom(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            state.annotate.pending?.let { pending ->
+                AnnotatePendingPanel(
+                    pending = pending,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (state.annotate.listOpen) {
+                AnnotateListPanel(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            state.annotate.message?.let { message ->
+                AnnotateMessageBar(
+                    message = message,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
             state.selection?.let { selection ->
                 SelectionBar(
                     selection = selection,
@@ -216,15 +275,18 @@ private fun PagesCanvas(
             .onSizeChanged { onAction(PdfViewerAction.Viewport(it.width.toFloat(), it.height.toFloat())) }
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
+                // While annotating, taps belong to the annotation layer, not to the chrome.
                 detectTapGestures(
-                    onTap = { onAction(PdfViewerAction.Tap(it.x, it.y)) },
-                    onDoubleTap = { onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
-                    onLongPress = { onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
+                    onTap = { if (!latest.annotate.active) onAction(PdfViewerAction.Tap(it.x, it.y)) },
+                    onDoubleTap = { if (!latest.annotate.active) onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
+                    // Text selection is off while annotate mode is on: the pen draws, and a long press is not a selection.
+                    onLongPress = { if (!latest.annotate.active) onAction(PdfViewerAction.SelectAt(it.x, it.y)) },
                 )
             }
             .pointerInput(Unit) {
                 val fling = FlingState()
                 detectViewerGestures(
+                    pans = { type -> !latest.annotate.active || (type == PointerType.Touch && !latest.annotate.fingerDraws) },
                     onGestureStart = { fling.stop() },
                     onMove = { centroid, pan, zoom ->
                         if (zoom != 1f) onAction(PdfViewerAction.Zoom(latest.zoom * zoom, centroid.x, centroid.y))
@@ -388,12 +450,15 @@ private fun HandleGrip(
  * release is handed on for the fling. Movement is consumed so nothing else takes it.
  */
 private suspend fun PointerInputScope.detectViewerGestures(
+    pans: (PointerType) -> Boolean,
     onGestureStart: () -> Unit,
     onMove: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
     onRelease: (velocity: Offset) -> Unit,
 ) {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        // A pointer the viewer does not pan with (a stylus while annotating) is left to the annotation layer.
+        if (!pans(down.type)) return@awaitEachGesture
         onGestureStart()
         val tracker = VelocityTracker()
         var pressed: Boolean

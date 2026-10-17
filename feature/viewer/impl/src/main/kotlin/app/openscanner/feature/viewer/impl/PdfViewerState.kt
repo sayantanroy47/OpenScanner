@@ -107,6 +107,8 @@ data class PdfViewerState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val search: SearchUi = SearchUi(),
+    /** Annotate mode (M3 3.3): off by default, and it reads as the viewer does when it is off. */
+    val annotate: AnnotateUi = AnnotateUi(),
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -174,6 +176,9 @@ sealed interface PdfViewerAction {
 
     /** The question about an outside link is closed, whether or not the link was opened by the screen. */
     data object ExternalLinkClosed : PdfViewerAction
+
+    /** Annotate mode's own actions (M3 3.3): the tool, the gestures, the text and the undo. */
+    data class Annotate(val action: AnnotateAction) : PdfViewerAction
 
     /** A long press at ([x], [y]) on screen: selects the word under it. */
     data class SelectAt(val x: Float, val y: Float) : PdfViewerAction
