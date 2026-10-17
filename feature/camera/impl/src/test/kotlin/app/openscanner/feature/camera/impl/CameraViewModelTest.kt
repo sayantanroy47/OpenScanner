@@ -171,7 +171,7 @@ class CameraViewModelTest {
     private var inView: List<BarcodeValue> = emptyList()
 
     private val reader = object : BarcodeDecoder {
-        override val isAvailable = true
+        override suspend fun isAvailable() = true
 
         override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> = inView
     }
@@ -501,7 +501,7 @@ class CameraViewModelTest {
         val rig = rig(
             registry = CaptureModeRegistry(listOf(mode, barcodeMode), defaultId = "document"),
             barcodes = object : BarcodeDecoder {
-                override val isAvailable = false
+                override suspend fun isAvailable() = false
 
                 override suspend fun decode(luma: ByteArray, width: Int, height: Int) = emptyList<BarcodeValue>()
             },
@@ -1066,7 +1066,7 @@ class CameraViewModelTest {
         // The reader finds ASN00042 on pictures of one width and nothing on the others.
         val labelled = LumaImage(601, 840, SeparatorSheet.render(601, 840))
         val reader = object : BarcodeDecoder {
-            override val isAvailable = true
+            override suspend fun isAvailable() = true
 
             override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> =
                 if (width == 601) listOf(code("ASN00042")) else emptyList()

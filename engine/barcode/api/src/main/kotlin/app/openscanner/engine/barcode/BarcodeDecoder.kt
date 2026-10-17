@@ -10,8 +10,13 @@ package app.openscanner.engine.barcode
  * neither needs to know which library is behind it.
  */
 interface BarcodeDecoder {
-    /** False when the native library did not load on this device; a reader then says so instead of failing silently. */
-    val isAvailable: Boolean
+    /**
+     * False when the native library did not load on this device; a reader then says so instead of failing silently.
+     *
+     * The first call may load that library, which reads it from disk and can take seconds on a slow phone, so it
+     * suspends and does the work off the main thread; later calls answer at once. Ask only when a reader is needed.
+     */
+    suspend fun isAvailable(): Boolean
 
     /**
      * Every barcode in the picture, most prominent first; empty when there is none.

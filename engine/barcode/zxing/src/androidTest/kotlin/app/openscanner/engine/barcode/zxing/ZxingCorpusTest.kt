@@ -50,7 +50,7 @@ class ZxingCorpusTest {
 
     @Test
     fun the_library_loaded() {
-        assertTrue("os_barcode did not load", decoder.isAvailable)
+        assertTrue("os_barcode did not load", runBlocking { decoder.isAvailable() })
     }
 
     @Test
