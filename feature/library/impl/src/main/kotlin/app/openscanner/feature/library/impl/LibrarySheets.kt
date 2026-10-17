@@ -42,6 +42,7 @@ import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.LibrarySort
+import app.openscanner.core.model.OcrStatus
 import app.openscanner.core.model.SortKey
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
@@ -81,6 +82,14 @@ internal fun DocumentType.labelRes(): Int = when (this) {
     DocumentType.PHOTO -> R.string.os_feature_library_impl_type_photo
     DocumentType.TABLE -> R.string.os_feature_library_impl_type_table
     DocumentType.EVIDENCE -> R.string.os_feature_library_impl_type_evidence
+}
+
+/** An OCR state's name, as the filter shows it (FR-LIB-003). */
+@StringRes
+internal fun OcrStatus.labelRes(): Int = when (this) {
+    OcrStatus.NONE -> R.string.os_feature_library_impl_ocr_none
+    OcrStatus.PENDING -> R.string.os_feature_library_impl_ocr_pending
+    OcrStatus.DONE -> R.string.os_feature_library_impl_ocr_done
 }
 
 /** The types a person can filter by: every type a document can have, except the one nobody chose. */
@@ -178,6 +187,19 @@ internal fun FilterSheet(
                         selected = filter.type == type,
                         onClick = {
                             onFilter(filter.copy(type = if (filter.type == type) null else type))
+                        },
+                    )
+                }
+            }
+
+            SheetLabel(R.string.os_feature_library_impl_filter_ocr)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OcrStatus.entries.forEach { status ->
+                    OsChip(
+                        text = stringResource(status.labelRes()),
+                        selected = filter.ocr == status,
+                        onClick = {
+                            onFilter(filter.copy(ocr = if (filter.ocr == status) null else status))
                         },
                     )
                 }

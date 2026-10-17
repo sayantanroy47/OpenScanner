@@ -438,8 +438,8 @@ fun LibraryScreen(
 /** How many documents the grid loads ahead of the end: the window grows when the person is this many rows from its last. */
 private const val LOAD_AHEAD = 12
 
-/** The number of narrowing choices in force: a tag, a colour and a type each count once. */
-private fun LibraryFilter.activeCount(): Int = listOfNotNull(tag, color, type).size
+/** The number of narrowing choices in force: a tag, a colour, a type and a text state each count once. */
+private fun LibraryFilter.activeCount(): Int = listOfNotNull(tag, color, type, ocr).size
 
 /** The words a bulk action's notice says, in the form its count calls for. */
 @Composable

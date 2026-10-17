@@ -135,6 +135,7 @@ interface DocumentDao {
           AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
           AND (:color IS NULL OR d.color = :color)
           AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
         ORDER BY ${LibraryOrder.CLAUSE}
         """,
     )
@@ -144,6 +145,7 @@ interface DocumentDao {
         tagId: String?,
         color: String?,
         docType: String?,
+        ocrStatus: String?,
         sortKey: String,
         descending: Boolean,
     ): Flow<List<DocumentEntity>>
@@ -161,6 +163,7 @@ interface DocumentDao {
           AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
           AND (:color IS NULL OR d.color = :color)
           AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
         ORDER BY ${LibraryOrder.CLAUSE}
         LIMIT :limit OFFSET :offset
         """,
@@ -171,6 +174,7 @@ interface DocumentDao {
         tagId: String?,
         color: String?,
         docType: String?,
+        ocrStatus: String?,
         sortKey: String,
         descending: Boolean,
         limit: Int,
@@ -186,6 +190,7 @@ interface DocumentDao {
           AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
           AND (:color IS NULL OR d.color = :color)
           AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
         """,
     )
     fun observeLibraryCount(
@@ -194,6 +199,7 @@ interface DocumentDao {
         tagId: String?,
         color: String?,
         docType: String?,
+        ocrStatus: String?,
     ): Flow<Int>
 
     /** The organising state of each of these documents, read before a bulk action so the action can be taken back. */
@@ -236,6 +242,31 @@ interface DocumentDao {
     /** Sets the colour label on many documents at once; null clears it. */
     @Query("UPDATE document SET color = :color WHERE id IN (:ids)")
     suspend fun setColorAll(ids: List<String>, color: String?)
+}
+
+/**
+ * The OCR filter of the library (FR-LIB-003), as SQL fragments the library queries share. It reads what the pipeline records:
+ * a page's OCR record in `ocr_result` once its text is read, and the document's `processingState` while a read is queued or
+ * running. The meaning of each state is written on `OcrStatus` in `core:model`; these fragments must match it.
+ *
+ * Every fragment refers to the document as `d`, which each library query names it.
+ */
+internal object LibraryFilterSql {
+    /** Every page of the document has an OCR record, and there is at least one page. */
+    const val OCR_DONE: String =
+        "((SELECT COUNT(*) FROM page pg WHERE pg.documentId = d.id) > 0 AND " +
+            "(SELECT COUNT(*) FROM page pg WHERE pg.documentId = d.id) = " +
+            "(SELECT COUNT(*) FROM ocr_result ocr JOIN page pgo ON pgo.id = ocr.pageId WHERE pgo.documentId = d.id))"
+
+    /** The pipeline is queued or working on the document. */
+    const val PIPELINE_BUSY: String = "d.processingState IN ('QUEUED', 'PROCESSING')"
+
+    /** The OCR filter: null for any, otherwise one of the three states' names. */
+    const val OCR_CLAUSE: String =
+        "AND (:ocrStatus IS NULL " +
+            "OR (:ocrStatus = 'DONE' AND $OCR_DONE) " +
+            "OR (:ocrStatus = 'PENDING' AND NOT $OCR_DONE AND $PIPELINE_BUSY) " +
+            "OR (:ocrStatus = 'NONE' AND NOT $OCR_DONE AND NOT $PIPELINE_BUSY))"
 }
 
 /**

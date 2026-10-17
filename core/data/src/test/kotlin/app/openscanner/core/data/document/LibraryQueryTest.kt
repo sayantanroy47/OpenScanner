@@ -2,12 +2,15 @@
 package app.openscanner.core.data.document
 
 import app.openscanner.core.database.DocumentTagEntity
+import app.openscanner.core.database.OcrResultEntity
+import app.openscanner.core.database.PageEntity
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.LibrarySort
+import app.openscanner.core.model.OcrStatus
 import app.openscanner.core.model.SortKey
 import app.openscanner.core.model.TagId
 import app.openscanner.core.testing.FakeDocumentStore
@@ -206,5 +209,91 @@ class LibraryQueryTest {
         assertThat(repository.documentIdsIn(listOf(FolderId("f")), TagId("t")).map { it.value }).containsExactly("c")
         assertThat(repository.documentIdsIn(null, TagId("t")).map { it.value }).containsExactly("c")
         assertThat(repository.documentIdsIn(emptyList(), tag = null)).isEmpty()
+    }
+
+    /** One page of [documentId]; [read] puts an OCR record on it, as the recogniser does once the page's text is read. */
+    private suspend fun page(documentId: String, index: Int, read: Boolean) {
+        val pageId = "$documentId-p$index"
+        store.seedPage(
+            PageEntity(
+                id = pageId,
+                documentId = documentId,
+                pageIndex = index,
+                originalPath = "/o/$pageId.jpg",
+                recipeJson = "{}",
+                recipeVersion = 1,
+                engineVersion = "t",
+                renderPath = null,
+                thumbPath = null,
+                width = 1,
+                height = 1,
+                originalHash = "h",
+            ),
+        )
+        if (read) store.ocrResults.upsert(OcrResultEntity(pageId, "e", "1", "en", "/ocr/$pageId.json", 0.9f, false, 1L))
+    }
+
+    /**
+     * Five documents in every state the OCR filter tells apart: fully read; queued with nothing read; running with half read;
+     * failed with nothing read; finished by the pipeline but never read (no recogniser); and one with no pages at all.
+     */
+    private suspend fun seedOcrStates() {
+        store.seed(
+            documents = listOf(
+                doc("read", title = "Read", processingState = "IDLE", pageCount = 1),
+                doc("queued", title = "Queued", processingState = "QUEUED", pageCount = 1),
+                doc("half", title = "Half", processingState = "PROCESSING", pageCount = 2),
+                doc("failed", title = "Failed", processingState = "FAILED", pageCount = 1),
+                doc("unreadable", title = "Unreadable", processingState = "DONE", pageCount = 1),
+                doc("empty", title = "Empty", processingState = "IDLE", pageCount = 0),
+            ),
+        )
+        page("read", 0, read = true)
+        page("queued", 0, read = false)
+        page("half", 0, read = true)
+        page("half", 1, read = false)
+        page("failed", 0, read = false)
+        page("unreadable", 0, read = false)
+    }
+
+    @Test
+    fun the_read_filter_lists_only_documents_whose_every_page_has_its_text() = runTest {
+        seedOcrStates()
+
+        assertThat(grid(LibraryFilter(ocr = OcrStatus.DONE))).containsExactly("Read").inOrder()
+    }
+
+    @Test
+    fun the_reading_filter_lists_unfinished_documents_the_pipeline_is_working_on() = runTest {
+        seedOcrStates()
+
+        assertThat(grid(LibraryFilter(ocr = OcrStatus.PENDING))).containsExactly("Half", "Queued").inOrder()
+    }
+
+    @Test
+    fun the_not_read_filter_lists_what_nothing_is_reading_and_has_no_full_text() = runTest {
+        seedOcrStates()
+
+        // A document with no pages is never "read", and nothing is reading it, so it is not read either.
+        assertThat(grid(LibraryFilter(ocr = OcrStatus.NONE))).containsExactly("Empty", "Failed", "Unreadable").inOrder()
+    }
+
+    @Test
+    fun the_ocr_filter_reaches_every_folder_and_clearing_it_returns_everything() = runTest {
+        store.seed(folders = listOf(folder("f")))
+        store.seedDocument(doc("inside", title = "Inside", folder = "f", pageCount = 1, processingState = "IDLE"))
+        page("inside", 0, read = true)
+        store.seedDocument(doc("outside", title = "Outside", pageCount = 1, processingState = "FAILED"))
+        page("outside", 0, read = false)
+
+        assertThat(grid(LibraryFilter(ocr = OcrStatus.DONE))).containsExactly("Inside")
+        assertThat(grid(LibraryFilter(ocr = OcrStatus.NONE))).containsExactly("Outside")
+        assertThat(grid(LibraryFilter.None)).containsExactly("Inside", "Outside").inOrder()
+    }
+
+    @Test
+    fun the_ocr_filter_counts_as_a_narrowing_choice() = runTest {
+        assertThat(LibraryFilter(ocr = OcrStatus.DONE).isFiltering).isTrue()
+        assertThat(LibraryFilter.None.isFiltering).isFalse()
     }
 }

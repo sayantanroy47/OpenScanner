@@ -73,8 +73,8 @@ class DocumentDaoDeviceTest {
     fun the_grid_window_sorts_by_the_key_then_pages_by_offset_and_limit() = runBlocking {
         listOf(document("a", "beta"), document("b", "Alpha"), document("c", "gamma")).forEach { db.documentDao().upsert(it) }
 
-        val asc = db.documentDao().observeLibraryWindow(false, null, null, null, null, "NAME", false, 2, 0).first()
-        val page = db.documentDao().observeLibraryWindow(false, null, null, null, null, "NAME", false, 2, 2).first()
+        val asc = db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "NAME", false, 2, 0).first()
+        val page = db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "NAME", false, 2, 2).first()
 
         assertEquals(listOf("Alpha", "beta"), asc.map { it.title })
         assertEquals(listOf("gamma"), page.map { it.title })
@@ -88,8 +88,8 @@ class DocumentDaoDeviceTest {
         db.documentDao().upsert(document("b"))
         db.tagDao().link(listOf(DocumentTagEntity("b", "t")))
 
-        val inFolder = db.documentDao().observeLibraryWindow(false, "f", null, null, null, "NAME", false, 10, 0).first()
-        val tagged = db.documentDao().observeLibraryWindow(true, "f", "t", null, null, "NAME", false, 10, 0).first()
+        val inFolder = db.documentDao().observeLibraryWindow(false, "f", null, null, null, null, "NAME", false, 10, 0).first()
+        val tagged = db.documentDao().observeLibraryWindow(true, "f", "t", null, null, null, "NAME", false, 10, 0).first()
 
         assertEquals(listOf("a"), inFolder.map { it.id })
         assertEquals(listOf("b"), tagged.map { it.id })
@@ -100,9 +100,9 @@ class DocumentDaoDeviceTest {
         db.documentDao().upsert(document("a", pinned = true))
         db.documentDao().upsert(document("b"))
 
-        val grid = db.documentDao().observeLibraryWindow(false, null, null, null, null, "NAME", false, 10, 0).first()
-        val pinned = db.documentDao().observeLibraryPinned(false, null, null, null, null, "NAME", false).first()
-        val count = db.documentDao().observeLibraryCount(false, null, null, null, null).first()
+        val grid = db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "NAME", false, 10, 0).first()
+        val pinned = db.documentDao().observeLibraryPinned(false, null, null, null, null, null, "NAME", false).first()
+        val count = db.documentDao().observeLibraryCount(false, null, null, null, null, null).first()
 
         assertEquals(listOf("b"), grid.map { it.id })
         assertEquals(listOf("a"), pinned.map { it.id })
@@ -116,7 +116,7 @@ class DocumentDaoDeviceTest {
         db.documentDao().upsert(document("draft", color = "SAGE", docType = "receipt", isDraft = true))
         db.documentDao().upsert(document("other", color = "SAGE", docType = "document"))
 
-        val narrowed = db.documentDao().observeLibraryWindow(false, null, null, "SAGE", "receipt", "NAME", false, 10, 0).first()
+        val narrowed = db.documentDao().observeLibraryWindow(false, null, null, "SAGE", "receipt", null, "NAME", false, 10, 0).first()
 
         assertEquals(listOf("live"), narrowed.map { it.id })
     }
@@ -127,8 +127,8 @@ class DocumentDaoDeviceTest {
         db.documentDao().upsert(document("b", sizeBytes = 10L, updatedAt = 2L))
         db.documentDao().upsert(document("c", sizeBytes = 20L, updatedAt = 3L))
 
-        val bySizeDesc = db.documentDao().observeLibraryWindow(false, null, null, null, null, "SIZE", true, 10, 0).first()
-        val byDefault = db.documentDao().observeLibraryWindow(false, null, null, null, null, "MODIFIED", true, 10, 0).first()
+        val bySizeDesc = db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "SIZE", true, 10, 0).first()
+        val byDefault = db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "MODIFIED", true, 10, 0).first()
 
         assertEquals(listOf("a", "c", "b"), bySizeDesc.map { it.id })
         assertEquals(listOf("c", "b", "a"), byDefault.map { it.id })
@@ -176,6 +176,44 @@ class DocumentDaoDeviceTest {
     }
 
     @Test
+    fun the_ocr_filter_reads_the_page_records_and_the_pipeline_state_in_sql() = runBlocking {
+        val dao = db.documentDao()
+        dao.upsert(document("read"))
+        dao.upsert(document("half").copy(pageCount = 2, processingState = "PROCESSING"))
+        dao.upsert(document("queued").copy(processingState = "QUEUED"))
+        dao.upsert(document("failed").copy(processingState = "FAILED"))
+        dao.upsert(document("unreadable").copy(processingState = "DONE"))
+        // (page id, document, index, read): a page is read when it has an OCR record.
+        listOf(
+            Triple("read-p0", "read", 0),
+            Triple("half-p0", "half", 0),
+            Triple("half-p1", "half", 1),
+            Triple("queued-p0", "queued", 0),
+            Triple("failed-p0", "failed", 0),
+            Triple("unreadable-p0", "unreadable", 0),
+        ).forEach { (id, documentId, index) ->
+            db.pageDao().upsert(
+                PageEntity(
+                    id = id, documentId = documentId, pageIndex = index, originalPath = "/o", recipeJson = "{}",
+                    recipeVersion = 1, engineVersion = "t", renderPath = null, thumbPath = null, width = 1, height = 1,
+                    originalHash = "h",
+                ),
+            )
+        }
+        listOf("read-p0", "half-p0").forEach { id ->
+            db.ocrResultDao().upsert(OcrResultEntity(id, "e", "1", "en", "/ocr/$id.json", 0.9f, false, 1L))
+        }
+
+        suspend fun ids(status: String?) =
+            dao.observeLibraryWindow(false, null, null, null, null, status, "NAME", false, 10, 0).first().map { it.id }
+
+        assertEquals(listOf("read"), ids("DONE"))
+        assertEquals(listOf("half", "queued"), ids("PENDING"))
+        assertEquals(listOf("failed", "unreadable"), ids("NONE"))
+        assertEquals(listOf("failed", "half", "queued", "read", "unreadable"), ids(null))
+    }
+
+    @Test
     fun library_queries_fit_the_budget_on_a_thousand_documents() = runBlocking {
         db.folderDao().insert(folder("f"))
         for (i in 0 until 1_000) {
@@ -197,10 +235,10 @@ class DocumentDaoDeviceTest {
 
         val nanos = measureNanoTime {
             repeat(10) {
-                db.documentDao().observeLibraryWindow(false, null, null, null, null, "NAME", false, 120, 0).first()
-                db.documentDao().observeLibraryWindow(true, null, "t", null, null, "MODIFIED", true, 120, 0).first()
-                db.documentDao().observeLibraryWindow(false, "f", null, null, null, "SIZE", true, 120, 0).first()
-                db.documentDao().observeLibraryCount(true, null, "t", null, null).first()
+                db.documentDao().observeLibraryWindow(false, null, null, null, null, null, "NAME", false, 120, 0).first()
+                db.documentDao().observeLibraryWindow(true, null, "t", null, null, null, "MODIFIED", true, 120, 0).first()
+                db.documentDao().observeLibraryWindow(false, "f", null, null, null, null, "SIZE", true, 120, 0).first()
+                db.documentDao().observeLibraryCount(true, null, "t", null, null, null).first()
             }
         }
 

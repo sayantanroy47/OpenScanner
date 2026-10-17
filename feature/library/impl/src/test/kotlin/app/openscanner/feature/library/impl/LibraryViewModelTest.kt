@@ -3,6 +3,8 @@ package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderContents
+import app.openscanner.core.database.OcrResultEntity
+import app.openscanner.core.database.PageEntity
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -20,6 +22,7 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.LibrarySort
+import app.openscanner.core.model.OcrStatus
 import app.openscanner.core.model.SortKey
 import app.openscanner.core.model.TagId
 import app.openscanner.core.testing.FakeDocumentStore
@@ -408,6 +411,30 @@ class LibraryViewModelTest {
         yield()
         assertThat(store.documents.byId("A")?.color).isNull()
         assertThat(store.documents.byId("C")?.color).isEqualTo("PLUM")
+    }
+
+    @Test
+    fun the_text_filter_narrows_the_grid_to_documents_read_in_full_and_clearing_it_shows_every_document() = runTest {
+        row("A")
+        row("B")
+        store.seedPage(
+            PageEntity(
+                id = "A-p0", documentId = "A", pageIndex = 0, originalPath = "/o", recipeJson = "{}", recipeVersion = 1,
+                engineVersion = "t", renderPath = null, thumbPath = null, width = 1, height = 1, originalHash = "h",
+            ),
+        )
+        store.ocrResults.upsert(OcrResultEntity("A-p0", "e", "1", "en", "/ocr/A.json", 0.9f, false, 1L))
+        val viewModel = viewModel()
+
+        viewModel.onAction(LibraryAction.ChangeFilter(LibraryFilter(ocr = OcrStatus.DONE)))
+        yield()
+        assertThat(viewModel.state.value.documents.map { it.id.value }).containsExactly("A")
+        assertThat(viewModel.state.value.filter.ocr).isEqualTo(OcrStatus.DONE)
+        assertThat(viewModel.state.value.filtering).isTrue()
+
+        viewModel.onAction(LibraryAction.ChangeFilter(LibraryFilter.None))
+        yield()
+        assertThat(viewModel.state.value.documents.map { it.id.value }).containsExactly("A", "B")
     }
 
     @Test

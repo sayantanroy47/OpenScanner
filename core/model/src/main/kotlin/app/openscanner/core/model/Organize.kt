@@ -47,6 +47,22 @@ data class LibrarySort(
 )
 
 /**
+ * The OCR state of a document, as the filter asks for it (FR-LIB-003). It is read from what the pipeline records: a page
+ * has an OCR record once its text has been read, and the document's processing state says whether a read is queued or running.
+ *
+ * - [DONE]: every page of the document has an OCR record.
+ * - [PENDING]: not every page is read, and the pipeline is queued or working on the document now.
+ * - [NONE]: not every page is read, and nothing is reading it now. This covers a document whose text recognition failed, or
+ *   that this build could not read (no recogniser, or no language for it), which is what the person needs to know.
+ */
+@Serializable
+enum class OcrStatus {
+    NONE,
+    PENDING,
+    DONE,
+}
+
+/**
  * What the library lists (FR-LIB-003).
  *
  * Without a tag, colour or type filter the list is the documents directly in [folder] (null is the top level, the documents in
@@ -59,9 +75,10 @@ data class LibraryFilter(
     val tag: TagId? = null,
     val color: DocumentColor? = null,
     val type: DocumentType? = null,
+    val ocr: OcrStatus? = null,
 ) {
-    /** True when a tag, colour or type is chosen; the list then covers every folder. */
-    val isFiltering: Boolean get() = tag != null || color != null || type != null
+    /** True when a tag, colour, type or text state is chosen; the list then covers every folder. */
+    val isFiltering: Boolean get() = tag != null || color != null || type != null || ocr != null
 
     companion object {
         val None = LibraryFilter()

@@ -22,6 +22,7 @@ fun doc(
     docType: String = "document",
     trashedAt: Long? = null,
     isDraft: Boolean = false,
+    processingState: String = "IDLE",
 ): DocumentEntity = DocumentEntity(
     id = id,
     kind = "SCAN",
@@ -33,7 +34,7 @@ fun doc(
     pinned = pinned,
     color = color,
     sourceMode = "document",
-    processingState = "IDLE",
+    processingState = processingState,
     createdAt = createdAt,
     updatedAt = updatedAt,
     trashedAt = trashedAt,

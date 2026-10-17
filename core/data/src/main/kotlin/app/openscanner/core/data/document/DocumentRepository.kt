@@ -369,6 +369,7 @@ class DocumentRepository(
             tagId = filter.tag?.value,
             color = filter.color?.name,
             docType = filter.type?.id,
+            ocrStatus = filter.ocr?.name,
             sortKey = sort.key.name,
             descending = sort.descending,
         ).map { list -> list.map(DocumentEntity::toDomain) }
@@ -384,6 +385,7 @@ class DocumentRepository(
             tagId = filter.tag?.value,
             color = filter.color?.name,
             docType = filter.type?.id,
+            ocrStatus = filter.ocr?.name,
             sortKey = sort.key.name,
             descending = sort.descending,
             limit = limit,
@@ -397,6 +399,7 @@ class DocumentRepository(
         tagId = filter.tag?.value,
         color = filter.color?.name,
         docType = filter.type?.id,
+        ocrStatus = filter.ocr?.name,
     )
 
     /** The organising state of [ids] as it is now, read before a bulk action so that action can be taken back. */

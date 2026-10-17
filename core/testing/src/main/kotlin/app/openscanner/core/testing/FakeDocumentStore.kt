@@ -203,13 +203,32 @@ class FakeDocumentStore {
         tagId: String?,
         color: String?,
         docType: String?,
+        ocrStatus: String?,
         pinned: Boolean,
     ): List<DocumentEntity> = documentRows.values.filter { d ->
         d.trashedAt == null && !d.isDraft && d.pinned == pinned &&
             (scopeAll || d.folderId == folderId) &&
             (tagId == null || linkRows.containsKey(d.id to tagId)) &&
             (color == null || d.color == color) &&
-            (docType == null || d.docType == docType)
+            (docType == null || d.docType == docType) &&
+            ocrMatches(d, ocrStatus)
+    }
+
+    /**
+     * The OCR filter, as `LibraryFilterSql` states it: DONE when every page has an OCR record, PENDING when not and the pipeline
+     * is queued or working, NONE when not and nothing is reading the document. A document with no pages is never DONE.
+     */
+    private fun ocrMatches(document: DocumentEntity, status: String?): Boolean {
+        if (status == null) return true
+        val pages = pageRows.values.filter { it.documentId == document.id }
+        val done = pages.isNotEmpty() && pages.all { ocrRows.containsKey(it.id) }
+        val busy = document.processingState == "QUEUED" || document.processingState == "PROCESSING"
+        return when (status) {
+            "DONE" -> done
+            "PENDING" -> !done && busy
+            "NONE" -> !done && !busy
+            else -> true
+        }
     }
 
     /**
@@ -390,10 +409,11 @@ class FakeDocumentStore {
             tagId: String?,
             color: String?,
             docType: String?,
+            ocrStatus: String?,
             sortKey: String,
             descending: Boolean,
         ): Flow<List<DocumentEntity>> = revision.map {
-            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = true)
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = true)
                 .sortedWith(libraryOrder(sortKey, descending))
         }
 
@@ -403,12 +423,13 @@ class FakeDocumentStore {
             tagId: String?,
             color: String?,
             docType: String?,
+            ocrStatus: String?,
             sortKey: String,
             descending: Boolean,
             limit: Int,
             offset: Int,
         ): Flow<List<DocumentEntity>> = revision.map {
-            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = false)
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = false)
                 .sortedWith(libraryOrder(sortKey, descending))
                 .drop(offset)
                 .take(limit)
@@ -420,8 +441,9 @@ class FakeDocumentStore {
             tagId: String?,
             color: String?,
             docType: String?,
+            ocrStatus: String?,
         ): Flow<Int> = revision.map {
-            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = false).size
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = false).size
         }
 
         override suspend fun labelsOf(ids: List<String>): List<DocumentLabelRow> = ids.mapNotNull { id ->
@@ -846,12 +868,15 @@ class FakeDocumentStore {
 
         override fun observeForPage(pageId: String): Flow<OcrResultEntity?> = MutableStateFlow(ocrRows[pageId])
 
+        /** Publishes, so the library's OCR filter re-reads: a page's record changes which documents the filter lets through. */
         override suspend fun upsert(result: OcrResultEntity) {
             ocrRows[result.pageId] = result
+            publish()
         }
 
         override suspend fun deleteForPage(pageId: String) {
             ocrRows.remove(pageId)
+            publish()
         }
     }
 

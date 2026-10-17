@@ -111,6 +111,10 @@
     <string name="os_feature_library_impl_filter_no_tags">No tags yet. Add one to a document from its selection.</string>
     <string name="os_feature_library_impl_filter_colour">Colour</string>
     <string name="os_feature_library_impl_filter_type">Type</string>
+    <string name="os_feature_library_impl_filter_ocr">Text</string>
+    <string name="os_feature_library_impl_ocr_done">Read</string>
+    <string name="os_feature_library_impl_ocr_pending">Reading</string>
+    <string name="os_feature_library_impl_ocr_none">Not read</string>
     <string name="os_feature_library_impl_filter_all_folders">Filters show matches from every folder.</string>
     <string name="os_feature_library_impl_filter_clear">Clear filters</string>
     <string name="os_feature_library_impl_done_action">Done</string>
