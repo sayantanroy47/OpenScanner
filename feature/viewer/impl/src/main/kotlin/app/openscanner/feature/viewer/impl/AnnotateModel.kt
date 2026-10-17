@@ -119,4 +119,7 @@ enum class AnnotateMessage {
     /** A picture from an earlier session cannot be removed: its picture is not in memory to put back if the removal is undone. */
     STAMP_NOT_REMOVABLE,
     PICTURE_UNREADABLE,
+
+    /** The address typed for a link is not a web address the app can open (FR-ANN-013). */
+    LINK_ADDRESS_INVALID,
 }

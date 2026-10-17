@@ -38,6 +38,7 @@ enum class AnnotateTool(
     NOTE(AnnotateGesture.TAP, AnnotationKind.NOTE),
     TEXT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT),
     CALLOUT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT, callout = true),
+    LINK(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINK),
     IMAGE(AnnotateGesture.PLACE_IMAGE, AnnotationKind.STAMP),
     ERASER(AnnotateGesture.ERASE, null),
     SELECT(AnnotateGesture.SELECT, null),

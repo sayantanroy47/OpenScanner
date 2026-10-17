@@ -520,6 +520,11 @@ internal class AnnotateSession(
                 )
                 remember(color = color, width = width)
             }
+            AnnotationKind.LINK -> {
+                // A link needs its address before it can be written, so the box is drawn first and the address typed into it.
+                if (tiny) return
+                mutable.update { it.copy(pending = PendingText(draft.page, box, AnnotationKind.LINK, "")) }
+            }
             else -> Unit
         }
     }
@@ -630,6 +635,20 @@ internal class AnnotateSession(
         val text = pending.text.trim()
         if (text.isEmpty()) return
         val editing = pending.editing
+        if (pending.kind == AnnotationKind.LINK) {
+            val address = LinkAddress.normalise(text)
+            if (address == null) {
+                mutable.update { it.copy(message = AnnotateMessage.LINK_ADDRESS_INVALID) }
+                return
+            }
+            if (editing != null) {
+                val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
+                replace(before = before, after = before.copy(linkUri = address))
+            } else {
+                addAnnotation(PdfAnnotation(id = 0, page = pending.page, kind = AnnotationKind.LINK, rect = pending.rect, linkUri = address))
+            }
+            return
+        }
         if (editing != null) {
             val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
             replace(before = before, after = before.copy(contents = text))
@@ -653,9 +672,12 @@ internal class AnnotateSession(
 
     private fun editSelection() {
         val selected = mutable.value.selection ?: return
-        if (selected.kind != AnnotationKind.NOTE && selected.kind != AnnotationKind.FREE_TEXT) return
+        if (selected.kind != AnnotationKind.NOTE && selected.kind != AnnotationKind.FREE_TEXT && selected.kind != AnnotationKind.LINK) {
+            return
+        }
+        val text = if (selected.kind == AnnotationKind.LINK) selected.linkUri else selected.contents
         mutable.update {
-            it.copy(pending = PendingText(selected.page, selected.rect, selected.kind, selected.contents, editing = selected.id))
+            it.copy(pending = PendingText(selected.page, selected.rect, selected.kind, text, editing = selected.id))
         }
     }
 

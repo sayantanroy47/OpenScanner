@@ -688,6 +688,7 @@ internal fun AnnotateMessageBar(
             AnnotateMessage.WRITE_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_refused
             AnnotateMessage.NOTHING_TO_SAVE -> ViewerR.string.os_feature_viewer_impl_annotate_message_nothing
             AnnotateMessage.STAMP_NOT_REMOVABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_stamp_kept
+            AnnotateMessage.LINK_ADDRESS_INVALID -> ViewerR.string.os_feature_viewer_impl_annotate_link_invalid
             AnnotateMessage.PICTURE_UNREADABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_picture
         },
     )
@@ -764,6 +765,7 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.NOTE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_note
     AnnotateTool.TEXT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_text
     AnnotateTool.CALLOUT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_callout
+    AnnotateTool.LINK -> ViewerR.string.os_feature_viewer_impl_annotate_tool_link
     AnnotateTool.IMAGE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_picture
     AnnotateTool.ERASER -> ViewerR.string.os_feature_viewer_impl_annotate_tool_eraser
     AnnotateTool.SELECT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_select

@@ -59,6 +59,8 @@
     <string name="os_feature_viewer_impl_annotate_tool_oval">Oval</string>
     <string name="os_feature_viewer_impl_annotate_tool_cloud">Cloud</string>
     <string name="os_feature_viewer_impl_annotate_tool_callout">Callout</string>
+    <string name="os_feature_viewer_impl_annotate_tool_link">Link</string>
+    <string name="os_feature_viewer_impl_annotate_link_invalid">That is not a web address. Type a full address such as https://example.com.</string>
     <string name="os_feature_viewer_impl_annotate_tool_line">Line</string>
     <string name="os_feature_viewer_impl_annotate_tool_arrow">Arrow</string>
     <string name="os_feature_viewer_impl_annotate_tool_note">Note</string>
