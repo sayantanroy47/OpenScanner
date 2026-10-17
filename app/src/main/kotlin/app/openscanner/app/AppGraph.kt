@@ -48,6 +48,7 @@ import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.datastore.versions.VersionSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ComicToPdf
@@ -505,6 +506,11 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun libraryViewSettings(container: AppContainer): TypedSettingsStore<LibraryViewSettings> =
         container.libraryViewSettings
+
+    /** How many earlier versions of each document are kept (FR-LIB-012): the History screen's setting and the sweep read it. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun versionSettings(container: AppContainer): TypedSettingsStore<VersionSettings> = container.versionSettings
 
     /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005). */
     @Provides

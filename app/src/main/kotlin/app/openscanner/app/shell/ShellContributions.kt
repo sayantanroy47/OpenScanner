@@ -30,6 +30,7 @@ import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.settings.ScanningSection
 import app.openscanner.feature.document.impl.settings.RecognitionSection
+import app.openscanner.feature.history.impl.VersionRetentionSection
 import app.openscanner.feature.rules.impl.RulesSection
 import app.openscanner.feature.sendto.impl.DestinationsSection
 import app.openscanner.feature.settings.impl.AboutSection
@@ -144,6 +145,8 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     StorageSection(
         onOpenStorage = { container.navigator.goTo(StorageRoute) },
     ),
+    // The "Keep versions" choice for the version history (FR-LIB-012), beside the storage it saves.
+    VersionRetentionSection(),
     AboutSection(
         onOpenLicenses = { container.navigator.goTo(LicensesRoute) },
         onOpenDiagnostics = { container.navigator.goTo(DiagnosticsRoute) },

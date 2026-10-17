@@ -53,6 +53,10 @@ import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.datastore.security.SecuritySettings
+import app.openscanner.core.datastore.versions.VersionSettings
+import app.openscanner.core.data.versions.RetentionPolicy
+import app.openscanner.core.data.versions.toRetentionPolicy
+import app.openscanner.core.domain.versions.VersionSweepWorker
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolActions
@@ -354,6 +358,8 @@ class AppContainer(
             dispatchers = dispatchers,
             search = database.searchDao(),
             ocrResults = database.ocrResultDao(),
+            // Every version snapshot applies the person's "Keep versions" choice, read when the snapshot is made (FR-LIB-012).
+            retentionPolicy = { versionSettings.get().toRetentionPolicy() },
         )
     }
 
@@ -1311,6 +1317,11 @@ class AppContainer(
         settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
     }
 
+    /** How many earlier versions of each document are kept (FR-LIB-012); kept per install, like the view settings. */
+    val versionSettings: TypedSettingsStore<VersionSettings> by lazy {
+        settingsStoreFactory.create("versions", VersionSettings.serializer(), VersionSettings.Default)
+    }
+
     /** The colours and widths annotate mode used last (M3 3.3, FR-ANN-005); kept per install, like the view settings. */
     val annotationStyleSettings: TypedSettingsStore<AnnotationStyleSettings> by lazy {
         settingsStoreFactory.create("annotation_styles", AnnotationStyleSettings.serializer(), AnnotationStyleSettings.Default)
@@ -1471,6 +1482,13 @@ class AppContainer(
             DueReminderWorker::class.java,
             DueReminderWorker.resolver { app?.let { DueReminderNotifications(it) } },
         )
+        Workers.register(
+            VersionSweepWorker::class.java,
+            VersionSweepWorker.resolver(
+                versions = { app?.container?.documentRepository?.documentVersions },
+                retention = { app?.container?.versionSettings?.get()?.toRetentionPolicy() ?: RetentionPolicy.DEFAULT },
+            ),
+        )
         Workers.drain()
     }
 
@@ -1518,6 +1536,8 @@ class AppContainer(
             runCatching { trashScheduler.schedulePeriodic() }
             // Scheduled rules (monthly reports and the like) run once a day when they are due (M6 6.5, FR-WFL-002).
             RuleScheduleWorker.schedulePeriodic(application)
+            // The version sweep applies the "Keep versions" choice once a day, when the phone is idle (FR-LIB-012).
+            VersionSweepWorker.schedulePeriodic(application)
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
