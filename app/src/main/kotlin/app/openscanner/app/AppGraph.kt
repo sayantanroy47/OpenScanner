@@ -8,8 +8,11 @@ import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
@@ -33,6 +36,7 @@ import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.quality.PageQualities
@@ -217,6 +221,25 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun documentFieldsRepository(container: AppContainer): DocumentFieldsRepository =
         container.documentFieldsRepository
+
+    /** The folder tree, tags and the bulk organising actions (M2 2.1): the library's organise screens take these. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun folderRepository(container: AppContainer): FolderRepository = container.folderRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun tagRepository(container: AppContainer): TagRepository = container.tagRepository
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun organizeActions(container: AppContainer): OrganizeActions = container.organizeActions
+
+    /** How the library is shown: as a grid or a list, and in what order (M2 2.1, FR-LIB-003). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun libraryViewSettings(container: AppContainer): TypedSettingsStore<LibraryViewSettings> =
+        container.libraryViewSettings
 
     @Provides
     @SingleIn(AppScope::class)

@@ -16,12 +16,15 @@ import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
@@ -75,6 +78,7 @@ import app.openscanner.core.domain.ops.OpRegistry
 import app.openscanner.core.domain.ops.OpStage
 import app.openscanner.core.domain.ops.RecipeOpStep
 import app.openscanner.core.domain.ops.StampOp
+import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.domain.pack.PackDownloadWorker
 import app.openscanner.core.domain.pipeline.DocumentPipeline
@@ -203,6 +207,27 @@ class AppContainer(
             dispatchers = dispatchers,
             search = database.searchDao(),
             ocrResults = database.ocrResultDao(),
+        )
+    }
+
+    /** The folder tree (M2 2.1, FR-LIB-002). Shares the document DAO, which clears `folderId` when a folder goes. */
+    val folderRepository: FolderRepository by lazy {
+        FolderRepository(folders = database.folderDao(), documents = database.documentDao(), dispatchers = dispatchers)
+    }
+
+    /** Tags and the documents that carry them (M2 2.1, FR-LIB-002). */
+    val tagRepository: TagRepository by lazy {
+        TagRepository(tags = database.tagDao(), dispatchers = dispatchers)
+    }
+
+    /** The organising use cases, with the undo of each (M2 2.1, FR-LIB-004). */
+    val organizeActions: OrganizeActions by lazy {
+        OrganizeActions(
+            documents = documentRepository,
+            folders = folderRepository,
+            tags = tagRepository,
+            exports = exportDocument,
+            dispatchers = dispatchers,
         )
     }
 
@@ -620,6 +645,11 @@ class AppContainer(
 
     /** Whether a pack may be downloaded over mobile data (Settings, Languages). */
     val privacySettings: TypedSettingsStore<PrivacySettings> get() = privacyStore
+
+    /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
+    val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
+        settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
+    }
 
     /** Where installed packs live: `files/models/<pack id>/`. */
     val packStore: PackStore by lazy { PackStore(File(application.filesDir, "models")) }
