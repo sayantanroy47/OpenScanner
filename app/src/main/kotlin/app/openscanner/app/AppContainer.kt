@@ -5,6 +5,11 @@ import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
+import app.openscanner.app.drag.AppDragExports
+import app.openscanner.app.drag.AppDragOutSource
+import app.openscanner.app.drag.DocumentDragProvider
+import app.openscanner.app.drag.DragGrants
+import app.openscanner.app.drag.DragOutRouter
 import app.openscanner.app.pdf.PdfParseService
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
@@ -12,6 +17,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.ui.DragOutSource
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
@@ -558,6 +564,22 @@ class AppContainer(
                 android.content.ComponentName(application, PdfParseService::class.java),
             ),
         )
+    }
+
+    /**
+     * The grants that let another app read one dragged document or page (FR-UX-014). Shared by the issuer that starts a drag and the
+     * provider that serves it, so a token issued by one is redeemed by the other.
+     */
+    val dragGrants: DragGrants by lazy { DragGrants() }
+
+    /** Serves a dragged document or page to the app it was dropped on: the export happens here, when that app opens it. */
+    val dragOutRouter: DragOutRouter by lazy {
+        DragOutRouter(dragGrants, AppDragExports(documentRepository, fileStore, exportDocument))
+    }
+
+    /** Issues the content URIs a drag carries out of the app (FR-UX-014). */
+    val dragOutSource: DragOutSource by lazy {
+        AppDragOutSource(dragGrants, application.packageName + DocumentDragProvider.AUTHORITY_SUFFIX)
     }
 
     /**

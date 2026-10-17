@@ -92,6 +92,7 @@ import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.OsGroupHeading
 import app.openscanner.core.ui.OsLargeTitle
+import app.openscanner.core.ui.osDragOutDocument
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
@@ -676,6 +677,9 @@ private fun DocumentCard(
             .osHoverTint(hovered)
             .osPointer(interaction)
             .onSecondaryClick { menuAt = it }
+            // Dragged out of the app as a PDF (FR-UX-014). A long press both selects the card and starts the drag: the two
+            // gestures share the press, which is the trade-off recorded in the phase document.
+            .osDragOutDocument(documentId = document.id.value, label = document.title)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
