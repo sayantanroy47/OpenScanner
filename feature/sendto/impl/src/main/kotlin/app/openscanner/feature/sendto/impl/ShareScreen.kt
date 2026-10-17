@@ -424,6 +424,12 @@ private fun fileName(title: String?, format: ExportFormat): String {
         ExportFormat.XLSX -> "xlsx"
         ExportFormat.CSV -> "csv"
         ExportFormat.EVIDENCE -> "zip"
+        ExportFormat.DOCX -> "docx"
+        ExportFormat.PPTX -> "pptx"
+        ExportFormat.HTML -> "html"
+        ExportFormat.MARKDOWN -> "zip"
+        ExportFormat.JSON -> "json"
+        ExportFormat.EPUB -> "epub"
     }
     return "$base.$extension"
 }
@@ -449,6 +455,13 @@ private fun FormatRow(
             ExportFormat.ZIP,
             ExportFormat.LONG_IMAGE,
             ExportFormat.TXT,
+            // The office documents keep the text and layout of the pages (M5 5.3): the same formats the Convert tool offers.
+            ExportFormat.DOCX,
+            ExportFormat.PPTX,
+            ExportFormat.HTML,
+            ExportFormat.MARKDOWN,
+            ExportFormat.JSON,
+            ExportFormat.EPUB,
         )
     }
     SheetLabel(stringResource(R.string.os_feature_sendto_impl_format_title))
@@ -469,6 +482,12 @@ private fun FormatRow(
                         ExportFormat.XLSX -> R.string.os_feature_sendto_impl_format_xlsx
                         ExportFormat.CSV -> R.string.os_feature_sendto_impl_format_csv
                         ExportFormat.EVIDENCE -> R.string.os_feature_sendto_impl_format_evidence
+                        ExportFormat.DOCX -> R.string.os_feature_sendto_impl_format_docx
+                        ExportFormat.PPTX -> R.string.os_feature_sendto_impl_format_pptx
+                        ExportFormat.HTML -> R.string.os_feature_sendto_impl_format_html
+                        ExportFormat.MARKDOWN -> R.string.os_feature_sendto_impl_format_markdown
+                        ExportFormat.JSON -> R.string.os_feature_sendto_impl_format_json
+                        ExportFormat.EPUB -> R.string.os_feature_sendto_impl_format_epub
                     },
                 ),
                 onClick = { onSelect(format) },

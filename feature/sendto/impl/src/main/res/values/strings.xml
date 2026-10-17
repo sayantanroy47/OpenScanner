@@ -10,6 +10,12 @@
     <string name="os_feature_sendto_impl_format_xlsx">Spreadsheet</string>
     <string name="os_feature_sendto_impl_format_csv">CSV</string>
     <string name="os_feature_sendto_impl_format_evidence">Evidence</string>
+    <string name="os_feature_sendto_impl_format_docx">Word</string>
+    <string name="os_feature_sendto_impl_format_pptx">Slides</string>
+    <string name="os_feature_sendto_impl_format_html">Web page</string>
+    <string name="os_feature_sendto_impl_format_markdown">Markdown</string>
+    <string name="os_feature_sendto_impl_format_json">JSON</string>
+    <string name="os_feature_sendto_impl_format_epub">EPUB</string>
     <string name="os_feature_sendto_impl_format_long_image">Long image</string>
     <string name="os_feature_sendto_impl_pages_title">Pages</string>
     <plurals name="os_feature_sendto_impl_pages_all">
