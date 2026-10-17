@@ -53,6 +53,7 @@
     <string name="os_feature_document_impl_meta_saved">saved %1$s</string>
     <string name="os_feature_document_impl_action_share">Share</string>
     <string name="os_feature_document_impl_action_edit">Edit</string>
+    <string name="os_feature_document_impl_cd_tools">Tools for this document</string>
     <string name="os_feature_document_impl_action_copy_text">Copy text</string>
     <string name="os_feature_document_impl_copy_no_text">This page has no recognised text yet.</string>
     <string name="os_feature_document_impl_copy_done">Text copied.</string>

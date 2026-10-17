@@ -132,4 +132,18 @@
     <string name="os_feature_pagetools_impl_unlock_not_encrypted">This document has no password, so there is nothing to remove.</string>
     <string name="os_feature_pagetools_impl_unlock_run">Remove the password and restrictions</string>
     <string name="os_feature_pagetools_impl_unlock_done">The copy without a password is in your library. The protected file is unchanged.</string>
+
+    <!-- Tools hub entries (FR-LIB-009) -->
+    <string name="os_feature_pagetools_impl_tool_organize_title">Organize pages</string>
+    <string name="os_feature_pagetools_impl_tool_organize_subtitle">Reorder, rotate, insert, extract or remove pages</string>
+    <string name="os_feature_pagetools_impl_tool_merge_title">Merge PDFs</string>
+    <string name="os_feature_pagetools_impl_tool_merge_subtitle">Join several PDF documents into one, in order</string>
+    <string name="os_feature_pagetools_impl_tool_split_title">Split PDF</string>
+    <string name="os_feature_pagetools_impl_tool_split_subtitle">Cut a PDF by pages, size or bookmarks</string>
+    <string name="os_feature_pagetools_impl_tool_compress_title">Compress PDF</string>
+    <string name="os_feature_pagetools_impl_tool_compress_subtitle">Make a PDF smaller, with its size shown first</string>
+    <string name="os_feature_pagetools_impl_tool_protect_title">Password and permissions</string>
+    <string name="os_feature_pagetools_impl_tool_protect_subtitle">Encrypt a PDF and choose what it allows</string>
+    <string name="os_feature_pagetools_impl_tool_unlock_title">Remove password</string>
+    <string name="os_feature_pagetools_impl_tool_unlock_subtitle">Make an unlocked copy of a protected PDF</string>
 </resources>

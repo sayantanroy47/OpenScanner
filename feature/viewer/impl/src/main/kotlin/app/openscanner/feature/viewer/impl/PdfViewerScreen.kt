@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -68,6 +70,10 @@ fun PdfViewerScreen(
     documentId: DocumentId,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The page tools that apply to this document, for the overflow menu. Null shows none. */
+    toolMenu: ViewerToolMenu? = null,
+    /** Opens the screen a chosen tool goes to. */
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<PdfViewerViewModel>(
         extras = extrasOf(documentId),
@@ -75,6 +81,9 @@ fun PdfViewerScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val images by viewModel.images.collectAsStateWithLifecycle()
+    val tools by produceState(initialValue = emptyList<ViewerTool>(), documentId, toolMenu) {
+        value = toolMenu?.toolsFor(documentId).orEmpty()
+    }
     val uriHandler = LocalUriHandler.current
     PdfViewerContent(
         state = state,
@@ -83,6 +92,8 @@ fun PdfViewerScreen(
         onBack = onBack,
         onOpenExternal = { uri -> uriHandler.openUri(uri) },
         modifier = modifier,
+        tools = tools,
+        onOpenTool = onOpenTool,
     )
 }
 
@@ -99,6 +110,8 @@ fun PdfViewerContent(
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
     modifier: Modifier = Modifier,
+    tools: List<ViewerTool> = emptyList(),
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val glass = rememberGlassState()
     Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
@@ -119,6 +132,8 @@ fun PdfViewerContent(
                 onAction = onAction,
                 glass = glass,
                 modifier = Modifier.align(Alignment.TopCenter),
+                tools = tools,
+                onOpenTool = onOpenTool,
             )
             ChromeBottom(
                 state = state,

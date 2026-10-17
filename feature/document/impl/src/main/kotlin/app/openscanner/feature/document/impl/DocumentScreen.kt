@@ -100,6 +100,9 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.theme.AppType
@@ -180,6 +183,10 @@ fun DocumentScreen(
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
     undoHost: UndoHost? = null,
+    /** The tools that apply to this document, for the overflow menu. Empty shows none. */
+    tools: List<DocumentTool> = emptyList(),
+    /** Opens the screen a chosen tool goes to. */
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
         key = "document-${documentId.value}",
@@ -292,6 +299,26 @@ fun DocumentScreen(
                             text = stringResource(R.string.os_feature_document_impl_action_edit),
                             onClick = { onEdit(currentPage.id.value) },
                         )
+                    }
+                    if (tools.isNotEmpty()) {
+                        var toolsOpen by remember { mutableStateOf(false) }
+                        Box {
+                            OsIconButton(
+                                icon = OsIcons.More,
+                                contentDescription = stringResource(R.string.os_feature_document_impl_cd_tools),
+                                onClick = { toolsOpen = true },
+                            )
+                            OsContextMenu(
+                                offset = if (toolsOpen) Offset.Zero else null,
+                                onDismiss = { toolsOpen = false },
+                                items = tools.map { tool ->
+                                    OsContextItem(
+                                        label = stringResource(tool.action.labelRes),
+                                        onClick = { onOpenTool(tool.destination) },
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }

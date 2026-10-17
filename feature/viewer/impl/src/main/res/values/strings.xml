@@ -24,6 +24,7 @@
     <string name="os_feature_viewer_impl_whole_word">Whole word</string>
 
     <string name="os_feature_viewer_impl_outline">Outline</string>
+    <string name="os_feature_viewer_impl_tools">Page tools for this document</string>
     <string name="os_feature_viewer_impl_outline_loading">Reading the outline…</string>
     <string name="os_feature_viewer_impl_outline_empty">This PDF has no outline.</string>
     <string name="os_feature_viewer_impl_pages">Pages</string>
