@@ -95,6 +95,7 @@ import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
@@ -239,10 +240,21 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
-    /** The PDF reader the viewer opens documents with (M3 3.1). */
+    /**
+     * The PDF reader the viewer opens documents with (M3 3.1). It routes by source: a library document is read in process, and a
+     * document from outside the app is read in the isolated parser process (phase 4.5, FR-SEC-013) through [isolatedPdfEngine].
+     */
     @Provides
     @SingleIn(AppScope::class)
     fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /**
+     * The PDF reader for files from outside the app, in the isolated parser process (phase 4.5, FR-SEC-013). [pdfEngine] sends external
+     * sources here; a caller that holds a descriptor may also read through it directly. Library documents do not use it.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun isolatedPdfEngine(container: AppContainer): IsolatedPdfEngine = container.isolatedPdfEngine
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     @Provides

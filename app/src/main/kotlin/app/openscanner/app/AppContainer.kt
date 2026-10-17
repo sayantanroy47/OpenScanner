@@ -5,12 +5,20 @@ import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
+import app.openscanner.app.drag.AppDragExports
+import app.openscanner.app.drag.AppDragOutSource
+import app.openscanner.app.drag.DocumentDragProvider
+import app.openscanner.app.drag.DragGrants
+import app.openscanner.app.drag.DragOutRouter
+import app.openscanner.app.pdf.PdfParseService
+import app.openscanner.app.pdf.RoutingPdfEngine
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.ui.DragOutSource
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
@@ -215,10 +223,12 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
+import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
-import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
@@ -825,11 +835,46 @@ class AppContainer(
     /** Picture files in as upright JPEGs (M1 1.12-03). */
     val imageImporter: ImageImporter by lazy { AndroidImageImporter(dispatchers) }
 
-    /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
-    val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+    /**
+     * PDFs from outside the app, read in the isolated parser process (phase 4.5, FR-SEC-013). The external-open path of the viewer (3.2)
+     * reads through this via [pdfEngine]'s routing, and the drag-and-drop import through [documentRasterizer]. Library documents keep the
+     * in-process engine.
+     */
+    val isolatedPdfEngine: IsolatedPdfEngine by lazy {
+        IsolatedPdfEngine(
+            MessengerPdfWorkerLinkFactory(
+                application,
+                android.content.ComponentName(application, PdfParseService::class.java),
+            ),
+        )
+    }
+
+    /**
+     * The grants that let another app read one dragged document or page (FR-UX-014). Shared by the issuer that starts a drag and the
+     * provider that serves it, so a token issued by one is redeemed by the other.
+     */
+    val dragGrants: DragGrants by lazy { DragGrants() }
+
+    /** Serves a dragged document or page to the app it was dropped on: the export happens here, when that app opens it. */
+    val dragOutRouter: DragOutRouter by lazy {
+        DragOutRouter(dragGrants, AppDragExports(documentRepository, fileStore, exportDocument))
+    }
+
+    /** Issues the content URIs a drag carries out of the app (FR-UX-014). */
+    val dragOutSource: DragOutSource by lazy {
+        AppDragOutSource(dragGrants, application.packageName + DocumentDragProvider.AUTHORITY_SUFFIX)
+    }
+
+    /**
+     * The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). A PDF is parsed in the isolated process, because an import is
+     * where a file from outside first meets the app (FR-SEC-013).
+     */
+    val documentRasterizer: DocumentRasterizer by lazy { IsolatedDocumentRasterizer(isolatedPdfEngine) }
 
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
-    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+    val pdfEngine: PdfEngine by lazy {
+        RoutingPdfEngine(library = MuPdfEngine(dispatchers), external = isolatedPdfEngine)
+    }
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {

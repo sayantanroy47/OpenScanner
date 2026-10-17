@@ -44,6 +44,7 @@
     <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>
     <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
     <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
+    <string name="os_feature_viewer_impl_failure_unsafe">This file could not be opened safely, so OpenScanner stopped reading it. Nothing else was affected, and the file itself is kept as it was.</string>
 
     <string name="os_feature_viewer_impl_search">Search this PDF</string>
     <string name="os_feature_viewer_impl_search_close">Close search</string>

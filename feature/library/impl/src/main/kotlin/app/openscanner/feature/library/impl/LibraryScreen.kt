@@ -34,10 +34,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +104,13 @@ import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.OsGroupHeading
 import app.openscanner.core.ui.OsLargeTitle
+import app.openscanner.core.ui.DRAG_OUT_DOCUMENT_MIME
+import app.openscanner.core.ui.LibraryCardRoute
+import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.followPress
+import app.openscanner.core.ui.routeLibraryCard
+import app.openscanner.core.ui.startDragOut
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
 import app.openscanner.core.ui.onSecondaryClick
@@ -394,6 +409,7 @@ fun LibraryScreen(
                                 onClick = open,
                                 onLongClick = toggle,
                                 modifier = Modifier.riseIn(index = index),
+                                selection = { state.selected.toList() },
                             )
                         }
                     } else {
@@ -407,6 +423,7 @@ fun LibraryScreen(
                                 onTrash = { viewModel.onAction(LibraryAction.TrashDocument(document.id)) },
                                 onRetry = { viewModel.onAction(LibraryAction.Retry(document.id)) },
                                 modifier = Modifier.riseIn(index = index),
+                                selection = { state.selected.toList() },
                             )
                         }
                     }
@@ -685,6 +702,55 @@ private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = rem
   * screen
  * reader also gets Delete as an action.
  */
+/**
+ * The card's drag routing (FR-UX-014, see `routeLibraryCard`): a mouse press-and-drag drags the card, or the whole selection when the card
+ * is selected; a touch drag drags the selection, and only from a selected card. A long press is not taken here: it selects, through the
+ * card's click handling. The drag is started from the press, which is the only place the system takes one.
+ */
+@Composable
+internal fun Modifier.libraryCardDrag(
+    documentId: DocumentId,
+    title: String,
+    selected: Boolean,
+    selection: () -> List<DocumentId>,
+): Modifier {
+    val source = LocalDragOutSource.current
+    val view = LocalView.current
+    val configuration = LocalViewConfiguration.current
+    val paper = OsTheme.colors.paper.toArgb()
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val isSelected by rememberUpdatedState(selected)
+    val chosen by rememberUpdatedState(selection)
+    return this
+        .onSizeChanged { size = it }
+        .pointerInput(documentId, title, source) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                followPress(
+                    down = down,
+                    touchSlop = configuration.touchSlop,
+                    longPressMillis = configuration.longPressTimeoutMillis,
+                    insideOf = { true },
+                    decide = { press ->
+                        val ids = when (routeLibraryCard(press.pointer, press.gesture, isSelected)) {
+                            LibraryCardRoute.DRAG_SELECTION -> (chosen() + documentId).distinct()
+                            LibraryCardRoute.DRAG_DOCUMENT -> listOf(documentId)
+                            LibraryCardRoute.SELECT, LibraryCardRoute.NONE -> emptyList()
+                        }
+                        val uris = ids.mapNotNull { source?.documentUri(it.value) }
+                        if (uris.isNotEmpty()) {
+                            startDragOut(view, uris, DRAG_OUT_DOCUMENT_MIME, title, size.width, size.height, paper)
+                        }
+                        // Never taken: the system owns a drag once it has started, and a press that stays is the click handling's.
+                        false
+                    },
+                    onMove = { _, _ -> false },
+                    onEnd = {},
+                )
+            }
+        }
+}
+
 @Composable
 private fun DocumentCard(
     document: Document,
@@ -695,6 +761,8 @@ private fun DocumentCard(
     onTrash: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The documents chosen now, read when a drag starts, so a drag of the selection carries all of them. */
+    selection: () -> List<DocumentId> = { emptyList() },
 ) {
     // The interaction source is hoisted so the press scale and the stack's fan read the *same* press.
     val interaction = remember { MutableInteractionSource() }
@@ -711,6 +779,8 @@ private fun DocumentCard(
             .osHoverTint(hovered)
             .osPointer(interaction)
             .onSecondaryClick { menuAt = it }
+            // Dragged out of the app (FR-UX-014): a mouse drag, or a touch drag on a selected card. A long press selects, as before.
+            .libraryCardDrag(documentId = document.id, title = document.title, selected = selected, selection = selection)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,

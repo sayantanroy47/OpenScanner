@@ -88,6 +88,7 @@ import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.dockDestination
 import app.openscanner.core.ui.LocalScanIconControl
 import app.openscanner.core.ui.LocalSnackbarHostState
+import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.core.ui.ScanIconControl
@@ -204,6 +205,8 @@ private fun ShellFrame(
         ProvideTiltLight {
             CompositionLocalProvider(
                 LocalUndoHost provides undoHost,
+                // Documents and pages can be dragged out of the app from any screen (FR-UX-014).
+                LocalDragOutSource provides container.dragOutSource,
                 LocalSnackbarHostState provides snackbarHostState,
                 LocalScanIconControl provides scanIcon,
             ) {

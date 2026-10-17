@@ -220,6 +220,8 @@ class PdfViewerViewModel(
             PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
             PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
             PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+            // The parser stopped on this file in its own process (FR-SEC-013): the file is not opened, and the app is untouched.
+            PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
         }
     }
 
@@ -316,6 +318,7 @@ class PdfViewerViewModel(
                 PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
                 PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
                 PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+                PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
             }
         }
     }
