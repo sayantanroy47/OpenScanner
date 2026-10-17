@@ -11,6 +11,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
@@ -59,31 +60,11 @@ class ViewerToolsViewModelTest {
 
     /** Opens [document], or refuses the file as unreadable when there is none, as the engine does for a damaged PDF. */
     private class FixedEngine(private val document: PdfDocument?) : PdfEngine {
-        override suspend fun open(file: File): PdfDocument =
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument =
             document ?: throw PdfOpenException(PdfOpenFailure.UNREADABLE, "fixture is not a PDF")
     }
 
-    private class FixedLibrary(private val file: File?) : ViewerLibrary {
-        override suspend fun title(id: DocumentId): String? = "Fixture"
-
-        override suspend fun pdfFile(id: DocumentId): File? = file
-
-        override suspend fun viewMode(id: DocumentId): PdfViewMode = PdfViewMode.CONTINUOUS
-
-        override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = Unit
-
-        override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = true
-
-        override suspend fun editCopy(id: DocumentId): File? = null
-
-        override suspend fun replacePdf(id: DocumentId, edited: File): Boolean = true
-
-        override suspend fun discardEditCopy(copy: File) = Unit
-
-        override suspend fun trimMargins(id: DocumentId): Boolean = false
-
-        override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = Unit
-    }
+    private class FixedLibrary(file: File?) : FakeViewerLibrary(file = file)
 
     private val id = DocumentId("fixture")
     private val existing = File("fixture.pdf")

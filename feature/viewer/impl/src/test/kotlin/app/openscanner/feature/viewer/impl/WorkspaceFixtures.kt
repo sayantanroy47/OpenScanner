@@ -32,27 +32,7 @@ internal fun fixtureViewer(title: String): PdfViewerState {
 }
 
 /** A library that knows the documents it is given by title, and keeps no files: the workspace reads only their titles. */
-internal class FixtureLibrary(private val titles: Map<DocumentId, String>) : ViewerLibrary {
-    override suspend fun title(id: DocumentId): String? = titles[id]
-
-    override suspend fun pdfFile(id: DocumentId): File? = null
-
-    override suspend fun viewMode(id: DocumentId): PdfViewMode = PdfViewMode.CONTINUOUS
-
-    override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = Unit
-
-    override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = false
-
-    override suspend fun editCopy(id: DocumentId): File? = null
-
-    override suspend fun replacePdf(id: DocumentId, edited: File): Boolean = false
-
-    override suspend fun discardEditCopy(copy: File) = Unit
-
-    override suspend fun trimMargins(id: DocumentId): Boolean = false
-
-    override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = Unit
-}
+internal class FixtureLibrary(titles: Map<DocumentId, String>) : FakeViewerLibrary(titles = titles)
 
 internal const val VIEWPORT_WIDTH: Float = 360f
 internal const val VIEWPORT_HEIGHT: Float = 640f

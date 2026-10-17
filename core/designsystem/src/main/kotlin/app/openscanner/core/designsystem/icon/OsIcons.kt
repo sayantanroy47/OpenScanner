@@ -78,6 +78,9 @@ object OsIcons {
 
     val Close: ImageVector by lazy { fold("Close") { ink("M6 6l12 12M18 6 6 18") } }
 
+    /** Three dots: the overflow button that opens a menu of the less common actions (phase 3.5 reachability). */
+    val More: ImageVector by lazy { fold("More") { ink("M5 12h.01M12 12h.01M19 12h.01") } }
+
     val ChevronRight: ImageVector by lazy { fold("ChevronRight", mirror = true) { ink("m9.5 6 6 6-6 6") } }
 
     val Back: ImageVector by lazy { fold("Back", mirror = true) { ink("m14.5 6-6 6 6 6") } }

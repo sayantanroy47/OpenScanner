@@ -14,6 +14,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfPageUsage
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.RegexQuery
 import app.openscanner.engine.pdf.viewer.SearchHit
@@ -146,12 +147,13 @@ class ViewerToolsViewModel(
             return
         }
         val opened = try {
-            engine.open(file)
+            engine.open(PdfSource.FilePath(file))
         } catch (refused: PdfOpenException) {
             val failure = when (refused.reason) {
                 PdfOpenFailure.PASSWORD_REQUIRED -> ViewerFailure.PASSWORD
                 PdfOpenFailure.UNREADABLE -> ViewerFailure.UNREADABLE
                 PdfOpenFailure.NO_PAGES -> ViewerFailure.NO_PAGES
+                PdfOpenFailure.WRONG_PASSWORD -> ViewerFailure.PASSWORD
             }
             mutable.update { it.copy(loading = false, failure = failure) }
             return
@@ -274,7 +276,7 @@ class ViewerToolsViewModel(
         if (!library.snapshotPdf(documentId, SNAPSHOT_REASON_ATTACHMENTS)) return false
         val copy = library.editCopy(documentId) ?: return false
         val replaced = try {
-            val editor = engine.open(copy) as? PdfAdvancedDocument
+            val editor = engine.open(PdfSource.FilePath(copy)) as? PdfAdvancedDocument
             if (editor == null) {
                 false
             } else {
@@ -291,7 +293,10 @@ class ViewerToolsViewModel(
             library.discardEditCopy(copy)
             return false
         }
-        return library.replacePdf(documentId, copy)
+        if (library.replacePdf(documentId, copy, document?.pageCount ?: 0)) return true
+        // The library keeps the original when the replacement fails; the working copy is ours to remove.
+        library.discardEditCopy(copy)
+        return false
     }
 
     /** Removes each named file (found again by name, since the order changes as the tree is rewritten), then adds the new ones. */
@@ -313,7 +318,7 @@ class ViewerToolsViewModel(
         if (old != null) old.close()
         val file = library.pdfFile(documentId) ?: return
         val opened = try {
-            engine.open(file)
+            engine.open(PdfSource.FilePath(file))
         } catch (refused: PdfOpenException) {
             mutable.update { it.copy(failure = ViewerFailure.UNREADABLE) }
             return

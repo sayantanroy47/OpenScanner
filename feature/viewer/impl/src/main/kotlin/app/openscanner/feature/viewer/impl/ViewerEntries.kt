@@ -6,6 +6,7 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.ViewerRoute
 import dev.zacsweers.metro.AppScope
@@ -14,10 +15,11 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 /**
- * The viewer destination (M3 3.1): one PDF document, read in the viewer.
+ * The viewer destinations (M3 3.1, M3 3.2, M4 4.4): a PDF from the library, which opens in the workspace with its tabs and the
+ * side-by-side view, and a PDF another app shared, read in place.
  *
- * Only the navigator comes in. The route carries the document, and the screen's ViewModel reads everything else, as the
- * document screen does.
+ * The navigator, the tab store, the library and the page tools come in. The route carries what to open; the screens' ViewModels
+ * read everything else.
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -26,6 +28,7 @@ class ViewerEntries(
     private val navigator: AppNavigator,
     private val tabs: ViewerTabs,
     private val library: ViewerLibrary,
+    private val toolMenu: ViewerToolMenu,
 ) : EntryInstaller {
     override val order: Int = 155
 
@@ -37,6 +40,16 @@ class ViewerEntries(
                 tabs = tabs,
                 library = library,
                 onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                toolMenu = toolMenu,
+                onOpenTool = { destination -> navigator.goTo(destination) },
+            )
+        }
+        entry<ExternalViewerRoute> { route ->
+            PdfViewerScreen(
+                source = ViewerSource.External(route.uri),
+                onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                toolMenu = toolMenu,
+                onOpenTool = { destination -> navigator.goTo(destination) },
             )
         }
     }

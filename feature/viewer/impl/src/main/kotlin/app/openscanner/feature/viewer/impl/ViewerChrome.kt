@@ -14,6 +14,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,7 +96,11 @@ fun ChromeTop(
     onAction: (PdfViewerAction) -> Unit,
     glass: GlassState,
     modifier: Modifier = Modifier,
+    /** The page tools that apply to the document; the overflow button appears only when there is one. */
+    tools: List<ViewerTool> = emptyList(),
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
+    var toolsOpen by remember { mutableStateOf(false) }
     AnimatedVisibility(
         visible = state.chromeVisible,
         enter = fadeIn() + slideInVertically { -it },
@@ -142,6 +149,47 @@ fun ChromeTop(
                         contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pages),
                         onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.THUMBNAILS)) },
                     )
+                    OsIconButton(
+                        icon = OsIcons.Book,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_reading),
+                        onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.READING)) },
+                    )
+                    // A file another app shared is read in place; it joins the library only when the person asks (FR-VWR-008).
+                    if (state.external) {
+                        if (state.addedToLibrary) {
+                            OsIconButton(
+                                icon = OsIcons.Check,
+                                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_added_to_library),
+                                enabled = false,
+                                onClick = {},
+                            )
+                        } else {
+                            OsIconButton(
+                                icon = OsIcons.Download,
+                                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_add_to_library),
+                                onClick = { onAction(PdfViewerAction.AddToLibrary) },
+                            )
+                        }
+                    }
+                    if (tools.isNotEmpty()) {
+                        Box {
+                            OsIconButton(
+                                icon = OsIcons.More,
+                                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_tools),
+                                onClick = { toolsOpen = true },
+                            )
+                            OsContextMenu(
+                                offset = if (toolsOpen) Offset.Zero else null,
+                                onDismiss = { toolsOpen = false },
+                                items = tools.map { tool ->
+                                    OsContextItem(
+                                        label = stringResource(tool.action.labelRes),
+                                        onClick = { onOpenTool(tool.destination) },
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -245,8 +293,9 @@ fun ChromeBottom(
     glass: GlassState,
     modifier: Modifier = Modifier,
 ) {
+    // While text is selected the selection bar takes the bottom of the screen, so the page controls wait.
     AnimatedVisibility(
-        visible = state.chromeVisible,
+        visible = state.chromeVisible && state.selection == null,
         enter = fadeIn() + slideInVertically { it },
         exit = fadeOut() + slideOutVertically { it },
         modifier = modifier,
@@ -406,6 +455,25 @@ fun PanelHost(
                 onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
             ) {
                 GoToField(missing = state.goToMissing, onAction = onAction)
+            }
+            ViewerPanel.TEXT_ACTIONS -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_title),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                TextActionsPanel(text = state.selection?.text.orEmpty())
+            }
+            ViewerPanel.READING -> PanelSheet(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_reading_title),
+                glass = glass,
+                onClose = { onAction(PdfViewerAction.ShowPanel(null)) },
+            ) {
+                ReadingPanel(
+                    theme = state.theme,
+                    keepAwake = state.keepAwake,
+                    passwordRemembered = state.passwordRemembered,
+                    onAction = onAction,
+                )
             }
         }
     }

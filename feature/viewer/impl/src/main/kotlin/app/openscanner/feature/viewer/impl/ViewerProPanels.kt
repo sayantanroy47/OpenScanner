@@ -84,7 +84,7 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /** The tools the viewer offers from its tools sheet (M4 phase 4.4). */
-internal enum class ViewerTool {
+internal enum class ViewerProTool {
     REFLOW,
     TABLES,
     LAYERS,
@@ -111,11 +111,11 @@ internal fun ViewerProHost(
         key = "pdf-tools-${documentId.value}",
     )
     val ui by tools.state.collectAsStateWithLifecycle()
-    var open by remember { mutableStateOf<ViewerTool?>(null) }
+    var open by remember { mutableStateOf<ViewerProTool?>(null) }
     val content = ui.inspection?.activeContent
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (open == ViewerTool.TABLES) {
+        if (open == ViewerProTool.TABLES) {
             TableSelectionOverlay(
                 state = state,
                 onSelected = { page, rect -> tools.selectTable(page, rect) },
@@ -136,7 +136,7 @@ internal fun ViewerProHost(
             OsIconButton(
                 icon = OsIcons.Book,
                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
-                onClick = { open = ViewerTool.REFLOW },
+                onClick = { open = ViewerProTool.REFLOW },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
             )
         } else {
@@ -149,7 +149,7 @@ internal fun ViewerProHost(
                 onAction = onAction,
                 glass = glass,
                 onClose = {
-                    if (tool == ViewerTool.TABLES) tools.clearTable()
+                    if (tool == ViewerProTool.TABLES) tools.clearTable()
                     open = null
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -211,11 +211,11 @@ private fun ActiveContentBanner(
 /** The tools sheet: a row of tool chips and the open tool beneath it. */
 @Composable
 private fun ToolSheet(
-    tool: ViewerTool,
+    tool: ViewerProTool,
     ui: ViewerToolsUi,
     state: PdfViewerState,
     tools: ViewerToolsViewModel,
-    onSelectTool: (ViewerTool) -> Unit,
+    onSelectTool: (ViewerProTool) -> Unit,
     onAction: (PdfViewerAction) -> Unit,
     glass: GlassState,
     onClose: () -> Unit,
@@ -244,7 +244,7 @@ private fun ToolSheet(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                for (choice in ViewerTool.entries) {
+                for (choice in ViewerProTool.entries) {
                     OsChip(
                         text = stringResource(toolTitle(choice)),
                         selected = choice == tool,
@@ -254,27 +254,31 @@ private fun ToolSheet(
             }
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 when (tool) {
-                    ViewerTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
-                    ViewerTool.TABLES -> TablesTool(ui = ui, tools = tools)
-                    ViewerTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
-                    ViewerTool.ATTACHMENTS -> AttachmentsTool(ui = ui, tools = tools)
-                    ViewerTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
-                    ViewerTool.SEARCH -> SearchTool(ui = ui, tools = tools)
-                    ViewerTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
+                    ViewerProTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
+                    ViewerProTool.TABLES -> TablesTool(ui = ui, tools = tools)
+                    ViewerProTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
+                    ViewerProTool.ATTACHMENTS -> AttachmentsTool(
+                        ui = ui,
+                        tools = tools,
+                        onChanged = { onAction(PdfViewerAction.DocumentChanged) },
+                    )
+                    ViewerProTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
+                    ViewerProTool.SEARCH -> SearchTool(ui = ui, tools = tools)
+                    ViewerProTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
                 }
             }
         }
     }
 }
 
-private fun toolTitle(tool: ViewerTool): Int = when (tool) {
-    ViewerTool.REFLOW -> ViewerR.string.os_feature_viewer_impl_pro_tool_reflow
-    ViewerTool.TABLES -> ViewerR.string.os_feature_viewer_impl_pro_tool_tables
-    ViewerTool.LAYERS -> ViewerR.string.os_feature_viewer_impl_pro_tool_layers
-    ViewerTool.ATTACHMENTS -> ViewerR.string.os_feature_viewer_impl_pro_tool_attachments
-    ViewerTool.INSPECTOR -> ViewerR.string.os_feature_viewer_impl_pro_tool_inspector
-    ViewerTool.SEARCH -> ViewerR.string.os_feature_viewer_impl_pro_tool_search
-    ViewerTool.TRIM -> ViewerR.string.os_feature_viewer_impl_pro_tool_trim
+private fun toolTitle(tool: ViewerProTool): Int = when (tool) {
+    ViewerProTool.REFLOW -> ViewerR.string.os_feature_viewer_impl_pro_tool_reflow
+    ViewerProTool.TABLES -> ViewerR.string.os_feature_viewer_impl_pro_tool_tables
+    ViewerProTool.LAYERS -> ViewerR.string.os_feature_viewer_impl_pro_tool_layers
+    ViewerProTool.ATTACHMENTS -> ViewerR.string.os_feature_viewer_impl_pro_tool_attachments
+    ViewerProTool.INSPECTOR -> ViewerR.string.os_feature_viewer_impl_pro_tool_inspector
+    ViewerProTool.SEARCH -> ViewerR.string.os_feature_viewer_impl_pro_tool_search
+    ViewerProTool.TRIM -> ViewerR.string.os_feature_viewer_impl_pro_tool_trim
 }
 
 /** Reading mode: the reflow text, sized and spaced by the person, with read aloud highlighting the word being spoken. */
@@ -543,7 +547,7 @@ private fun LayersTool(layers: List<PdfLayer>, onAction: (PdfViewerAction) -> Un
  * added from the picker, or removed. Either edit writes a new version of the document; the list is read again after it.
  */
 @Composable
-private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onChanged: () -> Unit) {
     val attachments = ui.attachments
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -565,7 +569,7 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                 if (bytes != null) {
                     val name = displayName(context.contentResolver, uri)
                     val type = context.contentResolver.getType(uri) ?: OCTET_STREAM
-                    tools.editAttachments(listOf(NewAttachment(name, type, bytes)), emptySet())
+                    if (tools.editAttachments(listOf(NewAttachment(name, type, bytes)), emptySet())) onChanged()
                 }
             }
         }
@@ -613,7 +617,11 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                         )
                         OsTextButton(
                             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_remove),
-                            onClick = { scope.launch { tools.editAttachments(emptyList(), setOf(file.index)) } },
+                            onClick = {
+                                scope.launch {
+                                    if (tools.editAttachments(emptyList(), setOf(file.index))) onChanged()
+                                }
+                            },
                             enabled = !ui.editing,
                         )
                     }

@@ -3,7 +3,9 @@ package app.openscanner.app
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -45,5 +47,36 @@ class LaunchRoutesTest {
     fun the_plain_launcher_intent_and_no_intent_open_nothing_in_particular() {
         assertThat(LaunchRoutes.routeFor(Intent(Intent.ACTION_MAIN))).isNull()
         assertThat(LaunchRoutes.routeFor(null)).isNull()
+    }
+
+    @Test
+    fun a_pdf_sent_by_another_app_opens_in_place_at_its_address() {
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse("content://gmail.attachments/44/pdf"), LaunchRoutes.PDF_MIME)
+
+        assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ExternalViewerRoute("content://gmail.attachments/44/pdf"))
+    }
+
+    @Test
+    fun a_pdf_from_the_files_app_opens_by_its_file_address() {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("file:///storage/emulated/0/Download/a.pdf"), "application/pdf")
+
+        assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ExternalViewerRoute("file:///storage/emulated/0/Download/a.pdf"))
+    }
+
+    @Test
+    fun a_view_of_something_that_is_not_a_pdf_opens_nothing() {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://x/photo.jpg"), "image/jpeg")
+
+        assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
+        assertThat(LaunchRoutes.routeFor(intent)).isNull()
+    }
+
+    @Test
+    fun a_pdf_view_without_an_address_opens_nothing() {
+        val intent = Intent(Intent.ACTION_VIEW).setType(LaunchRoutes.PDF_MIME)
+
+        assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
+        assertThat(LaunchRoutes.routeFor(intent)).isNull()
     }
 }

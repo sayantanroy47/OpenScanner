@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
+import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +32,7 @@ class PdfToolsDeviceTest {
     private fun writeSample(name: String): File = File(cache, name).also { it.writeBytes(sampleDocument()) }
 
     private suspend fun open(file: File): PdfAdvancedDocument =
-        assertNotNull(engine.open(file) as? PdfAdvancedDocument, "the reader is an advanced document")
+        assertNotNull(engine.open(PdfSource.FilePath(file)) as? PdfAdvancedDocument, "the reader is an advanced document")
 
     @Test
     fun layers_are_listed_by_name_and_are_all_shown_at_first() = runBlocking {

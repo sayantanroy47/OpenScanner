@@ -15,6 +15,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
@@ -27,7 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -48,8 +48,8 @@ internal class MuPdfDocument private constructor(
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
     private val tools: PdfNativeTools,
-    /** The file the document was opened from: the one an incremental save appends to. */
-    private val path: String,
+    /** The file the document was opened from by path: the one an incremental save appends to. Null for a descriptor. */
+    private val path: String?,
 ) : PdfDocument, PdfAdvancedDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
@@ -124,7 +124,10 @@ internal class MuPdfDocument private constructor(
 
     override suspend fun deleteAttachment(index: Int): Boolean = onActor { tools.deleteAttachment(handle, index) }
 
-    override suspend fun saveEditsInPlace(): Boolean = onActor { tools.saveIncremental(handle, path) }
+    override suspend fun saveEditsInPlace(): Boolean = onActor {
+        val file = path ?: return@onActor false
+        tools.saveIncremental(handle, file)
+    }
 
     override suspend fun pageUsage(index: Int): PdfPageUsage {
         checkPage(index)
@@ -228,17 +231,21 @@ internal class MuPdfDocument private constructor(
         const val DISPLAY_LIST_BUDGET: Long = 16
 
         /**
-         * Opens [file] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
-         * [PdfOpenException] when the file cannot be read, is locked by a password, or has no pages.
+         * Opens [source] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
+         * [PdfOpenException] when the source cannot be read, needs a password that was not given (or was refused), or has no pages.
          */
         suspend fun open(
             native: PdfNative,
-            file: File,
+            source: PdfSource,
+            password: String?,
             actor: CoroutineDispatcher,
             tools: PdfNativeTools = JniPdfNativeTools,
         ): MuPdfDocument =
             withContext(actor) {
-                val handle = native.open(file.absolutePath)
+                val handle = when (source) {
+                    is PdfSource.FilePath -> native.open(source.path.absolutePath)
+                    is PdfSource.Descriptor -> native.openDescriptor(source.fd)
+                }
                 if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
                 if (!native.isOpen(handle)) {
                     val message = native.lastError(handle)
@@ -246,8 +253,15 @@ internal class MuPdfDocument private constructor(
                     throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
                 }
                 if (native.needsPassword(handle)) {
-                    native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    val given = password.orEmpty()
+                    if (given.isEmpty()) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    }
+                    if (!native.authenticate(handle, given)) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+                    }
                 }
                 val count = native.pageCount(handle)
                 if (count < 0) {
@@ -259,8 +273,9 @@ internal class MuPdfDocument private constructor(
                     native.close(handle)
                     throw PdfOpenException(PdfOpenFailure.NO_PAGES)
                 }
-                MuPdfDocument(native, handle, actor, count, tools, file.absolutePath)
-                    .also { it.registration = EngineMemory.register(it) }
+                // A descriptor has no path an incremental save could append to, so its document cannot be edited in place.
+                val path = (source as? PdfSource.FilePath)?.path?.absolutePath
+                MuPdfDocument(native, handle, actor, count, tools, path).also { it.registration = EngineMemory.register(it) }
             }
     }
 }

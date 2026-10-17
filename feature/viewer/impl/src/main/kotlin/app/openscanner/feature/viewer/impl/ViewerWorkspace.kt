@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -43,14 +44,25 @@ fun ViewerWorkspaceScreen(
     library: ViewerLibrary,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The page tools of phase 3.5 for the viewer's overflow menu. Null shows none. */
+    toolMenu: ViewerToolMenu? = null,
+    /** Opens the screen a page tool goes to. */
+    onOpenTool: (NavKey) -> Unit = {},
     /** The viewer for one open document. The app draws the viewer for it; a test may draw any content in its place. */
-    pane: @Composable (DocumentId, Modifier, () -> Unit) -> Unit = { id, paneModifier, paneBack ->
-        PdfViewerScreen(documentId = id, onBack = paneBack, modifier = paneModifier)
-    },
+    pane: (@Composable (DocumentId, Modifier, () -> Unit) -> Unit)? = null,
 ) {
     LaunchedEffect(documentId) { tabs.open(documentId) }
     val state by tabs.state.collectAsStateWithLifecycle()
     val wide = LocalOsWindowSize.current.width == OsWindowClass.EXPANDED
+    val paneContent: @Composable (DocumentId, Modifier, () -> Unit) -> Unit = pane ?: { id, paneModifier, paneBack ->
+        PdfViewerScreen(
+            source = ViewerSource.Library(id),
+            onBack = paneBack,
+            modifier = paneModifier,
+            toolMenu = toolMenu,
+            onOpenTool = onOpenTool,
+        )
+    }
     WorkspaceLayout(
         state = state,
         wide = wide,
@@ -60,7 +72,7 @@ fun ViewerWorkspaceScreen(
             if (state.tabs.size <= 1) onBack() else tabs.close(id)
         },
         onPartner = { tabs.setPartner(it) },
-        pane = pane,
+        pane = paneContent,
         onBack = onBack,
         modifier = modifier,
     )
