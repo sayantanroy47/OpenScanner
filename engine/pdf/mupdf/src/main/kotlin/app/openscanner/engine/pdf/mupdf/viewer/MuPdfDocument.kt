@@ -7,8 +7,13 @@ import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
+import app.openscanner.engine.pdf.viewer.PdfAttachment
 import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfInspection
+import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfLink
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
@@ -46,10 +51,11 @@ internal class MuPdfDocument private constructor(
     private val handle: Long,
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
+    private val tools: PdfNativeTools,
     private val annots: PdfAnnotNative,
-    /** The file the document was opened from: an incremental save writes back into it (M3 3.3). Null for a descriptor. */
+    /** The file the document was opened from by path; an incremental save appends to it (M3 3.3, M4 4.4). Null for a descriptor. */
     private val path: String?,
-) : PdfDocument, PdfAnnotationDocument, EngineMemory.Releasable {
+) : PdfDocument, PdfAdvancedDocument, PdfAnnotationDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
 
@@ -94,6 +100,43 @@ internal class MuPdfDocument private constructor(
     override suspend fun pageText(index: Int): PdfPageText {
         checkPage(index)
         return onActor { PdfNativeMapping.pageText(native.pageText(handle, index)) }
+    }
+
+    override suspend fun inspection(): PdfInspection = onActor {
+        val attachments = PdfToolsMapping.attachments(tools.attachments(handle))
+        val fonts = PdfToolsMapping.fonts(tools.fonts(handle))
+        PdfToolsMapping.inspection(tools.inspection(handle), fonts, attachments)
+    }
+
+    override suspend fun layers(): List<PdfLayer> = onActor { PdfToolsMapping.layers(tools.layers(handle)) }
+
+    override suspend fun setLayerVisible(index: Int, visible: Boolean) {
+        onActor {
+            tools.setLayerEnabled(handle, index, visible)
+            // Display lists record the visible layers when they are made, so the ones kept are stale now.
+            lists.clear()
+        }
+    }
+
+    override suspend fun attachments(): List<PdfAttachment> = onActor {
+        PdfToolsMapping.attachments(tools.attachments(handle))
+    }
+
+    override suspend fun attachmentBytes(index: Int): ByteArray? = onActor { tools.attachmentBytes(handle, index) }
+
+    override suspend fun addAttachment(name: String, mimeType: String, bytes: ByteArray): Boolean =
+        onActor { tools.addAttachment(handle, name, mimeType, bytes) }
+
+    override suspend fun deleteAttachment(index: Int): Boolean = onActor { tools.deleteAttachment(handle, index) }
+
+    override suspend fun saveEditsInPlace(): Boolean = onActor {
+        val file = path ?: return@onActor false
+        tools.saveIncremental(handle, file)
+    }
+
+    override suspend fun pageUsage(index: Int): PdfPageUsage {
+        checkPage(index)
+        return onActor { PdfToolsMapping.pageUsage(index, tools.pageUsage(handle, index)) }
     }
 
     override suspend fun annotations(page: Int): List<PdfAnnotation> {
@@ -265,6 +308,7 @@ internal class MuPdfDocument private constructor(
             source: PdfSource,
             password: String?,
             actor: CoroutineDispatcher,
+            tools: PdfNativeTools = JniPdfNativeTools,
             annots: PdfAnnotNative = JniPdfAnnotNative,
         ): MuPdfDocument =
             withContext(actor) {
@@ -301,7 +345,7 @@ internal class MuPdfDocument private constructor(
                 }
                 // Only a file the app can name can be written back in place; a descriptor opened from another app cannot.
                 val path = (source as? PdfSource.FilePath)?.path?.absolutePath
-                MuPdfDocument(native, handle, actor, count, annots, path)
+                MuPdfDocument(native, handle, actor, count, tools, annots, path)
                     .also { it.registration = EngineMemory.register(it) }
             }
     }

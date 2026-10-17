@@ -843,6 +843,20 @@ class DocumentRepository(
         OsResult.success(Unit)
     }
 
+    /**
+     * A working copy of a PDF document's file, to be edited (FR-VWR-014), in the work-file place a PDF tool's result also goes. It is
+     * replaced into the document with [replacePdfFile] or removed with [discardEditCopy]. Null when the document has no PDF file.
+     */
+    suspend fun editCopy(documentId: DocumentId): File? = withContext(dispatchers.io) {
+        val source = fileStore.pdfOriginal(documentId)
+        if (!source.isFile) return@withContext null
+        val copy = fileStore.pdfWorkFile(documentId)
+        if (fileStore.adoptPdf(source, copy, keepSource = true).isSuccess) copy else null
+    }
+
+    /** Removes a working copy that will not be used. The original is untouched. */
+    suspend fun discardEditCopy(copy: File) = withContext(dispatchers.io) { copy.delete() }
+
     // ---------------------------------------------------------------- helpers
 
     /** Rewrites page indices to a dense 0..n-1 sequence after a deletion. */

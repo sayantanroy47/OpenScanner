@@ -118,7 +118,22 @@ class PdfViewerViewModelTest {
         var file: File? = File("contract.pdf"),
         var mode: PdfViewMode = PdfViewMode.CONTINUOUS,
         var reading: PdfReadingState = PdfReadingState.DEFAULT,
+        var trim: Boolean = false,
     ) : ViewerLibrary {
+        override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = true
+
+        override suspend fun editCopy(id: DocumentId): File? = null
+
+        override suspend fun replacePdf(id: DocumentId, edited: File, pageCount: Int): Boolean = true
+
+        override suspend fun discardEditCopy(copy: File) = Unit
+
+        override suspend fun trimMargins(id: DocumentId): Boolean = trim
+
+        override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) {
+            this.trim = trim
+        }
+
         val saved = mutableListOf<PdfViewMode>()
         val savedPositions = mutableListOf<PdfReadingPosition>()
         val savedThemes = mutableListOf<PdfReadingTheme>()
@@ -210,6 +225,21 @@ class PdfViewerViewModelTest {
         override fun close() {
             closed = true
         }
+    }
+
+    @Test
+    fun a_document_whose_file_was_replaced_is_opened_again_so_the_change_shows() {
+        val engine = FakeEngine()
+        val model = viewModel(engine = engine, library = FakeLibrary())
+        dispatcher.scheduler.advanceUntilIdle()
+        assertThat(engine.sources).hasSize(1)
+
+        model.onAction(PdfViewerAction.DocumentChanged)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(engine.sources).hasSize(2)
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.failure).isNull()
     }
 
     private fun viewModel(

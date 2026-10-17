@@ -240,7 +240,9 @@ object DatabaseFactory {
             // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
             // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
             // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
-            // 17 -> 18 (M6 6.1), 18 -> 19 (M4 4.4), 19 -> 20 (M6 6.2): registered by their phases, before the 6.6 line below.
+            // 17 -> 18 (M6 6.1): registered by its phase. See MigrationSuggestions.kt.
+            // 18 -> 19 (M4 4.4): the trim-margins flag on `pdf_view_state`. Hand-written, see MigrationViewerPro.kt.
+            // 19 -> 20 (M6 6.2): registered by its phase, before the 6.6 line below.
             // 20 -> 21 (M2 6.6): notes, links, people, kits, Home tiles, `document.sensitive`, the barcode symbology and
             // the note soft delete. See MigrationShelves.kt.
             // 21 -> 22 (M3 3.4): the signature library and pending placements. See MigrationSignatures.kt. Last, by the owner's numbering.
@@ -254,6 +256,7 @@ object DatabaseFactory {
                 MIGRATION_15_16,
                 MIGRATION_16_17,
                 MIGRATION_17_18,
+                MIGRATION_18_19,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
             )

@@ -15,9 +15,9 @@
 #include <unistd.h>
 
 #include "mupdf/fitz.h"
+#include "mupdf_reader.h"
 #include "mupdf/pdf.h"
 
-#include "mupdf_reader.h"
 
 static void remember_error(PdfReader *r) {
     const char *message = fz_caught_message(r->ctx);
