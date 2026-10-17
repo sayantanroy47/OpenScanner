@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import app.openscanner.core.domain.work.WorkerResolver
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -41,17 +42,30 @@ object ReminderPlan {
         val onDay = date.atTime(HOUR, 0).atZone(zone).toInstant().toEpochMilli()
         return onDay.takeIf { it > now }
     }
+
+    /**
+     * The time a reminder for a request with no date fires: nine in the morning of the next day, in the phone's zone. A request has
+     * no date of its own, so the next morning is the time the person is asked to confirm.
+     */
+    fun tomorrowAt(now: Long, zone: ZoneId): Long {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return today.plusDays(1).atTime(HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+    }
 }
+
+/** Which kind of thing a reminder is for: a dated line, or a request. Each has its own work and its own notification wording. */
+enum class ReminderSource { DUE, ACTION }
 
 /** What a reminder's notification needs, carried on the work so the worker needs nothing else. */
 data class ReminderData(
     val id: Long,
-    /** `DueKind.name`. */
+    /** `DueKind.name` for a date; empty for a request. */
     val kind: String,
-    /** The date, as an ISO local date. */
+    /** The date, as an ISO local date; empty for a request. */
     val date: String,
-    /** The text the date was read from. */
+    /** The text the date or the request was read from. */
     val literal: String,
+    val source: ReminderSource = ReminderSource.DUE,
 )
 
 /** Puts reminder work on the queue and takes it off. The app's is WorkManager; a test records calls. */
@@ -61,7 +75,7 @@ interface ReminderQueue {
     fun cancel(name: String)
 }
 
-/** Sets and takes back reminders for due dates (FR-AI-011). Each needs a [UserConfirmation]. */
+/** Sets and takes back reminders for due dates and requests (FR-AI-011). Each needs a [UserConfirmation]. */
 class ReminderScheduler(
     private val store: ProactiveStore,
     private val queue: ReminderQueue,
@@ -81,6 +95,7 @@ class ReminderScheduler(
                 kind = due.kind.name,
                 date = due.date.toString(),
                 literal = due.literal,
+                source = ReminderSource.DUE,
             ),
         )
         store.setDueState(due.id, DueState.REMINDER_SET, fireAt, now)
@@ -94,9 +109,38 @@ class ReminderScheduler(
         store.setDueState(due.id, DueState.SUGGESTED, null, now)
     }
 
+    /** Sets a reminder for a request at [fireAt]. The same rules as [schedule]. */
+    suspend fun scheduleAction(confirmation: UserConfirmation, action: ActionRecord, fireAt: Long, now: Long): Boolean {
+        require(confirmation.source == UserConfirmation.Source.TAP) { "a reminder needs the person's tap" }
+        if (fireAt <= now) return false
+        queue.enqueue(
+            name = actionWorkName(action.id),
+            delayMillis = fireAt - now,
+            data = ReminderData(
+                id = action.id,
+                kind = "",
+                date = "",
+                literal = action.literal,
+                source = ReminderSource.ACTION,
+            ),
+        )
+        store.setActionState(action.id, DueState.REMINDER_SET, fireAt, now)
+        return true
+    }
+
+    /** Takes back a request's reminder: its work is cancelled and the request is a suggestion again. */
+    suspend fun cancelAction(confirmation: UserConfirmation, action: ActionRecord, now: Long) {
+        require(confirmation.source == UserConfirmation.Source.TAP) { "a reminder is taken back by the person's tap" }
+        queue.cancel(actionWorkName(action.id))
+        store.setActionState(action.id, DueState.SUGGESTED, null, now)
+    }
+
     companion object {
         /** The unique work name of a due date's reminder, so setting one again replaces it rather than adding a second. */
         fun workName(dueId: Long): String = "due-reminder-$dueId"
+
+        /** The unique work name of a request's reminder. Its own namespace, because a request and a date can share an id. */
+        fun actionWorkName(actionId: Long): String = "action-reminder-$actionId"
     }
 }
 
@@ -114,12 +158,14 @@ class DueReminderWorker(
     override fun doWork(): Result {
         val id = inputData.getLong(KEY_ID, NO_ID)
         if (id == NO_ID) return Result.failure()
+        val source = ReminderSource.entries.firstOrNull { it.name == inputData.getString(KEY_SOURCE) } ?: ReminderSource.DUE
         notifier.show(
             ReminderData(
                 id = id,
                 kind = inputData.getString(KEY_KIND).orEmpty(),
                 date = inputData.getString(KEY_DATE).orEmpty(),
                 literal = inputData.getString(KEY_LITERAL).orEmpty(),
+                source = source,
             ),
         )
         return Result.success()
@@ -127,6 +173,7 @@ class DueReminderWorker(
 
     companion object {
         const val KEY_ID = "due_id"
+        const val KEY_SOURCE = "due_source"
         const val KEY_KIND = "due_kind"
         const val KEY_DATE = "due_date"
         const val KEY_LITERAL = "due_literal"
@@ -139,7 +186,7 @@ class DueReminderWorker(
     }
 }
 
-/** The WorkManager queue for reminders: one unique job per due date, delayed until its time. */
+/** The WorkManager queue for reminders: one unique job per due date or request, delayed until its time. */
 class WorkManagerReminderQueue(private val context: Context) : ReminderQueue {
     override fun enqueue(name: String, delayMillis: Long, data: ReminderData) {
         val request = OneTimeWorkRequestBuilder<DueReminderWorker>()
@@ -147,6 +194,7 @@ class WorkManagerReminderQueue(private val context: Context) : ReminderQueue {
             .setInputData(
                 Data.Builder()
                     .putLong(DueReminderWorker.KEY_ID, data.id)
+                    .putString(DueReminderWorker.KEY_SOURCE, data.source.name)
                     .putString(DueReminderWorker.KEY_KIND, data.kind)
                     .putString(DueReminderWorker.KEY_DATE, data.date)
                     .putString(DueReminderWorker.KEY_LITERAL, data.literal)

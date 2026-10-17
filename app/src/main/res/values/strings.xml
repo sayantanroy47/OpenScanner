@@ -113,6 +113,7 @@
     <string name="due_reminder_channel">Due date reminders</string>
     <string name="due_reminder_title">%1$s on %2$s</string>
     <string name="due_reminder_text">Read from the document: %1$s</string>
+    <string name="due_reminder_action_title">Something to do</string>
     <string name="due_reminder_kind_due">Due</string>
     <string name="due_reminder_kind_expiry">Expires</string>
     <string name="due_reminder_kind_appointment">Appointment</string>

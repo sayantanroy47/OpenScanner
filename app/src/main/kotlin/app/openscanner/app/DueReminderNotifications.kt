@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import app.openscanner.core.domain.proactive.DueReminderNotifier
 import app.openscanner.core.domain.proactive.ReminderData
+import app.openscanner.core.domain.proactive.ReminderSource
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -26,11 +27,15 @@ class DueReminderNotifications(private val context: Context) : DueReminderNotifi
     override fun show(data: ReminderData) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(manager)
-        val kind = kindLabel(data.kind)
-        val date = data.date.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val dateText = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
-            ?: data.date
-        val title = context.getString(R.string.due_reminder_title, kind, dateText)
+        val title = if (data.source == ReminderSource.ACTION) {
+            context.getString(R.string.due_reminder_action_title)
+        } else {
+            val kind = kindLabel(data.kind)
+            val date = data.date.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val dateText = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+                ?: data.date
+            context.getString(R.string.due_reminder_title, kind, dateText)
+        }
         val text = context.getString(R.string.due_reminder_text, data.literal)
         val contentIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
             PendingIntent.getActivity(
