@@ -49,6 +49,34 @@ value class TagId(val value: String) {
     override fun toString(): String = value
 }
 
+/** A note or voice note on a document (FR-LIB-014). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class NoteId(val value: String) {
+    override fun toString(): String = value
+}
+
+/** A person, pet, vehicle or home a document can be assigned to (FR-LIB-015). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class PersonId(val value: String) {
+    override fun toString(): String = value
+}
+
+/** An application kit: a named bundle of documents (FR-LIB-017). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class KitId(val value: String) {
+    override fun toString(): String = value
+}
+
+/** One checklist line of a kit (FR-LIB-017). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class KitItemId(val value: String) {
+    override fun toString(): String = value
+}
+
 /**
  * Identifier generation. Ids are time-ordered so a lexicographic sort is a creation sort, which
  * keeps the library query simple and index-friendly.
@@ -62,6 +90,13 @@ object Ids {
     fun page(): PageId = PageId(next("p"))
     fun folder(): FolderId = FolderId(next("f"))
     fun tag(): TagId = TagId(next("t"))
+    fun note(): NoteId = NoteId(next("n"))
+    fun person(): PersonId = PersonId(next("e"))
+    fun kit(): KitId = KitId(next("k"))
+    fun kitItem(): KitItemId = KitItemId(next("i"))
+
+    /** A home-screen tile's row id (FR-UX-013). */
+    fun homeTile(): String = next("h")
 
     /** The id of a history entry for something the barcode mode read. */
     fun barcodeScan(): String = next("b")

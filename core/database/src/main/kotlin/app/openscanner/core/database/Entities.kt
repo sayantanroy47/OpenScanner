@@ -64,6 +64,11 @@ data class DocumentEntity(
      * a folder, so no row can point at a folder that is gone.
      */
     @ColumnInfo(name = "folderId", defaultValue = "NULL") val folderId: String? = null,
+    /**
+     * A card marked sensitive (FR-LIB-016, schema 12): the shelf asks for the app lock before it shows the card. Every row
+     * that existed before this column is not sensitive.
+     */
+    @ColumnInfo(name = "sensitive", defaultValue = "0") val sensitive: Boolean = false,
 )
 
 /**

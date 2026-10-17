@@ -43,6 +43,15 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // Notes, voice notes and links, people and their assignments, kits and their checklists, and the Home tiles (M2 6.6,
+        // schema 12, by MIGRATION_11_12). See ShelfEntities.kt.
+        NoteEntity::class,
+        DocumentLinkEntity::class,
+        PersonEntity::class,
+        DocumentPersonEntity::class,
+        KitEntity::class,
+        KitItemEntity::class,
+        HomeTileEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -89,6 +98,18 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun tagDao(): TagDao
 
+    abstract fun cardDao(): CardDao
+
+    abstract fun noteDao(): NoteDao
+
+    abstract fun linkDao(): LinkDao
+
+    abstract fun personDao(): PersonDao
+
+    abstract fun kitDao(): KitDao
+
+    abstract fun homeTileDao(): HomeTileDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -107,7 +128,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 11
+        const val VERSION: Int = 12
 
         const val NAME: String = "openscanner.db"
 
@@ -150,7 +171,8 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
+            // 11 -> 12 (M2 6.6): notes, links, people, kits, Home tiles, and `document.sensitive`. See MigrationShelves.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

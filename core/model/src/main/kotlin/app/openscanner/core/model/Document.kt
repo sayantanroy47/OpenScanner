@@ -122,6 +122,11 @@ data class Document(
     val titleLocked: Boolean = false,
     /** The folder the document sits in, or null for the top level (FR-LIB-002). */
     val folder: FolderId? = null,
+    /**
+     * A card the person has marked sensitive (FR-LIB-016, schema 12). The shelf opens it only after the app lock has been
+     * passed again, so a card on a shared screen is not read at a glance.
+     */
+    val sensitive: Boolean = false,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 
