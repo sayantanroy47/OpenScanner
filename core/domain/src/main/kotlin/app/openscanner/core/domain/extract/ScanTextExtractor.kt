@@ -115,7 +115,7 @@ object ScanTextExtractor {
             return (first in 1..31 && second in 1..12) || (first in 1..12 && second in 1..31)
         }
         val month = MONTH_NAME.find(text)?.value?.lowercase(Locale.ROOT)?.take(3)
-        return month in MONTHS
+        return month != null && month in MONTHS
     }
 
     // ---- postcode --------------------------------------------------------------------------------------------------
