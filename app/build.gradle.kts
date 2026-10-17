@@ -244,6 +244,9 @@ licensee {
     allow("CC0-1.0")
     allow("Unlicense")
     allow("Zlib")
+    // SIL Open Font License 1.1: the bundled typefaces (Mona Sans, Caveat, Dancing Script; recorded in tools/licenses/vendored.json).
+    // Listed so a font recorded as OFL-1.1 passes the same gate as the code; no Gradle artefact is OFL today.
+    allow("OFL-1.1")
 
     // A dependency that declares no licence at all is not automatically acceptable: it is a question for a
     // human. Kept as an explicit opt-in so it is a decision recorded in this file rather than a default.
