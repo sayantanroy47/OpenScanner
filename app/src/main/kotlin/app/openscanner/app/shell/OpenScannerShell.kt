@@ -358,6 +358,9 @@ private fun ShellBody(
                             active = active,
                             onSelect = { destination -> backStack.switchTo(destination) },
                             glassState = glassState,
+                            // The same tuck as the bottom dock (idea board 11): the stops slide in to the orb while a
+                            // list scrolls.
+                            tuck = maxOf(tuck, fan.openFraction.coerceIn(0f, 1f)),
                             fan = fan,
                             modes = modes,
                             onPickMode = { mode -> backStack.openCamera(mode.id) },
@@ -515,6 +518,7 @@ private fun DockRail(
     active: DockDestination?,
     onSelect: (DockDestination) -> Unit,
     glassState: GlassState,
+    tuck: Float,
     fan: OrbFanState,
     modes: List<OrbMode>,
     onPickMode: (OrbMode) -> Unit,
@@ -522,38 +526,51 @@ private fun DockRail(
 ) {
     val scanModesLabel = stringResource(R.string.cd_scan_orb_modes)
     Box(modifier.width(OsWindowLayout.RailWidth), contentAlignment = Alignment.Center) {
-        GlassSurface(
-            state = glassState,
-            modifier = Modifier
-                .width(RAIL_BAR_WIDTH)
-                .height(RAIL_BAR_HEIGHT)
-                // The same cut-out as the bottom dock: the layer is offscreen so the clear is drawn through the glass.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawCircle(color = Color.Black, radius = RAIL_CUTOUT_RADIUS.toPx(), blendMode = BlendMode.Clear)
-                },
-            shape = RoundedCornerShape(OsTheme.shape.dock),
+        // The bar narrows toward the orb and fades as it tucks, as the bottom dock does. The orb is not in this box.
+        Box(
+            Modifier.graphicsLayer {
+                scaleY = 1f - 0.62f * tuck
+                alpha = 1f - tuck
+            },
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            GlassSurface(
+                state = glassState,
+                modifier = Modifier
+                    .width(RAIL_BAR_WIDTH)
+                    .height(RAIL_BAR_HEIGHT)
+                    // The same cut-out as the bottom dock: the layer is offscreen so the clear is drawn through the
+                    // glass.
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawCircle(color = Color.Black, radius = RAIL_CUTOUT_RADIUS.toPx(), blendMode = BlendMode.Clear)
+                    },
+                shape = RoundedCornerShape(OsTheme.shape.dock),
             ) {
-                OsDockSlot(
-                    label = stringResource(R.string.nav_library),
-                    icon = OsIcons.Library,
-                    selected = active == DockDestination.LIBRARY,
-                    onClick = { onSelect(DockDestination.LIBRARY) },
-                )
-                OsDockSlot(
-                    label = stringResource(R.string.nav_settings),
-                    icon = OsIcons.Settings,
-                    selected = active == DockDestination.SETTINGS,
-                    onClick = { onSelect(DockDestination.SETTINGS) },
-                )
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // The stops slide in toward the orb as the bar tucks, one from each end (the bottom dock slides its
+                    // two).
+                    OsDockSlot(
+                        label = stringResource(R.string.nav_library),
+                        icon = OsIcons.Library,
+                        selected = active == DockDestination.LIBRARY,
+                        onClick = { onSelect(DockDestination.LIBRARY) },
+                        modifier = Modifier.graphicsLayer { translationY = RAIL_TUCK_TRAVEL.toPx() * tuck },
+                    )
+                    OsDockSlot(
+                        label = stringResource(R.string.nav_settings),
+                        icon = OsIcons.Settings,
+                        selected = active == DockDestination.SETTINGS,
+                        onClick = { onSelect(DockDestination.SETTINGS) },
+                        modifier = Modifier.graphicsLayer { translationY = -RAIL_TUCK_TRAVEL.toPx() * tuck },
+                    )
+                }
             }
         }
         OrbModeFan(
@@ -615,3 +632,6 @@ private val RAIL_BAR_HEIGHT = 248.dp
 
 /** The round cut-out the orb sits in, as on the bottom dock. */
 private val RAIL_CUTOUT_RADIUS = 47.dp
+
+/** How far each rail stop travels toward the orb when the rail tucks: from its end of the bar to the orb. */
+private val RAIL_TUCK_TRAVEL = 84.dp
