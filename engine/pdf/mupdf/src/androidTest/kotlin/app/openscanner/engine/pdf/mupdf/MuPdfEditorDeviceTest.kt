@@ -200,6 +200,54 @@ class MuPdfEditorDeviceTest {
         assertFalse(destination.exists())
     }
 
+    private fun annotatedFixture(): File = File(folder, "annotated.pdf").apply {
+        writeBytes(InstrumentationRegistry.getInstrumentation().context.assets.open("annotated.pdf").use { it.readBytes() })
+    }
+
+    /** The file's bytes as text: annotations and form entries are plain dictionaries, which is what these checks read. */
+    private fun textOf(file: File): String = String(file.readBytes(), Charsets.ISO_8859_1)
+
+    @Test
+    fun annotations_links_and_form_widgets_are_carried_into_a_merge() = runTest {
+        val source = annotatedFixture()
+        val destination = File(folder, "carried.pdf")
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Carried",
+                sources = listOf(PdfSource(source.absolutePath, null, pagesOf(2))),
+            ),
+        )
+
+        assertIs<PdfWriteResult.Written>(result)
+        val text = textOf(destination)
+        assertTrue(text.contains("/Widget"), "the form widget must be carried into the output")
+        assertTrue(text.contains("/Link"), "the link annotation must be carried into the output")
+        assertTrue(text.contains("/AcroForm"), "the output must have a form")
+        assertTrue(text.contains("/Fields"), "the widget's field must be listed in the form")
+        assertEquals(2, assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, null)).info.pageCount)
+    }
+
+    @Test
+    fun a_second_copy_of_an_annotated_page_renames_its_clashing_field() = runTest {
+        val source = annotatedFixture()
+        val destination = File(folder, "twice.pdf")
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Twice",
+                sources = listOf(PdfSource(source.absolutePath, null, listOf(PdfSourcePage(0, 0), PdfSourcePage(0, 0)))),
+            ),
+        )
+
+        assertIs<PdfWriteResult.Written>(result)
+        val text = textOf(destination)
+        assertTrue(text.contains("(Name)"), "the first copy keeps the field's name")
+        assertTrue(text.contains("(Name_2)"), "the second copy's field must be renamed so the form can tell them apart")
+    }
+
     @Test
     fun grayscale_and_black_and_white_outputs_read_back_with_every_page() = runTest {
         val source = sourcePdf("tones.pdf", pages = 2)

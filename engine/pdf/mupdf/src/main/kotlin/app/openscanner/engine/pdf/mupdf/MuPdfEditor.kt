@@ -84,6 +84,8 @@ class MuPdfEditor(
                 }
             }
             if (pageCount == 0) return@withContext PdfWriteResult.Failed(REASON_NO_PAGES)
+            // The annotations, link destinations and form fields of the source pages come with their pages (FR-PDF-002, 003, 004, 007).
+            check(NativePdfEdit.carryAnnotations(session, output) == 0) { NativePdfEdit.lastError(session) }
 
             if (assembly.bookmarks.isNotEmpty()) {
                 require(assembly.bookmarks.all { it.pageIndex in 0 until pageCount }) { "a bookmark names a page outside the output" }

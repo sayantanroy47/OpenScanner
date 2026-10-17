@@ -49,6 +49,12 @@ typedef struct {
     pdf_graft_map *maps[OS_MAX_DOCUMENTS];  // one graft map per source, into the output
     int count;
     int output;  // the index of the output document, or -1 until createOutput
+    // Where each page of the output came from: the source document and its page, or -1 and -1 for a blank page. The annotations
+    // of a source page are carried over once the output is complete (carryAnnotations).
+    int *page_doc;
+    int *page_index;
+    int page_count;
+    int page_capacity;
     char error[256];
 } EditSession;
 
@@ -275,6 +281,8 @@ JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_end(J
         if (s->documents[i] != NULL) pdf_drop_document(ctx, s->documents[i]);
         free(s->paths[i]);
     }
+    free(s->page_doc);
+    free(s->page_index);
     fz_drop_context(ctx);
     free(s);
 }
@@ -528,6 +536,23 @@ JNIEXPORT jintArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_
 
 // ---------------------------------------------------------------- assemble
 
+// Remembers where the output's next page came from: a page of [document], or a blank page for document -1.
+static void record_page(EditSession *s, int document, int index) {
+    if (s->page_count == s->page_capacity) {
+        int capacity = s->page_capacity == 0 ? 64 : s->page_capacity * 2;
+        int *documents = (int *)realloc(s->page_doc, sizeof(int) * (size_t)capacity);
+        if (documents == NULL) fz_throw(s->ctx, FZ_ERROR_SYSTEM, "out of memory recording the pages");
+        s->page_doc = documents;
+        int *indexes = (int *)realloc(s->page_index, sizeof(int) * (size_t)capacity);
+        if (indexes == NULL) fz_throw(s->ctx, FZ_ERROR_SYSTEM, "out of memory recording the pages");
+        s->page_index = indexes;
+        s->page_capacity = capacity;
+    }
+    s->page_doc[s->page_count] = document;
+    s->page_index[s->page_count] = index;
+    s->page_count++;
+}
+
 // Creates the output document. One output per session.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_createOutput(
     JNIEnv *env, jclass clazz, jlong handle) {
@@ -578,6 +603,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_appen
         pdf_graft_mapped_page(ctx, s->maps[document], -1, src, page);
         pdf_obj *added = pdf_lookup_page_obj(ctx, dst, pdf_count_pages(ctx, dst) - 1);
         pdf_dict_put_int(ctx, added, PDF_NAME(Rotate), rotation);
+        record_page(s, document, page);
     }
     fz_catch(ctx) {
         remember(s);
@@ -608,6 +634,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_appen
         resources = pdf_new_dict(ctx, dst, 1);
         page = pdf_add_page(ctx, dst, fz_make_rect(0, 0, widthPt, heightPt), 0, resources, NULL);
         pdf_insert_page(ctx, dst, -1, page);
+        record_page(s, -1, -1);
     }
     fz_always(ctx) {
         pdf_drop_obj(ctx, resources);
@@ -892,6 +919,208 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_save(
     if (name != NULL) (*env)->ReleaseStringUTFChars(env, title, name);
     if (user != NULL) (*env)->ReleaseStringUTFChars(env, userPassword, user);
     if (owner != NULL) (*env)->ReleaseStringUTFChars(env, ownerPassword, owner);
+    return result;
+}
+
+// ---------------------------------------------------------------- annotations (phase 3.5, carried into composed copies)
+
+// Grafting copies an object with everything it refers to, so an annotation's page reference, its link destination and its
+// reply thread would each copy whole pages and comments that the output does not use. Those references are taken out of the
+// source first, and the copy is given the output's own page and destination instead.
+
+static pdf_obj *resolve_or_null(fz_context *ctx, pdf_obj *obj) {
+    return obj != NULL ? pdf_resolve_indirect(ctx, obj) : NULL;
+}
+
+// Whether output page [output] is a second copy of a source page that an earlier output page already is. Its annotations cannot
+// share the first copy's objects, so they are copied afresh.
+static int is_duplicate_page(EditSession *s, int output) {
+    for (int j = 0; j < output; j++) {
+        if (s->page_doc[j] == s->page_doc[output] && s->page_index[j] == s->page_index[output]) return 1;
+    }
+    return 0;
+}
+
+// The output page that shows page [target] of source document [src_doc], or -1 when the output does not show it.
+static int output_page_showing(EditSession *s, int src_doc, pdf_obj *target) {
+    fz_context *ctx = s->ctx;
+    pdf_obj *wanted = resolve_or_null(ctx, target);
+    for (int j = 0; j < s->page_count; j++) {
+        if (s->page_doc[j] != src_doc || s->page_index[j] < 0) continue;
+        pdf_obj *page = pdf_lookup_page_obj(ctx, s->documents[src_doc], s->page_index[j]);
+        if (resolve_or_null(ctx, page) == wanted) return j;
+    }
+    return -1;
+}
+
+// Takes the kids out of the field tree above a widget in the source, so that copying the widget does not copy every other widget
+// of its field. The copy is given back the kids the output shows, by attach_widget.
+static void detach_field_kids(fz_context *ctx, pdf_obj *widget) {
+    pdf_obj *node = resolve_or_null(ctx, pdf_dict_get(ctx, widget, PDF_NAME(Parent)));
+    for (int depth = 0; node != NULL && depth < 64; depth++) {
+        pdf_dict_del(ctx, node, PDF_NAME(Kids));
+        node = resolve_or_null(ctx, pdf_dict_get(ctx, node, PDF_NAME(Parent)));
+    }
+}
+
+// Whether a field in [fields] already has the name [candidate].
+static int field_name_used(fz_context *ctx, pdf_obj *fields, const char *candidate) {
+    int count = pdf_array_len(ctx, fields);
+    for (int i = 0; i < count; i++) {
+        pdf_obj *field = resolve_or_null(ctx, pdf_array_get(ctx, fields, i));
+        if (field == NULL) continue;
+        const char *name = pdf_dict_get_text_string(ctx, field, PDF_NAME(T));
+        if (name != NULL && strcmp(name, candidate) == 0) return 1;
+    }
+    return 0;
+}
+
+// Adds a root field to the document's form. A field of the same name as one already there is renamed (name_2, name_3 ...), since
+// the name is what a form reader uses to tell two fields apart.
+static void add_root_field(fz_context *ctx, pdf_obj *catalog, pdf_obj *field) {
+    pdf_obj *acro = resolve_or_null(ctx, pdf_dict_get(ctx, catalog, PDF_NAME(AcroForm)));
+    if (acro == NULL) acro = pdf_dict_put_dict(ctx, catalog, PDF_NAME(AcroForm), 2);
+    pdf_obj *fields = resolve_or_null(ctx, pdf_dict_get(ctx, acro, PDF_NAME(Fields)));
+    if (fields == NULL) fields = pdf_dict_put_array(ctx, acro, PDF_NAME(Fields), 4);
+    if (pdf_array_contains(ctx, fields, field)) return;
+    pdf_obj *field_dict = resolve_or_null(ctx, field);
+    const char *current = pdf_dict_get_text_string(ctx, field_dict, PDF_NAME(T));
+    char base[200];
+    char candidate[256];
+    strncpy(base, current != NULL ? current : "field", sizeof(base) - 1);
+    base[sizeof(base) - 1] = '\0';
+    strncpy(candidate, base, sizeof(candidate) - 1);
+    candidate[sizeof(candidate) - 1] = '\0';
+    int suffix = 2;
+    while (field_name_used(ctx, fields, candidate) && suffix < 100000) {
+        snprintf(candidate, sizeof(candidate), "%s_%d", base, suffix);
+        suffix++;
+    }
+    pdf_dict_put_text_string(ctx, field_dict, PDF_NAME(T), candidate);
+    pdf_array_push(ctx, fields, field);
+}
+
+// Attaches a copied widget to its copied field tree: each parent gets the widget (or the parent below it) among its kids, and the
+// root field joins the document's form.
+static void attach_widget(fz_context *ctx, pdf_obj *catalog, pdf_obj *widget) {
+    pdf_obj *child = widget;
+    for (int depth = 0; depth < 64; depth++) {
+        pdf_obj *parent_ref = pdf_dict_get(ctx, resolve_or_null(ctx, child), PDF_NAME(Parent));
+        if (parent_ref == NULL) {
+            add_root_field(ctx, catalog, child);
+            return;
+        }
+        pdf_obj *parent = resolve_or_null(ctx, parent_ref);
+        pdf_obj *kids = resolve_or_null(ctx, pdf_dict_get(ctx, parent, PDF_NAME(Kids)));
+        if (kids == NULL) kids = pdf_dict_put_array(ctx, parent, PDF_NAME(Kids), 1);
+        if (!pdf_array_contains(ctx, kids, child)) pdf_array_push(ctx, kids, child);
+        child = parent_ref;
+    }
+}
+
+// Returns a copy of annotation [entry] (a reference in the list of source page [src_doc]) for the output page [output_page]: owned,
+// or NULL for an annotation that is not carried (a pop-up, or one that cannot be read).
+static pdf_obj *copy_annotation(EditSession *s, int output_page, int src_doc, pdf_obj *entry, int duplicate) {
+    fz_context *ctx = s->ctx;
+    pdf_document *dst = s->documents[s->output];
+    pdf_obj *annot = resolve_or_null(ctx, entry);
+    if (annot == NULL || !pdf_is_dict(ctx, annot)) return NULL;
+    const char *subtype = pdf_dict_get_name(ctx, annot, PDF_NAME(Subtype));
+    if (subtype == NULL || strcmp(subtype, "Popup") == 0) return NULL;
+    int widget = strcmp(subtype, "Widget") == 0;
+
+    // A link's destination is rewritten to the output's copy of its page, when the output has that page.
+    pdf_obj *new_dest = NULL;
+    pdf_obj *dest = resolve_or_null(ctx, pdf_dict_get(ctx, annot, PDF_NAME(Dest)));
+    if (dest != NULL && pdf_is_array(ctx, dest) && pdf_array_len(ctx, dest) > 0) {
+        int target = output_page_showing(s, src_doc, pdf_array_get(ctx, dest, 0));
+        if (target >= 0) {
+            int length = pdf_array_len(ctx, dest);
+            new_dest = pdf_new_array(ctx, dst, length);
+            pdf_array_push(ctx, new_dest, page_reference(ctx, dst, target));
+            for (int i = 1; i < length; i++) pdf_array_push(ctx, new_dest, pdf_array_get(ctx, dest, i));
+        }
+    }
+    pdf_dict_del(ctx, annot, PDF_NAME(Dest));
+    pdf_dict_del(ctx, annot, PDF_NAME(P));
+    pdf_dict_del(ctx, annot, PDF_NAME(Popup));
+    pdf_dict_del(ctx, annot, PDF_NAME(IRT));
+    pdf_obj *action = resolve_or_null(ctx, pdf_dict_get(ctx, annot, PDF_NAME(A)));
+    if (action != NULL) {
+        const char *type = pdf_dict_get_name(ctx, action, PDF_NAME(S));
+        if (type != NULL && (strcmp(type, "GoTo") == 0 || strcmp(type, "GoToR") == 0)) pdf_dict_del(ctx, annot, PDF_NAME(A));
+    }
+    if (widget) detach_field_kids(ctx, annot);
+
+    pdf_obj *copy = NULL;
+    if (duplicate) {
+        copy = pdf_graft_object(ctx, dst, entry);
+    } else {
+        if (s->maps[src_doc] == NULL) s->maps[src_doc] = pdf_new_graft_map(ctx, dst);
+        copy = pdf_graft_mapped_object(ctx, s->maps[src_doc], entry);
+    }
+    pdf_obj *copy_dict = resolve_or_null(ctx, copy);
+    pdf_dict_put(ctx, copy_dict, PDF_NAME(P), page_reference(ctx, dst, output_page));
+    if (new_dest != NULL) pdf_dict_put_drop(ctx, copy_dict, PDF_NAME(Dest), new_dest);
+    if (widget) attach_widget(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, dst), PDF_NAME(Root)), copy);
+    return copy;
+}
+
+// Carries the annotations of every source page into its output copy, and the form fields of the widgets with them.
+static void carry_annotations(EditSession *s, int output) {
+    fz_context *ctx = s->ctx;
+    pdf_document *dst = s->documents[output];
+    int count = pdf_count_pages(ctx, dst);
+    for (int page = 0; page < count && page < s->page_count; page++) {
+        int src_doc = s->page_doc[page];
+        if (src_doc < 0 || src_doc >= s->count || src_doc == output || s->documents[src_doc] == NULL) continue;
+        pdf_obj *src_page = pdf_lookup_page_obj(ctx, s->documents[src_doc], s->page_index[page]);
+        pdf_obj *annots = resolve_or_null(ctx, pdf_dict_get(ctx, src_page, PDF_NAME(Annots)));
+        if (annots == NULL || !pdf_is_array(ctx, annots)) continue;
+        int entries = pdf_array_len(ctx, annots);
+        if (entries == 0) continue;
+        int duplicate = is_duplicate_page(s, page);
+        pdf_obj *copies = pdf_new_array(ctx, dst, entries);
+        for (int k = 0; k < entries; k++) {
+            pdf_obj *entry = pdf_array_get(ctx, annots, k);
+            pdf_obj *copy = NULL;
+            fz_var(copy);
+            fz_try(ctx) {
+                copy = copy_annotation(s, page, src_doc, entry, duplicate);
+            }
+            fz_catch(ctx) {
+                // An annotation that cannot be carried is left out; the rest of the page is still written.
+                copy = NULL;
+            }
+            if (copy != NULL) {
+                pdf_array_push(ctx, copies, copy);
+                pdf_drop_obj(ctx, copy);
+            }
+        }
+        pdf_dict_put(ctx, pdf_lookup_page_obj(ctx, dst, page), PDF_NAME(Annots), copies);
+        pdf_drop_obj(ctx, copies);
+    }
+}
+
+// Carries the annotations and form widgets of the output's source pages into the output. Call it once every page is added and
+// before the output is written.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_carryAnnotations(
+    JNIEnv *env, jclass clazz, jlong handle, jint output) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    if (document_at(s, output) == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    int result = 0;
+    fz_try(s->ctx) {
+        carry_annotations(s, output);
+    }
+    fz_catch(s->ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
     return result;
 }
 
