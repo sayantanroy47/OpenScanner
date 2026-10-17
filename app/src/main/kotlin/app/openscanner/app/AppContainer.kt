@@ -36,6 +36,7 @@ import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolActions
+import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -178,8 +179,10 @@ import app.openscanner.engine.ocr.paddle.PaddleRecognizer
 import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfComposer
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfComposer
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
@@ -407,6 +410,25 @@ class AppContainer(
      */
     val pdfToolActions: PdfToolActions by lazy {
         PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"))
+    }
+
+    /** The PDF composer on MuPDF (phase 5.1): the engine the page workbench draws its pages through. */
+    val pdfComposer: PdfComposer by lazy { MuPdfComposer(dispatchers) }
+
+    /**
+     * The page workbench (phase 5.1). It shares the tool scratch area with the page tools, and adopts a result only when it is whole.
+     */
+    val pdfWorkbenchActions: PdfWorkbenchActions by lazy {
+        PdfWorkbenchActions(
+            repository = documentRepository,
+            editor = pdfEditor,
+            composer = pdfComposer,
+            rasterizer = documentRasterizer,
+            exporter = pdfExporter,
+            imageOps = imageOps,
+            dispatchers = dispatchers,
+            scratchDirectory = File(application.cacheDir, "pdf-work"),
+        )
     }
 
     /** Page operations that each return their own undo (M1 1.5-12). */

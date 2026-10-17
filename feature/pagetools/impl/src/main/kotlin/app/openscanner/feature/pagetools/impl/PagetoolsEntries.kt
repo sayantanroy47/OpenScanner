@@ -13,6 +13,7 @@ import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
 import app.openscanner.core.navigation.PdfSplitRoute
 import app.openscanner.core.navigation.PdfUnlockRoute
+import app.openscanner.core.navigation.PdfWorkbenchRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -55,6 +56,14 @@ class PagetoolsEntries
             }
             entry<PdfUnlockRoute> { route ->
                 UnlockScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+            }
+            entry<PdfWorkbenchRoute> { route ->
+                PageWorkbenchScreen(
+                    initialDocumentId = route.documentId?.let { DocumentId(it) },
+                    initialTab = route.tab,
+                    onBack = { back() },
+                    onOpenDocument = { back() },
+                )
             }
         }
 

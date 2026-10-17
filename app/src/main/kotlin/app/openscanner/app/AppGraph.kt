@@ -31,6 +31,7 @@ import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -196,6 +197,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfToolApi(container: AppContainer): PdfToolApi = container.pdfToolActions
+
+    /** The page workbench the workbench ViewModel calls (phase 5.1), through the one instance the container owns. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfWorkbenchApi(container: AppContainer): PdfWorkbenchApi = container.pdfWorkbenchActions
 
     @Provides
     @SingleIn(AppScope::class)

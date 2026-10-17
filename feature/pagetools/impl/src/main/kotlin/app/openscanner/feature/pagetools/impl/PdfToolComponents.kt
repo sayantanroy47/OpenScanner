@@ -154,5 +154,16 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_write_failed", "error_pdf_create", "error_pdf_replace" -> R.string.os_feature_pagetools_impl_error_write
     "pdf_snapshot_failed", "error_snapshot" -> R.string.os_feature_pagetools_impl_error_snapshot
     "pdf_compress_prediction_failed" -> R.string.os_feature_pagetools_impl_error_prediction
+    "pdf_stamp_text_unsupported" -> R.string.os_feature_pagetools_impl_error_workbench_text
+    "pdf_overlay_pages_only" -> R.string.os_feature_pagetools_impl_error_workbench_overlay
+    "pdf_no_source" -> R.string.os_feature_pagetools_impl_error_workbench_no_source
+    "pdf_workbench_form" -> R.string.os_feature_pagetools_impl_error_workbench_form
+    "pdf_workbench_one_file" -> R.string.os_feature_pagetools_impl_error_workbench_one_file
+    "pdf_workbench_replace_other" -> R.string.os_feature_pagetools_impl_error_workbench_replace_other
+    "pdf_rasterize_encrypted" -> R.string.os_feature_pagetools_impl_error_workbench_rasterize_encrypted
+    "pdf_rasterize_too_many" -> R.string.os_feature_pagetools_impl_error_workbench_rasterize_many
+    "pdf_rasterize_dpi" -> R.string.os_feature_pagetools_impl_error_workbench_dpi
+    "pdf_render_failed" -> R.string.os_feature_pagetools_impl_error_workbench_render
+    "pdf_image_read_failed" -> R.string.os_feature_pagetools_impl_error_workbench_images
     else -> R.string.os_feature_pagetools_impl_error_generic
 }
