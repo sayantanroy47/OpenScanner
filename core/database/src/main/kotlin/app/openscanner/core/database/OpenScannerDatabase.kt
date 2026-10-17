@@ -43,6 +43,9 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
+        // a retry never sends the same content twice (NFR-REL-003).
+        UploadJobEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -88,6 +91,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
 
     abstract fun tagDao(): TagDao
+    abstract fun uploadJobDao(): UploadJobDao
 
     companion object {
         /**
@@ -107,7 +111,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 11
+        const val VERSION: Int = 12
 
         const val NAME: String = "openscanner.db"
 
@@ -150,7 +154,8 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
+            // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

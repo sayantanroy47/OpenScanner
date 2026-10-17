@@ -23,6 +23,29 @@ data class SendToSettings(
     val handedOff: Int = 0,
     /** True once the review card has been put in front of the person and answered, either way; it is shown once. */
     val reviewAsked: Boolean = false,
+    /** Every finished document is copied to [defaultFolderUri] as it is finished (FR-SND-003). Off until the person turns it on. */
+    val autoExport: Boolean = false,
+    /** The format sends and auto-export write: `ExportFormat.id`. Single-file formats only; a folder-shaped export is not offered. */
+    val sendFormat: String = "pdf",
+    /**
+     * Inbox mode (FR-SND-003): once a document is verified in the folder, its local copy goes to the trash. The trash keeps it
+     * for 30 days, so the step is undoable, which is the PRD's rule for a destructive action.
+     */
+    val inboxMode: Boolean = false,
+    /** Uploads to a cloud destination wait for an unmetered connection (FR-SND-007). */
+    val wifiOnly: Boolean = true,
+    /** Uploads to a cloud destination wait until the phone is charging. */
+    val chargingOnly: Boolean = false,
+    /** The address an email is addressed to by default; empty for none (FR-SND-005). */
+    val emailRecipient: String = "",
+    /** The person's own address, for the "email to myself" preset (FR-SND-005). */
+    val emailSelfAddress: String = "",
+    /** The subject template, with the file-name tokens; empty uses the app's default. */
+    val emailSubject: String = "",
+    /** The body template, with the file-name tokens; empty uses the app's default. */
+    val emailBody: String = "",
+    /** True once the person has been asked to allow notifications for sends, so the question is asked at most once (FR-SND-007). */
+    val notificationsAsked: Boolean = false,
 ) {
     /** True when the review card is due: enough files have gone out, and it has not been asked before. */
     val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER

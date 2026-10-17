@@ -127,6 +127,10 @@ data class ShareRoute(
     val quick: Boolean = false,
 ) : NavKey
 
+/** The Sending list: every send to a destination, its progress and its failures (FR-SND-007, phase 2.4). */
+@Serializable
+data object SendingRoute : NavKey
+
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey

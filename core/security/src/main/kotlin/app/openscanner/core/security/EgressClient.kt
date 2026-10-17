@@ -175,6 +175,12 @@ enum class EgressPurpose {
 
     /** The Play flavour's install-referrer or licensing check. Never present in `foss`. */
     LICENSING,
+
+    /** Sending a finished document to a destination the person set up (FR-SND-006, FR-SND-007). */
+    DESTINATION_UPLOAD,
+
+    /** Signing in to, or refreshing the sign-in of, a destination the person set up (FR-SND-006). */
+    DESTINATION_AUTH,
 }
 
 /** How much of the network the user has allowed. */
@@ -190,6 +196,12 @@ enum class EgressConsent {
     /** Only the user's own model and language downloads. */
     DownloadsOnly,
 
+    /**
+     * Downloads, plus the destinations the person set up (FR-SND-006). Set when a destination is connected, so a Drive
+     * upload is not refused by a switch that was never turned on for it. A diagnostic report is still not allowed.
+     */
+    Destinations,
+
     /** Downloads and an explicitly-sent diagnostic report. */
     DownloadsAndReports,
     ;
@@ -202,6 +214,13 @@ enum class EgressConsent {
         DownloadsOnly -> {
             purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
                 purpose == EgressPurpose.MODEL_DOWNLOAD
+        }
+
+        Destinations -> {
+            purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
+                purpose == EgressPurpose.MODEL_DOWNLOAD ||
+                purpose == EgressPurpose.DESTINATION_UPLOAD ||
+                purpose == EgressPurpose.DESTINATION_AUTH
         }
 
         DownloadsAndReports -> {
