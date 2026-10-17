@@ -577,7 +577,7 @@ class AppContainer(
     val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
 
     /** A PDF's pages to pictures (FR-CNV-002). */
-    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, pageRasterizer, dispatchers) }
 
     /** A PDF's pages as raw pixels, for the archival exports, which must not pass through a JPEG (FR-CNV-013). */
     val pageRasterizer: RgbPageRasterizer by lazy { MuPdfRasterizer(dispatchers) }

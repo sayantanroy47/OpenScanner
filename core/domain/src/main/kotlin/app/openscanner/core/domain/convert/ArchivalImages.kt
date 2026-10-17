@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.convert
 
-import android.graphics.Bitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
@@ -16,7 +15,6 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.io.RandomAccessFile
@@ -88,7 +86,7 @@ class ArchivalImages(
         val indices = selectedPages(file, options)
         indices.forEachIndexed { position, index ->
             val page = colourPage(file, index, options.dpi)
-            val bytes = pngBytes(page)
+            val bytes = page.pngBytes()
             val out = sink.create(nameOf(baseName, index), ArchivalFormat.PNG.mimeType)
                 ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
             out.use { it.write(bytes) }
@@ -152,29 +150,6 @@ class ArchivalImages(
         return TiffBilevelPage(bits.widthPx, bits.heightPx, options.dpi, bits.bits)
     }
 
-    /** The page as a PNG. The pixels are the page's own, so the file is lossless. */
-    private fun pngBytes(page: RgbPage): ByteArray {
-        val colours = IntArray(page.width * page.height)
-        for (index in colours.indices) {
-            val at = index * RgbPage.CHANNELS
-            val red = page.rgb[at].toInt() and BYTE
-            val green = page.rgb[at + 1].toInt() and BYTE
-            val blue = page.rgb[at + 2].toInt() and BYTE
-            colours[index] = (OPAQUE shl SHIFT_ALPHA) or (red shl SHIFT_RED) or (green shl SHIFT_GREEN) or blue
-        }
-        val bitmap = Bitmap.createBitmap(colours, page.width, page.height, Bitmap.Config.ARGB_8888)
-        try {
-            return ByteArrayOutputStream().use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
-                    throw ConversionException(ConversionFailure.RENDER_FAILED)
-                }
-                out.toByteArray()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
     private fun nameOf(baseName: String, index: Int): String {
         val stem = FilenameTemplate.sanitise(baseName).ifBlank { "Document" }
         return "${stem}_${(index + 1).toString().padStart(PAGE_NUMBER_DIGITS, '0')}.${ArchivalFormat.PNG.extension}"
@@ -188,13 +163,5 @@ class ArchivalImages(
         const val UNCAPPED = 0
 
         private const val PAGE_NUMBER_DIGITS = 4
-        private const val BYTE = 0xFF
-        private const val OPAQUE = 0xFF
-        private const val SHIFT_ALPHA = 24
-        private const val SHIFT_RED = 16
-        private const val SHIFT_GREEN = 8
-
-        /** PNG is lossless; the quality argument is ignored by the format. */
-        private const val PNG_QUALITY = 100
     }
 }
