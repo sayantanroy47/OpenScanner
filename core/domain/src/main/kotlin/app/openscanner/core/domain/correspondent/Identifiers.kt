@@ -44,7 +44,7 @@ object Iban {
                 val compact = normalise(match.value)
                 (compact.length downTo MIN_LENGTH).asSequence()
                     .map { compact.take(it) }
-                    .firstOrNull(::isValid)
+                    .firstOrNull { candidate -> isValid(candidate) }
             }
             .distinct()
             .map(::FoundIban)
