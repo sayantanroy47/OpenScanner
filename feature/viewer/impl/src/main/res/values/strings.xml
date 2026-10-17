@@ -3,6 +3,7 @@
 <resources>
     <string name="os_feature_viewer_impl_untitled">PDF</string>
     <string name="os_feature_viewer_impl_back">Back</string>
+    <string name="os_feature_viewer_impl_ocr_note">Some text on this page was read from the page image, because the PDF\'s own text is unusable.</string>
     <string name="os_feature_viewer_impl_pages_description">The pages of the PDF. Tap to show or hide the bars; double tap to zoom; pinch to zoom.</string>
 
     <string name="os_feature_viewer_impl_failure_title">This PDF can\'t be shown</string>

@@ -18,6 +18,7 @@ import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
@@ -61,7 +62,7 @@ class PdfStructureActionsTest {
     }
 
     private class FakePdfEngine(private val pages: List<PdfPageText>) : PdfEngine {
-        override suspend fun open(file: File): PdfDocument = FakeDocument(pages)
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = FakeDocument(pages)
     }
 
     private class FakeRecognizer(override val isAvailable: Boolean) : TextRecognizer {
@@ -96,7 +97,7 @@ class PdfStructureActionsTest {
         pages: List<PdfPageText>,
         recognizers: List<TextRecognizer> = listOf(FakeRecognizer(isAvailable = true)),
     ) = PdfStructureActions(
-        dispatchers = TestDispatchers(),
+        dispatchers = TestDispatchers(eager = true),
         pdfEngine = FakePdfEngine(pages),
         editEngine = unusedEditor,
         rasterizer = FakeRasterizer(),

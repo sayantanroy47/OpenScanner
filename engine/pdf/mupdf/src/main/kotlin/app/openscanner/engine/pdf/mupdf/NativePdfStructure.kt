@@ -54,6 +54,12 @@ internal object NativePdfStructure {
         starts: IntArray,
     ): Int
 
+    /**
+     * The page label ranges of the document, as `[IntArray starts, IntArray styles, Array<String> prefixes, IntArray firsts]`, or
+     * an empty array when there are none or the document cannot be read.
+     */
+    @JvmStatic external fun readPageLabels(handle: Long): Array<Any?>
+
     /** Appends the changes to the file the editor was opened from. */
     @JvmStatic external fun saveIncremental(handle: Long): Int
 }

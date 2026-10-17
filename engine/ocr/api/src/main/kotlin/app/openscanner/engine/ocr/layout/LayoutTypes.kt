@@ -20,16 +20,27 @@ data class LayoutLine(
     val right: Float,
     val bottom: Float,
     val segments: List<LayoutSegment> = listOf(LayoutSegment(left, right, text)),
+    /** True when most of the line's characters are set in a bold font (M3 5.2). False when the source does not say. */
+    val bold: Boolean = false,
 ) {
     val height: Float get() = bottom - top
     val width: Float get() = right - left
 }
 
-/** A page's lines, in no particular order: the analyser decides the order. */
-data class LayoutPage(val lines: List<LayoutLine>)
+/** A box on a page, as page fractions, top-left origin. */
+data class LayoutBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
-/** What a block of a page is. [HEADER] and [FOOTER] are kept in the output so a reader can skip them, not dropped. */
-enum class BlockKind { PARAGRAPH, HEADING, LIST_ITEM, TABLE, HEADER, FOOTER }
+/**
+ * A page's lines, in no particular order, and the boxes of its pictures ([figures]). The analyser decides the order. A line whose
+ * centre lies inside a figure is taken to be the figure's own text (a label on a diagram), not body text.
+ */
+data class LayoutPage(val lines: List<LayoutLine>, val figures: List<LayoutBox> = emptyList())
+
+/**
+ * What a block of a page is. [HEADER] and [FOOTER] are kept in the output so a reader can skip them, not dropped. [FIGURE] is a
+ * picture: its box is set, and [LayoutBlock.lines] holds the text that sits on it.
+ */
+enum class BlockKind { PARAGRAPH, HEADING, LIST_ITEM, TABLE, FIGURE, HEADER, FOOTER }
 
 /**
  * One block of a page: a paragraph, a heading, a list item, a table, or a running header or footer.
@@ -43,6 +54,8 @@ data class LayoutBlock(
     val lines: List<LayoutLine>,
     val level: Int = 0,
     val column: Int = 0,
+    /** A figure's box; null for every other kind. */
+    val box: LayoutBox? = null,
 ) {
     /** The block's text, lines joined by a space. For a table this is the cells run together; use [rows] for the cells. */
     val text: String get() = lines.joinToString(" ") { it.text }
@@ -60,9 +73,13 @@ data class PageLayout(val pageIndex: Int, val blocks: List<LayoutBlock>, val col
     /** Every line of the page in reading order, headers and footers included. */
     val lines: List<LayoutLine> get() = blocks.flatMap { it.lines }
 
-    /** The body's text in reading order, without headers and footers: what a reflow or a TXT export reads. */
+    /**
+     * The body's text in reading order, without headers, footers and the text on pictures: what a reflow or a TXT export reads.
+     * A picture's own text is still on [blocks] for a reader that wants it.
+     */
     val bodyText: String
-        get() = blocks.filter { it.kind != BlockKind.HEADER && it.kind != BlockKind.FOOTER }.joinToString("\n") { it.text }
+        get() = blocks.filter { it.kind != BlockKind.HEADER && it.kind != BlockKind.FOOTER && it.kind != BlockKind.FIGURE }
+            .joinToString("\n") { it.text }
 
     /** The headings in reading order. */
     val headings: List<LayoutBlock> get() = blocks.filter { it.kind == BlockKind.HEADING }

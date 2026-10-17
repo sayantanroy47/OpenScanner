@@ -2,6 +2,7 @@
 package app.openscanner.engine.pdf.structure
 
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -11,7 +12,14 @@ class PdfLayoutInputTest {
     private val size = PdfSize(width = 600f, height = 800f)
 
     /** One character with its box in points. A newline mark has no box. */
-    private data class Glyph(val codePoint: Int, val left: Float, val right: Float, val top: Float = 100f, val bottom: Float = 112f)
+    private data class Glyph(
+        val codePoint: Int,
+        val left: Float,
+        val right: Float,
+        val top: Float = 100f,
+        val bottom: Float = 112f,
+        val bold: Boolean = false,
+    )
 
     /** The characters of [text] at [advance] points each, starting at [left] on the line from [top] to [bottom]. */
     private fun run(text: String, left: Float, top: Float = 100f, bottom: Float = 112f, advance: Float = 5f): List<Glyph> =
@@ -21,7 +29,7 @@ class PdfLayoutInputTest {
 
     private fun newline() = Glyph(PdfPageText.NEWLINE, 0f, 0f, 0f, 0f)
 
-    private fun build(chars: List<Glyph>): PdfPageText {
+    private fun build(chars: List<Glyph>, images: List<PdfRect> = emptyList()): PdfPageText {
         val codePoints = IntArray(chars.size) { chars[it].codePoint }
         val boxes = FloatArray(chars.size * 4)
         chars.forEachIndexed { i, c ->
@@ -30,7 +38,7 @@ class PdfLayoutInputTest {
             boxes[4 * i + 2] = c.right
             boxes[4 * i + 3] = c.bottom
         }
-        return PdfPageText(codePoints, boxes)
+        return PdfPageText(codePoints, boxes, images, BooleanArray(chars.size) { chars[it].bold })
     }
 
     @Test
@@ -84,5 +92,44 @@ class PdfLayoutInputTest {
         val line = build(chars).toLayoutPage(size).lines.single()
 
         assertThat(line.text).isEqualTo("ab de")
+    }
+
+    @Test
+    fun a_line_set_mostly_in_bold_is_a_bold_line_and_a_regular_one_is_not() {
+        val bold = run("Heading", 10f).map { it.copy(bold = true) }
+        val regular = run("text", 10f, top = 130f, bottom = 142f)
+
+        val lines = build(bold + newline() + regular).toLayoutPage(size).lines
+
+        assertThat(lines.map { it.bold }).containsExactly(true, false).inOrder()
+    }
+
+    @Test
+    fun a_line_with_only_a_few_bold_characters_is_not_bold() {
+        val mixed = run("Plain words here", 10f).mapIndexed { i, g -> if (i < 2) g.copy(bold = true) else g }
+
+        assertThat(build(mixed).toLayoutPage(size).lines.single().bold).isFalse()
+    }
+
+    @Test
+    fun the_pictures_of_a_page_become_figure_boxes_as_page_fractions() {
+        val picture = PdfRect(left = 60f, top = 80f, right = 360f, bottom = 240f)
+        val page = build(run("text", 10f), images = listOf(picture))
+
+        val figures = page.toLayoutPage(size).figures
+
+        assertThat(figures).hasSize(1)
+        assertThat(figures.single().left).isWithin(1e-5f).of(60f / 600f)
+        assertThat(figures.single().bottom).isWithin(1e-5f).of(240f / 800f)
+    }
+
+    @Test
+    fun a_page_with_no_text_still_reports_its_pictures() {
+        val picture = PdfRect(left = 0f, top = 0f, right = 100f, bottom = 100f)
+
+        val page = PdfPageText(IntArray(0), FloatArray(0), listOf(picture)).toLayoutPage(size)
+
+        assertThat(page.lines).isEmpty()
+        assertThat(page.figures).hasSize(1)
     }
 }

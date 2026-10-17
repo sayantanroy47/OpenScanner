@@ -76,4 +76,7 @@
     <string name="os_feature_pdfstructure_impl_message_failed">That could not be done. The file has not changed.</string>
     <string name="os_feature_pdfstructure_impl_message_not_eligible">Bookmarks are built from headings for documents of ten pages or more.</string>
     <string name="os_feature_pdfstructure_impl_message_no_page">That page is not in this document.</string>
-</resources>
+
+    <string name="os_feature_pdfstructure_impl_action_searchable">Make searchable</string>
+    <string name="os_feature_pdfstructure_impl_action_outline">Bookmarks</string>
+    <string name="os_feature_pdfstructure_impl_action_labels">Page labels</string></resources>

@@ -364,6 +364,131 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
 
 // Appends the changes to the file. The document was opened from this same file, which is what an incremental save requires;
 // the /ID is kept, so the file's identity does not change with an edit.
+// The page label ranges the document holds, read from /PageLabels: the number tree's leaves (`Nums`, pairs of a page index and
+// a label dictionary), walked through the intermediate nodes (`Kids`). Each range is the page it starts on, its style code (the
+// letter of /S, or 0 when there is none), its prefix (/P) and the number its first page takes (/St, 1 when absent).
+typedef struct {
+    int *starts;
+    int *styles;
+    int *firsts;
+    char **prefixes;
+    int count;
+    int capacity;
+} LabelList;
+
+#define OS_MAX_LABEL_DEPTH 32
+
+static int label_list_add(LabelList *list, int start, int style, const char *prefix, int first) {
+    if (list->count == list->capacity) {
+        int next = list->capacity == 0 ? 8 : list->capacity * 2;
+        int *starts = (int *)realloc(list->starts, sizeof(int) * (size_t)next);
+        int *styles = (int *)realloc(list->styles, sizeof(int) * (size_t)next);
+        int *firsts = (int *)realloc(list->firsts, sizeof(int) * (size_t)next);
+        char **prefixes = (char **)realloc(list->prefixes, sizeof(char *) * (size_t)next);
+        if (starts == NULL || styles == NULL || firsts == NULL || prefixes == NULL) return 0;
+        list->starts = starts;
+        list->styles = styles;
+        list->firsts = firsts;
+        list->prefixes = prefixes;
+        list->capacity = next;
+    }
+    char *copy = strdup(prefix != NULL ? prefix : "");
+    if (copy == NULL) return 0;
+    list->starts[list->count] = start;
+    list->styles[list->count] = style;
+    list->firsts[list->count] = first;
+    list->prefixes[list->count] = copy;
+    list->count++;
+    return 1;
+}
+
+static int collect_label_tree(fz_context *ctx, pdf_obj *node, LabelList *list, int depth) {
+    if (node == NULL || depth > OS_MAX_LABEL_DEPTH) return 1;
+    pdf_obj *nums = pdf_dict_gets(ctx, node, "Nums");
+    if (nums != NULL) {
+        int n = pdf_array_len(ctx, nums);
+        for (int i = 0; i + 1 < n; i += 2) {
+            int start = pdf_to_int(ctx, pdf_array_get(ctx, nums, i));
+            pdf_obj *label = pdf_array_get(ctx, nums, i + 1);
+            if (label == NULL) continue;
+            int style = 0;
+            pdf_obj *s = pdf_dict_gets(ctx, label, "S");
+            if (s != NULL) {
+                const char *name = pdf_to_name(ctx, s);
+                if (name != NULL && name[0] != '\0') style = name[0];
+            }
+            pdf_obj *p = pdf_dict_gets(ctx, label, "P");
+            const char *prefix = p != NULL ? pdf_to_text_string(ctx, p) : "";
+            int first = pdf_to_int_default(ctx, pdf_dict_gets(ctx, label, "St"), 1);
+            if (!label_list_add(list, start, style, prefix, first)) return 0;
+        }
+    }
+    pdf_obj *kids = pdf_dict_gets(ctx, node, "Kids");
+    if (kids != NULL) {
+        int n = pdf_array_len(ctx, kids);
+        for (int i = 0; i < n; i++) {
+            if (!collect_label_tree(ctx, pdf_array_get(ctx, kids, i), list, depth + 1)) return 0;
+        }
+    }
+    return 1;
+}
+
+static void free_label_list(LabelList *list) {
+    for (int i = 0; i < list->count; i++) free(list->prefixes[i]);
+    free(list->prefixes);
+    free(list->starts);
+    free(list->styles);
+    free(list->firsts);
+    free(list);
+}
+
+// Returns [int[] starts, int[] styles, String[] prefixes, int[] firsts]: the ranges in document order. Empty (length 0) when
+// the document has no page labels or cannot be read.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_readPageLabels(JNIEnv *env, jclass clazz,
+                                                                                                     jlong handle) {
+    (void)clazz;
+    PdfEdit *e = edit_of(handle);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    if (e == NULL || e->doc == NULL) return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    LabelList *list = (LabelList *)calloc(1, sizeof(LabelList));
+    if (list == NULL) return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    int failed = 0;
+    fz_try(e->ctx) {
+        pdf_obj *catalog = pdf_dict_get(e->ctx, pdf_trailer(e->ctx, e->doc), PDF_NAME(Root));
+        pdf_obj *labels = pdf_dict_gets(e->ctx, catalog, "PageLabels");
+        if (!collect_label_tree(e->ctx, labels, list, 0)) fz_throw(e->ctx, FZ_ERROR_SYSTEM, "out of memory reading the labels");
+    }
+    fz_catch(e->ctx) {
+        remember_edit_error(e);
+        failed = 1;
+    }
+    if (failed || list->count == 0) {
+        free_label_list(list);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
+    int count = list->count;
+    jclass string_class = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray result = (*env)->NewObjectArray(env, 4, object_class, NULL);
+    jintArray starts = (*env)->NewIntArray(env, count);
+    jintArray styles = (*env)->NewIntArray(env, count);
+    jintArray firsts = (*env)->NewIntArray(env, count);
+    jobjectArray prefixes = (*env)->NewObjectArray(env, count, string_class, NULL);
+    (*env)->SetIntArrayRegion(env, starts, 0, count, list->starts);
+    (*env)->SetIntArrayRegion(env, styles, 0, count, list->styles);
+    (*env)->SetIntArrayRegion(env, firsts, 0, count, list->firsts);
+    for (int i = 0; i < count; i++) {
+        jstring text = (*env)->NewStringUTF(env, list->prefixes[i]);
+        (*env)->SetObjectArrayElement(env, prefixes, i, text);
+        (*env)->DeleteLocalRef(env, text);
+    }
+    (*env)->SetObjectArrayElement(env, result, 0, starts);
+    (*env)->SetObjectArrayElement(env, result, 1, styles);
+    (*env)->SetObjectArrayElement(env, result, 2, prefixes);
+    (*env)->SetObjectArrayElement(env, result, 3, firsts);
+    free_label_list(list);
+    return result;
+}
+
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_saveIncremental(JNIEnv *env, jclass clazz, jlong handle) {
     (void)env;
     (void)clazz;

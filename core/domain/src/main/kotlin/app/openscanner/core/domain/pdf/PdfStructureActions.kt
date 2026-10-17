@@ -34,6 +34,7 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -202,6 +203,16 @@ class PdfStructureActions(
     suspend fun savePageLabels(file: File, ranges: List<PageLabelRange>): StructureResult =
         edit(file) { editor -> editor.replacePageLabels(ranges) }
 
+    /** The page label ranges the document holds now, so the editor starts from them and a save keeps them. Nothing is written. */
+    suspend fun pageLabels(file: File): List<PageLabelRange> = withContext(dispatchers.io) {
+        val editor = editEngine.open(file)
+        try {
+            editor.pageLabelRanges()
+        } finally {
+            editor.close()
+        }
+    }
+
     /** Puts back the file as it was before the last edit. False when there is no such backup. */
     suspend fun undoLastEdit(file: File): Boolean = withContext(dispatchers.io) {
         val backup = backupOf(file)
@@ -351,7 +362,7 @@ class PdfStructureActions(
     }
 
     private suspend fun <T> withDocument(file: File, block: suspend (PdfDocument) -> T): T {
-        val document = pdfEngine.open(file)
+        val document = pdfEngine.open(PdfSource.FilePath(file))
         try {
             return block(document)
         } finally {

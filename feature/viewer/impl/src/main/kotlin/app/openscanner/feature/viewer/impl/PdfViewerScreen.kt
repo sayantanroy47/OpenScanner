@@ -30,6 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -115,19 +117,31 @@ fun PdfViewerScreen(
             }
         }
     }
-    PdfViewerContent(
-        state = state,
-        images = images,
-        onAction = viewModel::onAction,
-        onBack = onBack,
-        onOpenExternal = { uri -> uriHandler.openUri(uri) },
-        onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        modifier = modifier,
-        documentId = libraryId,
-        overlays = overlays,
-        tools = tools,
-        onOpenTool = onOpenTool,
-    )
+    // A page whose own text is unusable reads its OCR text (M3 5.2, FR-OCR-008); the viewer says so in one quiet line.
+    val ocrPages by viewModel.ocrPages.collectAsStateWithLifecycle()
+    Box(modifier) {
+        PdfViewerContent(
+            state = state,
+            images = images,
+            onAction = viewModel::onAction,
+            onBack = onBack,
+            onOpenExternal = { uri -> uriHandler.openUri(uri) },
+            onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            modifier = Modifier.fillMaxSize(),
+            documentId = libraryId,
+            overlays = overlays,
+            tools = tools,
+            onOpenTool = onOpenTool,
+        )
+        if (ocrPages.isNotEmpty()) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_ocr_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkFaint,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            )
+        }
+    }
 }
 
 private fun extrasOf(source: ViewerSource): CreationExtras = MutableCreationExtras().apply {

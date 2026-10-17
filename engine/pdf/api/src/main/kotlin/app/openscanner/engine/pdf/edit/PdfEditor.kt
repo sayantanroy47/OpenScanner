@@ -40,6 +40,9 @@ interface PdfEditor {
     /** Replaces the page labels with [ranges], which must be normalised (see [app.openscanner.engine.pdf.structure.PageLabels.normalise]). */
     suspend fun replacePageLabels(ranges: List<PageLabelRange>)
 
+    /** The page label ranges the document holds now, in page order. Empty when it has none. Reading changes nothing. */
+    suspend fun pageLabelRanges(): List<PageLabelRange>
+
     /** Writes the changes to the file, appending them after the existing content. */
     suspend fun saveIncrementally()
 

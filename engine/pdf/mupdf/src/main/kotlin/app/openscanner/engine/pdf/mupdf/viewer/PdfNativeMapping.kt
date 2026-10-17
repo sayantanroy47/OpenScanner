@@ -64,12 +64,16 @@ internal object PdfNativeMapping {
      * cannot be read, is an empty page.
      */
     fun pageText(raw: Array<Any?>): PdfPageText {
-        if (raw.size != 2 && raw.size != 3) return PdfPageText.EMPTY
+        if (raw.size !in 2..4) return PdfPageText.EMPTY
         val codes = raw[0] as? IntArray ?: return PdfPageText.EMPTY
         val boxes = raw[1] as? FloatArray ?: return PdfPageText.EMPTY
         if (boxes.size != codes.size * 4) return PdfPageText.EMPTY
-        val images = if (raw.size == 3) images(raw[2] as? FloatArray) else emptyList()
-        return PdfPageText(codes, boxes, images)
+        val images = if (raw.size >= 3) images(raw[2] as? FloatArray) else emptyList()
+        // The bold flags come one byte a character, 1 for bold; a damaged array gives none, so no character is bold.
+        val bold = (raw.getOrNull(3) as? ByteArray)?.takeIf { it.size == codes.size }
+            ?.let { flags -> BooleanArray(flags.size) { flags[it].toInt() != 0 } }
+            ?: BooleanArray(0)
+        return PdfPageText(codes, boxes, images, bold)
     }
 
     /** The pictures of a page: four floats each. A damaged or empty array gives none; an empty box is dropped. */

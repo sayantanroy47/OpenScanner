@@ -6,23 +6,26 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
- * A geometric layout analyser: it reads a page's structure from line boxes, segments and text, with no model (M3 5.2).
+ * A geometric layout analyser: it reads a page's structure from line boxes, segments, emphasis and picture boxes, with no
+ * model (M3 5.2).
  *
  * The order of work is the one a reader would follow:
  *
  * 1. **Running headers and footers** are found first, because they would otherwise sit in the middle of every reading.
  *    A line in the top or bottom band whose text (digits ignored) repeats on half the pages, or that is a bare page number,
  *    is a header or footer. A single page has no repetition to go on, so only page numbers qualify there.
- * 2. **Reading order** of the body is the recursive XY-cut of [ReadingOrder]: two columns are read down one and then the
+ * 2. **Figures** are the boxes of the page's pictures. A line whose centre lies on a picture is that picture's text, not
+ *    body text, and the picture becomes a [BlockKind.FIGURE] placed in the reading order by its top edge.
+ * 3. **Reading order** of the body is the recursive XY-cut of [ReadingOrder]: two columns are read down one and then the
  *    other, a full-width heading is read before the columns under it.
- * 3. **Blocks** are cut out of each XY-cut region: a table is a run of rows whose cells line up in columns, a list item starts
- *    at a bullet or a number, a heading is a short line set larger than the body, and a paragraph ends at a gap taller than
- *    [PARAGRAPH_GAP] of a body line.
- * 4. **Columns** are the left edges the body's blocks share: two or more blocks starting at the same place, away from
- *    the others, make a column.
+ * 4. **Blocks** are cut out of each XY-cut region: a table is a run of rows whose cells line up in columns, a list item starts
+ *    at a bullet or a number, a heading is a short line set larger than the body, or set in bold where the body is not, and a
+ *    paragraph ends at a gap taller than [PARAGRAPH_GAP] of a body line.
+ * 5. **Columns** are the left edges the body's blocks share: two or more blocks starting at the same place, away from the
+ *    others, make a column.
  *
- * All sizes are measured against the body's median line height, so the same rules serve a 9-point letter and a poster,
- * and every box is a page fraction, as [LayoutLine] requires.
+ * All sizes are measured against the body's median line height, so the same rules serve a 9-point letter and a poster, and
+ * every box is a page fraction, as [LayoutLine] requires.
  */
 object HeuristicLayoutEngine : LayoutEngine {
     override fun analyze(pages: List<LayoutPage>): DocumentLayout {
@@ -38,7 +41,7 @@ object HeuristicLayoutEngine : LayoutEngine {
     /** A line this many times the body's line height, or taller, is set large enough to be a heading. */
     const val HEADING_HEIGHT = 1.2f
 
-    /** A heading may run to this many characters. Anything longer is a sentence that happens to be large. */
+    /** A heading may run to this many characters. Anything longer is a sentence that happens to be large or bold. */
     const val MAX_HEADING_CHARS = 120
 
     /** Rows whose cells line up, in a row of at least this many, make a table. */
@@ -61,10 +64,25 @@ object HeuristicLayoutEngine : LayoutEngine {
 
     /** A block narrower than this share of the body's span can sit in a column; wider blocks are full width. */
     private const val NARROW_SHARE = 0.6f
+
+    /** A bold heading that is not large is set at the smallest heading level. */
+    private const val BOLD_HEADING_LEVEL = 3
+
     private val LIST_MARKER =
         Regex("""^\s*([•●◦▪■‣⁃\-–—*]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)])\s+""")
     private val BARE_PAGE_NUMBER =
         Regex("""^\s*(page\s+)?[-–—\[(]*\s*\d{1,5}\s*([-–—\])]|(of|/)\s*\d{1,5})?\s*$""", RegexOption.IGNORE_CASE)
+
+    /** The body's size and weight, against which a line is judged a heading. */
+    private class Body(val size: Float, val mostlyBold: Boolean) {
+        fun isLarge(line: LayoutLine): Boolean = line.height >= HEADING_HEIGHT * size
+
+        /** Set in bold where the body is not: a bold lead-in is emphasis only when the rest of the page is regular. */
+        fun isEmphasised(line: LayoutLine): Boolean = line.bold && !mostlyBold
+
+        /** A line a heading may be made of: large, or emphasised. */
+        fun isHeadingLike(line: LayoutLine): Boolean = isLarge(line) || isEmphasised(line)
+    }
 
     // ------------------------------------------------------------------ margins
 
@@ -105,19 +123,59 @@ object HeuristicLayoutEngine : LayoutEngine {
             .map { LayoutBlock(BlockKind.HEADER, listOf(page.lines[it])) }
         val footers = roles.filterValues { it == BlockKind.FOOTER }.keys.sorted()
             .map { LayoutBlock(BlockKind.FOOTER, listOf(page.lines[it])) }
-        val body = page.lines.indices.filter { it !in roles }.map { page.lines[it] }
-        val blocks = if (body.isEmpty()) emptyList() else bodyBlocks(body)
-        val placed = placeColumns(blocks)
-        return PageLayout(pageIndex, headers + placed.first + footers, placed.second)
+        val bodyIndices = page.lines.indices.filter { it !in roles }
+        val figureOf = HashMap<Int, Int>()
+        for (index in bodyIndices) {
+            val centreX = (page.lines[index].left + page.lines[index].right) / 2f
+            val centreY = (page.lines[index].top + page.lines[index].bottom) / 2f
+            val figure = page.figures.indexOfFirst { box ->
+                centreX >= box.left && centreX <= box.right && centreY >= box.top && centreY <= box.bottom
+            }
+            if (figure >= 0) figureOf[index] = figure
+        }
+        val body = bodyIndices.filter { it !in figureOf }.map { page.lines[it] }
+        val bodyBlocks = if (body.isEmpty()) emptyList() else bodyBlocks(body)
+        val placedBody = placeColumns(bodyBlocks)
+        val figures = page.figures.mapIndexed { figureIndex, box ->
+            val lines = figureOf.filterValues { it == figureIndex }.keys.sorted().map { page.lines[it] }
+            LayoutBlock(BlockKind.FIGURE, lines.sortedWith(compareBy<LayoutLine>({ it.top }, { it.left })), box = box)
+        }.sortedBy { it.box?.top ?: 0f }
+        val placed = insertFigures(placedBody.first, figures)
+        return PageLayout(pageIndex, headers + placed + footers, placedBody.second)
+    }
+
+    /**
+     * Places each figure among the body blocks: before the first body block that starts below it, or after the last one.
+     * Figures keep their order, and the text of a figure stays with it.
+     */
+    private fun insertFigures(body: List<LayoutBlock>, figures: List<LayoutBlock>): List<LayoutBlock> {
+        if (figures.isEmpty()) return body
+        val out = ArrayList<LayoutBlock>(body.size + figures.size)
+        var next = 0
+        for (block in body) {
+            val top = block.lines.minOf { it.top }
+            while (next < figures.size && (figures[next].box?.top ?: 0f) < top) {
+                out += figures[next]
+                next++
+            }
+            out += block
+        }
+        while (next < figures.size) {
+            out += figures[next]
+            next++
+        }
+        return out
     }
 
     /** The body's blocks in reading order, with list levels set from the indents the list items use. */
     private fun bodyBlocks(body: List<LayoutLine>): List<LayoutBlock> {
         val size = median(body.map { it.height }).coerceAtLeast(MIN_HEIGHT)
+        val mostlyBold = body.count { it.bold } * 2 > body.size
+        val context = Body(size, mostlyBold)
         val boxes = body.map { ReadingOrder.Box(it.left, it.top, it.right, it.bottom) }
         val blocks = ArrayList<LayoutBlock>()
         for (region in ReadingOrder.blocks(boxes)) {
-            blocks += regionBlocks(region.lines.map { body[it] }, size)
+            blocks += regionBlocks(region.lines.map { body[it] }, context)
         }
         // A list item's level is the indent cluster its left edge falls in: the first indent is level 0, the next one 1, and so on.
         val indents = clusterStarts(blocks.filter { it.kind == BlockKind.LIST_ITEM }.map { blockLeft(it) })
@@ -132,18 +190,18 @@ object HeuristicLayoutEngine : LayoutEngine {
     }
 
     /** Cuts one XY-cut region into blocks: tables first, then paragraphs, headings and list items at their boundaries. */
-    private fun regionBlocks(lines: List<LayoutLine>, size: Float): List<LayoutBlock> {
+    private fun regionBlocks(lines: List<LayoutLine>, body: Body): List<LayoutBlock> {
         val blocks = ArrayList<LayoutBlock>()
         var current = ArrayList<LayoutLine>()
         fun flush() {
             if (current.isNotEmpty()) {
-                blocks += classify(current.toList(), size)
+                blocks += classify(current.toList(), body)
                 current = ArrayList()
             }
         }
         var i = 0
         while (i < lines.size) {
-            val rows = tableRows(lines, i, size)
+            val rows = tableRows(lines, i, body.size)
             if (rows > 0) {
                 flush()
                 blocks += LayoutBlock(BlockKind.TABLE, lines.subList(i, i + rows).toList())
@@ -153,8 +211,8 @@ object HeuristicLayoutEngine : LayoutEngine {
             val line = lines[i]
             val previous = current.lastOrNull()
             val startsNew = previous == null ||
-                line.top - previous.bottom > PARAGRAPH_GAP * size ||
-                isLarge(previous, size) != isLarge(line, size) ||
+                line.top - previous.bottom > PARAGRAPH_GAP * body.size ||
+                body.isHeadingLike(previous) != body.isHeadingLike(line) ||
                 startsItem(line.text)
             if (startsNew) flush()
             current.add(line)
@@ -164,18 +222,22 @@ object HeuristicLayoutEngine : LayoutEngine {
         return blocks
     }
 
-    private fun classify(run: List<LayoutLine>, size: Float): LayoutBlock {
+    private fun classify(run: List<LayoutLine>, body: Body): LayoutBlock {
         val text = run.joinToString(" ") { it.text }.trim()
-        val heading = run.size <= 2 && run.all { isLarge(it, size) } && text.length <= MAX_HEADING_CHARS &&
+        val heading = run.size <= 2 && run.all { body.isHeadingLike(it) } && text.length <= MAX_HEADING_CHARS &&
             !text.endsWith(".") && !text.endsWith(",") && !text.endsWith(";")
         return when {
             heading -> {
-                // The taller the line against the body, the higher the level: a title is level 1, a sub-section level 3.
-                val ratio = run.maxOf { it.height } / size
-                val level = when {
-                    ratio >= 1.8f -> 1
-                    ratio >= 1.4f -> 2
-                    else -> 3
+                // A line set large is levelled by how much larger than the body it is: a title is level 1, a sub-section level 3.
+                // A bold line that is not large is the smallest heading level.
+                val level = if (run.any { body.isLarge(it) }) {
+                    when {
+                        run.maxOf { it.height } / body.size >= 1.8f -> 1
+                        run.maxOf { it.height } / body.size >= 1.4f -> 2
+                        else -> 3
+                    }
+                } else {
+                    BOLD_HEADING_LEVEL
                 }
                 LayoutBlock(BlockKind.HEADING, run, level = level)
             }
@@ -204,8 +266,6 @@ object HeuristicLayoutEngine : LayoutEngine {
         if (b.segments.size != a.segments.size || b.segments.size < 2) return false
         return a.segments.zip(b.segments).all { (x, y) -> abs(x.left - y.left) <= ALIGN_TOLERANCE }
     }
-
-    private fun isLarge(line: LayoutLine, size: Float): Boolean = line.height >= HEADING_HEIGHT * size
 
     private fun startsItem(text: String): Boolean = LIST_MARKER.containsMatchIn(text)
 

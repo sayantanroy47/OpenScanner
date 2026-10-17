@@ -44,6 +44,7 @@ import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.pdf.PdfToolApi
@@ -260,6 +261,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfStructureActions(container: AppContainer): PdfStructureActions = container.pdfStructureActions
+
+    /** The OCR text of a PDF page whose own text is unusable, for the viewer (M3 5.2, FR-OCR-008). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun garbledPageFallback(container: AppContainer): GarbledPageFallback = container.garbledPageFallback
 
     /**
      * The PDF reader for files from outside the app, in the isolated parser process (phase 4.5, FR-SEC-013). [pdfEngine] sends external

@@ -4,7 +4,6 @@ package app.openscanner.feature.pdfstructure.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.pdf.AutoBookmarkProposal
 import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.core.domain.pdf.SearchableResult
@@ -142,7 +141,7 @@ sealed interface PdfStructureAction {
 class PdfStructureViewModel(
     @Assisted private val documentId: DocumentId,
     @Assisted initialSection: PdfStructureSection,
-    private val documents: DocumentRepository,
+    private val documents: PdfStructureDocuments,
     private val actions: PdfStructureActions,
 ) : ViewModel() {
     @AssistedFactory
@@ -216,6 +215,7 @@ class PdfStructureViewModel(
         }
         val report = actions.textReport(file)
         val outline = actions.outline(file)
+        val labels = actions.pageLabels(file)
         _state.update {
             it.copy(
                 loading = false,
@@ -223,6 +223,7 @@ class PdfStructureViewModel(
                 bookmarks = outline.entries,
                 unmappedBookmarks = outline.unmapped,
                 autoBookmarksOffered = AutoBookmarks.eligible(report.states.size),
+                labelRanges = labels,
             )
         }
     }

@@ -9,6 +9,7 @@ import app.openscanner.engine.pdf.edit.PdfEditor
 import app.openscanner.engine.pdf.structure.OutlineEntry
 import app.openscanner.engine.pdf.structure.OutlineLinks
 import app.openscanner.engine.pdf.structure.PageLabelRange
+import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.structure.PageLabels
 import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.withContext
@@ -86,6 +87,25 @@ class MuPdfStructureEditor internal constructor(
                 ),
             )
         }
+    }
+
+    override suspend fun pageLabelRanges(): List<PageLabelRange> = withContext(dispatchers.io) {
+        val raw = NativePdfStructure.readPageLabels(live())
+        if (raw.size != 4) return@withContext emptyList()
+        val starts = raw[0] as? IntArray ?: return@withContext emptyList()
+        val styles = raw[1] as? IntArray ?: return@withContext emptyList()
+        val prefixes = raw[2] as? Array<*> ?: return@withContext emptyList()
+        val firsts = raw[3] as? IntArray ?: return@withContext emptyList()
+        (starts.indices)
+            .filter { starts[it] >= 0 && starts[it] < pageCount && firsts[it] >= 1 }
+            .map { index ->
+                PageLabelRange(
+                    startPage = starts[index],
+                    style = PageLabelStyle.fromCode(styles[index]),
+                    prefix = (prefixes.getOrNull(index) as? String).orEmpty(),
+                    firstNumber = firsts[index],
+                )
+            }
     }
 
     override suspend fun saveIncrementally() {

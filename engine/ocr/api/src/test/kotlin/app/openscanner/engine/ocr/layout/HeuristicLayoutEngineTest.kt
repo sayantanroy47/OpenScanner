@@ -319,4 +319,51 @@ class HeuristicLayoutEngineTest {
         assertThat(lines.single().text).isEqualTo("Coffee shop 4.00")
         assertThat(lines.single().segments.map { it.text }).containsExactly("Coffee shop", "4.00").inOrder()
     }
+
+    @Test
+    fun a_bold_line_that_is_not_large_is_a_heading_when_the_body_is_regular() {
+        val title = LayoutLine("Setup", 0.1f, 0.12f, 0.3f, 0.12f + h, bold = true)
+        val body = List(4) { k -> line("body $k", 0.1f, 0.2f + k * 1.5f * h, 0.9f) }
+
+        val heading = analyse(title, *body.toTypedArray()).headings.single()
+
+        assertThat(heading.text).isEqualTo("Setup")
+        assertThat(heading.level).isEqualTo(3)
+    }
+
+    @Test
+    fun bold_text_throughout_is_the_body_and_has_no_headings() {
+        val lines = List(4) { k -> LayoutLine("bold body $k", 0.1f, 0.2f + k * 1.5f * h, 0.9f, 0.2f + k * 1.5f * h + h, bold = true) }
+
+        assertThat(analyse(*lines.toTypedArray()).headings).isEmpty()
+    }
+
+    @Test
+    fun a_picture_takes_the_text_on_it_and_sits_in_reading_order_by_its_top_edge() {
+        val before = line("before the picture", 0.1f, 0.1f, 0.9f)
+        val label = line("diagram label", 0.3f, 0.25f, 0.5f)
+        val after = line("after the picture", 0.1f, 0.5f, 0.9f)
+        val picture = LayoutBox(left = 0.1f, top = 0.2f, right = 0.9f, bottom = 0.4f)
+
+        val layout = HeuristicLayoutEngine.analyze(listOf(LayoutPage(listOf(before, label, after), figures = listOf(picture))))
+            .pages.single()
+
+        assertThat(layout.blocks.map { it.kind }).containsExactly(BlockKind.PARAGRAPH, BlockKind.FIGURE, BlockKind.PARAGRAPH).inOrder()
+        val figure = layout.blocks[1]
+        assertThat(figure.box).isEqualTo(picture)
+        assertThat(figure.lines.map { it.text }).containsExactly("diagram label")
+        assertThat(layout.bodyText).doesNotContain("diagram label")
+        assertThat(layout.bodyText).contains("after the picture")
+    }
+
+    @Test
+    fun a_picture_with_no_text_on_it_is_still_a_figure_block() {
+        val picture = LayoutBox(left = 0.1f, top = 0.2f, right = 0.9f, bottom = 0.4f)
+
+        val figure = HeuristicLayoutEngine.analyze(listOf(LayoutPage(listOf(line("body", 0.1f, 0.6f, 0.9f)), listOf(picture))))
+            .pages.single().blocks.single { it.kind == BlockKind.FIGURE }
+
+        assertThat(figure.lines).isEmpty()
+        assertThat(figure.box).isEqualTo(picture)
+    }
 }

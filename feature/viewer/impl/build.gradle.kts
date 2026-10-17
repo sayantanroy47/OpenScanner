@@ -34,6 +34,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // The screenshot fixture: `OsScreenshotRule`, `ThemeVariant`, `TestDispatchers`, and the document store fake.
     testImplementation(project(":core:testing"))
+    // The OCR fallback's recogniser registry, which the ViewModel tests build with no recogniser (M3 5.2, FR-OCR-008).
+    testImplementation(project(":engine:ocr:api"))
     testImplementation(project(":core:database"))
     // `Dispatchers.setMain` for the ViewModel tests: `viewModelScope` runs on `Dispatchers.Main`.
     testImplementation(libs.kotlinx.coroutines.test)
