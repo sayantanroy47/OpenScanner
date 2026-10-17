@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.SearchHit
 
@@ -86,7 +87,21 @@ data class PdfViewerState(
      * the active-content banner; it is off by default because most documents are only read.
      */
     val safeMode: Boolean = false,
-)
+    /** Trim margins (FR-VWR-012): each page is laid out, and drawn, at its content box, not its whole sheet. */
+    val trimMargins: Boolean = false,
+    /** The content box of each page, found while trim margins are on. A page not in here is laid out whole. */
+    val trimBoxes: Map<Int, PdfRect> = emptyMap(),
+) {
+    /** The size a page is laid out at: its content box with trim margins on, otherwise its whole size; null until it is read. */
+    fun layoutSize(page: Int): PdfSize? {
+        val size = sizes[page] ?: return null
+        val crop = cropOf(page) ?: return size
+        return PdfSize(crop.width, crop.height)
+    }
+
+    /** The part of a page drawn: its content box while trim margins are on, or null for the whole page. */
+    fun cropOf(page: Int): PdfRect? = if (trimMargins) trimBoxes[page] else null
+}
 
 /** What the screen asks of the viewer. Every gesture and button becomes one of these. */
 sealed interface PdfViewerAction {
@@ -145,4 +160,7 @@ sealed interface PdfViewerAction {
 
     /** Turns safe mode on or off (FR-VWR-018): on, taps on links do nothing. */
     data class SafeMode(val enabled: Boolean) : PdfViewerAction
+
+    /** Turns trim margins on or off (FR-VWR-012): on, each page is laid out at its content box. Remembered per document. */
+    data class TrimMargins(val on: Boolean) : PdfViewerAction
 }

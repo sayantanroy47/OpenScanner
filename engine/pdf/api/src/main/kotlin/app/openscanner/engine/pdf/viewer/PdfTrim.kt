@@ -71,3 +71,18 @@ object PdfTrim {
         return true
     }
 }
+
+/**
+ * The content box of [page] of this document, found from a coarse render of the whole page ([PdfTrim.DETECT_SCALE]). Null when
+ * the page is blank or cannot be drawn: such a page is shown whole. The viewer and the tools both find boxes this way.
+ */
+suspend fun PdfDocument.trimBoxOf(page: Int): PdfRect? {
+    val size = runCatching { pageSize(page) }.getOrNull() ?: return null
+    val scale = PdfTrim.DETECT_SCALE
+    val width = kotlin.math.ceil(size.width * scale).toInt().coerceAtLeast(1)
+    val height = kotlin.math.ceil(size.height * scale).toInt().coerceAtLeast(1)
+    val tile = runCatching {
+        renderTile(TileRequest(page = page, scale = scale, left = 0, top = 0, width = width, height = height))
+    }.getOrNull() ?: return null
+    return PdfTrim.contentBox(size, tile.rgba, tile.width, tile.height, scale)
+}

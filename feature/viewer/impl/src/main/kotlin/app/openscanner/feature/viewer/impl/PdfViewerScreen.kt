@@ -230,12 +230,16 @@ private fun PagesCanvas(
             for ((index, hit) in hits.withIndex()) {
                 if (hit.page != frame.page) continue
                 val color = if (index == activeHit) accent.copy(alpha = ACTIVE_HIT_ALPHA) else accent.copy(alpha = HIT_ALPHA)
+                // A trimmed page starts at its crop's corner, so a hit is drawn from there.
+                val crop = state.cropOf(frame.page)
+                val cropLeft = crop?.left ?: 0f
+                val cropTop = crop?.top ?: 0f
                 for (rect in hit.rects) {
                     drawRect(
                         color = color,
                         topLeft = Offset(
-                            frame.left + rect.left * scale - scroll.x,
-                            frame.top + rect.top * scale - scroll.y,
+                            frame.left + (rect.left - cropLeft) * scale - scroll.x,
+                            frame.top + (rect.top - cropTop) * scale - scroll.y,
                         ),
                         size = Size(rect.width * scale, rect.height * scale),
                     )

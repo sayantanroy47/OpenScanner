@@ -21,6 +21,7 @@ import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.SearchQuery
 import app.openscanner.engine.pdf.viewer.search
+import app.openscanner.engine.pdf.viewer.trimBoxOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -101,6 +102,7 @@ class PdfViewerViewModel(
     private val labels = HashMap<Int, String>()
     private var thumbnails: IntRange? = null
     private var searchJob: Job? = null
+    private var trimJob: Job? = null
     private var chromeAccumulator = 0f
 
     init {
@@ -134,6 +136,37 @@ class PdfViewerViewModel(
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
             is PdfViewerAction.LayerVisible -> layerVisible(action.index, action.visible)
             is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
+            is PdfViewerAction.TrimMargins -> trimMargins(action.on)
+        }
+    }
+
+    /**
+     * Turns trim margins on or off. On, the content box of each page is found from the document, and every page is laid out and
+     * drawn at that box; the tiles drawn before are dropped, because they show the whole sheet. The choice is remembered.
+     */
+    private fun trimMargins(on: Boolean) {
+        if (on == mutable.value.trimMargins) return
+        trimJob?.cancel()
+        trimJob = null
+        mutable.update { it.copy(trimMargins = on, trimBoxes = if (on) it.trimBoxes else emptyMap()) }
+        viewModelScope.launch { library.setTrimMargins(documentId, on) }
+        renderer?.invalidate()
+        relayout()
+        if (on) computeTrimBoxes()
+    }
+
+    /** Finds the content box of every page, then lays the pages out at them. A page with no box is laid out whole. */
+    private fun computeTrimBoxes() {
+        val doc = document ?: return
+        trimJob?.cancel()
+        trimJob = viewModelScope.launch {
+            val boxes = HashMap<Int, PdfRect>()
+            for (page in 0 until doc.pageCount) {
+                doc.trimBoxOf(page)?.let { boxes[page] = it }
+            }
+            mutable.update { it.copy(trimBoxes = boxes) }
+            renderer?.invalidate()
+            relayout()
         }
     }
 
@@ -192,9 +225,12 @@ class PdfViewerViewModel(
             toImage = { tile -> withContext(Dispatchers.Default) { bitmapOf(tile) } },
             onImagesChanged = { images -> mutableImages.value = images },
             onFinished = { refreshTiles() },
+            originOf = { page -> mutable.value.cropOf(page) },
         )
         val mode = library.viewMode(documentId)
-        mutable.update { it.copy(loading = false, pageCount = opened.pageCount, viewMode = mode) }
+        val trim = runCatching { library.trimMargins(documentId) }.getOrDefault(false)
+        mutable.update { it.copy(loading = false, pageCount = opened.pageCount, viewMode = mode, trimMargins = trim) }
+        if (trim) computeTrimBoxes()
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.
         viewModelScope.launch { readSizes(opened) }
@@ -269,7 +305,7 @@ class PdfViewerViewModel(
         val layout = ViewerLayout.build(
             mode = s.viewMode,
             pageCount = s.pageCount,
-            sizeOf = { s.sizes[it] },
+            sizeOf = { s.layoutSize(it) },
             viewportWidth = s.viewportWidth,
             viewportHeight = s.viewportHeight,
             zoom = s.zoom,
@@ -305,7 +341,7 @@ class PdfViewerViewModel(
         r.update((main + thumbs).distinct())
     }
 
-    private fun sizeOf(page: Int): PdfSize = mutable.value.sizes[page] ?: mutable.value.sizes[0] ?: FALLBACK_SIZE
+    private fun sizeOf(page: Int): PdfSize = mutable.value.let { s -> s.layoutSize(page) ?: s.layoutSize(0) ?: FALLBACK_SIZE }
 
     private fun currentPosition(): ViewerPosition? {
         val s = mutable.value
@@ -360,8 +396,10 @@ class PdfViewerViewModel(
             toggleChrome()
             return
         }
-        val pointX = (contentX - frame.left) / layout.pixelsPerPoint
-        val pointY = (contentY - frame.top) / layout.pixelsPerPoint
+        // The link boxes are in the page's own points; a trimmed page is laid out from its crop's corner, so the crop is added back.
+        val crop = s.cropOf(frame.page)
+        val pointX = (contentX - frame.left) / layout.pixelsPerPoint + (crop?.left ?: 0f)
+        val pointY = (contentY - frame.top) / layout.pixelsPerPoint + (crop?.top ?: 0f)
         // In safe mode a link is not followed: the tap only shows or hides the chrome, as it does on bare paper.
         val hit = if (s.safeMode) null else linksOf(frame.page).firstOrNull { it.bounds.contains(pointX, pointY) }
         when (val target = hit?.target) {
@@ -469,7 +507,8 @@ class PdfViewerViewModel(
         val hit = hits[next]
         val rect: PdfRect = hit.rects.firstOrNull() ?: return
         val height = sizeOf(hit.page).height
-        val fraction = if (height <= 0f) 0f else (rect.top / height).coerceIn(0f, 1f)
+        val top = rect.top - (mutable.value.cropOf(hit.page)?.top ?: 0f)
+        val fraction = if (height <= 0f) 0f else (top / height).coerceIn(0f, 1f)
         jump(hit.page, fraction, record = true)
     }
 

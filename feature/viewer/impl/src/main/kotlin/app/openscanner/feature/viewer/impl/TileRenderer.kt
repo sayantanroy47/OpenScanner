@@ -8,6 +8,7 @@ import app.openscanner.engine.pdf.tiles.TileGrid
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.tiles.TileScheduler
 import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.min
 
 /**
@@ -41,6 +43,8 @@ internal class TileRenderer<T : Any>(
     private val onImagesChanged: (Map<TileKey, T>) -> Unit,
     /** Told after every render ends, however it ended, so the owner can ask for the next tiles it wants. */
     private val onFinished: () -> Unit,
+    /** The crop of a page in points, when the page is drawn trimmed (trim margins, M4 4.4); null for the whole page. */
+    private val originOf: (Int) -> PdfRect? = { null },
 ) : EngineMemory.Releasable {
     private val scheduler = TileScheduler(maxInFlight = MAX_IN_FLIGHT)
     private val jobs = HashMap<TileKey, Job>()
@@ -145,15 +149,19 @@ internal class TileRenderer<T : Any>(
         val scale = RenderLevels.scaleOf(key.level)
         val pageWidth = pixelsOf(size.width, scale)
         val pageHeight = pixelsOf(size.height, scale)
-        if (key.isPreview) return TileRequest(key.page, scale, 0, 0, pageWidth, pageHeight)
+        // A page drawn cropped (trim margins) starts its tiles at the crop's corner, so the grid covers the cropped area only.
+        val crop = originOf(key.page)
+        val originX = if (crop == null) 0 else floor(crop.left * scale).toInt()
+        val originY = if (crop == null) 0 else floor(crop.top * scale).toInt()
+        if (key.isPreview) return TileRequest(key.page, scale, originX, originY, pageWidth, pageHeight)
         val tile = TileGrid.tileSizeFor(key.level)
         val left = key.column * tile
         val top = key.row * tile
         return TileRequest(
             page = key.page,
             scale = scale,
-            left = left,
-            top = top,
+            left = originX + left,
+            top = originY + top,
             width = min(tile, pageWidth - left).coerceAtLeast(1),
             height = min(tile, pageHeight - top).coerceAtLeast(1),
         )

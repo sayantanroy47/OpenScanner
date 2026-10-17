@@ -32,6 +32,8 @@ data class PdfViewStateEntity(
     @PrimaryKey @ColumnInfo(name = "documentId") val documentId: String,
     @ColumnInfo(name = "viewMode") val viewMode: String,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+    /** Trim margins on for the document (FR-VWR-012). Added by schema 14; rows from before it read as off. */
+    @ColumnInfo(name = "trimMargins", defaultValue = "0") val trimMargins: Boolean = false,
 )
 
 @Dao
