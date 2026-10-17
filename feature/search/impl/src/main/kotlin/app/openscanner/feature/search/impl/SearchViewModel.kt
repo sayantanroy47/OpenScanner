@@ -8,12 +8,18 @@ import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Folder
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.Tag
+import app.openscanner.core.model.TagId
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -33,7 +39,15 @@ data class SearchUiState(
     val hasSearched: Boolean = false,
     val indexedPages: Int = 0,
     val messageKey: String? = null,
+    /** The tags and folders a search can be narrowed to (FR-LIB-007). */
+    val tags: List<Tag> = emptyList(),
+    val folders: List<Folder> = emptyList(),
+    /** The chosen narrowing, or null for the whole library. A folder covers the folders inside it too. */
+    val tagFilter: TagId? = null,
+    val folderFilter: FolderId? = null,
 ) {
+    val filtering: Boolean get() = tagFilter != null || folderFilter != null
+
     /** True when the query has content but produced nothing, which is what the empty state renders. */
     val isEmptyResult: Boolean get() = hasSearched && results.isEmpty() && query.isNotBlank()
 
@@ -58,6 +72,19 @@ sealed interface SearchAction {
     data class Delete(val documentId: String) : SearchAction
 
     data object DismissMessage : SearchAction
+
+    /** Narrows the search to documents carrying [tag], or to every document for null (FR-LIB-007). */
+    data class SetTagFilter(val tag: TagId?) : SearchAction
+
+    /** Narrows the search to documents in [folder] and the folders inside it, or to every folder for null (FR-LIB-007). */
+    data class SetFolderFilter(val folder: FolderId?) : SearchAction
+}
+
+/** The tags and folders a search can be narrowed to, as the library keeps them. */
+data class SearchCatalog(val tags: List<Tag>, val folders: List<Folder>) {
+    companion object {
+        val Empty = SearchCatalog(emptyList(), emptyList())
+    }
 }
 
 /**
@@ -88,6 +115,15 @@ class SearchViewModel(
     private val onDelete: suspend (DocumentId) -> OsResult<Unit>,
     /** Called when a result is opened, so the screen can navigate without the view model knowing routes. */
     private val onOpen: (documentId: String, pageId: String, query: String) -> Unit,
+    /** The tags and folders the filter chips offer; kept current by the library's data. */
+    private val catalog: Flow<SearchCatalog> = flowOf(SearchCatalog.Empty),
+    /**
+     * The documents a narrowed search is limited to: in one of [folders] when that is not null, carrying [tag] when that is not
+     * null. Read from the database, so a filter is answered by the same rows the library lists.
+     */
+    private val documentsIn: suspend (folders: List<FolderId>?, tag: TagId?) -> List<DocumentId> = { _, _ -> emptyList() },
+    /** A folder and every folder inside it, which is the set a folder filter covers. */
+    private val folderAndDescendants: suspend (FolderId) -> List<FolderId> = { listOf(it) },
 ) : ViewModel() {
     private val state = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = state.asStateFlow()
@@ -102,6 +138,9 @@ class SearchViewModel(
                 .collect { query -> run(query) }
         }
         viewModelScope.launch { refreshIndexCount() }
+        viewModelScope.launch {
+            catalog.collect { known -> state.value = state.value.copy(tags = known.tags, folders = known.folders) }
+        }
     }
 
     fun onAction(action: SearchAction) {
@@ -143,6 +182,16 @@ class SearchViewModel(
             SearchAction.DismissMessage -> {
                 state.value = state.value.copy(messageKey = null)
             }
+
+            is SearchAction.SetTagFilter -> {
+                state.value = state.value.copy(tagFilter = action.tag)
+                viewModelScope.launch { run(state.value.query) }
+            }
+
+            is SearchAction.SetFolderFilter -> {
+                state.value = state.value.copy(folderFilter = action.folder)
+                viewModelScope.launch { run(state.value.query) }
+            }
         }
     }
 
@@ -162,7 +211,7 @@ class SearchViewModel(
         state.value = state.value.copy(searching = true)
         // The previous results stay on screen while this runs: blanking the list on every keystroke makes
         // the screen flicker and loses the user's place.
-        val outcome = searchProvider.search(trimmed, limit = RESULT_LIMIT)
+        val outcome = searchProvider.search(trimmed, limit = RESULT_LIMIT, within = scopeOf(state.value))
         state.value = if (outcome.isSuccess) {
             state.value.copy(
                 results = outcome.getOrNull().orEmpty(),
@@ -181,6 +230,16 @@ class SearchViewModel(
 
     private suspend fun refreshIndexCount() {
         state.value = state.value.copy(indexedPages = searchProvider.indexedPageCount())
+    }
+
+    /**
+     * The documents a search is limited to by the chosen tag and folder, or null when neither is chosen and the whole library is
+     * searched. A folder covers the folders inside it.
+     */
+    private suspend fun scopeOf(current: SearchUiState): List<DocumentId>? {
+        if (!current.filtering) return null
+        val folders = current.folderFilter?.let { folderAndDescendants(it) }
+        return documentsIn(folders, current.tagFilter)
     }
 
     /** The headings the list uses, so the screen does not decide them. */

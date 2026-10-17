@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,6 +67,10 @@ import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.search.SearchHit
+import app.openscanner.core.model.Folder
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.Tag
+import app.openscanner.core.model.TagId
 import app.openscanner.core.ui.PageThumbnail
 
 /**
@@ -156,6 +161,16 @@ fun SearchScreen(
                 }
             }
         }
+
+        // The narrowing chips (FR-LIB-007): one tag and one folder at a time, each applied to the next search at once.
+        ScopeChips(
+            tags = state.tags,
+            folders = state.folders,
+            tagFilter = state.tagFilter,
+            folderFilter = state.folderFilter,
+            onTag = { viewModel.onAction(SearchAction.SetTagFilter(it)) },
+            onFolder = { viewModel.onAction(SearchAction.SetFolderFilter(it)) },
+        )
 
         when {
             state.searching && state.results.isEmpty() -> {
@@ -425,6 +440,56 @@ private fun relativeDay(epochMillis: Long): String? {
 
         else -> {
             java.time.format.DateTimeFormatter.ofPattern("d MMM", locale).format(day)
+        }
+    }
+}
+
+/**
+ * The narrowing chips above the results (FR-LIB-007): "Any tag" and each tag, then "Any folder" and each folder. A chip that is
+ * chosen again goes back to the whole library for its kind. Nothing is drawn until the library has a tag or a folder to offer.
+ */
+@Composable
+private fun ScopeChips(
+    tags: List<Tag>,
+    folders: List<Folder>,
+    tagFilter: TagId?,
+    folderFilter: FolderId?,
+    onTag: (TagId?) -> Unit,
+    onFolder: (FolderId?) -> Unit,
+) {
+    if (tags.isEmpty() && folders.isEmpty()) return
+    LazyRow(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "any-tag") {
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_any_tag),
+                selected = tagFilter == null,
+                onClick = { onTag(null) },
+            )
+        }
+        items(items = tags, key = { "tag-${it.id.value}" }) { tag ->
+            OsChip(
+                text = tag.name,
+                selected = tagFilter == tag.id,
+                onClick = { onTag(if (tagFilter == tag.id) null else tag.id) },
+            )
+        }
+        item(key = "any-folder") {
+            OsChip(
+                text = stringResource(R.string.os_feature_search_impl_any_folder),
+                selected = folderFilter == null,
+                onClick = { onFolder(null) },
+            )
+        }
+        items(items = folders, key = { "folder-${it.id.value}" }) { folder ->
+            OsChip(
+                text = folder.name,
+                selected = folderFilter == folder.id,
+                onClick = { onFolder(if (folderFilter == folder.id) null else folder.id) },
+            )
         }
     }
 }
