@@ -25,6 +25,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -102,7 +103,8 @@ class DocumentFillSignLibrary(
             val text = value?.trim().orEmpty()
             if (text.isNotEmpty()) found.putIfAbsent(field.name, text)
         }
-        val ids = documents.allDocumentIds().take(SCANNED_DOCUMENTS)
+        // The person's live documents, most recent first: trashed documents and drafts are not read for values.
+        val ids = documents.observeRecent(SCANNED_DOCUMENTS).first().map { it.id }
         // The fields the scan stage kept come first: they were read off a card or a passport, so they are the surer values.
         for (id in ids) {
             when (val scan = fieldsOfScans.get(id)) {
@@ -207,7 +209,7 @@ class DocumentFillSignLibrary(
         /** The reason a version is recorded under, as the version history shows it. */
         const val FILL_REASON = "fill-sign"
 
-        /** How many of the library's documents are read for values: the most recent first, so a long library stays quick to open. */
+        /** How many of the library's documents are read for values, so a long library stays quick to open. */
         const val SCANNED_DOCUMENTS = 200
 
         /** The cover's longest side in pixels: a library thumbnail, not a page to read. */
