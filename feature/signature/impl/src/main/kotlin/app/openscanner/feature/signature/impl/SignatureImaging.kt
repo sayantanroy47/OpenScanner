@@ -65,13 +65,20 @@ object SignatureImaging {
      * The name [text] written in [typeface] and slanted, as ink in [colour] on transparency, cut down to its ink. Null when the text
      * is blank. [sizePx] is the height of the letters in pixels.
      */
-    fun typedSignature(text: String, typeface: Typeface, colour: Int, sizePx: Float): SignatureBitmap? {
+    fun typedSignature(
+        text: String,
+        typeface: Typeface,
+        colour: Int,
+        sizePx: Float,
+        skew: Float = TYPED_SKEW,
+        framed: Boolean = false,
+    ): SignatureBitmap? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface
             textSize = sizePx
-            textSkewX = TYPED_SKEW
+            textSkewX = skew
             color = colour or OPAQUE
             setFontVariationSettings("'wght' $TYPED_WEIGHT")
         }
@@ -83,11 +90,33 @@ object SignatureImaging {
             val canvas = Canvas(bitmap)
             // The baseline sits where the letters' ink starts, leaving the padding above and below.
             canvas.drawText(trimmed, pad, pad + sizePx * BASELINE_FRACTION, paint)
+            if (framed) {
+                // A stamp is set in a frame: a rounded outline just inside the bitmap, in the same ink.
+                val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sizePx * FRAME_WIDTH_EM
+                    color = colour or OPAQUE
+                }
+                val inset = frame.strokeWidth / 2f + 1f
+                canvas.drawRoundRect(
+                    inset,
+                    inset,
+                    width - inset,
+                    height - inset,
+                    sizePx * FRAME_RADIUS_EM,
+                    sizePx * FRAME_RADIUS_EM,
+                    frame,
+                )
+            }
             return fromBitmap(bitmap).cropToInk()
         } finally {
             bitmap.recycle()
         }
     }
+
+    /** The frame of a stamp: its line is this much of the letters' size, and its corners are this round. */
+    private const val FRAME_WIDTH_EM = 0.09f
+    private const val FRAME_RADIUS_EM = 0.25f
 
     private const val PNG_QUALITY = 100
     private const val OPAQUE = 0xFF000000.toInt()

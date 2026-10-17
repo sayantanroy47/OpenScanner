@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.signature.impl
 
+import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.data.signature.SignaturePlacementRecord
@@ -38,6 +39,12 @@ interface DocumentFiles {
 
     /** Keeps a version of the document before it changes; false when the version could not be kept. */
     suspend fun snapshot(documentId: DocumentId, reason: String): Boolean
+
+    /**
+     * The file was written over: the library's cover and size follow the new pages, and an open viewer reads them again. [cover] is
+     * the JPEG of the new first page, or null to keep the cover it has.
+     */
+    suspend fun written(documentId: DocumentId, cover: ByteArray?)
 }
 
 @ContributesBinding(AppScope::class)
@@ -60,11 +67,17 @@ class RepositorySignaturePlacementStore(
 class DocumentRepositoryFiles(
     private val documents: DocumentRepository,
     private val actions: DocumentActions,
+    private val changes: DocumentFileChanges,
 ) : DocumentFiles {
     override suspend fun pdfFile(documentId: DocumentId): File? = documents.pdfFile(documentId)
 
     override suspend fun snapshot(documentId: DocumentId, reason: String): Boolean =
         actions.snapshot(documentId, reason).isSuccess
+
+    override suspend fun written(documentId: DocumentId, cover: ByteArray?) {
+        documents.refreshPdfCover(documentId, cover)
+        changes.publish(documentId)
+    }
 }
 
 /**

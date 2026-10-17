@@ -37,18 +37,20 @@ class SignatureFinalizer(
     private val placements: SignaturePlacementStore,
     private val files: DocumentFiles,
     private val writer: PdfOverlayWriter,
+    private val recolourer: PictureRecolourer,
+    private val covers: PdfCoverRenderer,
 ) {
     suspend fun finalize(documentId: DocumentId): FinalizeOutcome {
         val rows = placements.placements(documentId)
         if (rows.isEmpty()) return FinalizeOutcome.NothingPlaced
         val file = files.pdfFile(documentId) ?: return FinalizeOutcome.DocumentMissing
         val pictures = HashMap<String, ByteArray>()
-        for (assetId in rows.map { it.assetId }.distinct()) {
+        for (assetId in rows.mapNotNull { it.assetId }.distinct()) {
             val png = placements.picture(assetId) ?: return FinalizeOutcome.Failed("The picture of $assetId is missing")
             pictures[assetId] = png
         }
         val overlays = try {
-            SignatureOverlayModel.overlaysFor(rows, pictures)
+            SignatureOverlayModel.overlaysFor(rows, pictures) { png, rgb -> recolourer.recolour(png, rgb) }
         } catch (missing: IllegalStateException) {
             return FinalizeOutcome.Failed(missing.message ?: "A picture is missing")
         }
@@ -56,6 +58,9 @@ class SignatureFinalizer(
         return try {
             writer.apply(file, overlays)
             placements.clear(documentId)
+            // The cover and the size follow the new pages. A cover that cannot be drawn keeps the old one; it does not undo the write.
+            val cover = runCatching { covers.firstPage(file) }.getOrNull()
+            files.written(documentId, cover)
             FinalizeOutcome.Written(overlays.size)
         } catch (refused: PdfWriteException) {
             FinalizeOutcome.Failed(refused.message ?: "The document could not be written")

@@ -4,7 +4,10 @@ package app.openscanner.feature.signature.impl
 import app.openscanner.core.data.signature.SignaturePlacementRecord
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfImageOverlay
+import app.openscanner.engine.pdf.PdfOverlay
+import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.signature.SignatureColours
 import app.openscanner.engine.signature.SignaturePlacement
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -48,6 +51,8 @@ object SignatureOverlayModel {
         heightPt = placement.heightPt,
         rotationDegrees = placement.rotationDegrees,
         assetId = placement.assetId,
+        colourRgb = placement.colourRgb,
+        stampText = placement.stampText,
     )
 
     /** The placement a database row holds. */
@@ -60,29 +65,46 @@ object SignatureOverlayModel {
         heightPt = record.heightPt,
         rotationDegrees = record.rotationDegrees,
         assetId = record.assetId,
+        colourRgb = record.colourRgb,
+        stampText = record.stampText,
     )
 
     /**
      * What Finalize writes: one picture per placement, at its rectangle on its page. [pictures] holds the PNG of each asset a
      * placement uses. Throws [IllegalStateException] when a placement's picture is missing, so nothing is written half-done.
      */
-    fun overlaysFor(placements: List<SignaturePlacementRecord>, pictures: Map<String, ByteArray>): List<PdfImageOverlay> =
+    fun overlaysFor(
+        placements: List<SignaturePlacementRecord>,
+        pictures: Map<String, ByteArray>,
+        recolour: (ByteArray, Int) -> ByteArray? = { png, _ -> png },
+    ): List<PdfOverlay> =
         placements.map { record ->
-            val png = pictures[record.assetId]
-                ?: throw IllegalStateException("The picture of signature ${record.assetId} is missing")
             val left = record.centreX - record.widthPt / 2f
             val top = record.centreY - record.heightPt / 2f
-            PdfImageOverlay(
-                pageIndex = record.pageIndex,
-                png = png,
-                rect = PdfRect(
-                    left = left,
-                    top = top,
-                    right = left + record.widthPt,
-                    bottom = top + record.heightPt,
-                ),
-                rotationDegrees = record.rotationDegrees,
-            )
+            val rect = PdfRect(left = left, top = top, right = left + record.widthPt, bottom = top + record.heightPt)
+            val stamp = record.stampText
+            if (stamp != null) {
+                PdfTextOverlay(
+                    pageIndex = record.pageIndex,
+                    text = stamp,
+                    rect = rect,
+                    rotationDegrees = record.rotationDegrees,
+                    rgb = record.colourRgb ?: SignatureColours.BLACK,
+                )
+            } else {
+                val assetId = record.assetId
+                    ?: throw IllegalStateException("A placement is neither a picture nor a stamp")
+                val stored = pictures[assetId] ?: throw IllegalStateException("The picture of signature $assetId is missing")
+                val png = record.colourRgb?.let { rgb ->
+                    recolour(stored, rgb) ?: throw IllegalStateException("The picture of signature $assetId cannot be recoloured")
+                } ?: stored
+                PdfImageOverlay(
+                    pageIndex = record.pageIndex,
+                    png = png,
+                    rect = rect,
+                    rotationDegrees = record.rotationDegrees,
+                )
+            }
         }
 
     /** A distance on the screen, in pixels, as points on the page at [pixelsPerPoint]. */

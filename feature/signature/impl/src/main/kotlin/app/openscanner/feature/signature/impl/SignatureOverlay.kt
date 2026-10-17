@@ -11,9 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -64,12 +67,23 @@ internal fun SignatureLayer(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
     val pageCount = context.pageCount
+    val scope = rememberCoroutineScope()
+    val activityContext = LocalContext.current
+    val confirmTitle = stringResource(SignatureR.string.os_feature_signature_impl_confirm_use_title)
+    val confirmSubtitle = stringResource(SignatureR.string.os_feature_signature_impl_confirm_use_subtitle)
+    val confirmCancel = stringResource(SignatureR.string.os_feature_signature_impl_cancel)
+    // Placing a signature or a date is a use of the library, so it goes through the app lock's confirmation when the setting asks for it.
+    val confirmThen: (SignatureOverlayAction) -> Unit = { action ->
+        scope.launch {
+            viewModel.placeAfterConfirmation(activityContext, action, confirmTitle, confirmSubtitle, confirmCancel)
+        }
+    }
     Box(modifier = modifier) {
         for (placement in state.placements) {
             PlacedSignature(
                 placement = placement,
                 context = context,
-                picture = state.pictures[placement.assetId],
+                picture = placement.assetId?.let { state.pictures[it] },
                 selected = placement.id == state.selectedId,
                 onAction = onAction,
             )
@@ -80,6 +94,7 @@ internal fun SignatureLayer(
                 state = state,
                 context = context,
                 onAction = onAction,
+                confirmThen = confirmThen,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         } else if (sheet == SignatureSheet.CREATE) {
@@ -125,6 +140,14 @@ internal fun SignatureBar(
         shape = BAR_SHAPE,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            val chosen = state.placements.firstOrNull { it.id == state.selectedId }
+            if (chosen != null && !state.writing) {
+                ColourRow(
+                    current = chosen.colourRgb,
+                    onPick = { rgb -> onAction(SignatureOverlayAction.SetColour(chosen.id, rgb)) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+            }
             val notice = state.notice
             if (notice != null) {
                 Box(modifier = Modifier.fillMaxWidth().clickable { onAction(SignatureOverlayAction.DismissNotice) }) {

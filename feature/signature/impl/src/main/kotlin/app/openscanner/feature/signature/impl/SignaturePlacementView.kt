@@ -8,9 +8,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -66,7 +72,11 @@ internal fun PlacedSignature(
     val id = placement.id
     // The gestures read the latest geometry, so a drag that changes the size keeps working on the current size.
     val frame by rememberUpdatedState(PlacedFrame(placement, ppp, page.width, page.height))
-    val description = stringResource(SignatureR.string.os_feature_signature_impl_placed_description, placement.pageIndex + 1)
+    val description = if (placement.isStamp) {
+        stringResource(SignatureR.string.os_feature_signature_impl_stamp_placed_description, placement.pageIndex + 1)
+    } else {
+        stringResource(SignatureR.string.os_feature_signature_impl_placed_description, placement.pageIndex + 1)
+    }
     val resizeLabel = stringResource(SignatureR.string.os_feature_signature_impl_resize_handle)
     val rotateLabel = stringResource(SignatureR.string.os_feature_signature_impl_rotate_handle)
     val frameShape = remember { RoundedCornerShape(FRAME_RADIUS) }
@@ -111,11 +121,28 @@ internal fun PlacedSignature(
                     )
                 },
         ) {
-            if (picture != null) {
+            val stamp = placement.stampText
+            if (stamp != null) {
+                // A date stamp is text in the chosen ink, sized to the box's height, as Finalize writes it.
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = placement.rotationDegrees },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = stamp,
+                        style = TextStyle(fontSize = (maxHeight.value * STAMP_TEXT_FRACTION).sp),
+                        color = placement.colourRgb?.let { Color(it or OPAQUE_ALPHA) } ?: OsTheme.colors.ink,
+                        maxLines = 1,
+                    )
+                }
+            } else if (picture != null) {
                 Image(
                     bitmap = picture.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = placement.colourRgb?.let { ColorFilter.tint(Color(it or OPAQUE_ALPHA)) },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { rotationZ = placement.rotationDegrees },
@@ -214,6 +241,10 @@ private class PlacedFrame(
     val pageWidth: Float,
     val pageHeight: Float,
 )
+
+/** A date stamp's text is this much of its box's height, so it sits inside the box like the Finalize text does. */
+private const val STAMP_TEXT_FRACTION = 0.7f
+private const val OPAQUE_ALPHA = 0xFF000000.toInt()
 
 private val FRAME_RADIUS = 4.dp
 private val FRAME_WIDTH = 1.5.dp

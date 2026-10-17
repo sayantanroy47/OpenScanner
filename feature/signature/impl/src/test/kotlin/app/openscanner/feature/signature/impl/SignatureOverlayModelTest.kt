@@ -74,7 +74,7 @@ class SignatureOverlayModelTest {
             rows,
             mapOf("a1" to byteArrayOf(1), "a2" to byteArrayOf(2, 2)),
         )
-        assertThat(overlays.map { it.png.size }).containsExactly(1, 2).inOrder()
+        assertThat(overlays.map { (it as app.openscanner.engine.pdf.PdfImageOverlay).png.size }).containsExactly(1, 2).inOrder()
         assertThat(overlays.map { it.pageIndex }).containsExactly(2, 0).inOrder()
     }
 
@@ -115,6 +115,69 @@ class SignatureOverlayModelTest {
         val turn = SignatureOverlayModel.turnOf(dxPt = 157.0796f, radiusPt = 100f)
         assertThat(turn).isWithin(0.01f).of(90f)
         assertThat(SignatureOverlayModel.turnOf(dxPt = 10f, radiusPt = 0f)).isEqualTo(0f)
+    }
+
+    @Test
+    fun a_chosen_colour_recolours_the_picture_that_is_written() {
+        val row = SignatureOverlayModel.recordOf(placement().copy(colourRgb = 0xB3261E), DocumentId("doc"))
+        val seen = mutableListOf<Int>()
+        val overlays = SignatureOverlayModel.overlaysFor(listOf(row), mapOf("a1" to byteArrayOf(1))) { png, rgb ->
+            seen += rgb
+            png + byteArrayOf(9)
+        }
+        assertThat(seen).containsExactly(0xB3261E)
+        assertThat((overlays.single() as app.openscanner.engine.pdf.PdfImageOverlay).png.toList())
+            .containsExactly(1.toByte(), 9.toByte()).inOrder()
+    }
+
+    @Test
+    fun a_picture_with_no_chosen_colour_is_written_as_it_was_made() {
+        val row = SignatureOverlayModel.recordOf(placement(), DocumentId("doc"))
+        val overlays = SignatureOverlayModel.overlaysFor(listOf(row), mapOf("a1" to byteArrayOf(4))) { _, _ ->
+            error("no recolour is wanted")
+        }
+        assertThat((overlays.single() as app.openscanner.engine.pdf.PdfImageOverlay).png.toList()).containsExactly(4.toByte())
+    }
+
+    @Test
+    fun a_picture_that_cannot_be_recoloured_stops_the_write() {
+        val row = SignatureOverlayModel.recordOf(placement().copy(colourRgb = 0), DocumentId("doc"))
+        val failure = runCatching {
+            SignatureOverlayModel.overlaysFor(listOf(row), mapOf("a1" to byteArrayOf(1))) { _, _ -> null }
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun a_date_stamp_is_written_as_text_in_its_colour_or_black() {
+        val stamp = placement().copy(assetId = null, stampText = "17 Oct 2026", colourRgb = 0x1F4FBF)
+        val black = placement(id = "s2").copy(assetId = null, stampText = "2026-10-17", colourRgb = null)
+        val overlays = SignatureOverlayModel.overlaysFor(
+            listOf(SignatureOverlayModel.recordOf(stamp, DocumentId("doc")), SignatureOverlayModel.recordOf(black, DocumentId("doc"))),
+            emptyMap(),
+        )
+        val first = overlays[0] as app.openscanner.engine.pdf.PdfTextOverlay
+        assertThat(first.text).isEqualTo("17 Oct 2026")
+        assertThat(first.rgb).isEqualTo(0x1F4FBF)
+        assertThat(first.rect.left).isWithin(0.001f).of(250f)
+        val second = overlays[1] as app.openscanner.engine.pdf.PdfTextOverlay
+        assertThat(second.rgb).isEqualTo(0)
+    }
+
+    @Test
+    fun a_stamp_needs_no_picture_so_none_is_looked_up() {
+        val stamp = SignatureOverlayModel.recordOf(placement().copy(assetId = null, stampText = "OK"), DocumentId("doc"))
+        val overlays = SignatureOverlayModel.overlaysFor(listOf(stamp), emptyMap())
+        assertThat(overlays.single()).isInstanceOf(app.openscanner.engine.pdf.PdfTextOverlay::class.java)
+    }
+
+    @Test
+    fun a_stamp_and_a_colour_survive_the_trip_through_their_row() {
+        val original = placement().copy(assetId = null, stampText = "APPROVED", colourRgb = 0xB3261E)
+        val row = SignatureOverlayModel.recordOf(original, DocumentId("doc"))
+        assertThat(row.stampText).isEqualTo("APPROVED")
+        assertThat(row.colourRgb).isEqualTo(0xB3261E)
+        assertThat(SignatureOverlayModel.placementOf(row)).isEqualTo(original)
     }
 
     @Test

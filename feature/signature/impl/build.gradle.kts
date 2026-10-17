@@ -12,6 +12,9 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:data"))
     implementation(project(":core:domain"))
+    implementation(project(":core:datastore"))
+    // The app lock's confirmation before a signature is used (FR-SIG-002). The lock itself is never reached directly.
+    implementation(project(":feature:applock:api"))
     // The signature engine (cleaning, strokes, rules, placement geometry) and the PDF contracts the page layer and Finalize use.
     implementation(project(":engine:signature:api"))
     implementation(project(":engine:pdf:api"))

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.signature.impl
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,7 +9,10 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.signature.SignatureAssetRecord
 import app.openscanner.core.data.signature.SignatureRepository
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.model.DocumentId
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.signature.InkStroke
 import app.openscanner.engine.signature.PageLine
@@ -48,7 +52,16 @@ data class SignatureOverlayState(
     val confirming: Boolean = false,
     val writing: Boolean = false,
     val notice: SignatureNotice? = null,
-)
+    /** The setting: a confirmation before a signature is placed (FR-SIG-002). Only has effect while [confirmAvailable]. */
+    val confirmBeforeUse: Boolean = false,
+    /** True when the app lock is set and a strong biometric is usable, so the setting can be offered and honoured. */
+    val confirmAvailable: Boolean = false,
+    /** The date-stamp format the person last chose (FR-SIG-003). */
+    val dateFormat: DateStampFormat = DateStampFormat.DEFAULT,
+) {
+    /** True when placing a signature must first be confirmed with the app lock. */
+    val requiresConfirmation: Boolean get() = confirmBeforeUse && confirmAvailable
+}
 
 /** What the person did on the signature layer. Geometry is in points and carries the page's size, so a move stays on the page. */
 sealed interface SignatureOverlayAction {
@@ -92,6 +105,22 @@ sealed interface SignatureOverlayAction {
     data class RemoveFromLibrary(val assetId: String) : SignatureOverlayAction
 
     data object DismissNotice : SignatureOverlayAction
+
+    /** Gives a library entry a new label (FR-SIG-002). */
+    data class Rename(val assetId: String, val label: String) : SignatureOverlayAction
+
+    /** Sets the ink colour of a placement, or back to the colour it was made in when [rgb] is null (FR-SIG-003). */
+    data class SetColour(val id: String, val rgb: Int?) : SignatureOverlayAction
+
+    /** Puts a date stamp on [page], in [format] and today's date (FR-SIG-003). */
+    data class PlaceDate(val page: Int, val pageWidthPt: Float, val pageHeightPt: Float, val format: DateStampFormat) :
+        SignatureOverlayAction
+
+    /** Turns the confirmation before a signature is used on or off (FR-SIG-002). Has no effect while the app lock is not set. */
+    data class SetConfirmBeforeUse(val on: Boolean) : SignatureOverlayAction
+
+    /** Sets the date-stamp format the person chose (FR-SIG-003). */
+    data class SetDateFormat(val format: DateStampFormat) : SignatureOverlayAction
 }
 
 /**
@@ -110,6 +139,8 @@ class SignatureOverlayViewModel(
     private val files: DocumentFiles,
     private val engine: PdfEngine,
     private val dispatchers: AppDispatchers,
+    private val settings: TypedSettingsStore<SignatureSettings>,
+    private val appLockConfirmation: AppLockConfirmation,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(SignatureOverlayViewModel::class)
@@ -123,6 +154,12 @@ class SignatureOverlayViewModel(
 
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        /** The height of a date stamp, in points: about the size of body text on the page. */
+        const val DATE_STAMP_HEIGHT_PT: Float = 18f
+
+        /** The width of one character of a date stamp, in ems, so the box is about the text's length. */
+        const val DATE_STAMP_CHAR_EM: Float = 0.56f
     }
 
     private val mutable = MutableStateFlow(SignatureOverlayState())
@@ -151,11 +188,48 @@ class SignatureOverlayViewModel(
                 loadPictures(rows)
             }
         }
+        viewModelScope.launch {
+            settings.flow.collect { stored ->
+                mutable.update {
+                    it.copy(confirmBeforeUse = stored.confirmBeforeUse, dateFormat = DateStampFormat.fromName(stored.dateFormat))
+                }
+            }
+        }
+        refreshConfirmAvailability()
+    }
+
+    /** Asks the app lock whether a confirmation can be shown now: the lock may have been set up or removed since the layer opened. */
+    private fun refreshConfirmAvailability() {
+        viewModelScope.launch {
+            val available = appLockConfirmation.isAvailable()
+            mutable.update { it.copy(confirmAvailable = available) }
+        }
+    }
+
+    /**
+     * Places [action] (a [SignatureOverlayAction.Place] or [SignatureOverlayAction.PlaceDate]) after the person has confirmed it with the
+     * app lock, when the setting asks for that (FR-SIG-002). The strings are the screen's; the decision is this ViewModel's.
+     */
+    suspend fun placeAfterConfirmation(
+        context: Context,
+        action: SignatureOverlayAction,
+        confirmTitle: String,
+        confirmSubtitle: String,
+        confirmCancel: String,
+    ) {
+        if (mutable.value.requiresConfirmation) {
+            val confirmed = appLockConfirmation.confirm(context, confirmTitle, confirmSubtitle, confirmCancel)
+            if (!confirmed) return
+        }
+        onAction(action)
     }
 
     fun onAction(action: SignatureOverlayAction) {
         when (action) {
-            is SignatureOverlayAction.OpenSheet -> mutable.update { it.copy(sheet = action.sheet, notice = null) }
+            is SignatureOverlayAction.OpenSheet -> {
+                mutable.update { it.copy(sheet = action.sheet, notice = null) }
+                if (action.sheet == SignatureSheet.LIBRARY) refreshConfirmAvailability()
+            }
             SignatureOverlayAction.CloseSheet -> mutable.update { it.copy(sheet = SignatureSheet.NONE) }
             is SignatureOverlayAction.Place -> viewModelScope.launch { place(action) }
             is SignatureOverlayAction.Select -> mutable.update { it.copy(selectedId = action.id) }
@@ -181,7 +255,48 @@ class SignatureOverlayViewModel(
             }
             is SignatureOverlayAction.RemoveFromLibrary -> viewModelScope.launch { removeFromLibrary(action.assetId) }
             SignatureOverlayAction.DismissNotice -> mutable.update { it.copy(notice = null) }
+            is SignatureOverlayAction.Rename -> viewModelScope.launch {
+                signatures.renameAsset(action.assetId, action.label)
+            }
+            is SignatureOverlayAction.SetColour -> viewModelScope.launch { setColour(action.id, action.rgb) }
+            is SignatureOverlayAction.PlaceDate -> viewModelScope.launch { placeDate(action) }
+            is SignatureOverlayAction.SetConfirmBeforeUse -> viewModelScope.launch {
+                settings.update { it.copy(confirmBeforeUse = action.on) }
+            }
+            is SignatureOverlayAction.SetDateFormat -> viewModelScope.launch {
+                settings.update { it.copy(dateFormat = action.format.name) }
+            }
         }
+    }
+
+    private suspend fun setColour(id: String, rgb: Int?) {
+        val base = currentOf(id) ?: return
+        val recoloured = base.copy(colourRgb = rgb)
+        signatures.savePlacement(SignatureOverlayModel.recordOf(recoloured, documentId))
+        stored = stored.map { if (it.id == id) recoloured else it }
+        live.remove(id)
+        publishPlacements()
+    }
+
+    /** Places today's date, as text, in the chosen format. The stamp is a text placement, written as text at Finalize. */
+    private suspend fun placeDate(action: SignatureOverlayAction.PlaceDate) {
+        val text = action.format.format(System.currentTimeMillis())
+        val placed = PlacementGeometry.newStampPlacement(
+            id = signatures.newPlacementId(),
+            pageIndex = action.page,
+            text = text,
+            widthPt = text.length * DATE_STAMP_HEIGHT_PT * DATE_STAMP_CHAR_EM,
+            heightPt = DATE_STAMP_HEIGHT_PT,
+            pageWidthPt = action.pageWidthPt,
+            pageHeightPt = action.pageHeightPt,
+            colourRgb = null,
+        )
+        val rules = rulesOf(action.page, action.pageWidthPt, action.pageHeightPt)
+        val final = PlacementGeometry.snapped(placed, rules, action.pageWidthPt, action.pageHeightPt).placement
+        signatures.savePlacement(SignatureOverlayModel.recordOf(final, documentId))
+        stored = stored + final
+        mutable.update { it.copy(sheet = SignatureSheet.NONE, selectedId = final.id, dateFormat = action.format) }
+        publishPlacements()
     }
 
     override fun onCleared() {

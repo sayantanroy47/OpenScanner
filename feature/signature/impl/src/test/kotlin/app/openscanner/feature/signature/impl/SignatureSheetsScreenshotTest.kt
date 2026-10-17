@@ -86,6 +86,7 @@ class SignatureSheetsScreenshotTest(
                     state = SignatureOverlayState(),
                     context = context,
                     onAction = {},
+                    confirmThen = {},
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -102,6 +103,7 @@ class SignatureSheetsScreenshotTest(
                     state = SignatureOverlayState(library = entries, pictures = pictures),
                     context = context,
                     onAction = {},
+                    confirmThen = {},
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
