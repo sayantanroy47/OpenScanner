@@ -632,6 +632,43 @@ class PdfViewerViewModelTest {
         assertThat(document.closed).isTrue()
     }
 
+    // --- The loupe of Fill & Sign (M4 4.1, FR-FRM-002) ------------------------------------------------------------------
+
+    @Test
+    fun the_loupe_draws_its_region_when_asked_and_keeps_the_last_one_until_the_next_is_ready() = runTest(dispatcher) {
+        val document = FakeDocument()
+        val model = viewModel(engine = FakeEngine(document))
+        advanceUntilIdle()
+        model.laidOut()
+        val scale = checkNotNull(model.state.value.layout).pixelsPerPoint
+        val request = LoupeRequest(
+            page = 0,
+            pageX = 300f,
+            pageY = 400f,
+            screenX = 200f,
+            screenY = 300f,
+            pixelsPerPoint = scale,
+            diameterPx = 120,
+            render = true,
+        )
+
+        model.onAction(PdfViewerAction.Loupe(request))
+        settle { model.state.value.loupe?.image != null }
+
+        assertThat(model.state.value.loupe?.screenX).isEqualTo(200f)
+        assertThat(document.renders.count { it.width == 120 && it.scale == scale * LOUPE_MAGNIFICATION }).isEqualTo(1)
+
+        // A move too short to draw again only moves the loupe: the picture it shows is the one already drawn.
+        model.onAction(PdfViewerAction.Loupe(request.copy(screenX = 201f, render = false)))
+        advanceUntilIdle()
+        assertThat(model.state.value.loupe?.screenX).isEqualTo(201f)
+        assertThat(model.state.value.loupe?.image).isNotNull()
+        assertThat(document.renders.count { it.width == 120 && it.scale == scale * LOUPE_MAGNIFICATION }).isEqualTo(1)
+
+        model.onAction(PdfViewerAction.LoupeEnd)
+        assertThat(model.state.value.loupe).isNull()
+    }
+
     // --- Reading comfort, resume, passwords and outside files (M3 3.2) ----------------------------------------------------
 
     private fun externalViewModel(

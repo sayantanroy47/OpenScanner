@@ -231,6 +231,7 @@ fun PdfViewerContent(
             // Fill & Sign's layer outlines the fields and takes the taps that focus them or place a mark (M4 4.1).
             if (state.fill.active) {
                 FillSignOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+                state.loupe?.let { loupe -> FillLoupeBubble(loupe = loupe, glass = glass) }
             }
             SelectionHandles(state = state, onAction = onAction)
             ChromeTop(
@@ -280,6 +281,9 @@ fun PdfViewerContent(
                     glass = glass,
                     modifier = Modifier.align(Alignment.Center),
                 )
+            }
+            if (state.fill.datePickerOpen) {
+                FillDatePicker(state = state, onAction = onAction)
             }
             state.annotate.pending?.let { pending ->
                 AnnotatePendingPanel(

@@ -2,7 +2,9 @@
 package app.openscanner.feature.viewer.impl
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,13 +13,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +35,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
@@ -47,6 +63,7 @@ import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.forms.FieldNavigation
+import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.feature.viewer.impl.R as ViewerR
@@ -57,8 +74,11 @@ private val FILL_SHEET_SHAPE = RoundedCornerShape(24.dp)
 
 /**
  * The layer Fill & Sign draws on and takes taps from (M4 4.1). Each field of the form is outlined on its page, the focused one in the
- * accent colour. A tap goes to the session in page points, and the session decides whether it focuses a field or places a mark. Only
- * a tap is taken here, so a pan or a zoom reaches the pages under the layer as it does when Fill & Sign is off.
+ * accent colour. A tap goes to the session in page points, and the session decides whether it focuses a field or places a mark.
+ *
+ * A press held past the long-press time brings up the loupe (FR-FRM-002): it follows the finger, and where the finger lifts is where
+ * the tap is taken, so a mark goes exactly where the loupe showed. A press that moves before the long press is a pan, and is left to the
+ * pages under the layer, as it is when Fill & Sign is off.
  */
 @Composable
 internal fun FillSignOverlay(
@@ -74,12 +94,75 @@ internal fun FillSignOverlay(
         modifier = modifier
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        val (page, point) = fillPageHit(latest, offset.x, offset.y) ?: return@detectTapGestures
-                        onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
-                    },
-                )
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                val slopPx = viewConfiguration.touchSlop
+                val diameterPx = LOUPE_SIZE.roundToPx()
+                val renderStepPx = LOUPE_RENDER_STEP.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Released before the long-press time and without moving: a tap. Moved first: a pan, which the pages take.
+                    var moved = false
+                    val release = withTimeoutOrNull(longPressMs) {
+                        var up: PointerInputChange? = null
+                        while (up == null) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                up = change
+                            } else if ((change.position - down.position).getDistance() > slopPx) {
+                                moved = true
+                                break
+                            }
+                        }
+                        up
+                    }
+                    if (release != null && !moved) {
+                        fillPageHit(latest, release.position.x, release.position.y)?.let { (page, point) ->
+                            onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
+                        }
+                        release.consume()
+                        return@awaitEachGesture
+                    }
+                    if (moved) {
+                        awaitRelease(down.id)
+                        return@awaitEachGesture
+                    }
+                    // Held past the long-press time: the loupe comes up and follows the finger until it lifts. Where it lifts is
+                    // where the tap is taken.
+                    val throttle = LoupeThrottle(thresholdPx = renderStepPx)
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed) {
+                            // Something else took the press: the loupe goes and nothing is placed.
+                            onAction(PdfViewerAction.LoupeEnd)
+                            break
+                        }
+                        change.consume()
+                        if (!change.pressed) {
+                            fillPageHit(latest, change.position.x, change.position.y)?.let { (page, point) ->
+                                onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
+                            }
+                            onAction(PdfViewerAction.LoupeEnd)
+                            break
+                        }
+                        val screen = change.position
+                        val hit = fillPageHit(latest, screen.x, screen.y) ?: continue
+                        val scale = latest.layout?.pixelsPerPoint ?: continue
+                        onAction(
+                            PdfViewerAction.Loupe(
+                                LoupeRequest(
+                                    page = hit.first,
+                                    pageX = hit.second.x,
+                                    pageY = hit.second.y,
+                                    screenX = screen.x,
+                                    screenY = screen.y,
+                                    pixelsPerPoint = scale,
+                                    diameterPx = diameterPx,
+                                    render = throttle.shouldRender(screen.x, screen.y),
+                                ),
+                            ),
+                        )
+                    }
+                }
             },
     ) {
         val layout = state.layout ?: return@Canvas
@@ -285,6 +368,12 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
             }
             FormFieldType.SIGNATURE, FormFieldType.BUTTON -> Unit
         }
+        if (field.type == FormFieldType.TEXT && FormDates.patternOf(field) != null) {
+            OsChip(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pick_date),
+                onClick = { send(FillSignAction.ShowDatePicker(true)) },
+            )
+        }
         if (field.type == FormFieldType.TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsTextButton(
@@ -329,6 +418,12 @@ private fun PendingMark(pending: PendingTextMark, send: (FillSignAction) -> Unit
             keyboardActions = KeyboardActions(onDone = { send(FillSignAction.PlacePending) }),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         )
+        if (pending.tool == FillTool.DATE) {
+            OsChip(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pick_date),
+                onClick = { send(FillSignAction.ShowDatePicker(true)) },
+            )
+        }
         if (pending.tool == FillTool.COMB_TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsChip(text = "-", onClick = { send(FillSignAction.CombCount(-1)) }, modifier = Modifier.padding(end = 6.dp))
@@ -559,6 +654,39 @@ internal fun FillApplySheet(
     }
 }
 
+/**
+ * The calendar of Fill & Sign (FR-FRM-001), in the same dialog the expiry dates use. The day picked goes through the session like a typed
+ * value: a date field writes it in its own pattern, and a date mark takes it as its text.
+ */
+@Composable
+internal fun FillDatePicker(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit) {
+    val send: (FillSignAction) -> Unit = { action -> onAction(PdfViewerAction.FillSign(action)) }
+    val (year, month, day) = remember { FillDates.initialFor(state.fill, System.currentTimeMillis()) }
+    val picker = rememberDatePickerState(initialSelectedDateMillis = FillDates.pickerMillis(year, month, day))
+    DatePickerDialog(
+        onDismissRequest = { send(FillSignAction.ShowDatePicker(false)) },
+        confirmButton = {
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_date_use),
+                onClick = {
+                    picker.selectedDateMillis?.let { millis ->
+                        val (pickedYear, pickedMonth, pickedDay) = FillDates.pickerDay(millis)
+                        send(FillSignAction.PickDate(pickedYear, pickedMonth, pickedDay))
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
+                onClick = { send(FillSignAction.ShowDatePicker(false)) },
+            )
+        },
+    ) {
+        DatePicker(state = picker)
+    }
+}
+
 /** The place a pointer is on, as a page and a point in page points; null when it is not over a page. */
 private fun fillPageHit(state: PdfViewerState, x: Float, y: Float): Pair<Int, PdfPoint>? {
     val layout = state.layout ?: return null
@@ -604,6 +732,7 @@ private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.PICK_PICTURE -> ViewerR.string.os_feature_viewer_impl_fill_msg_pick_picture
     FillSignMessage.NOTHING_PLACED -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_placed
     FillSignMessage.NO_FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_hint_flat
+    FillSignMessage.NOT_A_DATE -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_date
 }
 
 private fun stampLabel(stamp: FillStamp): Int = when (stamp) {
@@ -626,8 +755,61 @@ private fun profileLabel(name: String): Int = when (name) {
     ProfileField.DRIVING_LICENCE_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_licence
     ProfileField.NATIONAL_ID_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_national_id
     ProfileField.TAX_ID_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_tax_id
+    ProfileField.POSTCODE.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_postcode
+    ProfileField.IBAN.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_iban
     else -> ViewerR.string.os_feature_viewer_impl_fill_profile_full_name
 }
+
+/**
+ * The round glass loupe (FR-FRM-002): the region under the finger, drawn at [LOUPE_MAGNIFICATION] times the screen's scale, hangs above
+ * the finger so the finger does not cover it. It is drawn by the viewer's own renders, so it shows the page as the reading theme does.
+ */
+@Composable
+internal fun FillLoupeBubble(loupe: FillLoupeUi, glass: GlassState) {
+    val density = LocalDensity.current
+    val diameterPx = with(density) { LOUPE_SIZE.roundToPx() }
+    val gapPx = with(density) { LOUPE_GAP.roundToPx() }
+    val description = stringResource(ViewerR.string.os_feature_viewer_impl_fill_loupe)
+    Box(
+        modifier = Modifier.offset {
+            IntOffset(
+                x = (loupe.screenX - diameterPx / 2f).roundToInt(),
+                y = (loupe.screenY - diameterPx - gapPx).roundToInt(),
+            )
+        },
+    ) {
+        GlassSurface(
+            state = glass,
+            modifier = Modifier.size(LOUPE_SIZE).semantics { contentDescription = description },
+            shape = CircleShape,
+        ) {
+            loupe.image?.let { image ->
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier.size(LOUPE_SIZE),
+                )
+            }
+        }
+    }
+}
+
+/** Waits for the press [pointerId] to lift, taking nothing: a pan that started before the long press keeps the pages it moves. */
+private suspend fun AwaitPointerEventScope.awaitRelease(pointerId: PointerId) {
+    while (true) {
+        val change: PointerInputChange = awaitPointerEvent().changes.firstOrNull { it.id == pointerId } ?: return
+        if (!change.pressed) return
+    }
+}
+
+/** The loupe's diameter on screen. */
+private val LOUPE_SIZE = 120.dp
+
+/** The gap between the loupe and the finger it hangs above. */
+private val LOUPE_GAP = 16.dp
+
+/** The finger must move this far before the loupe draws the region again (FR-FRM-002). */
+private val LOUPE_RENDER_STEP = 4.dp
 
 private const val OUTLINE_ALPHA = 0.55f
 private val OUTLINE_STROKE = 1.dp

@@ -116,6 +116,7 @@ enum class FillSignMessage {
     PICK_PICTURE,
     NOTHING_PLACED,
     NO_FIELDS,
+    NOT_A_DATE,
 }
 
 /** What Fill & Sign shows: the form's fields, the focused one and what is typed into it, and the marks waiting to be written. */
@@ -139,6 +140,8 @@ data class FillSignUi(
     val undoable: Boolean = false,
     /** The "My Profile" editor is open. */
     val profileOpen: Boolean = false,
+    /** The date picker is open: for the focused date field, or for a date mark waiting to be placed. */
+    val datePickerOpen: Boolean = false,
     /** The "My Profile" values, by profile-field name. */
     val profile: Map<String, String> = emptyMap(),
     /** The apply-to-pages sheet is open. */
@@ -214,4 +217,13 @@ sealed interface FillSignAction {
     data class SaveProfile(val values: Map<String, String>) : FillSignAction
 
     data class ShowApply(val show: Boolean) : FillSignAction
+
+    /** Opens or closes the date picker. */
+    data class ShowDatePicker(val show: Boolean) : FillSignAction
+
+    /**
+     * A day picked in the date picker. The focused date field takes it in its own pattern and it is committed as a typed value would be;
+     * a date mark waiting to be placed takes it as its text.
+     */
+    data class PickDate(val year: Int, val month: Int, val day: Int) : FillSignAction
 }

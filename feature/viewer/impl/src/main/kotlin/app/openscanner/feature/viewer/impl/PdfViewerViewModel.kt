@@ -138,6 +138,9 @@ class PdfViewerViewModel(
 
     /** Fill & Sign for this document, or null when the document has no form or cannot be written back (M4 4.1). */
     private var fillSession: FillSignSession? = null
+
+    /** The region the loupe is drawing; cancelled when a newer region is asked for or the loupe goes (FR-FRM-002). */
+    private var loupeJob: Job? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -197,6 +200,8 @@ class PdfViewerViewModel(
             is PdfViewerAction.Annotate -> annotate(action.action)
             is PdfViewerAction.OpenProTool -> openProTool(action.tool)
             is PdfViewerAction.FillSign -> fillSession?.onAction(action.action)
+            is PdfViewerAction.Loupe -> loupe(action.request)
+            PdfViewerAction.LoupeEnd -> endLoupe()
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -946,6 +951,40 @@ class PdfViewerViewModel(
         return withContext(Dispatchers.Default) {
             bitmapOf(ReadingPixels.render(theme, tile, request, size.width, size.height, pictures))
         }
+    }
+
+    /**
+     * The loupe follows the finger at once. A region is drawn again only when the screen asks for one, and the render asked for before is
+     * cancelled, so a quick drag draws the region it has now and not every one on the way. The picture keeps the last region until
+     * the new one is ready.
+     */
+    private fun loupe(request: LoupeRequest) {
+        mutable.update { it.copy(loupe = FillLoupeUi(request.screenX, request.screenY, it.loupe?.image)) }
+        if (!request.render) return
+        val doc = document ?: return
+        loupeJob?.cancel()
+        val size = sizeOf(request.page)
+        val tileRequest = LoupeRegion.tileFor(
+            page = request.page,
+            pointX = request.pageX,
+            pointY = request.pageY,
+            pageWidthPt = size.width,
+            pageHeightPt = size.height,
+            pixelsPerPoint = request.pixelsPerPoint,
+            diameterPx = request.diameterPx,
+        )
+        loupeJob = viewModelScope.launch {
+            val tile = doc.renderTile(tileRequest) ?: return@launch
+            val image = themed(tileRequest, tile)
+            mutable.update { ui -> ui.loupe?.let { ui.copy(loupe = it.copy(image = image)) } ?: ui }
+        }
+    }
+
+    /** The finger lifted or the gesture was taken: the loupe goes and its render, if any is running, stops. */
+    private fun endLoupe() {
+        loupeJob?.cancel()
+        loupeJob = null
+        mutable.update { it.copy(loupe = null) }
     }
 
     /** A new theme: every tile is drawn again in its colours, and the choice is kept for a library document. */

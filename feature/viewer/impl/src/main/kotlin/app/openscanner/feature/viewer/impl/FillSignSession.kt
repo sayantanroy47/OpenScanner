@@ -14,6 +14,7 @@ import app.openscanner.engine.pdf.forms.FieldHint
 import app.openscanner.engine.pdf.forms.FieldNavigation
 import app.openscanner.engine.pdf.forms.FlatMarkKind
 import app.openscanner.engine.pdf.forms.FlatMarks
+import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.FormScripts
 import app.openscanner.engine.pdf.forms.NearbyLabels
 import app.openscanner.engine.pdf.forms.PageSelection
@@ -36,9 +37,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Fill & Sign for one open PDF (M4 4.1, FR-FRM-001 to FR-FRM-005, FR-SIG-005).
@@ -154,6 +152,8 @@ internal class FillSignSession(
             is FillSignAction.ShowProfile -> mutable.update { it.copy(profileOpen = action.show) }
             is FillSignAction.SaveProfile -> saveProfile(action.values)
             is FillSignAction.ShowApply -> mutable.update { it.copy(applyOpen = action.show) }
+            is FillSignAction.ShowDatePicker -> mutable.update { it.copy(datePickerOpen = action.show) }
+            is FillSignAction.PickDate -> pickDate(action.year, action.month, action.day)
         }
     }
 
@@ -175,6 +175,7 @@ internal class FillSignSession(
                 pendingPictures = emptyList(),
                 applyOpen = false,
                 profileOpen = false,
+                datePickerOpen = false,
             )
         }
     }
@@ -208,8 +209,17 @@ internal class FillSignSession(
                 }
             }
             FillTool.DATE -> {
+                // A date mark waits for its text like a typed mark, so the picker can change the day before it is placed.
                 val kind = ui.tool.mark() ?: return
-                writeMarks(FlatMarks.text(page, FlatMarks.defaultRect(kind, x, y), dateText()))
+                val rect = FlatMarks.defaultRect(kind, x, y)
+                val mark = PendingTextMark(
+                    page = page,
+                    rect = rect,
+                    tool = ui.tool,
+                    combCount = CombCells.MIN_CELLS,
+                    text = dateText(),
+                )
+                mutable.update { it.copy(pendingText = mark) }
             }
             FillTool.CHECK, FillTool.CROSS, FillTool.DOT, FillTool.LINE -> {
                 val kind = ui.tool.mark() ?: return
@@ -571,7 +581,35 @@ internal class FillSignSession(
     /** The size of a page in points, or null when the page has no area. */
     private suspend fun pageSize(page: Int): PdfSize? = pages.pageSize(page).takeIf { it.width > 0f && it.height > 0f }
 
-    private fun dateText(): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(nowMillis()))
+    /** Today's date as the text of a flat date mark or a stamp (local zone). */
+    private fun dateText(): String {
+        val (year, month, day) = FillDates.dayOf(nowMillis())
+        return FillDates.flatText(year, month, day)
+    }
+
+    /**
+     * A day picked in the date picker. The focused date field takes it in its own pattern and it is committed the way a typed value is,
+     * so the form's keystroke rule decides whether it is kept. A date mark waiting to be placed takes it as its text.
+     */
+    private suspend fun pickDate(year: Int, month: Int, day: Int) {
+        mutable.update { it.copy(datePickerOpen = false) }
+        val ui = state.value
+        val pending = ui.pendingText
+        if (pending != null && pending.tool == FillTool.DATE) {
+            mutable.update { it.copy(pendingText = pending.copy(text = FillDates.flatText(year, month, day))) }
+            return
+        }
+        val field = ui.focused ?: return
+        if (field.type != FormFieldType.TEXT) return
+        val pattern = FormDates.patternOf(field)
+        val text = pattern?.let { FormDates.render(year, month, day, it) }
+        if (text == null) {
+            mutable.update { it.copy(message = FillSignMessage.NOT_A_DATE) }
+            return
+        }
+        mutable.update { it.copy(draft = text) }
+        commitDraftIfChanged()
+    }
 
     companion object {
         /** The width of initials on a page, in points. */

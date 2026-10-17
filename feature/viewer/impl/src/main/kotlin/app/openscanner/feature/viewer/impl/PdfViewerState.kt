@@ -128,6 +128,8 @@ data class PdfViewerState(
     val proTool: ViewerProTool? = null,
     /** Fill & Sign (M4 4.1): off by default, and it reads as the viewer does when it is off. */
     val fill: FillSignUi = FillSignUi(),
+    /** The loupe of Fill & Sign (FR-FRM-002), up while a finger is held down after a long press; null when it is not up. */
+    val loupe: FillLoupeUi? = null,
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
     /** True once an outside file has been copied into the library by the import queue. */
@@ -226,6 +228,14 @@ sealed interface PdfViewerAction {
 
     /** Fill & Sign (M4 4.1): the form, the flat-form marks and the stamps. Ignored when the document is not a PDF form or annotable. */
     data class FillSign(val action: FillSignAction) : PdfViewerAction
+
+    /**
+     * The loupe moved with the finger (FR-FRM-002). [LoupeRequest.render] says whether the region under the finger is drawn again.
+     */
+    data class Loupe(val request: LoupeRequest) : PdfViewerAction
+
+    /** The finger lifted, or the gesture was taken by something else: the loupe goes. */
+    data object LoupeEnd : PdfViewerAction
 
     /** A long press at ([x], [y]) on screen: selects the word under it. */
     data class SelectAt(val x: Float, val y: Float) : PdfViewerAction

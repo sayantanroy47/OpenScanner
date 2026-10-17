@@ -66,6 +66,12 @@ data class ContactDraft(
 object ContactExtractor {
     fun extract(page: OcrPageResult): ContactDraft = extract(page.lines)
 
+    /** The e-mail addresses in plain [text], in the order they appear, each once (the same pattern the card reader uses). */
+    fun emailsOf(text: String): List<String> = EMAIL.findAll(text).map { it.value.trimEnd('.', ',', ';') }.distinct().toList()
+
+    /** The phone numbers in plain [text], each with the label printed beside it, once per number (the same rules the card reader uses). */
+    fun phonesOf(text: String): List<ContactPhone> = phonesIn(text).distinctBy { digitsOf(it.number) }
+
     fun extract(lines: List<OcrLine>): ContactDraft {
         val rows = lines
             .filter { it.words.isNotEmpty() && it.bounds != null }

@@ -11,6 +11,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileKey
@@ -163,8 +164,70 @@ class PdfViewerFillSignScreenshotTest(
         screenshot.capture("viewer_fill_flat_hint")
     }
 
+    @Test
+    fun a_date_field_with_the_date_picker_open_on_the_day_it_holds() {
+        val dated = fields + textField(4, "Dob", top = 240f, tooltip = "Date of birth", value = "03/12/1990").copy(
+            scripts = FormFieldScripts(keystroke = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"),
+        )
+        content(
+            state(
+                FillSignUi(
+                    active = true,
+                    fields = dated,
+                    focusedId = 4,
+                    focusedLabel = "Date of birth",
+                    draft = "03/12/1990",
+                    datePickerOpen = true,
+                ),
+            ),
+        )
+        screenshot.capture("viewer_fill_date_picker")
+    }
+
+    @Test
+    fun a_flat_date_mark_waiting_to_be_placed_with_its_date_picker_open() {
+        val pending = FillSignUi(
+            active = true,
+            tool = FillTool.DATE,
+            pendingText = PendingTextMark(
+                page = 0,
+                rect = PdfRect(60f, 120f, 180f, 132f),
+                tool = FillTool.DATE,
+                combCount = 6,
+                text = "18 Oct 2026",
+            ),
+            datePickerOpen = true,
+        )
+        content(state(pending))
+        screenshot.capture("viewer_fill_date_mark_picker")
+    }
+
+    /** The region a loupe shows: a few lines of dark text on white paper, drawn at the loupe's magnification. */
+    private fun loupeImage(): Bitmap {
+        val bitmap = Bitmap.createBitmap(LOUPE_PIXELS, LOUPE_PIXELS, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bitmap)
+        canvas.drawColor(AndroidColor.WHITE)
+        val ink = Paint().apply { color = AndroidColor.rgb(40, 36, 30) }
+        var y = 14f
+        while (y < LOUPE_PIXELS - 10f) {
+            canvas.drawRect(12f, y, LOUPE_PIXELS - 12f, y + 4f, ink)
+            y += 16f
+        }
+        return bitmap
+    }
+
+    @Test
+    fun a_loupe_held_over_a_form_shows_the_region_under_the_finger_above_it() {
+        val held = state(FillSignUi(active = true, fields = fields)).copy(
+            loupe = FillLoupeUi(screenX = 180f, screenY = 300f, image = loupeImage()),
+        )
+        content(held)
+        screenshot.capture("viewer_fill_loupe")
+    }
+
     companion object {
         private const val PAGES = 3
+        private const val LOUPE_PIXELS = 240
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

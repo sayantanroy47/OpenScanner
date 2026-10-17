@@ -137,4 +137,32 @@ class ProfileMatchingTest {
         assertThat(ProfileMatching.words("ID number")).containsExactly("id", "number").inOrder()
         assertThat(ProfileMatching.words("  ")).isEmpty()
     }
+
+    @Test
+    fun `a postcode or zip field asks for the postcode`() {
+        assertThat(matches("Postcode")).containsExactly(ProfileField.POSTCODE)
+        assertThat(matches("Post code")).containsExactly(ProfileField.POSTCODE)
+        assertThat(matches("Postal code")).containsExactly(ProfileField.POSTCODE)
+        assertThat(matches("ZIP code")).containsExactly(ProfileField.POSTCODE)
+        assertThat(matches("PIN code")).containsExactly(ProfileField.POSTCODE)
+    }
+
+    @Test
+    fun `a postal address still asks for the address, not the postcode`() {
+        assertThat(matches("Postal address")).containsExactly(ProfileField.ADDRESS)
+        assertThat(matches("Postal address")).doesNotContain(ProfileField.POSTCODE)
+    }
+
+    @Test
+    fun `an IBAN or bank account number field asks for the IBAN`() {
+        assertThat(matches("IBAN")).containsExactly(ProfileField.IBAN)
+        assertThat(matches("Bank account number")).containsExactly(ProfileField.IBAN)
+        assertThat(matches("Your IBAN number")).containsExactly(ProfileField.IBAN)
+    }
+
+    @Test
+    fun `a bank name or a pin number that is not a postcode asks for neither`() {
+        assertThat(matches("Bank name")).isEmpty()
+        assertThat(matches("PIN number")).isEmpty()
+    }
 }
