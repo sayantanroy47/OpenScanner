@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.money.ExpenseRepository
 import app.openscanner.core.domain.money.ExpenseReport
 import app.openscanner.core.domain.money.LedgerFormat
-import app.openscanner.core.domain.money.MoneyActions
+import app.openscanner.core.domain.money.MoneyUseCases
 import app.openscanner.core.domain.money.ReportLabels
 import app.openscanner.core.domain.money.ReportRange
 import app.openscanner.core.model.ExpenseCategory
@@ -33,25 +33,28 @@ data class ReportUiState(
     /** The categories the report is limited to; empty means all of them. */
     val selected: Set<ExpenseCategoryId> = emptySet(),
     val report: ExpenseReport? = null,
+    /** Whether a PDF export carries the report's receipts as an appendix. */
+    val includeReceipts: Boolean = false,
     val exporting: Boolean = false,
     val exported: ExportedReport? = null,
     val exportFailed: Boolean = false,
 )
 
 /**
- * The expense report (M2 6.2-04, FR-AI-012): a date range and a set of categories, the totals they give, and the export of the report as
- * CSV, XLSX or PDF.
+ * The expense report (M2 6.2-04, FR-AI-012): a date range and a set of categories, the totals they give, and the export of the report as CSV,
+ * XLSX or PDF. A PDF can carry the receipts of its entries as an appendix.
  *
- * The report is built from the ledger's own entries with the same function the ledger's totals use, so the report's totals are the
- * ledger's totals over the same range (the test of this phase checks that).
+ * The report is built from the ledger's own entries with the same function the ledger's totals use, so the report's totals are the ledger's
+ * totals over the same range.
  */
 class ReportViewModel(
     private val expenses: ExpenseRepository,
-    private val actions: MoneyActions,
+    private val actions: MoneyUseCases,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
     private val period = MutableStateFlow(MoneyPeriod.THIS_MONTH)
     private val selected = MutableStateFlow<Set<ExpenseCategoryId>>(emptySet())
+    private val receipts = MutableStateFlow(false)
     private val exported = MutableStateFlow<ExportedReport?>(null)
     private val exporting = MutableStateFlow(false)
     private val exportFailed = MutableStateFlow(false)
@@ -66,7 +69,9 @@ class ReportViewModel(
         selected,
         expenses.observeCategories(),
         period.flatMapLatest { entriesOf(it) },
-        combine(exported, exporting, exportFailed) { e, busy, failed -> Triple(e, busy, failed) },
+        combine(exported, exporting, exportFailed, receipts) { e, busy, failed, withReceipts ->
+            ExportState(e, busy, failed, withReceipts)
+        },
     ) { p, chosen, categories, entries, export ->
         val range = p.range(today())
         val report = ExpenseReport.build(
@@ -81,9 +86,10 @@ class ReportViewModel(
             categories = categories,
             selected = chosen,
             report = report,
-            exporting = export.second,
-            exported = export.first,
-            exportFailed = export.third,
+            includeReceipts = export.receipts,
+            exporting = export.busy,
+            exported = export.exported,
+            exportFailed = export.failed,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -106,9 +112,15 @@ class ReportViewModel(
         selected.value = emptySet()
     }
 
+    /** Chooses whether a PDF export carries the receipts as an appendix. */
+    fun setIncludeReceipts(include: Boolean) {
+        receipts.value = include
+        exported.value = null
+    }
+
     /**
-     * Writes the current report as [format] and offers it for sharing. [labels] are the PDF's words, [displayName] names a category as the
-     * person's language shows it, and [uncategorised] names the entries that have no category.
+     * Writes the current report as [format] and offers it for sharing. [labels] are the PDF's words, [displayName] names a category as the person's
+     * language shows it, and [uncategorised] names the entries that have no category.
      */
     fun export(
         format: LedgerFormat,
@@ -131,6 +143,7 @@ class ReportViewModel(
                 uncategorised = uncategorised,
                 title = labels.reportHeading,
                 labels = labels,
+                includeReceipts = format == LedgerFormat.PDF && receipts.value,
             )
             exporting.value = false
             result.fold(
@@ -139,6 +152,14 @@ class ReportViewModel(
             )
         }
     }
+
+    /** The export-related flows, gathered so the state's combine stays within its typed arity. */
+    private data class ExportState(
+        val exported: ExportedReport?,
+        val busy: Boolean,
+        val failed: Boolean,
+        val receipts: Boolean,
+    )
 
     private companion object {
         const val STOP_TIMEOUT_MS: Long = 5_000

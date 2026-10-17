@@ -21,9 +21,10 @@ import app.openscanner.core.data.money.ExpenseRepository
 import app.openscanner.core.data.money.FinancialReadRepository
 import app.openscanner.core.data.money.WarrantyRepository
 import app.openscanner.core.domain.money.MoneyActions
-import app.openscanner.core.domain.money.ReportPdfWriter
+
 import app.openscanner.engine.pdf.PdfEmbeddedFiles
 import app.openscanner.engine.pdf.mupdf.MuPdfEmbeddedFiles
+import app.openscanner.engine.pdf.mupdf.MuPdfReportWriter
 import app.openscanner.core.data.ocr.OcrStore
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
@@ -310,7 +311,7 @@ class AppContainer(
             ocr = ocrJob,
             reads = financialReadRepository,
             exports = exportDocument,
-            pdfWriter = ReportPdfWriter(pdfExporter, dispatchers),
+            pdfWriter = MuPdfReportWriter(pdfExporter, dispatchers),
             embeddedFiles = pdfEmbeddedFiles,
             fileStore = fileStore,
             dispatchers = dispatchers,

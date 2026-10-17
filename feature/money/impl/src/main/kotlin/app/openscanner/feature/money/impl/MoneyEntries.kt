@@ -97,7 +97,7 @@ class MoneyEntries(
                 WarrantyEditorViewModel(
                     warrantyId = route.warrantyId,
                     warranties = warranties,
-                    documents = documents,
+                    documentList = documents.observeLive(),
                     actions = actions,
                 )
             }
@@ -111,7 +111,7 @@ class MoneyEntries(
                     filePath = null,
                     actions = actions,
                     expenses = expenses,
-                    documents = documents,
+                    documentList = documents.observeLive(),
                     defaultCurrency = localeCurrency(Locale.getDefault()),
                 )
             }
@@ -130,7 +130,7 @@ class MoneyEntries(
                     filePath = route.path,
                     actions = actions,
                     expenses = expenses,
-                    documents = documents,
+                    documentList = documents.observeLive(),
                     defaultCurrency = localeCurrency(Locale.getDefault()),
                 )
             }

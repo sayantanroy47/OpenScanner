@@ -129,6 +129,12 @@ fun ReportScreen(viewModel: ReportViewModel) {
                 }
             }
 
+            OsChip(
+                text = stringResource(R.string.os_feature_money_impl_report_receipts),
+                selected = state.includeReceipts,
+                onClick = { viewModel.setIncludeReceipts(!state.includeReceipts) },
+                tone = ChipTone.INK,
+            )
             OsSectionHeader(text = stringResource(R.string.os_feature_money_impl_report_export))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LedgerFormat.entries.forEach { format ->

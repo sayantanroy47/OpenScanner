@@ -10,6 +10,7 @@ import app.openscanner.core.data.money.FinancialReadRepository
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.model.DocumentId
@@ -17,15 +18,14 @@ import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.FinancialRead
 import app.openscanner.core.model.Warranty
 import app.openscanner.engine.pdf.PdfEmbeddedFiles
+import app.openscanner.engine.pdf.PdfReportWriter
 import app.openscanner.engine.pdf.PdfWriteResult
+import app.openscanner.engine.pdf.PlacedText
+import app.openscanner.engine.pdf.ReportPage
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.InputStream
 import java.time.LocalDate
 import java.util.Locale
-
-/** The longest extension a staged file keeps; a real one is three or four letters. */
-private const val MAX_EXTENSION: Int = 5
 
 /** The formats a ledger report is written in. */
 enum class LedgerFormat(val extension: String) {
@@ -35,8 +35,8 @@ enum class LedgerFormat(val extension: String) {
 }
 
 /**
- * The words the PDFs are written with. The screens pass their localised strings in, so this module stays free of resources and each
- * PDF reads in the person's language.
+ * The words the PDFs are written with. The screens pass their localised strings in, so this module stays free of resources and each PDF reads
+ * in the person's language.
  */
 data class ReportLabels(
     val reportHeading: String,
@@ -65,30 +65,31 @@ data class ReportLabels(
     val linked: String,
     val notLinked: String,
     val generated: String,
+    val receipts: String,
 )
 
 /**
- * The money features' use cases (M2 6.2, FR-AI-008 to FR-AI-013, FR-CNV-015): reading a document's receipt, reading an e-invoice file, and
- * writing a ledger report or a claim pack. Each one takes its inputs from the repositories and writes its output through [FileStore], so
- * the screens never touch a file or a database themselves.
+ * The money features' use cases (M2 6.2, FR-AI-008 to FR-AI-013, FR-CNV-015): reading a document's receipt, reading an e-invoice file, writing a
+ * ledger report (with its receipts appendix) and a claim pack. Each one takes its inputs from the repositories and the engine, and writes through
+ * [FileStore] and [PdfReportWriter]; no file or Android type is named here.
  */
 class MoneyActions(
     private val documents: DocumentRepository,
     private val ocr: OcrJob,
     private val reads: FinancialReadRepository,
     private val exports: ExportDocument,
-    private val pdfWriter: ReportPdfWriter,
+    private val pdfWriter: PdfReportWriter,
     private val embeddedFiles: PdfEmbeddedFiles,
     private val fileStore: FileStore,
     private val dispatchers: AppDispatchers,
     private val locale: () -> Locale = { Locale.getDefault() },
     private val today: () -> LocalDate = { LocalDate.now() },
-) {
+) : MoneyUseCases {
     /**
-     * Reads a document's receipt from the text its pages carry, and from the payment code in its barcode when one was read. The embedded
-     * code is ground truth, so its values replace the text's guesses. The read is kept for the document and returned.
+     * Reads a document's receipt from the text its pages carry, and from the payment code in its barcode when one was read. The embedded code is
+     * ground truth, so its values replace the text's guesses. The read is kept for the document and returned.
      */
-    suspend fun readDocument(documentId: DocumentId): FinancialRead? = withContext(dispatchers.io) {
+    override suspend fun readDocument(documentId: DocumentId): FinancialRead? = withContext(dispatchers.io) {
         val document = documents.document(documentId) ?: return@withContext null
         val pages = documents.pages(documentId).mapNotNull { page ->
             ocr.readRecorded(page)?.let { ExtractionPage(page.id.value, page.index, it) }
@@ -101,89 +102,115 @@ class MoneyActions(
         read
     }
 
-    /** What was read from a document before, or null when it has not been read. */
-    suspend fun readingOf(documentId: DocumentId): FinancialRead? = reads.read(documentId)
+    override suspend fun readingOf(documentId: DocumentId): FinancialRead? = reads.read(documentId)
 
     /**
-     * Copies a file the person picked (an e-invoice) into the app's own folder, so it can be read by path. Returns that path. The copy is
-     * named by the time it was made, and its extension is kept so a PDF is recognised as one.
+     * Reads an e-invoice from a file the person chose: an XML file, or a PDF that carries one (ZUGFeRD, Factur-X, XRechnung). Nothing is saved; the
+     * read is shown, and the person decides whether it becomes a ledger entry. Null when the file holds no e-invoice.
      */
-    suspend fun stageInvoice(source: InputStream, extension: String, now: Long): OsResult<String> = withContext(dispatchers.io) {
-        val safe = extension.lowercase().filter { it.isLetterOrDigit() }.take(MAX_EXTENSION).ifEmpty { "xml" }
-        fileStore.writeAtomically(fileStore.sharedFile("invoice-$now.$safe"), source)
-    }
-
-    /**
-     * Reads an e-invoice from a file the person chose: an XML file, or a PDF that carries one (ZUGFeRD, Factur-X, XRechnung). Nothing is
-     * saved; the read is shown, and the person decides whether it becomes a ledger entry. Null when the file holds no e-invoice.
-     */
-    suspend fun readInvoiceFile(path: String): FinancialRead? = withContext(dispatchers.io) {
-        val file = File(path)
-        if (!file.isFile || file.length() > EInvoiceReader.MAX_BYTES) return@withContext null
-        if (file.name.endsWith(".pdf", ignoreCase = true)) {
+    override suspend fun readInvoiceFile(path: String): FinancialRead? = withContext(dispatchers.io) {
+        if (path.endsWith(".pdf", ignoreCase = true)) {
             EInvoiceReader.fromAttachments(embeddedFiles.read(path))
         } else {
-            EInvoiceReader.read(file.readBytes())
+            fileStore.readBytesAt(path, EInvoiceReader.MAX_BYTES.toLong())?.let { EInvoiceReader.read(it) }
         }
     }
 
+    override suspend fun stageInvoice(source: InputStream, extension: String, now: Long): OsResult<String> =
+        withContext(dispatchers.io) {
+            val safe = extension.lowercase().filter { it.isLetterOrDigit() }.take(MAX_EXTENSION).ifEmpty { "xml" }
+            fileStore.writeSharedStream("invoice-$now.$safe", source)
+        }
+
     /**
-     * Writes [report] as a file in the share folder and returns its path. [categoryName] names each category; [uncategorised] names the
-     * entries that have none. [title] is the PDF's document title; the rest of the wording comes from [labels].
+     * Writes [report] as a file in the share folder and returns its path. [categoryName] names each category; [uncategorised] names the entries that
+     * have none. [title] is the PDF's document title. With [includeReceipts], a PDF gets an appendix: one page per receipt that has a document, its
+     * first page as a picture; a receipt that cannot be exported is left out rather than failing the report.
      */
-    suspend fun writeReport(
+    override suspend fun writeReport(
         report: ExpenseReport,
         format: LedgerFormat,
         categoryName: (ExpenseCategoryId?) -> String,
         uncategorised: String,
         title: String,
         labels: ReportLabels,
+        includeReceipts: Boolean,
     ): OsResult<String> = withContext(dispatchers.io) {
-        val target = fileStore.sharedFile("expenses-${report.range.from}-${report.range.to}.${format.extension}")
+        val name = "expenses-${report.range.from}-${report.range.to}.${format.extension}"
         when (format) {
-            LedgerFormat.CSV -> fileStore.writeAtomically(target, LedgerExport.csv(report, categoryName))
-            LedgerFormat.XLSX -> fileStore.writeAtomically(target, LedgerExport.xlsx(report, categoryName))
+            LedgerFormat.CSV -> fileStore.writeShared(name, LedgerExport.csv(report, categoryName))
+            LedgerFormat.XLSX -> fileStore.writeShared(name, LedgerExport.xlsx(report, categoryName))
             LedgerFormat.PDF -> {
-                val pages = ReportPages.ledger(report, categoryName, uncategorised, labels)
-                when (val written = pdfWriter.write(target.absolutePath, title, pages)) {
-                    is PdfWriteResult.Written -> OsResult.success(target.absolutePath)
+                val appendix = if (includeReceipts) receiptPages(report, labels) else emptyList()
+                val pages = ReportPages.ledger(report, categoryName, uncategorised, labels) + appendix
+                val path = fileStore.sharedPath(name)
+                when (val written = pdfWriter.write(path, title, pages)) {
+                    is PdfWriteResult.Written -> OsResult.success(path)
                     is PdfWriteResult.Failed -> OsResult.failure(OsError.Failed(written.reasonKey, written.cause))
                 }
             }
         }
     }
 
+    /** The receipts of [report]: a heading page, then one picture page per receipt that could be exported. Empty when there is none. */
+    private suspend fun receiptPages(report: ExpenseReport, labels: ReportLabels): List<ReportPage> {
+        val pictures = report.entries.mapNotNull { it.documentId }.distinct().mapNotNull { pictureOf(it) }
+        if (pictures.isEmpty()) return emptyList()
+        val heading = ReportPage(
+            texts = listOf(PlacedText(labels.receipts, ReportLayout.MARGIN, ReportLayout.MARGIN + ReportLayout.TITLE_SIZE, ReportLayout.TITLE_SIZE, bold = true)),
+        )
+        return listOf(heading) + pictures.map { ReportPage(picture = it) }
+    }
+
+    /** The first page of a document as a JPEG, exported through the library's own exporter, or null when that fails. */
+    private suspend fun pictureOf(documentId: DocumentId): ByteArray? {
+        val document = documents.document(documentId) ?: return null
+        val artifact = exports.export(
+            document,
+            ExportSpec(format = ExportFormat.JPG, pageRange = PageRange.Single(0)),
+        ).getOrNull() ?: return null
+        return fileStore.readBytesAt(artifact.path, MAX_PICTURE_BYTES)
+    }
+
     /**
-     * The claim pack of [warranty] (FR-AI-013): a claim sheet, and the receipt and product photograph the warranty links, as a ZIP in the
-     * share folder. A linked document that is gone, or will not export, is left out of the pack rather than failing it.
+     * The claim pack of [warranty] (FR-AI-013): a claim sheet, and the receipt and product photograph the warranty links, as a ZIP in the share
+     * folder. A linked document that is gone, or will not export, is left out of the pack rather than failing it.
      */
-    suspend fun claimPack(warranty: Warranty, labels: ReportLabels): OsResult<String> = withContext(dispatchers.io) {
+    override suspend fun claimPack(warranty: Warranty, labels: ReportLabels): OsResult<String> = withContext(dispatchers.io) {
         val receipt = warranty.receiptDocumentId?.let { attachmentOf(it) }
         val photo = warranty.photoDocumentId?.let { attachmentOf(it) }
-        val sheetFile = fileStore.sharedFile("claim-${warranty.id.value}-sheet.pdf")
-        val sheet = pdfWriter.write(
-            sheetFile.absolutePath,
+        val sheetName = "claim-${warranty.id.value}-sheet.pdf"
+        val sheetPath = fileStore.sharedPath(sheetName)
+        val written = pdfWriter.write(
+            sheetPath,
             warranty.product,
             ReportPages.claimSheet(warranty, today(), receipt != null, photo != null, labels),
         )
-        if (sheet is PdfWriteResult.Failed) return@withContext OsResult.failure(OsError.Failed(sheet.reasonKey, sheet.cause))
+        if (written is PdfWriteResult.Failed) return@withContext OsResult.failure(OsError.Failed(written.reasonKey, written.cause))
+        val sheet = fileStore.readBytesAt(sheetPath, MAX_PART_BYTES)
+            ?: return@withContext OsResult.failure(OsError.Failed("error_claim_sheet_unreadable"))
         val entries = ArrayList<ClaimPack.Entry>()
-        entries += ClaimPack.Entry(ClaimPack.Names.SHEET, sheetFile.readBytes())
+        entries += ClaimPack.Entry(ClaimPack.Names.SHEET, sheet)
         receipt?.let { entries += ClaimPack.Entry(ClaimPack.Names.RECEIPT, it) }
         photo?.let { entries += ClaimPack.Entry(ClaimPack.Names.PHOTO, it) }
-        val target = fileStore.sharedFile("claim-${warranty.id.value}.zip")
-        fileStore.writeAtomically(target, ClaimPack.zip(entries))
+        fileStore.writeShared("claim-${warranty.id.value}.zip", ClaimPack.zip(entries))
     }
 
     /** A document exported as a PDF, read back as bytes, or null when the document is gone or will not export. */
     private suspend fun attachmentOf(documentId: DocumentId): ByteArray? {
         val document = documents.document(documentId) ?: return null
         val artifact = exports.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull() ?: return null
-        return File(artifact.path).takeIf { it.isFile }?.readBytes()
+        return fileStore.readBytesAt(artifact.path, MAX_PART_BYTES)
+    }
+
+    private companion object {
+        const val MAX_EXTENSION: Int = 5
+        const val MAX_PICTURE_BYTES: Long = 20L * 1024 * 1024
+        const val MAX_PART_BYTES: Long = 64L * 1024 * 1024
     }
 }
 
-/** The pages of the PDFs this module writes, laid out by [ReportLayout] from plain values. */
+/** The pages of the text PDFs this module writes, laid out by [ReportLayout] from plain values. */
 internal object ReportPages {
     fun ledger(
         report: ExpenseReport,

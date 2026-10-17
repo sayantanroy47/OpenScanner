@@ -127,6 +127,25 @@ class FileStore(
     /** The only directory `FileProvider` exposes, for sharing an export (ARD §7.3). */
     fun sharedFile(name: String): File = File(sharedRoot, name)
 
+    /** The absolute path of the file [name] in the share folder, for an engine that writes to a path (M2 6.2). */
+    fun sharedPath(name: String): String = sharedFile(name).absolutePath
+
+    /** Writes [bytes] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
+    suspend fun writeShared(name: String, bytes: ByteArray): OsResult<String> = writeAtomically(sharedFile(name), bytes)
+
+    /** Writes the stream [source] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
+    suspend fun writeSharedStream(name: String, source: InputStream): OsResult<String> =
+        writeAtomically(sharedFile(name), source)
+
+    /**
+     * The bytes of the file at [path], when it is a file of at most [maxBytes]; null when it is missing, larger, or unreadable. A caller that
+     * reads a file the person chose, or one an engine wrote, reads it here (M2 6.2).
+     */
+    suspend fun readBytesAt(path: String, maxBytes: Long): ByteArray? = withContext(dispatchers.io) {
+        val file = File(path)
+        if (!file.isFile || file.length() > maxBytes) null else runCatching { file.readBytes() }.getOrNull()
+    }
+
     /**
      * Writes [bytes] to [target] atomically and returns the file's SHA-256, so the caller gets the
      * render cache key without reading the file back (ARD §7.4).

@@ -180,7 +180,17 @@ private fun ReadBody(read: FinancialRead, locale: Locale) {
         style = MaterialTheme.typography.labelLarge,
     )
     val currency = read.currency?.value
+    if (read.signatureNotChecked) {
+        Text(
+            text = stringResource(R.string.os_feature_money_impl_signature_not_checked),
+            color = OsTheme.colors.accent,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     FieldRow(R.string.os_feature_money_impl_read_field_number, read.number?.value)
+    FieldRow(R.string.os_feature_money_impl_read_field_irn, read.irn?.value)
+    FieldRow(R.string.os_feature_money_impl_read_field_seller_tax, read.sellerTaxId?.value)
+    FieldRow(R.string.os_feature_money_impl_read_field_buyer_tax, read.buyerTaxId?.value)
     FieldRow(R.string.os_feature_money_impl_read_field_vendor, read.vendor?.value)
     FieldRow(R.string.os_feature_money_impl_read_field_buyer, read.buyer?.value)
     FieldRow(R.string.os_feature_money_impl_read_field_payee, read.payeeAccount?.value)

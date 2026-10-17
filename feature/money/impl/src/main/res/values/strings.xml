@@ -178,4 +178,12 @@
     <string name="os_feature_money_impl_pdf_linked">In the pack</string>
     <string name="os_feature_money_impl_pdf_not_linked">Not linked</string>
     <string name="os_feature_money_impl_pdf_generated">Made on</string>
+    <string name="os_feature_money_impl_pdf_receipts">Receipts</string>
+    <string name="os_feature_money_impl_report_receipts">Include the receipts</string>
+    <string name="os_feature_money_impl_source_gst">GST e-invoice QR</string>
+    <string name="os_feature_money_impl_signature_not_checked">The signature of this code was not checked by this app.</string>
+    <string name="os_feature_money_impl_read_field_irn">IRN</string>
+    <string name="os_feature_money_impl_read_field_seller_tax">Seller tax number</string>
+    <string name="os_feature_money_impl_read_field_buyer_tax">Buyer tax number</string>
+    <string name="os_feature_money_impl_check_identifier_format">The tax number and IRN have the right shape</string>
 </resources>

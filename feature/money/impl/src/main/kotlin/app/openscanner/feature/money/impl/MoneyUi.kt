@@ -77,6 +77,7 @@ internal fun sourceRes(source: FinancialSource): Int = when (source) {
     FinancialSource.EPC -> R.string.os_feature_money_impl_source_epc
     FinancialSource.SWISS_QR -> R.string.os_feature_money_impl_source_swiss
     FinancialSource.E_INVOICE -> R.string.os_feature_money_impl_source_einvoice
+    FinancialSource.GST_QR -> R.string.os_feature_money_impl_source_gst
 }
 
 /** The line a check shows: what it checked. A required-field check names the field it was about. */
@@ -85,6 +86,7 @@ internal fun checkText(check: ReadCheck): String = when (check.rule) {
     CheckRule.LINES_SUM -> stringResource(R.string.os_feature_money_impl_check_lines_sum)
     CheckRule.TOTAL_ADDS_UP -> stringResource(R.string.os_feature_money_impl_check_total_adds_up)
     CheckRule.TAX_BREAKDOWN_SUMS -> stringResource(R.string.os_feature_money_impl_check_tax_breakdown)
+    CheckRule.IDENTIFIER_FORMAT -> stringResource(R.string.os_feature_money_impl_check_identifier_format)
     CheckRule.REQUIRED_FIELD -> {
         val field = checkFieldRes(check.detail)?.let { stringResource(it) } ?: check.detail.orEmpty()
         stringResource(R.string.os_feature_money_impl_check_required, field)
@@ -120,6 +122,7 @@ internal fun reportLabels(): ReportLabels = ReportLabels(
     linked = stringResource(R.string.os_feature_money_impl_pdf_linked),
     notLinked = stringResource(R.string.os_feature_money_impl_pdf_not_linked),
     generated = stringResource(R.string.os_feature_money_impl_pdf_generated),
+    receipts = stringResource(R.string.os_feature_money_impl_pdf_receipts),
 )
 
 /** The name of a warranty's status, as the screens show it. */

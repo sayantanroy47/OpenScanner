@@ -3,9 +3,9 @@ package app.openscanner.feature.money.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.openscanner.core.data.document.DocumentRepository
+import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.money.ExpenseRepository
-import app.openscanner.core.domain.money.MoneyActions
+import app.openscanner.core.domain.money.MoneyUseCases
 import app.openscanner.core.domain.money.ReadToLedger
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -47,9 +47,9 @@ data class FinancialReadUiState(
 class FinancialReadViewModel(
     private val documentId: String?,
     private val filePath: String?,
-    private val actions: MoneyActions,
+    private val actions: MoneyUseCases,
     private val expenses: ExpenseRepository,
-    private val documents: DocumentRepository,
+    private val documentList: Flow<List<Document>>,
     private val defaultCurrency: String,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
@@ -59,7 +59,7 @@ class FinancialReadViewModel(
     init {
         viewModelScope.launch {
             launch {
-                documents.observeLive().collect { list -> mutableState.update { it.copy(documents = list) } }
+                documentList.collect { list -> mutableState.update { it.copy(documents = list) } }
             }
             when {
                 filePath != null -> readFile(filePath)

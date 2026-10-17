@@ -5,10 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.data.document.DocumentRepository
+import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.money.WarrantyDraft
 import app.openscanner.core.data.money.WarrantyRepository
-import app.openscanner.core.domain.money.MoneyActions
+import app.openscanner.core.domain.money.MoneyUseCases
 import app.openscanner.core.domain.money.ReportLabels
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -112,8 +112,8 @@ enum class DocumentSlot { RECEIPT, PHOTO }
 class WarrantyEditorViewModel(
     private val warrantyId: String?,
     private val warranties: WarrantyRepository,
-    private val documents: DocumentRepository,
-    private val actions: MoneyActions,
+    private val documentList: Flow<List<Document>>,
+    private val actions: MoneyUseCases,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
     private val form = MutableStateFlow(WarrantyFormState())
@@ -122,7 +122,7 @@ class WarrantyEditorViewModel(
     init {
         viewModelScope.launch {
             launch {
-                documents.observeLive().collect { list -> form.update { it.copy(documents = list) } }
+                documentList.collect { list -> form.update { it.copy(documents = list) } }
             }
             val id = warrantyId?.let { WarrantyId(it) }
             if (id == null) {
