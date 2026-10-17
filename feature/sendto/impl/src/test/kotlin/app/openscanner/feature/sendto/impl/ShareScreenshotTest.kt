@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
@@ -100,6 +101,23 @@ class ShareScreenshotTest(
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
                 ).create("sendto", SendToSettings.serializer(), SendToSettings.Default)
                 ShareViewModel(documentId, repository, exportDocument, DEFAULT_TEMPLATE, presets, sendTo)
+            },
+            // The destination row (phase 2.4). This build's test offers no destination, so the row draws nothing and the
+            // share sheet's baseline is unchanged; the ViewModel still resolves, which is what the screen needs.
+            SendTargetsViewModel::class to {
+                val sendSettings = settingsStore()
+                SendTargetsViewModel(
+                    uploads = emptySet(),
+                    intents = emptySet(),
+                    queue = SendQueue(
+                        queue = UploadQueueRepository(FakeUploadJobDao(), dispatchers),
+                        destinations = emptySet(),
+                        source = FakeSendSource(java.io.File(System.getProperty("java.io.tmpdir").orEmpty())),
+                        settings = sendSettings,
+                        scheduler = RecordingScheduler(),
+                    ),
+                    settings = sendSettings,
+                )
             },
         )
         screenshot.setContent {

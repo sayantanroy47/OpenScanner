@@ -8,6 +8,12 @@ import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.security.EgressHttp
+import app.openscanner.core.security.SecretVault
+import app.openscanner.feature.sendto.impl.AutoExportCoordinator
+import app.openscanner.feature.sendto.impl.SendQueue
+import android.content.Context
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
@@ -387,6 +393,31 @@ interface AppGraph : ViewModelGraph {
 
     /** The language pack manager, for the pack download worker's resolver (the same reasoning as above). */
     val languagePacksAccessor: LanguagePackManager
+
+    // Phase 2.4 (Send): the application context a destination reads resources and the content resolver from, the upload
+    // queue's storage, the egress-logged HTTP helper and the sign-in vault. Destinations themselves are contributed to
+    // `Set<UploadDestination>` and `Set<IntentDestination>` by their own modules (ADR-0014), so they are not listed here.
+    @Provides
+    @SingleIn(AppScope::class)
+    fun applicationContext(container: AppContainer): Context = container.androidContext
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun uploadQueue(container: AppContainer): UploadQueueRepository = container.uploadQueue
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun egressHttp(container: AppContainer): EgressHttp = container.egressHttp
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun secretVault(container: AppContainer): SecretVault = container.secretVault
+
+    /** The send queue, read by the upload worker and by the screens that start or cancel sends (phase 2.4). */
+    val sendQueueAccessor: SendQueue
+
+    /** Starts auto-export, from the application's start-up (phase 2.4, FR-SND-003). */
+    val autoExportAccessor: AutoExportCoordinator
 
     /**
      * How the graph is built.

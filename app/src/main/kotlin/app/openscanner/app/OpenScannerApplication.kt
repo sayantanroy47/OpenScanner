@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.flags.BuildFlags
+import kotlinx.coroutines.launch
 
 /**
  * The application object.
@@ -36,7 +37,19 @@ class OpenScannerApplication : Application(), Configuration.Provider {
      * Lazy, per ADR-0008: the graph is created when something first needs it, which keeps its cost off the
      * cold-start path (NFR-PERF-001).
      */
-    val graph: AppGraph by lazy { createAppGraph(container) }
+    val graph: AppGraph by lazy { createAppGraph(container).also(::startSendTo) }
+
+    /**
+     * Starts the send work that must run whenever the graph exists (phase 2.4): sends that had not finished are resumed, and
+     * auto-export starts watching the library. It runs with the graph rather than at process start, so a process that never
+     * reaches a screen still never builds a graph (ADR-0008). Both steps are idempotent.
+     */
+    private fun startSendTo(graph: AppGraph) {
+        container.applicationScope.launch {
+            runCatching { graph.sendQueueAccessor.resumeUnfinished() }
+            runCatching { graph.autoExportAccessor.start(container.applicationScope) }
+        }
+    }
 
     /**
      * The graph, or null when it cannot be built yet.

@@ -10,12 +10,14 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
+    implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:navigation"))
     implementation(project(":core:presets"))
+    implementation(project(":core:security"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
@@ -26,10 +28,16 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)
+    implementation(libs.work.runtime)
 
     // `FakeDocumentStore` and the screenshot fixtures: the share sheet is a pure function of a document and
     // a page source, and neither needs SQLite (1.1-11).
     testImplementation(project(":core:testing"))
+    // The upload worker is tested the way WorkManager tests its own workers: a worker built with its params, a
+    // work manager initialised in-process (phase 2.4, FR-SND-007).
+    testImplementation(libs.work.testing)
+    // `MemoryDataStore` implements DataStore, which core:datastore keeps as an implementation detail.
+    testImplementation(libs.datastore)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

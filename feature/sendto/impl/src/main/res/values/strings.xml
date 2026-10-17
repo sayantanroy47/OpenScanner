@@ -68,4 +68,67 @@
         <item quantity="one">%1$d file under %2$s</item>
         <item quantity="other">In %1$d files, each under %2$s</item>
     </plurals>
+
+    <!-- Phase 2.4: the Sending list (FR-SND-007). -->
+    <string name="os_feature_sendto_impl_sending_title">Sending</string>
+    <string name="os_feature_sendto_impl_sending_empty_title">Nothing is being sent</string>
+    <string name="os_feature_sendto_impl_sending_empty_message">Files you send to a folder, a cloud account or by email show here while they go, and if they did not go.</string>
+    <string name="os_feature_sendto_impl_sending_destination">%1$s · %2$s</string>
+    <string name="os_feature_sendto_impl_sending_retry">Try again</string>
+    <string name="os_feature_sendto_impl_sending_cancel">Cancel</string>
+    <string name="os_feature_sendto_impl_state_queued">Waiting to start</string>
+    <string name="os_feature_sendto_impl_state_running">Sending</string>
+    <string name="os_feature_sendto_impl_state_waiting">Will try again</string>
+    <string name="os_feature_sendto_impl_state_sign_in">Needs you to sign in</string>
+    <string name="os_feature_sendto_impl_state_sent">Sent</string>
+    <string name="os_feature_sendto_impl_state_failed">Not sent</string>
+    <string name="os_feature_sendto_impl_state_cancelled">Cancelled</string>
+    <string name="os_feature_sendto_impl_reason_destination_gone">That destination is no longer available in this app.</string>
+    <string name="os_feature_sendto_impl_reason_document_gone">The document was removed before it was sent.</string>
+    <string name="os_feature_sendto_impl_reason_export_failed">The file could not be built from the document.</string>
+    <string name="os_feature_sendto_impl_reason_format">This format cannot be sent as one file. Choose a single-file format in Destinations.</string>
+    <string name="os_feature_sendto_impl_reason_sign_in">Sign in again in Settings, then try again.</string>
+    <string name="os_feature_sendto_impl_reason_gave_up">It failed again and again, so it was stopped. Try again when the connection is better.</string>
+    <string name="os_feature_sendto_impl_reason_no_folder">Choose a folder in Settings, Destinations.</string>
+    <string name="os_feature_sendto_impl_reason_folder_permission">The app no longer has access to the folder. Choose it again in Settings, Destinations.</string>
+    <string name="os_feature_sendto_impl_reason_folder_write">The folder could not be written. It will be tried again.</string>
+    <string name="os_feature_sendto_impl_reason_blocked">Sending to a cloud account is off. Turn it on in Settings, Privacy.</string>
+    <string name="os_feature_sendto_impl_reason_generic">The file could not be sent.</string>
+
+    <!-- The share sheet's destination row (FR-SND-003, FR-SND-005, FR-SND-006). -->
+    <string name="os_feature_sendto_impl_send_to">Send to</string>
+    <string name="os_feature_sendto_impl_send_queued">Queued. It will show in Sending until it has gone.</string>
+    <string name="os_feature_sendto_impl_send_already_sent">This version is already there. Nothing was sent again.</string>
+    <string name="os_feature_sendto_impl_send_no_destination">That destination is not available in this app.</string>
+
+    <!-- Settings → Destinations (FR-SND-003, FR-SND-005, FR-SND-006, FR-SND-007). -->
+    <string name="os_feature_sendto_impl_settings_title">Destinations</string>
+    <string name="os_feature_sendto_impl_settings_subtitle">Where finished documents go, and when</string>
+    <string name="os_feature_sendto_impl_auto_title">Auto-export</string>
+    <string name="os_feature_sendto_impl_auto_export_title">Export finished documents</string>
+    <string name="os_feature_sendto_impl_auto_export_subtitle">Each document is copied to the folder when it is finished. Documents already in your library are not sent.</string>
+    <string name="os_feature_sendto_impl_folder_title">Folder</string>
+    <string name="os_feature_sendto_impl_folder_none">Not chosen. Choose a folder to start.</string>
+    <string name="os_feature_sendto_impl_folder_chosen">Chosen. Tap to change it.</string>
+    <string name="os_feature_sendto_impl_inbox_title">Inbox mode</string>
+    <string name="os_feature_sendto_impl_inbox_subtitle">Once a copy is in the folder and checked, the document goes to the trash. It stays there for 30 days.</string>
+    <string name="os_feature_sendto_impl_format_label">Format</string>
+    <string name="os_feature_sendto_impl_accounts_title">Accounts and the network</string>
+    <string name="os_feature_sendto_impl_wifi_title">Wi-Fi only</string>
+    <string name="os_feature_sendto_impl_wifi_subtitle">Cloud sends wait for an unmetered connection.</string>
+    <string name="os_feature_sendto_impl_charging_title">Only while charging</string>
+    <string name="os_feature_sendto_impl_charging_subtitle">Cloud sends wait until the phone is charging.</string>
+    <string name="os_feature_sendto_impl_connect">Connect</string>
+    <string name="os_feature_sendto_impl_disconnect">Disconnect</string>
+    <string name="os_feature_sendto_impl_connection_connected">Connected</string>
+    <string name="os_feature_sendto_impl_connection_again">Sign-in expired. Connect again.</string>
+    <string name="os_feature_sendto_impl_connection_none">Not connected</string>
+    <string name="os_feature_sendto_impl_email_title">Email</string>
+    <string name="os_feature_sendto_impl_email_recipient">Default recipient</string>
+    <string name="os_feature_sendto_impl_email_self">My own address</string>
+    <string name="os_feature_sendto_impl_email_subject">Subject</string>
+    <string name="os_feature_sendto_impl_email_body">Body</string>
+    <string name="os_feature_sendto_impl_email_tokens">Use {title}, {date}, {pages}, {type} or {counter} in the subject or body. Leave them empty for the defaults.</string>
+    <string name="os_feature_sendto_impl_sending_open">Open the Sending list</string>
+    <string name="os_feature_sendto_impl_sending_count">%1$d waiting, sending or needing you</string>
 </resources>

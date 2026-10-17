@@ -103,6 +103,11 @@ import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressClient
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressHttp
+import app.openscanner.core.security.KeystoreSecretVault
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.feature.sendto.impl.UploadWorker
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
@@ -626,6 +631,18 @@ class AppContainer(
 
     val packInstaller: PackInstaller by lazy { PackInstaller(egressClient, packStore, dispatchers) }
 
+    /** The application context, for a graph binding that needs Android resources or the content resolver (phase 2.4). */
+    val androidContext: android.content.Context get() = application
+
+    /** The HTTP helper every destination request goes through, so each one is in the ledger (phase 2.4, NFR-PRIV-001). */
+    val egressHttp: EgressHttp by lazy { EgressHttp(egressClient) }
+
+    /** Where a destination keeps its sign-in: Keystore-backed, and a value that cannot be read reads as signed out (FR-SND-006). */
+    val secretVault: SecretVault by lazy { KeystoreSecretVault(application) }
+
+    /** The upload queue's storage (phase 2.4, FR-SND-007): one row per document and destination. */
+    val uploadQueue: UploadQueueRepository by lazy { UploadQueueRepository(database.uploadJobDao(), dispatchers) }
+
     val packDownloads: PackDownloadScheduler by lazy { PackDownloadScheduler(application) }
 
     val languagePacks: LanguagePackManager by lazy {
@@ -696,6 +713,10 @@ class AppContainer(
         Workers.register(
             ImportWorker::class.java,
             ImportWorker.resolver { app?.container?.importJob },
+        )
+        Workers.register(
+            UploadWorker::class.java,
+            UploadWorker.resolver { app?.graphOrNull()?.sendQueueAccessor },
         )
         Workers.register(
             SearchReindexWorker::class.java,

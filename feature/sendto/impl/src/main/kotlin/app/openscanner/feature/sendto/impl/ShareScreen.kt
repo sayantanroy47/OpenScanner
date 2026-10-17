@@ -349,6 +349,15 @@ fun ShareScreen(
                         },
                     )
                 }
+                SendTargetsRow(
+                    documentId = documentId,
+                    document = state.document,
+                    pageCount = state.pageCount,
+                    enabled = state.canExport,
+                    buildArtifact = { viewModel.buildNow() },
+                    onHandedOff = { viewModel.onAction(ShareAction.HandedOff) },
+                    scope = scope,
+                )
                 Spacer(Modifier.height(10.dp))
                 OsPrimaryButton(
                     text = stringResource(R.string.os_feature_sendto_impl_share_to_app),
@@ -596,7 +605,7 @@ private val TEMPLATE_TOKENS = listOf("{title}", "{date}", "{time}", "{pages}")
 
 /** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
 @Composable
-private fun SheetLabel(text: String) {
+internal fun SheetLabel(text: String) {
     Text(
         text = text,
         color = OsTheme.colors.inkFaint,
