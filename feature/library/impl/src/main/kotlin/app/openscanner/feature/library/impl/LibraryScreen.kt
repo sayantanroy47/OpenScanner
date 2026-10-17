@@ -76,7 +76,9 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.KitId
 import app.openscanner.core.model.LibraryFilter
+import app.openscanner.core.model.PersonId
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.OsCollapsedTitleBar
 import app.openscanner.core.ui.OsGroupHeading
@@ -115,6 +117,12 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
+    /** Opens the IDs and cards shelf from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenShelf: () -> Unit = {},
+    /** Opens an application kit from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenKit: (KitId) -> Unit = {},
+    /** Opens a person, pet, vehicle or home from its Home tile (M2 6.6, FR-UX-013). */
+    onOpenPerson: (PersonId) -> Unit = {},
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -225,6 +233,16 @@ fun LibraryScreen(
             }
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                 SearchField(onClick = onSearch, modifier = Modifier.riseIn(index = 0))
+            }
+            // Home's pinned tiles (M2 6.6, FR-UX-013): shelves, kits, folders and people, one tap each.
+            item(key = "home", span = { GridItemSpan(maxLineSpan) }) {
+                HomeTilesRow(
+                    currentFolder = state.folder,
+                    onOpenShelf = onOpenShelf,
+                    onOpenFolder = { viewModel.onAction(LibraryAction.OpenFolder(it)) },
+                    onOpenKit = onOpenKit,
+                    onOpenPerson = onOpenPerson,
+                )
             }
             if (state.breadcrumb.isNotEmpty()) {
                 item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) {

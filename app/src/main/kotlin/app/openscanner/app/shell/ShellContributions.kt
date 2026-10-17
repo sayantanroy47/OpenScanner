@@ -21,6 +21,7 @@ import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
+import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.feature.applock.impl.AppLockSection
 import app.openscanner.feature.camera.contract.CaptureMode
@@ -31,6 +32,7 @@ import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.settings.impl.NamingSection
 import app.openscanner.feature.settings.impl.PerformanceSection
+import app.openscanner.feature.settings.impl.StorageSection
 import app.openscanner.feature.settings.impl.PrivacySection
 
 /**
@@ -128,6 +130,9 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     PrivacySection(),
     AppLockSection(),
     PerformanceSection(),
+    StorageSection(
+        onOpenStorage = { container.navigator.goTo(StorageRoute) },
+    ),
     AboutSection(
         onOpenLicenses = { container.navigator.goTo(LicensesRoute) },
         onOpenDiagnostics = { container.navigator.goTo(DiagnosticsRoute) },

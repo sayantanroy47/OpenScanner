@@ -179,6 +179,8 @@ fun DocumentScreen(
     onVerify: () -> Unit = {},
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
+    /** Opens the document's notes, voice notes and linked documents, from the details sheet (M2 6.6, FR-LIB-014). */
+    onOpenNotes: (DocumentId) -> Unit = {},
     undoHost: UndoHost? = null,
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
@@ -491,6 +493,10 @@ fun DocumentScreen(
                 onOpenPage = { index ->
                     viewModel.onAction(DocumentAction.DismissDetails)
                     viewModel.onAction(DocumentAction.GoToPage(index))
+                },
+                onOpenNotes = {
+                    viewModel.onAction(DocumentAction.DismissDetails)
+                    onOpenNotes(document.id)
                 },
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
@@ -1147,6 +1153,7 @@ private fun DetailsSheet(
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
     onColor: (DocumentColor?) -> Unit,
+    onOpenNotes: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1164,6 +1171,7 @@ private fun DetailsSheet(
             onColor = onColor,
             extracted = extracted,
             onOpenPage = onOpenPage,
+            onOpenNotes = onOpenNotes,
         )
     }
 }
@@ -1185,6 +1193,8 @@ internal fun DetailsContent(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    /** Opens the notes, voice notes and linked documents of this document (M2 6.6, FR-LIB-014). */
+    onOpenNotes: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1254,6 +1264,11 @@ internal fun DetailsContent(
             )
         }
         ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_action_notes),
+            onClick = onOpenNotes,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
         OsTextButton(
             text = stringResource(R.string.os_feature_document_impl_action_insert_file),
             onClick = onInsertFile,

@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Shared -->
+    <string name="os_feature_shelves_impl_back">Back</string>
+    <string name="os_feature_shelves_impl_cancel">Cancel</string>
+    <string name="os_feature_shelves_impl_error_generic">That did not save. Nothing else was changed.</string>
+    <string name="os_feature_shelves_impl_pin_home">Pin to Home</string>
+    <string name="os_feature_shelves_impl_unpin_home">Unpin from Home</string>
+    <string name="os_feature_shelves_impl_unassign">Remove from this</string>
+
+    <!-- IDs and Cards shelf (FR-LIB-016) -->
+    <string name="os_feature_shelves_impl_shelf_title">IDs and cards</string>
+    <string name="os_feature_shelves_impl_shelf_subtitle">Show a card at a till without digging for it</string>
+    <string name="os_feature_shelves_impl_shelf_empty_title">No cards yet</string>
+    <string name="os_feature_shelves_impl_shelf_empty_message">Scan an ID, a passport, a business card or a loyalty code and it appears here.</string>
+    <string name="os_feature_shelves_impl_people_link">People and things</string>
+    <string name="os_feature_shelves_impl_kits_link">Application kits</string>
+    <string name="os_feature_shelves_impl_card_title">Card</string>
+    <string name="os_feature_shelves_impl_card_locked_title">Sensitive card</string>
+    <string name="os_feature_shelves_impl_card_locked_message">Unlock with your app lock to see this card.</string>
+    <string name="os_feature_shelves_impl_card_locked">Sensitive card</string>
+    <string name="os_feature_shelves_impl_card_unlock">Unlock</string>
+    <string name="os_feature_shelves_impl_card_needs_lock">Set up an app lock in Settings to protect a sensitive card.</string>
+    <string name="os_feature_shelves_impl_card_gone_title">This card is gone</string>
+    <string name="os_feature_shelves_impl_card_gone_message">It was moved to the trash or removed from this device.</string>
+    <string name="os_feature_shelves_impl_card_picture">Picture of %1$s</string>
+    <string name="os_feature_shelves_impl_card_code_description">Code for scanning: %1$s</string>
+    <string name="os_feature_shelves_impl_card_no_code">This card has no code to show. Its picture is above.</string>
+    <string name="os_feature_shelves_impl_card_sensitive_title">Sensitive</string>
+    <string name="os_feature_shelves_impl_card_sensitive_hint">Hide this card behind the app lock</string>
+    <string name="os_feature_shelves_impl_card_sensitive_subtitle">Sensitive · %1$s</string>
+    <string name="os_feature_shelves_impl_card_open_document">Open the document</string>
+    <string name="os_feature_shelves_impl_kind_id_card">ID card</string>
+    <string name="os_feature_shelves_impl_kind_passport">Passport</string>
+    <string name="os_feature_shelves_impl_kind_business_card">Business card</string>
+    <string name="os_feature_shelves_impl_kind_code">Code</string>
+    <string name="os_feature_shelves_impl_kind_document">Document</string>
+
+    <!-- People, pets, vehicles and homes (FR-LIB-015) -->
+    <string name="os_feature_shelves_impl_people_title">People and things</string>
+    <string name="os_feature_shelves_impl_people_subtitle">Documents belong to someone or something</string>
+    <string name="os_feature_shelves_impl_people_name_hint">Name</string>
+    <string name="os_feature_shelves_impl_people_add">Add</string>
+    <string name="os_feature_shelves_impl_people_empty_title">Nobody here yet</string>
+    <string name="os_feature_shelves_impl_people_empty_message">Add a person, a pet, a car or the house, then give documents to them.</string>
+    <string name="os_feature_shelves_impl_kind_person">Person</string>
+    <string name="os_feature_shelves_impl_kind_pet">Pet</string>
+    <string name="os_feature_shelves_impl_kind_vehicle">Vehicle</string>
+    <string name="os_feature_shelves_impl_kind_home">Home</string>
+    <plurals name="os_feature_shelves_impl_documents_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <string name="os_feature_shelves_impl_person_title">Person</string>
+    <string name="os_feature_shelves_impl_person_gone_title">Not here any more</string>
+    <string name="os_feature_shelves_impl_person_gone_message">It was removed from this device.</string>
+    <string name="os_feature_shelves_impl_person_documents">Documents</string>
+    <string name="os_feature_shelves_impl_person_no_documents">No documents yet. Add one from the list below.</string>
+    <string name="os_feature_shelves_impl_person_add_documents">Add a document</string>
+    <string name="os_feature_shelves_impl_person_add_row">Assign to this</string>
+    <string name="os_feature_shelves_impl_person_delete">Delete</string>
+    <string name="os_feature_shelves_impl_person_delete_title">Delete this?</string>
+    <string name="os_feature_shelves_impl_person_delete_message">Its documents stay in your library. Only the link to this is removed.</string>
+    <string name="os_feature_shelves_impl_person_delete_confirm">Delete</string>
+    <string name="os_feature_shelves_impl_reminder_expired">A document here has expired.</string>
+    <string name="os_feature_shelves_impl_reminder_soon">A document here expires within two months.</string>
+    <string name="os_feature_shelves_impl_expiry_none">No expiry date</string>
+    <string name="os_feature_shelves_impl_expiry_ok">Expires %1$s</string>
+    <string name="os_feature_shelves_impl_expiry_soon">Expires %1$s, soon</string>
+    <string name="os_feature_shelves_impl_expiry_expired">Expired %1$s</string>
+    <string name="os_feature_shelves_impl_expiry_set">Set expiry date</string>
+    <string name="os_feature_shelves_impl_expiry_save">Save</string>
+    <string name="os_feature_shelves_impl_expiry_clear">No expiry date</string>
+
+    <!-- Application kits (FR-LIB-017) -->
+    <string name="os_feature_shelves_impl_kits_title">Application kits</string>
+    <string name="os_feature_shelves_impl_kits_subtitle">Everything one application needs, in one file</string>
+    <string name="os_feature_shelves_impl_kits_empty_title">No kits yet</string>
+    <string name="os_feature_shelves_impl_kits_empty_message">Start one from a template, such as a passport or a visa, and fill its checklist.</string>
+    <string name="os_feature_shelves_impl_kit_name_hint">Name, such as Visa for Japan</string>
+    <string name="os_feature_shelves_impl_kit_template_heading">Start from</string>
+    <string name="os_feature_shelves_impl_kit_template_none">Nothing</string>
+    <string name="os_feature_shelves_impl_kit_template_passport">Passport</string>
+    <string name="os_feature_shelves_impl_kit_template_visa">Visa</string>
+    <string name="os_feature_shelves_impl_kit_template_kyc">Identity check</string>
+    <string name="os_feature_shelves_impl_kit_template_admission">Admission</string>
+    <string name="os_feature_shelves_impl_kit_template_loan">Loan</string>
+    <string name="os_feature_shelves_impl_kit_cap_heading">Each document fits under</string>
+    <string name="os_feature_shelves_impl_kit_cap_none">No limit</string>
+    <string name="os_feature_shelves_impl_kit_create">Create kit</string>
+    <string name="os_feature_shelves_impl_kit_title">Application kit</string>
+    <string name="os_feature_shelves_impl_kit_progress">%1$d of %2$d filled</string>
+    <string name="os_feature_shelves_impl_kit_checklist">Checklist</string>
+    <string name="os_feature_shelves_impl_kit_export">Export as one ZIP</string>
+    <string name="os_feature_shelves_impl_kit_exporting">Making the file…</string>
+    <string name="os_feature_shelves_impl_kit_line_hint">Add a line, such as Employment letter</string>
+    <string name="os_feature_shelves_impl_kit_add_line">Add line</string>
+    <string name="os_feature_shelves_impl_kit_choose_document">Choose a document for this line</string>
+    <string name="os_feature_shelves_impl_kit_clear_line">Leave this line empty</string>
+    <string name="os_feature_shelves_impl_kit_line_empty">No document yet</string>
+    <string name="os_feature_shelves_impl_kit_line_removed">Document removed</string>
+    <string name="os_feature_shelves_impl_kit_line_cap">Fits under %1$s</string>
+    <string name="os_feature_shelves_impl_kit_line_cap_action">Change this line\'s size limit</string>
+    <string name="os_feature_shelves_impl_kit_line_up">Move up</string>
+    <string name="os_feature_shelves_impl_kit_line_down">Move down</string>
+    <string name="os_feature_shelves_impl_kit_line_remove">Remove line</string>
+    <string name="os_feature_shelves_impl_kit_delete">Delete kit</string>
+    <string name="os_feature_shelves_impl_kit_delete_title">Delete this kit?</string>
+    <string name="os_feature_shelves_impl_kit_delete_message">The documents stay in your library. Only the checklist is removed.</string>
+    <string name="os_feature_shelves_impl_kit_delete_confirm">Delete</string>
+    <string name="os_feature_shelves_impl_kit_item_passport_photo">Passport photo</string>
+    <string name="os_feature_shelves_impl_kit_item_passport_bio_page">Passport photo page</string>
+    <string name="os_feature_shelves_impl_kit_item_passport_old">Old passport</string>
+    <string name="os_feature_shelves_impl_kit_item_proof_of_address">Proof of address</string>
+    <string name="os_feature_shelves_impl_kit_item_visa_form">Visa form</string>
+    <string name="os_feature_shelves_impl_kit_item_visa_photo">Visa photo</string>
+    <string name="os_feature_shelves_impl_kit_item_bank_statement">Bank statement</string>
+    <string name="os_feature_shelves_impl_kit_item_travel_itinerary">Travel itinerary</string>
+    <string name="os_feature_shelves_impl_kit_item_identity_document">Identity document</string>
+    <string name="os_feature_shelves_impl_kit_item_tax_id">Tax ID</string>
+    <string name="os_feature_shelves_impl_kit_item_selfie_photo">Selfie photo</string>
+    <string name="os_feature_shelves_impl_kit_item_transcript">Transcript</string>
+    <string name="os_feature_shelves_impl_kit_item_reference_letter">Reference letter</string>
+    <string name="os_feature_shelves_impl_kit_item_statement_of_purpose">Statement of purpose</string>
+    <string name="os_feature_shelves_impl_kit_item_payslip">Payslip</string>
+    <string name="os_feature_shelves_impl_kit_item_custom">Document</string>
+
+    <!-- Notes, voice notes and links (FR-LIB-014) -->
+    <string name="os_feature_shelves_impl_notes_title">Notes</string>
+    <string name="os_feature_shelves_impl_notes_subtitle">Notes and voice notes stay on this device</string>
+    <string name="os_feature_shelves_impl_notes_hint">Write a note</string>
+    <string name="os_feature_shelves_impl_notes_add_text">Add note</string>
+    <string name="os_feature_shelves_impl_notes_record">Record voice note</string>
+    <string name="os_feature_shelves_impl_notes_stop">Stop recording</string>
+    <string name="os_feature_shelves_impl_notes_mic_denied">OpenScanner needs the microphone to record a voice note. Allow it in Settings.</string>
+    <string name="os_feature_shelves_impl_notes_heading">Notes</string>
+    <string name="os_feature_shelves_impl_notes_empty">No notes on this document yet.</string>
+    <string name="os_feature_shelves_impl_notes_voice_title">Voice note</string>
+    <string name="os_feature_shelves_impl_notes_play">Play voice note</string>
+    <string name="os_feature_shelves_impl_notes_stop_playing">Stop playing</string>
+    <string name="os_feature_shelves_impl_notes_delete">Delete note</string>
+    <string name="os_feature_shelves_impl_notes_delete_title">Delete this note?</string>
+    <string name="os_feature_shelves_impl_notes_delete_message">A deleted note, and a voice note\'s recording, cannot be brought back.</string>
+    <string name="os_feature_shelves_impl_notes_delete_confirm">Delete</string>
+    <string name="os_feature_shelves_impl_notes_linked">Linked documents</string>
+    <string name="os_feature_shelves_impl_notes_linked_row">%1$d pages</string>
+    <string name="os_feature_shelves_impl_notes_unlink">Unlink</string>
+    <string name="os_feature_shelves_impl_notes_link_more">Link another document</string>
+</resources>

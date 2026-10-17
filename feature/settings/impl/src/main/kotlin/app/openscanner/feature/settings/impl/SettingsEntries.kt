@@ -9,6 +9,7 @@ import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.SettingsRoute
+import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
@@ -47,6 +48,9 @@ class SettingsEntries(
         }
         entry<CrashReportRoute> {
             CrashReportScreen(onBack = { navigator.back() })
+        }
+        entry<StorageRoute> {
+            StorageScreen(onBack = { navigator.back() })
         }
     }
 }

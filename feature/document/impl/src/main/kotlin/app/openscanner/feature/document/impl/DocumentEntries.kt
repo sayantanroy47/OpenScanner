@@ -15,6 +15,7 @@ import app.openscanner.core.navigation.IdPhotoRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.NotesRoute
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
@@ -76,6 +77,7 @@ class DocumentEntries(
                     onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
                     onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
                     onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                    onOpenNotes = { id -> navigator.goTo(NotesRoute(id.value)) },
                 )
             }
         }
@@ -118,6 +120,7 @@ private fun DocumentScreenHost(
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
+    onOpenNotes: (DocumentId) -> Unit,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -130,6 +133,7 @@ private fun DocumentScreenHost(
         onOpenTable = onOpenTable,
         onVerify = onVerify,
         onAddPages = onAddPages,
+        onOpenNotes = onOpenNotes,
         undoHost = LocalUndoHost.current,
     )
 }
