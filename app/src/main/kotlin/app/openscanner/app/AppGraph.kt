@@ -14,6 +14,7 @@ import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -145,6 +146,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun documentActions(container: AppContainer): DocumentActions = container.documentActions
+
+    /** The PDF tools the page-tool ViewModels call (phase 3.5). The container owns the one instance, so every screen writes through the same rules. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfToolApi(container: AppContainer): PdfToolApi = container.pdfToolActions
 
     @Provides
     @SingleIn(AppScope::class)

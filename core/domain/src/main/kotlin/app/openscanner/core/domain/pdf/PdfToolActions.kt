@@ -7,6 +7,7 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfCompression
 import app.openscanner.engine.pdf.PdfEditor
@@ -18,6 +19,8 @@ import app.openscanner.engine.pdf.PdfProtection
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -53,55 +56,60 @@ class PdfToolActions(
     private val dispatchers: AppDispatchers,
     /** Where writes are made before they are adopted by the library, and where size predictions are measured. */
     private val scratchDirectory: File,
-) {
+) : PdfToolApi {
     private val predictor = PdfSizePredictor(editor, scratchDirectory)
 
-    /** Opens a PDF document's file to read its pages, bookmarks and permissions. */
-    suspend fun inspect(documentId: DocumentId, password: String?): PdfOpenResult = withContext(dispatchers.io) {
+    override fun pdfDocuments(): Flow<List<Document>> =
+        repository.observeLive().map { documents -> documents.filter { it.kind == DocumentKind.PDF } }
+
+    override suspend fun document(documentId: DocumentId): Document? = withContext(dispatchers.io) {
+        repository.document(documentId)
+    }
+
+    override suspend fun inspect(documentId: DocumentId, password: String?): PdfOpenResult = withContext(dispatchers.io) {
         val file = repository.pdfFile(documentId)
         if (!file.isFile) PdfOpenResult.Unreadable(REASON_MISSING) else editor.inspect(file.absolutePath, password)
     }
 
-    /**
-     * Saves [pages] as the document's pages: removed ones leave, the rest follow in this order and turn to their rotations.
-     * The file is changed in place when it can be; otherwise a new file replaces it, and only for a file that is not encrypted.
-     */
-    suspend fun editPages(
+    override suspend fun editPages(
         documentId: DocumentId,
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
     ): OsResult<Unit> = withContext(dispatchers.io) { runPageEdit(documentId, password, info, pages) }
 
-    /** Makes a new document from the given PDF documents, in order (FR-PDF-002). */
-    suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> =
+    override suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> =
         withContext(dispatchers.io) { runMerge(requests, title, bookmarkEachFile) }
 
-    /** Splits a PDF document into new documents, one per part of [mode] (FR-PDF-003). */
-    suspend fun split(
+    override suspend fun split(
         documentId: DocumentId,
         password: String?,
         info: PdfInfo,
         mode: SplitMode,
     ): OsResult<SplitOutcome> = withContext(dispatchers.io) { runSplit(documentId, password, info, mode) }
 
-    /** The predicted size of the document at [compression] (null for no recompression), before anything is written (FR-PDF-004). */
-    suspend fun predictCompression(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression?): OsResult<Long> =
-        withContext(dispatchers.io) {
-            val title = titleOf(documentId) ?: return@withContext missing()
-            OsResult.success(predictor.predict(allPages(documentId, password, info), title, compression))
-        }
+    override suspend fun predictCompression(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression?,
+    ): OsResult<Long> = withContext(dispatchers.io) {
+        val title = titleOf(documentId) ?: return@withContext missing()
+        OsResult.success(predictor.predict(allPages(documentId, password, info), title, compression))
+    }
 
-    /** The best setting whose predicted size is under [targetBytes] (FR-PDF-004's target-size mode). */
-    suspend fun fitToTarget(documentId: DocumentId, password: String?, info: PdfInfo, targetBytes: Long): OsResult<CompressFit> =
-        withContext(dispatchers.io) {
-            val title = titleOf(documentId) ?: return@withContext missing()
-            val source = allPages(documentId, password, info)
-            OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
-        }
+    override suspend fun fitToTarget(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        targetBytes: Long,
+    ): OsResult<CompressFit> = withContext(dispatchers.io) {
+        val title = titleOf(documentId) ?: return@withContext missing()
+        val source = allPages(documentId, password, info)
+        OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
+    }
 
-    /** Writes a compressed copy of the document as a new document. */
-    suspend fun compress(
+    override suspend fun compress(
         documentId: DocumentId,
         password: String?,
         info: PdfInfo,
@@ -110,8 +118,7 @@ class PdfToolActions(
         writeCopy(documentId, password, info, label = LABEL_COMPRESSED, protection = null, compression = compression)
     }
 
-    /** Writes an AES-256 copy of the document as a new document, with [permissions] (FR-PDF-007). */
-    suspend fun protect(
+    override suspend fun protect(
         documentId: DocumentId,
         password: String?,
         info: PdfInfo,
@@ -129,8 +136,7 @@ class PdfToolActions(
         writeCopy(documentId, password, info, label = LABEL_PROTECTED, protection = protection, compression = null)
     }
 
-    /** Writes a copy of an encrypted document without its password, as a new document (FR-PDF-007: remove restrictions, explicitly). */
-    suspend fun unlock(documentId: DocumentId, password: String, info: PdfInfo): OsResult<Document> =
+    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> =
         withContext(dispatchers.io) {
             writeCopy(documentId, password, info, label = LABEL_UNLOCKED, protection = null, compression = null)
         }

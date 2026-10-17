@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Document actions (the tools hub and the document screen list these). -->
+    <string name="os_feature_pagetools_impl_action_organize">Organize pages</string>
+    <string name="os_feature_pagetools_impl_action_merge">Merge documents</string>
+    <string name="os_feature_pagetools_impl_action_split">Split</string>
+    <string name="os_feature_pagetools_impl_action_compress">Compress</string>
+    <string name="os_feature_pagetools_impl_action_protect">Password and permissions</string>
+    <string name="os_feature_pagetools_impl_action_unlock">Remove password</string>
+
+    <!-- Shared -->
+    <string name="os_feature_pagetools_impl_cd_close">Close</string>
+    <string name="os_feature_pagetools_impl_busy">Working on it</string>
+    <string name="os_feature_pagetools_impl_done">Done</string>
+    <string name="os_feature_pagetools_impl_password_title">This document is protected by a password</string>
+    <string name="os_feature_pagetools_impl_password_label">Password</string>
+    <string name="os_feature_pagetools_impl_password_open">Open</string>
+    <string name="os_feature_pagetools_impl_password_wrong">That password does not open this document. Try again.</string>
+
+    <!-- Errors, from the domain's reasons -->
+    <string name="os_feature_pagetools_impl_error_generic">The document could not be changed.</string>
+    <string name="os_feature_pagetools_impl_error_missing">The file for this document is missing.</string>
+    <string name="os_feature_pagetools_impl_error_unreadable">This file cannot be read as a PDF.</string>
+    <string name="os_feature_pagetools_impl_error_password_required">This document needs its password first.</string>
+    <string name="os_feature_pagetools_impl_error_wrong_password">That password does not open this document.</string>
+    <string name="os_feature_pagetools_impl_error_edit_invalid">The pages are not in a valid order.</string>
+    <string name="os_feature_pagetools_impl_error_encrypted_rewrite">Saving this change would rewrite a protected file and drop its password. Remove the password first, or change fewer bookmarked pages.</string>
+    <string name="os_feature_pagetools_impl_error_last_page">A document keeps at least one page.</string>
+    <string name="os_feature_pagetools_impl_error_merge_two">Merging needs at least two documents.</string>
+    <string name="os_feature_pagetools_impl_error_no_pages">There are no pages to write.</string>
+    <string name="os_feature_pagetools_impl_error_range">That page range does not fit this document.</string>
+    <string name="os_feature_pagetools_impl_error_split_count">Enter a page count of one or more.</string>
+    <string name="os_feature_pagetools_impl_error_target">Enter a size in megabytes.</string>
+    <string name="os_feature_pagetools_impl_error_split_no_bookmarks">This document has no top-level bookmarks to split by.</string>
+    <string name="os_feature_pagetools_impl_error_password_empty">Enter a password to protect the document.</string>
+    <string name="os_feature_pagetools_impl_error_password_long">A password can be at most 127 bytes long.</string>
+    <string name="os_feature_pagetools_impl_error_password_mismatch">The two passwords do not match.</string>
+    <string name="os_feature_pagetools_impl_error_write">The new file could not be written. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_error_snapshot">A copy of the document could not be kept, so nothing was changed.</string>
+    <string name="os_feature_pagetools_impl_error_prediction">The size could not be predicted.</string>
+
+    <!-- Page organizer (FR-PDF-001) -->
+    <string name="os_feature_pagetools_impl_organize_title">Organize pages</string>
+    <string name="os_feature_pagetools_impl_organize_intro">Changes wait here until you save. Undo takes back the last one.</string>
+    <string name="os_feature_pagetools_impl_organize_page">Page %1$d</string>
+    <string name="os_feature_pagetools_impl_organize_from">From page %1$d, turned %2$d°</string>
+    <string name="os_feature_pagetools_impl_organize_unsaved">Unsaved changes</string>
+    <string name="os_feature_pagetools_impl_organize_no_changes">No changes yet</string>
+    <string name="os_feature_pagetools_impl_organize_undo">Undo</string>
+    <string name="os_feature_pagetools_impl_organize_discard">Discard</string>
+    <string name="os_feature_pagetools_impl_organize_save">Save changes</string>
+    <string name="os_feature_pagetools_impl_organize_saved">Saved to this document.</string>
+    <string name="os_feature_pagetools_impl_cd_move_earlier">Move page earlier</string>
+    <string name="os_feature_pagetools_impl_cd_move_later">Move page later</string>
+    <string name="os_feature_pagetools_impl_cd_rotate">Rotate page</string>
+    <string name="os_feature_pagetools_impl_cd_remove_page">Remove page</string>
+
+    <!-- Merge (FR-PDF-002) -->
+    <string name="os_feature_pagetools_impl_merge_title">Merge</string>
+    <string name="os_feature_pagetools_impl_merge_default_title">Merged document</string>
+    <string name="os_feature_pagetools_impl_merge_add_header">Add documents</string>
+    <string name="os_feature_pagetools_impl_merge_empty">Add two or more PDF documents, then put them in the order their pages should follow.</string>
+    <string name="os_feature_pagetools_impl_merge_none_available">There are no other PDF documents in the library.</string>
+    <string name="os_feature_pagetools_impl_merge_output_header">The merged document</string>
+    <string name="os_feature_pagetools_impl_merge_output_title">Title</string>
+    <string name="os_feature_pagetools_impl_merge_per_file">One bookmark per file</string>
+    <string name="os_feature_pagetools_impl_merge_range">Pages, for example 1-3, 5 (blank for all)</string>
+    <string name="os_feature_pagetools_impl_merge_keep_bookmarks">Keep its bookmarks</string>
+    <string name="os_feature_pagetools_impl_merge_locked">Password needed before its pages can be counted</string>
+    <string name="os_feature_pagetools_impl_merge_pages">%1$d pages</string>
+    <string name="os_feature_pagetools_impl_merge_run">Merge</string>
+    <string name="os_feature_pagetools_impl_merge_done">The merged document is in your library.</string>
+    <string name="os_feature_pagetools_impl_cd_move_up">Move up</string>
+    <string name="os_feature_pagetools_impl_cd_move_down">Move down</string>
+    <string name="os_feature_pagetools_impl_cd_remove_document">Remove from the merge</string>
+
+    <!-- Split (FR-PDF-003) -->
+    <string name="os_feature_pagetools_impl_split_title">Split</string>
+    <string name="os_feature_pagetools_impl_split_intro">This document has %1$d pages. Each part becomes a new document.</string>
+    <string name="os_feature_pagetools_impl_split_mode_ranges">Page ranges</string>
+    <string name="os_feature_pagetools_impl_split_mode_every">Every N pages</string>
+    <string name="os_feature_pagetools_impl_split_mode_bookmarks">By bookmarks</string>
+    <string name="os_feature_pagetools_impl_split_mode_size">By target size</string>
+    <string name="os_feature_pagetools_impl_split_ranges_label">Pages, for example 1-3, 5, 8-10</string>
+    <string name="os_feature_pagetools_impl_split_every_label">Pages in each part</string>
+    <string name="os_feature_pagetools_impl_split_size_label">Largest part, in megabytes</string>
+    <string name="os_feature_pagetools_impl_split_bookmarks_hint">Each top-level bookmark starts a part, and the pages before the first bookmark form one.</string>
+    <string name="os_feature_pagetools_impl_split_parts">%1$d parts</string>
+    <string name="os_feature_pagetools_impl_split_run">Split</string>
+    <string name="os_feature_pagetools_impl_split_done">Made %1$d new documents.</string>
+    <string name="os_feature_pagetools_impl_split_oversized">%1$d pages are larger than the target on their own, so each one is a part.</string>
+
+    <!-- Compress (FR-PDF-004) -->
+    <string name="os_feature_pagetools_impl_compress_title">Compress</string>
+    <string name="os_feature_pagetools_impl_compress_original">Original size: %1$s</string>
+    <string name="os_feature_pagetools_impl_preset_high">High quality</string>
+    <string name="os_feature_pagetools_impl_preset_balanced">Balanced</string>
+    <string name="os_feature_pagetools_impl_preset_small">Small</string>
+    <string name="os_feature_pagetools_impl_preset_smallest">Smallest</string>
+    <string name="os_feature_pagetools_impl_compress_target_chip">Fit under a size</string>
+    <string name="os_feature_pagetools_impl_compress_target_label">Size limit, in megabytes</string>
+    <string name="os_feature_pagetools_impl_compress_apply">Find a setting</string>
+    <string name="os_feature_pagetools_impl_compress_unreached">No setting reaches that size. This is the smallest the presets go.</string>
+    <string name="os_feature_pagetools_impl_compress_predicted">Predicted size: %1$s</string>
+    <string name="os_feature_pagetools_impl_compress_pick">Choose a preset or a size limit to see the predicted size.</string>
+    <string name="os_feature_pagetools_impl_compress_run">Compress</string>
+    <string name="os_feature_pagetools_impl_compress_done">The compressed copy is in your library. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_size_megabytes">%1$s MB</string>
+    <string name="os_feature_pagetools_impl_size_kilobytes">%1$s KB</string>
+
+    <!-- Password and permissions (FR-PDF-007) -->
+    <string name="os_feature_pagetools_impl_protect_title">Password</string>
+    <string name="os_feature_pagetools_impl_protect_intro">Writes a copy encrypted with AES-256. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_protect_user">Password to open</string>
+    <string name="os_feature_pagetools_impl_protect_confirm">Repeat the password</string>
+    <string name="os_feature_pagetools_impl_protect_owner">Owner password, optional (defaults to the one above)</string>
+    <string name="os_feature_pagetools_impl_protect_allow">Allow</string>
+    <string name="os_feature_pagetools_impl_protect_run">Protect</string>
+    <string name="os_feature_pagetools_impl_protect_done">The protected copy is in your library. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_perm_print">Print</string>
+    <string name="os_feature_pagetools_impl_perm_print_hq">High-quality print</string>
+    <string name="os_feature_pagetools_impl_perm_copy">Copy text and images</string>
+    <string name="os_feature_pagetools_impl_perm_modify">Edit</string>
+    <string name="os_feature_pagetools_impl_perm_annotate">Comment and highlight</string>
+    <string name="os_feature_pagetools_impl_perm_forms">Fill in forms</string>
+    <string name="os_feature_pagetools_impl_perm_assemble">Insert, rotate and delete pages</string>
+
+    <!-- Remove password (FR-PDF-007) -->
+    <string name="os_feature_pagetools_impl_unlock_title">Remove password</string>
+    <string name="os_feature_pagetools_impl_unlock_warning">Writes a copy with no password and no restrictions, as a new document. The protected file is not changed.</string>
+    <string name="os_feature_pagetools_impl_unlock_not_encrypted">This document has no password, so there is nothing to remove.</string>
+    <string name="os_feature_pagetools_impl_unlock_run">Remove the password and restrictions</string>
+    <string name="os_feature_pagetools_impl_unlock_done">The copy without a password is in your library. The protected file is unchanged.</string>
+</resources>

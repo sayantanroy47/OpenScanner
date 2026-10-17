@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.pagetools.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.domain.pdf.OutputPage
+import app.openscanner.core.domain.pdf.PageRotation
+import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfInfo
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Where the page organizer is. */
+enum class OrganizeStatus { LOADING, PASSWORD_REQUIRED, WRONG_PASSWORD, READY, SAVING, FAILED }
+
+/**
+ * What the page organizer shows.
+ *
+ * [pages] is the working order, and [saved] is the order the file has. Nothing is written until the person saves, so the
+ * difference between the two is what "unsaved changes" means, and a discard is just a copy of [saved] back into [pages].
+ */
+data class PageOrganizeUiState(
+    val title: String = "",
+    val status: OrganizeStatus = OrganizeStatus.LOADING,
+    val pages: List<OutputPage> = emptyList(),
+    val saved: List<OutputPage> = emptyList(),
+    /** How many edits can still be taken back before the next save. */
+    val undoSteps: Int = 0,
+    val errorKey: String? = null,
+    /** Set for one state after a save went through, so the screen can confirm it once. */
+    val justSaved: Boolean = false,
+) {
+    /** Whether the working order differs from the file's. */
+    val dirty: Boolean get() = pages != saved
+}
+
+/** What the person can do on the page organizer. */
+sealed interface PageOrganizeAction {
+    /** Opens an encrypted document with the password the person typed. */
+    data class Unlock(val password: String) : PageOrganizeAction
+
+    /** Moves the page at [position] by [delta] places. */
+    data class Move(val position: Int, val delta: Int) : PageOrganizeAction
+
+    /** Turns the page at [position] by [quarterTurns] clockwise quarter turns. */
+    data class Rotate(val position: Int, val quarterTurns: Int) : PageOrganizeAction
+
+    /** Takes the page at [position] out of the document. A document keeps at least one page. */
+    data class Remove(val position: Int) : PageOrganizeAction
+
+    data object Undo : PageOrganizeAction
+
+    /** Throws the unsaved edits away. */
+    data object Discard : PageOrganizeAction
+
+    /** Writes the working order to the file (FR-PDF-001). */
+    data object Save : PageOrganizeAction
+
+    data object DismissMessage : PageOrganizeAction
+}
+
+/**
+ * The page organizer for one PDF document (FR-PDF-001): reorder, rotate and delete pages, undoable until saved, then saved as
+ * an incremental update where the file allows it.
+ *
+ * It is an assisted ViewModel, because the document is a navigation argument (see [PDF_DOCUMENT_ID]).
+ */
+@AssistedInject
+class PageOrganizeViewModel(
+    @Assisted private val documentId: DocumentId,
+    private val tools: PdfToolApi,
+) : ViewModel() {
+    /** The extras factory the app's ViewModel factory calls. */
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(PageOrganizeViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): PageOrganizeViewModel =
+            create(extras[PDF_DOCUMENT_ID] ?: error("PageOrganizeViewModel needs a document id"))
+
+        fun create(@Assisted documentId: DocumentId): PageOrganizeViewModel
+    }
+
+    private val screen = MutableStateFlow(PageOrganizeUiState())
+    val state: StateFlow<PageOrganizeUiState> = screen.asStateFlow()
+
+    private var opened: OpenedPdf? = null
+    private val history = ArrayDeque<List<OutputPage>>()
+
+    init {
+        open(password = null)
+    }
+
+    fun onAction(action: PageOrganizeAction) {
+        when (action) {
+            is PageOrganizeAction.Unlock -> open(action.password)
+            is PageOrganizeAction.Move -> edit { pages -> moved(pages, action.position, action.delta) }
+            is PageOrganizeAction.Rotate -> edit { pages -> rotated(pages, action.position, action.quarterTurns) }
+            is PageOrganizeAction.Remove -> remove(action.position)
+            PageOrganizeAction.Undo -> undo()
+            PageOrganizeAction.Discard -> discard()
+            PageOrganizeAction.Save -> save()
+            PageOrganizeAction.DismissMessage -> screen.update { it.copy(errorKey = null, justSaved = false) }
+        }
+    }
+
+    private fun open(password: String?) {
+        screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
+        viewModelScope.launch {
+            when (val result = tools.openForTool(documentId, password)) {
+                is OpenState.Ready -> {
+                    opened = result.opened
+                    history.clear()
+                    val pages = identityOf(result.opened.info)
+                    screen.value = PageOrganizeUiState(
+                        title = result.opened.title,
+                        status = OrganizeStatus.READY,
+                        pages = pages,
+                        saved = pages,
+                    )
+                }
+
+                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+            }
+        }
+    }
+
+    private fun edit(change: (List<OutputPage>) -> List<OutputPage>) {
+        val current = screen.value
+        if (current.status != OrganizeStatus.READY) return
+        val next = change(current.pages)
+        if (next == current.pages) return
+        history.addLast(current.pages)
+        screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false) }
+    }
+
+    private fun remove(position: Int) {
+        if (screen.value.pages.size <= 1) {
+            screen.update { it.copy(errorKey = REASON_LAST_PAGE) }
+            return
+        }
+        edit { pages -> if (position in pages.indices) pages.toMutableList().apply { removeAt(position) } else pages }
+    }
+
+    private fun undo() {
+        val previous = history.removeLastOrNull() ?: return
+        screen.update { it.copy(pages = previous, undoSteps = history.size, justSaved = false) }
+    }
+
+    private fun discard() {
+        history.clear()
+        screen.update { it.copy(pages = it.saved, undoSteps = 0, errorKey = null, justSaved = false) }
+    }
+
+    private fun save() {
+        val current = screen.value
+        val document = opened ?: return
+        if (current.status != OrganizeStatus.READY || !current.dirty) return
+        screen.update { it.copy(status = OrganizeStatus.SAVING, errorKey = null) }
+        viewModelScope.launch {
+            val result = tools.editPages(documentId, document.password, document.info, current.pages)
+            val failure = result.errorOrNull()
+            if (failure != null) {
+                screen.update { it.copy(status = OrganizeStatus.READY, errorKey = failure.messageKey) }
+                return@launch
+            }
+            // The file changed, so what was read before is stale: read it again, and show what the file now holds.
+            when (val reopened = tools.openForTool(documentId, document.password)) {
+                is OpenState.Ready -> {
+                    opened = reopened.opened
+                    history.clear()
+                    val pages = identityOf(reopened.opened.info)
+                    screen.update {
+                        it.copy(status = OrganizeStatus.READY, pages = pages, saved = pages, undoSteps = 0, justSaved = true)
+                    }
+                }
+
+                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = reopened.reasonKey) }
+                else -> screen.update { it.copy(status = OrganizeStatus.READY, justSaved = true) }
+            }
+        }
+    }
+
+    companion object {
+        /** The message for removing the last page of a document. */
+        const val REASON_LAST_PAGE = "pdf_edit_last_page"
+
+        /** The pages of [info] in the order the file has them, each at the rotation it already shows. */
+        fun identityOf(info: PdfInfo): List<OutputPage> =
+            info.pages.mapIndexed { index, page -> OutputPage(sourceIndex = index, rotation = page.rotation) }
+
+        /** [pages] with the page at [position] moved by [delta]; stays where it is when the move is off either end. */
+        fun moved(pages: List<OutputPage>, position: Int, delta: Int): List<OutputPage> {
+            if (position !in pages.indices || pages.isEmpty()) return pages
+            val target = (position + delta).coerceIn(0, pages.lastIndex)
+            if (target == position) return pages
+            return pages.toMutableList().apply { add(target, removeAt(position)) }
+        }
+
+        /** [pages] with the page at [position] turned by [quarterTurns]. */
+        fun rotated(pages: List<OutputPage>, position: Int, quarterTurns: Int): List<OutputPage> {
+            if (position !in pages.indices) return pages
+            val page = pages[position]
+            return pages.toMutableList().apply {
+                set(position, page.copy(rotation = PageRotation.turn(page.rotation, quarterTurns)))
+            }
+        }
+    }
+}
