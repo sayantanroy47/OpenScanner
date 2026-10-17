@@ -8,6 +8,7 @@ import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
@@ -46,6 +47,7 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
@@ -171,6 +173,16 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
+    /** The PDF reader the viewer opens documents with (M3 3.1). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
     @Provides
     @SingleIn(AppScope::class)
     fun capturePersistence(container: AppContainer): CapturePersistence = container.capturePersistence

@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.tiles.RenderLevels
+import app.openscanner.engine.pdf.tiles.TileGrid
+import app.openscanner.engine.pdf.tiles.TileKey
+import app.openscanner.engine.pdf.tiles.TileScheduler
+import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.RenderedTile
+import app.openscanner.engine.pdf.viewer.TileRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.min
+
+/**
+ * Draws the tiles the viewer asks for, keeps the ones it has within a memory budget, and abandons the ones it no longer wants
+ * (M3 3.1, FR-VWR-001: progressive tiles, cancelled when they scroll out of view).
+ *
+ * The owner says which tiles it wants now, most wanted first; the renderer starts the ones it does not have, up to the
+ * scheduler's limit, and cancels the ones nothing wants any more. A finished tile is turned into an image by [toImage] and put
+ * in the cache, and [onImagesChanged] is told the whole set, so the screen redraws from one consistent snapshot. Images that
+ * the budget pushes out are simply dropped: a tile wanted again is rendered again.
+ *
+ * Everything here runs on [scope]'s dispatcher, which is the main thread in the app, so the cache and the job map need no lock.
+ */
+internal class TileRenderer<T : Any>(
+    private val document: PdfDocument,
+    private val scope: CoroutineScope,
+    private val sizeOf: (Int) -> PdfSize,
+    budgetBytes: Long,
+    private val sizeOfImage: (T) -> Long,
+    private val toImage: suspend (RenderedTile) -> T,
+    private val onImagesChanged: (Map<TileKey, T>) -> Unit,
+    /** Told after every render ends, however it ended, so the owner can ask for the next tiles it wants. */
+    private val onFinished: () -> Unit,
+) {
+    private val scheduler = TileScheduler(maxInFlight = MAX_IN_FLIGHT)
+    private val jobs = HashMap<TileKey, Job>()
+    private val images = BudgetCache<TileKey, T>(budget = budgetBytes, sizeOf = sizeOfImage)
+
+    /**
+     * The tiles the document could not draw. They are not asked for again: a page that cannot be drawn would otherwise be
+     * rendered again every time the owner refreshes, one render after another, with nothing to show for it.
+     */
+    private val unrenderable = HashSet<TileKey>()
+
+    /** The images held, by tile. */
+    val held: Map<TileKey, T> get() = images.snapshot()
+
+    /** The tiles that have an image. */
+    fun readyKeys(): Set<TileKey> = images.keys()
+
+    /** Makes the wanted tiles happen: starts what is missing, cancels what is no longer wanted. Most wanted comes first. */
+    fun update(wanted: List<TileKey>) {
+        val plan = scheduler.plan(wanted.filterNot { it in unrenderable }, ready = images.keys())
+        plan.cancel.forEach { key -> jobs.remove(key)?.cancel() }
+        // Lazy, so the job is in `jobs` before it runs: a render that returns at once must find itself there to release its slot.
+        plan.start.forEach { key ->
+            val job = scope.launch(start = CoroutineStart.LAZY) { render(key) }
+            jobs[key] = job
+            job.start()
+        }
+    }
+
+    /** Drops every image and stops every render. The renderer is not used afterwards. */
+    fun close() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        scheduler.clear()
+        images.clear()
+        unrenderable.clear()
+    }
+
+    private suspend fun render(key: TileKey) {
+        val self = currentCoroutineContext()[Job]
+        try {
+            val tile = document.renderTile(requestFor(key))
+            if (tile == null) {
+                // The page cannot be drawn: the tile is left out and the page keeps its coarser image.
+                unrenderable += key
+            } else {
+                val image = toImage(tile)
+                images.put(key, image)
+                onImagesChanged(images.snapshot())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            unrenderable += key
+        } finally {
+            // A job that was cancelled may still reach this line after the same tile was asked for again. Only the job that
+            // is current for the tile is allowed to release it.
+            if (jobs[key] === self) {
+                jobs.remove(key)
+                scheduler.finished(key)
+                onFinished()
+            }
+        }
+    }
+
+    /** The render a tile stands for: a whole-page preview, or one tile of the grid, in the pixels of its level. */
+    private fun requestFor(key: TileKey): TileRequest {
+        val size = sizeOf(key.page)
+        val scale = RenderLevels.scaleOf(key.level)
+        val pageWidth = pixelsOf(size.width, scale)
+        val pageHeight = pixelsOf(size.height, scale)
+        if (key.isPreview) return TileRequest(key.page, scale, 0, 0, pageWidth, pageHeight)
+        val tile = TileGrid.tileSizeFor(key.level)
+        val left = key.column * tile
+        val top = key.row * tile
+        return TileRequest(
+            page = key.page,
+            scale = scale,
+            left = left,
+            top = top,
+            width = min(tile, pageWidth - left).coerceAtLeast(1),
+            height = min(tile, pageHeight - top).coerceAtLeast(1),
+        )
+    }
+
+    companion object {
+        /** Renders at once: enough to keep a fling filled without starving the first tile on screen. */
+        const val MAX_IN_FLIGHT = 4
+
+        /** The pixels of a page dimension at a scale, rounded up so a tile never misses the page's last pixel. */
+        fun pixelsOf(points: Float, scale: Float): Int = ceil(points * scale).toInt().coerceAtLeast(1)
+    }
+}
