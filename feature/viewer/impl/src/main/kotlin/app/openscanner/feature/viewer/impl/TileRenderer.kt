@@ -73,6 +73,20 @@ internal class TileRenderer<T : Any>(
         }
     }
 
+    /**
+     * Drops every tile of [page] and stops its renders. An edit changed what the page draws (annotations are drawn into its tiles),
+     * so the tiles are drawn again from the document the next time the owner asks for them (M3 3.3).
+     */
+    fun forgetPage(page: Int) {
+        jobs.keys.filter { it.page == page }.forEach { key ->
+            jobs.remove(key)?.cancel()
+            scheduler.finished(key)
+        }
+        images.keys().filter { it.page == page }.forEach { images.remove(it) }
+        unrenderable.removeAll { it.page == page }
+        onImagesChanged(images.snapshot())
+    }
+
     /** Drops every image and stops every render. The renderer is not used afterwards. */
     fun close() {
         registration.unregister()

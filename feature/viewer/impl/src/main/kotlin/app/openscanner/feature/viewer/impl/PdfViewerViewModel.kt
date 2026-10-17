@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -95,6 +96,9 @@ class PdfViewerViewModel(
 
     private var document: PdfDocument? = null
     private var renderer: TileRenderer<Bitmap>? = null
+
+    /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
+    private var annotations: AnnotateSession? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -131,6 +135,7 @@ class PdfViewerViewModel(
             }
             is PdfViewerAction.SearchStep -> stepSearch(action.delta)
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
+            is PdfViewerAction.Annotate -> annotations?.onAction(action.action)
         }
     }
 
@@ -138,9 +143,16 @@ class PdfViewerViewModel(
         renderer?.close()
         renderer = null
         val closing = document
+        val session = annotations
         document = null
-        // The ViewModel's scope is already cancelled here; the document still has to be released.
-        if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
+        annotations = null
+        // The ViewModel's scope is already cancelled here; unsaved annotations are written, then the document is released.
+        if (closing != null) {
+            viewModelScope.launch(NonCancellable) {
+                session?.finish()
+                closing.close()
+            }
+        }
         super.onCleared()
     }
 
@@ -174,6 +186,21 @@ class PdfViewerViewModel(
             onImagesChanged = { images -> mutableImages.value = images },
             onFinished = { refreshTiles() },
         )
+        if (opened is PdfAnnotationDocument) {
+            val session = AnnotateSession(
+                document = opened,
+                scope = viewModelScope,
+                pageCount = opened.pageCount,
+                styles = library.annotationStyles(),
+                onStylesChanged = { styles -> viewModelScope.launch { library.saveAnnotationStyles(styles) } },
+                onPageWritten = { page ->
+                    renderer?.forgetPage(page)
+                    refreshTiles()
+                },
+            )
+            annotations = session
+            viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(annotate = ui) } } }
+        }
         val mode = library.viewMode(documentId)
         mutable.update { it.copy(loading = false, pageCount = opened.pageCount, viewMode = mode) }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long

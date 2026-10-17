@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -113,6 +114,10 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Annotate mode's drawing layer sits over the pages and under the chrome, so the chrome still takes its own taps.
+            if (state.annotate.active) {
+                AnnotateOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+            }
             ChromeTop(
                 state = state,
                 onBack = onBack,
@@ -120,12 +125,45 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
-            ChromeBottom(
-                state = state,
-                onAction = onAction,
-                glass = glass,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            if (state.annotate.active) {
+                AnnotateToolbar(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            } else {
+                ChromeBottom(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            state.annotate.pending?.let { pending ->
+                AnnotatePendingPanel(
+                    pending = pending,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (state.annotate.listOpen) {
+                AnnotateListPanel(
+                    state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            state.annotate.message?.let { message ->
+                AnnotateMessageBar(
+                    message = message,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
             PanelHost(state = state, images = images, onAction = onAction, glass = glass)
         }
         ExternalLinkQuestion(
@@ -165,14 +203,16 @@ private fun PagesCanvas(
             .onSizeChanged { onAction(PdfViewerAction.Viewport(it.width.toFloat(), it.height.toFloat())) }
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
+                // While annotating, taps belong to the annotation layer, not to the chrome.
                 detectTapGestures(
-                    onTap = { onAction(PdfViewerAction.Tap(it.x, it.y)) },
-                    onDoubleTap = { onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
+                    onTap = { if (!latest.annotate.active) onAction(PdfViewerAction.Tap(it.x, it.y)) },
+                    onDoubleTap = { if (!latest.annotate.active) onAction(PdfViewerAction.DoubleTap(it.x, it.y)) },
                 )
             }
             .pointerInput(Unit) {
                 val fling = FlingState()
                 detectViewerGestures(
+                    pans = { type -> !latest.annotate.active || (type == PointerType.Touch && !latest.annotate.fingerDraws) },
                     onGestureStart = { fling.stop() },
                     onMove = { centroid, pan, zoom ->
                         if (zoom != 1f) onAction(PdfViewerAction.Zoom(latest.zoom * zoom, centroid.x, centroid.y))
@@ -244,12 +284,15 @@ private fun PagesCanvas(
  * release is handed on for the fling. Movement is consumed so nothing else takes it.
  */
 private suspend fun PointerInputScope.detectViewerGestures(
+    pans: (PointerType) -> Boolean,
     onGestureStart: () -> Unit,
     onMove: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
     onRelease: (velocity: Offset) -> Unit,
 ) {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        // A pointer the viewer does not pan with (a stylus while annotating) is left to the annotation layer.
+        if (!pans(down.type)) return@awaitEachGesture
         onGestureStart()
         val tracker = VelocityTracker()
         var pressed: Boolean
