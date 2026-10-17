@@ -217,8 +217,28 @@ data object ImagesToPdfRoute : NavKey
 /** PDF to pictures: pick a PDF and save its pages as JPG, PNG or WebP, one file per page or in a ZIP (FR-CNV-002). */
 @Serializable
 data object PdfToImagesRoute : NavKey
->
-/** The dock''s three slots, in order. */
+
+/** Archival images: pick a PDF and save its pages losslessly, one PNG per page or one multi-page TIFF (FR-CNV-013). */
+@Serializable
+data object ArchivalImagesRoute : NavKey
+
+/** What a flowed-text or comic conversion reads. Each is a Tools hub entry of its own (FR-CNV-011). */
+@Serializable
+enum class FlowKind {
+    PLAIN_TEXT,
+    MARKDOWN,
+    HTML,
+    EPUB,
+    FB2,
+    WEB,
+    COMIC,
+}
+
+/** Text, book or page to PDF, for the kind it is opened with (FR-CNV-011). The result is queued into the library as a PDF. */
+@Serializable
+data class FlowToPdfRoute(val kind: FlowKind) : NavKey
+
+/** The dock's three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
     SCAN(CameraRoute(), "nav_scan"),

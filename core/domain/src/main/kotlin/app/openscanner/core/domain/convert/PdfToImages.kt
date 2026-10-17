@@ -8,6 +8,7 @@ import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,6 +64,7 @@ fun interface PictureSink {
  */
 class PdfToImages(
     private val rasterizer: DocumentRasterizer,
+    private val pictures: RgbPageRasterizer,
     private val dispatchers: AppDispatchers,
 ) {
     /** How many pages [file] has, or 0 when it cannot be opened. */
@@ -125,6 +127,7 @@ class PdfToImages(
 
     /** One page, rendered at the chosen resolution and encoded in the chosen format. */
     private suspend fun encodedPage(file: File, index: Int, options: PdfToImagesOptions): ByteArray {
+        if (options.format == PictureFormat.PNG) return losslessPng(file, index, options)
         val rendered = rasterizer.render(file, index, options.dpi, MAX_LONG_EDGE_PX)
             ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
         val bitmap = UprightBitmap.decode(rendered.jpeg)
@@ -140,6 +143,16 @@ class PdfToImages(
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /**
+     * One page as a PNG made from the page's own pixels (FR-CNV-013). A JPEG rendering passed through PNG would carry the JPEG's
+     * losses into a file that claims to be lossless, so PNG never takes that path.
+     */
+    private suspend fun losslessPng(file: File, index: Int, options: PdfToImagesOptions): ByteArray {
+        val page = pictures.renderRgb(file, index, options.dpi, MAX_LONG_EDGE_PX)
+            ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
+        return page.pngBytes()
     }
 
     private fun nameOf(baseName: String, index: Int, options: PdfToImagesOptions): String {

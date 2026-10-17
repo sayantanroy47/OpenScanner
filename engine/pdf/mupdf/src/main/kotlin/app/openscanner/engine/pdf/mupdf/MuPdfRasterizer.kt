@@ -4,6 +4,8 @@ package app.openscanner.engine.pdf.mupdf
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
+import app.openscanner.engine.pdf.RgbPage
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -15,10 +17,22 @@ import java.io.File
  */
 class MuPdfRasterizer(
     private val dispatchers: AppDispatchers,
-) : DocumentRasterizer {
+) : DocumentRasterizer, RgbPageRasterizer {
     override suspend fun pageCount(file: File): Int = withContext(dispatchers.io) {
         withReader(file) { handle -> NativePdfReader.pageCount(handle).coerceAtLeast(0) } ?: 0
     }
+
+    override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage? =
+        withContext(dispatchers.io) {
+            withReader(file) { handle ->
+                val drawn = NativePdfReader.renderRgb(handle, index, dpi, maxLongEdgePx)
+                if (drawn.size == 3) {
+                    RgbPage(width = drawn[1] as Int, height = drawn[2] as Int, rgb = drawn[0] as ByteArray)
+                } else {
+                    null
+                }
+            }
+        }
 
     override suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage? =
         withContext(dispatchers.io) {

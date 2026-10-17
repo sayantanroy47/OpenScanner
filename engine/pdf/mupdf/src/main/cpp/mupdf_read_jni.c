@@ -388,6 +388,69 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     return result;
 }
 
+// Page `index` drawn at `dpi` as raw 8-bit RGB, three bytes a pixel, rows from the top, with no encoding in between. The
+// archival path (lossless PNG, TIFF) reads these pixels: a JPEG of the page would already have lost what it keeps. The long
+// side is capped at `maxEdge` pixels, or not at all when `maxEdge` is 0. Returns Object[]{byte[], int width, int height},
+// or an empty array when the page cannot be drawn.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderRgb(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_page *page = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_var(page);
+    fz_var(pixmap);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    unsigned char *rgb = NULL;
+    size_t length = 0;
+    int width = 0, height = 0;
+    fz_var(rgb);
+    fz_var(length);
+    fz_var(width);
+    fz_var(height);
+    fz_try(ctx) {
+        page = fz_load_page(ctx, r->doc, index);
+        fz_rect bounds = fz_bound_page(ctx, page);
+        float pageWidth = bounds.x1 - bounds.x0;
+        float pageHeight = bounds.y1 - bounds.y0;
+        float scale = (float)dpi / 72.0f;
+        float longest = (pageWidth > pageHeight ? pageWidth : pageHeight) * scale;
+        if (maxEdge > 0 && longest > (float)maxEdge) scale *= (float)maxEdge / longest;
+        // alpha 0: the page is drawn over white and comes back as three components a pixel, with no alpha channel.
+        pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+        if (fz_pixmap_components(ctx, pixmap) != 3) fz_throw(ctx, FZ_ERROR_GENERIC, "unexpected pixel layout");
+        width = fz_pixmap_width(ctx, pixmap);
+        height = fz_pixmap_height(ctx, pixmap);
+        int stride = fz_pixmap_stride(ctx, pixmap);
+        unsigned char *samples = fz_pixmap_samples(ctx, pixmap);
+        size_t row = (size_t)width * 3;
+        length = row * (size_t)height;
+        rgb = (unsigned char *)malloc(length);
+        if (rgb == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (int y = 0; y < height; y++) memcpy(rgb + (size_t)y * row, samples + (size_t)y * stride, row);
+    }
+    fz_always(ctx) {
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        free(rgb);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)rgb);
+    free(rgb);
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jmethodID box = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    (*env)->SetObjectArrayElement(env, result, 0, bytes);
+    (*env)->SetObjectArrayElement(env, result, 1, (*env)->CallStaticObjectMethod(env, integer_class, box, width));
+    (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
+    return result;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The viewer (M3 3.1): password state, labels, outline, links, display lists, tiles and the text of a page.
 //
