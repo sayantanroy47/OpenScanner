@@ -202,8 +202,32 @@ class PdfViewerFillSignScreenshotTest(
         screenshot.capture("viewer_fill_date_mark_picker")
     }
 
+    /** The region a loupe shows: a few lines of dark text on white paper, drawn at the loupe's magnification. */
+    private fun loupeImage(): Bitmap {
+        val bitmap = Bitmap.createBitmap(LOUPE_PIXELS, LOUPE_PIXELS, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bitmap)
+        canvas.drawColor(AndroidColor.WHITE)
+        val ink = Paint().apply { color = AndroidColor.rgb(40, 36, 30) }
+        var y = 14f
+        while (y < LOUPE_PIXELS - 10f) {
+            canvas.drawRect(12f, y, LOUPE_PIXELS - 12f, y + 4f, ink)
+            y += 16f
+        }
+        return bitmap
+    }
+
+    @Test
+    fun a_loupe_held_over_a_form_shows_the_region_under_the_finger_above_it() {
+        val held = state(FillSignUi(active = true, fields = fields)).copy(
+            loupe = FillLoupeUi(screenX = 180f, screenY = 300f, image = loupeImage()),
+        )
+        content(held)
+        screenshot.capture("viewer_fill_loupe")
+    }
+
     companion object {
         private const val PAGES = 3
+        private const val LOUPE_PIXELS = 240
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

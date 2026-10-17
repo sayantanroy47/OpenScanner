@@ -236,6 +236,7 @@
     <string name="os_feature_viewer_impl_fill_no_pictures">Make a signature or initials first. They are kept in the signature library.</string>
     <string name="os_feature_viewer_impl_fill_pick_picture">Choose one, then tap the page</string>
     <string name="os_feature_viewer_impl_fill_pick_date">Pick a date</string>
+    <string name="os_feature_viewer_impl_fill_loupe">Magnifier. Lift your finger where the mark should go.</string>
     <string name="os_feature_viewer_impl_fill_date_use">Use this date</string>
     <string name="os_feature_viewer_impl_fill_msg_no_date">This field does not take a date.</string>
     <string name="os_feature_viewer_impl_fill_untitled">Untitled</string>
