@@ -791,6 +791,14 @@ class FakeDocumentStore {
             }
             extractedFlow.value = extractedRows.toMap()
         }
+
+        override suspend fun setValue(documentId: String, field: String, value: String, confidence: Float) {
+            val list = extractedRows[documentId] ?: return
+            val index = list.indexOfFirst { it.field == field }
+            if (index < 0) return
+            list[index] = list[index].copy(value = value, confidence = confidence)
+            extractedFlow.value = extractedRows.toMap()
+        }
     }
 
     private inner class FakeBarcodeScanDao : BarcodeScanDao {

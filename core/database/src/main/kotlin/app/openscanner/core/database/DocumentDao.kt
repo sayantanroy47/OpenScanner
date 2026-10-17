@@ -539,6 +539,10 @@ interface ExtractedFieldDao {
     @Query("DELETE FROM extracted_field WHERE documentId = :documentId")
     suspend fun deleteFor(documentId: String)
 
+    /** Records the person's settled value and confidence for one field (M6 6.1-01: an accepted or edited date). */
+    @Query("UPDATE extracted_field SET value = :value, confidence = :confidence WHERE documentId = :documentId AND field = :field")
+    suspend fun setValue(documentId: String, field: String, value: String, confidence: Float)
+
     @Insert
     suspend fun insertAll(rows: List<ExtractedFieldEntity>)
 
