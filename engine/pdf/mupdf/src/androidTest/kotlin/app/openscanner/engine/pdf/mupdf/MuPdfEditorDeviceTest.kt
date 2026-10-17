@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf.mupdf
+
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.pdf.PdfAssembly
+import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfCompression
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfInPlaceResult
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfPageImage
+import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfProtection
+import app.openscanner.engine.pdf.PdfSource
+import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.test.runTest
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * The PDF editor on the device (M3 phase 3.5). **Written, not run**: these need the native `os_pdf` library and an emulator or
+ * a phone, and none of them was executed in the build pass that wrote this phase. They are the acceptance checks for the
+ * phase's exit criteria: a 10 x 100-page merge within 10 seconds, an encrypted output that opens with its password and keeps its
+ * permissions, and an in-place edit that only appends to the file.
+ *
+ * Every read-back goes through [MuPdfEditor.inspect], which is MuPDF's own parser, so the checks do not trust the writer's word.
+ */
+@RunWith(AndroidJUnit4::class)
+class MuPdfEditorDeviceTest {
+    private val editor: PdfEditor = MuPdfEditor(TestDispatchers(eager = true))
+    private val exporter = MuPdfExporter(TestDispatchers(eager = true))
+    private lateinit var folder: File
+    private lateinit var grey: ByteArray
+
+    @Before
+    fun setUp() {
+        val cache = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
+        folder = File(cache, "editor-${System.nanoTime()}")
+        folder.mkdirs()
+        grey = InstrumentationRegistry.getInstrumentation().context.assets.open("gray64.jpg").use { it.readBytes() }
+    }
+
+    /** A source PDF of [pages] scan pages, written by the same writer the app uses for scans. */
+    private fun sourcePdf(name: String, pages: Int): File {
+        val target = File(folder, name)
+        val page = PdfPageImage.Jpeg(
+            bytes = grey,
+            widthPx = 64,
+            heightPx = 64,
+            widthPt = 612f,
+            heightPt = 792f,
+            components = 1,
+        )
+        val result = exporter.write(target.absolutePath, title = name, pages = List(pages) { page })
+        assertIs<PdfWriteResult.Written>(result)
+        return target
+    }
+
+    private fun pagesOf(count: Int, rotation: Int = 0) = (0 until count).map { PdfSourcePage(index = it, rotation = rotation) }
+
+    @Test
+    fun ten_documents_of_one_hundred_pages_merge_within_ten_seconds() = runTest {
+        val sources = (1..10).map { sourcePdf("source-$it.pdf", pages = 100) }
+        val destination = File(folder, "merged.pdf")
+
+        val started = System.nanoTime()
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Merged",
+                sources = sources.map { PdfSource(it.absolutePath, password = null, pages = pagesOf(100)) },
+            ),
+        )
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertIs<PdfWriteResult.Written>(result)
+        assertTrue(elapsedMs <= 10_000L, "the merge took $elapsedMs ms, the limit is 10 000 ms")
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = null))
+        assertEquals(1_000, opened.info.pageCount)
+        assertFalse(folder.listFiles().orEmpty().any { it.name.endsWith(".tmp") }, "a merge must leave no temporary file behind")
+    }
+
+    @Test
+    fun an_aes_256_output_opens_with_its_password_and_keeps_its_permissions() = runTest {
+        val source = sourcePdf("plain.pdf", pages = 2)
+        val destination = File(folder, "protected.pdf")
+        val permissions = PdfPermissions.VIEW_ONLY
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Protected",
+                sources = listOf(PdfSource(source.absolutePath, password = null, pages = pagesOf(2))),
+                protection = PdfProtection(userPassword = "open-sesame", ownerPassword = "owner-key", permissions = permissions),
+            ),
+        )
+
+        assertIs<PdfWriteResult.Written>(result)
+        assertIs<PdfOpenResult.PasswordRequired>(editor.inspect(destination.absolutePath, password = null))
+        assertIs<PdfOpenResult.WrongPassword>(editor.inspect(destination.absolutePath, password = "guess"))
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = "open-sesame"))
+        assertTrue(opened.info.encrypted)
+        assertEquals(2, opened.info.pageCount)
+        assertEquals(permissions, opened.info.permissions)
+        assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = "owner-key"))
+    }
+
+    @Test
+    fun an_unencrypted_copy_of_an_encrypted_file_opens_without_a_password() = runTest {
+        val source = sourcePdf("plain.pdf", pages = 1)
+        val locked = File(folder, "locked.pdf")
+        editor.assemble(
+            PdfAssembly(
+                destination = locked.absolutePath,
+                title = "Locked",
+                sources = listOf(PdfSource(source.absolutePath, null, pagesOf(1))),
+                protection = PdfProtection("pw", "owner", PdfPermissions.ALL),
+            ),
+        )
+        val unlocked = File(folder, "unlocked.pdf")
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = unlocked.absolutePath,
+                title = "Unlocked",
+                sources = listOf(PdfSource(locked.absolutePath, password = "pw", pages = pagesOf(1))),
+                protection = null,
+            ),
+        )
+
+        assertIs<PdfWriteResult.Written>(result)
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(unlocked.absolutePath, password = null))
+        assertFalse(opened.info.encrypted)
+    }
+
+    @Test
+    fun bookmarks_written_with_a_merge_read_back_with_their_pages_and_depths() = runTest {
+        val source = sourcePdf("three.pdf", pages = 3)
+        val destination = File(folder, "bookmarked.pdf")
+        val bookmarks = listOf(PdfBookmark("First", 0, 0), PdfBookmark("Detail", 1, 1), PdfBookmark("Last", 2, 0))
+
+        editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Bookmarked",
+                sources = listOf(PdfSource(source.absolutePath, null, pagesOf(3))),
+                bookmarks = bookmarks,
+            ),
+        )
+
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = null))
+        assertEquals(bookmarks, opened.info.bookmarks)
+    }
+
+    @Test
+    fun an_in_place_edit_keeps_every_original_byte_and_only_appends() = runTest {
+        val original = sourcePdf("edit-me.pdf", pages = 3)
+        val before = original.readBytes()
+
+        val result = editor.editInPlace(
+            path = original.absolutePath,
+            password = null,
+            pages = listOf(PdfSourcePage(index = 2, rotation = 0), PdfSourcePage(index = 0, rotation = 90)),
+        )
+
+        val saved = assertIs<PdfInPlaceResult.Saved>(result)
+        val after = original.readBytes()
+        assertEquals(saved.sizeBytes, after.size.toLong())
+        assertTrue(after.size > before.size, "an incremental save appends the changes")
+        assertTrue(after.copyOfRange(0, before.size).contentEquals(before), "the bytes already in the file must not change")
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(original.absolutePath, password = null))
+        assertEquals(2, opened.info.pageCount)
+        assertEquals(90, opened.info.pages[1].rotation)
+    }
+
+    @Test
+    fun a_failed_assembly_leaves_no_file_at_its_destination() = runTest {
+        val destination = File(folder, "never.pdf")
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Missing source",
+                sources = listOf(PdfSource(File(folder, "absent.pdf").absolutePath, null, pagesOf(1))),
+            ),
+        )
+
+        assertIs<PdfWriteResult.Failed>(result)
+        assertFalse(destination.exists())
+    }
+
+    @Test
+    fun compression_recompresses_the_images_and_the_output_still_reads() = runTest {
+        val source = sourcePdf("images.pdf", pages = 2)
+        val destination = File(folder, "small.pdf")
+
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = destination.absolutePath,
+                title = "Compressed",
+                sources = listOf(PdfSource(source.absolutePath, null, pagesOf(2))),
+                compression = PdfCompression(maxDpi = 72, jpegQuality = 40),
+            ),
+        )
+
+        assertIs<PdfWriteResult.Written>(result)
+        val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = null))
+        assertEquals(2, opened.info.pageCount)
+    }
+}

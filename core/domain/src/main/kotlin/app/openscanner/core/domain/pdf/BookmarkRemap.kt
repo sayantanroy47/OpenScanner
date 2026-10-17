@@ -21,9 +21,17 @@ object BookmarkRemap {
         return out
     }
 
-    /** The same bookmarks with every page moved by [pageOffset] and every depth by [depthOffset]: how a file's bookmarks join a merged one. */
+    /**
+     * The same bookmarks with every page moved by [pageOffset] and every depth by [depthOffset]: how a file's bookmarks join a
+     * merged one. A bookmark that names no page (-1) keeps naming none, rather than pointing at a page it never meant.
+     */
     fun shift(bookmarks: List<PdfBookmark>, pageOffset: Int, depthOffset: Int): List<PdfBookmark> =
-        bookmarks.map { PdfBookmark(it.title, it.pageIndex + pageOffset, it.depth + depthOffset) }
+        bookmarks.map { bookmark ->
+            val page = if (bookmark.pageIndex < 0) NO_PAGE else bookmark.pageIndex + pageOffset
+            PdfBookmark(bookmark.title, page, bookmark.depth + depthOffset)
+        }
+
+    private const val NO_PAGE = -1
 
     private class Node(val title: String, val page: Int) {
         val children = ArrayList<Node>()
