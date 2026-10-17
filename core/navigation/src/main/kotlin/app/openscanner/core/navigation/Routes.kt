@@ -69,6 +69,13 @@ data object TrashRoute : NavKey
 @Serializable
 data class DocumentRoute(val documentId: String) : NavKey
 
+/**
+ * One PDF document, read in the viewer (M3 3.1, FR-VWR-001 to FR-VWR-004). A PDF document opens here rather than in the document
+ * screen, which has pages to show and a PDF does not.
+ */
+@Serializable
+data class ViewerRoute(val documentId: String) : NavKey
+
 /** The review screen for one page of one document (FR-EDT-001, Phase 5). */
 @Serializable
 data class EditorRoute(val documentId: String, val pageId: String) : NavKey

@@ -331,12 +331,20 @@ object OsIcons {
         }
     }
 
+    /** A document's contents: short lines set in from the margin, then the long ones, as a bookmark list (M3 3.1). */
+    val Outline: ImageVector by lazy {
+        fold("Outline") {
+            ink("M4.5 7h2M4.5 12h2M4.5 17h2")
+            ink("M9.5 7h10M11.5 12h8M11.5 17h8")
+        }
+    }
+
     /** All of the family, for the design gallery and the icon test. */
     val all: List<ImageVector>
         get() = listOf(
             Page, Pages, Library, Scan, Search, Camera, Crop, Rotate, Share, Delete, Flash, Text, Receipt, IdCard, Book,
             Qr, Settings, Copy, Download, Print, Edit, Shield, Language, Undo, Add, Remove, Check, Close, Back,
-            ChevronRight, ChevronUp, ChevronDown, Warning, Info,
+            ChevronRight, ChevronUp, ChevronDown, Warning, Info, Outline,
         )
 }
 

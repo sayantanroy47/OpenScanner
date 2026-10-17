@@ -205,6 +205,44 @@ class DocumentRepository(
         entity.toDomain()
     }
 
+    /**
+     * Makes a PDF document from a PDF the person chose (M3 3.1, FR-CAP-012). The file is kept exactly as it was given and no
+     * page is made from it: the viewer reads the file. [pageCount] and [cover] (the first page's picture, for the library card)
+     * are written once, here.
+     *
+     * A document exists only once its file is in place, so a copy that fails takes the row and any partial file back out and
+     * returns null.
+     */
+    suspend fun createPdfDocument(
+        title: String,
+        source: File,
+        pageCount: Int,
+        cover: ByteArray?,
+        id: DocumentId = Ids.document(),
+    ): Document? = withContext(dispatchers.io) {
+        create(title = title, kind = DocumentKind.PDF, sourceMode = SourceMode.IMPORT, id = id)
+        val original = fileStore.pdfOriginal(id)
+        val copied = runCatching { source.inputStream().use { input -> fileStore.writeAtomically(original, input) } }
+            .getOrNull()
+        if (copied?.isSuccess != true) {
+            fileStore.deleteDocument(id)
+            documents.delete(id.value)
+            return@withContext null
+        }
+        val coverFile = fileStore.pdfCover(id)
+        val coverPath = cover
+            ?.takeIf { fileStore.writeAtomically(coverFile, it).isSuccess }
+            ?.let { coverFile.absolutePath }
+        val size = original.length() + (if (coverPath != null) coverFile.length() else 0L)
+        documents.setPdfDetails(id.value, pageCount, size, coverPath, now())
+        document(id)
+    }
+
+    /** The PDF file of a PDF document, or null when the document is not one or its file is missing. */
+    suspend fun pdfFile(id: DocumentId): File? = withContext(dispatchers.io) {
+        fileStore.pdfOriginal(id).takeIf { it.isFile }
+    }
+
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.rename(id.value, title.trim(), now())

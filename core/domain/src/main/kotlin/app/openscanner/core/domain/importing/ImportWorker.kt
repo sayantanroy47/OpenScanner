@@ -45,6 +45,7 @@ class ImportWorker(
             },
             target = inputData.getString(KEY_TARGET)?.let(::DocumentId),
             title = inputData.getString(KEY_TITLE),
+            pdfs = PdfImportMode.fromName(inputData.getString(KEY_PDFS)),
         )
         val outcome = job.run(request) { done, total ->
             setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
@@ -64,6 +65,7 @@ class ImportWorker(
         const val KEY_NAMES = "names"
         const val KEY_TARGET = "target"
         const val KEY_TITLE = "title"
+        const val KEY_PDFS = "pdfs"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_DOCUMENTS = "documents"
@@ -99,6 +101,7 @@ class ImportScheduler(private val context: Context) {
             .also { builder ->
                 request.target?.let { builder.putString(ImportWorker.KEY_TARGET, it.value) }
                 request.title?.let { builder.putString(ImportWorker.KEY_TITLE, it) }
+                builder.putString(ImportWorker.KEY_PDFS, request.pdfs.name)
             }
             .build()
         val work = OneTimeWorkRequestBuilder<ImportWorker>().setInputData(data).build()

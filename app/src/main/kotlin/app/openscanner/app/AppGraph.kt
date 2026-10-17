@@ -16,6 +16,7 @@ import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
 import android.content.Context
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
@@ -60,6 +61,7 @@ import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
@@ -185,6 +187,16 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
+    /** The PDF reader the viewer opens documents with (M3 3.1). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
     @Provides
     @SingleIn(AppScope::class)
     fun capturePersistence(container: AppContainer): CapturePersistence = container.capturePersistence

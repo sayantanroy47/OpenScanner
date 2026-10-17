@@ -46,6 +46,15 @@ class FileStore(
     /** The directory that holds one document's files. */
     fun documentDir(documentId: DocumentId): File = File(docsRoot, documentId.value)
 
+    /**
+     * The PDF a PDF document was imported from, kept exactly as it was given (M3 3.1, FR-CAP-012). The viewer reads this file;
+     * a PDF document has no page files.
+     */
+    fun pdfOriginal(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf")
+
+    /** The first page of a PDF document, as the small picture the library card shows (M3 3.1). */
+    fun pdfCover(documentId: DocumentId): File = File(documentDir(documentId), "cover.jpg")
+
     /** The directory that holds one page's files. */
     fun pageDir(documentId: DocumentId, pageId: PageId): File =
         File(File(documentDir(documentId), "pages"), pageId.value)

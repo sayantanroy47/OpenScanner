@@ -688,6 +688,10 @@ it only **writes scan PDFs**. Reading, viewing and editing PDFs arrive in v1.1+ 
     (`limitedParallelism(1)`) for all mutations and object access.
   - **Rendering** uses per-page `DisplayList`s created on the actor and rendered **in parallel** on a
     render pool (display lists are safe to render concurrently with cloned contexts).
+    *Amended in phase 3.1:* the first viewer build renders on the document actor itself, in order, with no
+    render pool. Tiles are cancelled through a MuPDF cookie, so a scrolled-away tile stops without a second
+    thread. The render pool stays the next step if the 120 Hz criterion fails on the reference device; see
+    [the phase note](implementation/phases/3.1-pdf-viewer.md).
 - **Viewer:** viewport-driven tiles (256/512 px) with a low-res placeholder → hi-res refinement, an LRU
   tile cache with a `Bitmap` reuse pool, prefetch of the next pages in the scroll direction, and
   cancellation of off-screen work.

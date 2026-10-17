@@ -37,6 +37,15 @@ import java.lang.ref.WeakReference
  * goes with it.
  */
 object EngineMemory {
+    /** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE`: the app is running and the system wants some memory back. */
+    const val TRIM_MODERATE: Int = 5
+
+    /** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL`: the system is close to ending running processes. */
+    const val TRIM_CRITICAL: Int = 15
+
+    /** `ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN`: the app left the screen; nothing on it is being drawn. */
+    const val TRIM_UI_HIDDEN: Int = 20
+
     private val sessions = mutableListOf<WeakReference<Releasable>>()
 
     /**

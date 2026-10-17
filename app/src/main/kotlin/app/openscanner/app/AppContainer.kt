@@ -18,6 +18,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
@@ -154,11 +155,13 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
@@ -531,6 +534,14 @@ class AppContainer(
 
     /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
     val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+
+    /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
+    val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    val pdfViewStateRepository: PdfViewStateRepository by lazy {
+        PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
 
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
     val scanRequests: ScanRequestHolder = ScanRequestHolder()
