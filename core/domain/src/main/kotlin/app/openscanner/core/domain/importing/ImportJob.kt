@@ -158,7 +158,8 @@ class ImportJob(
     }
 
     private suspend fun newDocument(title: String): DocumentId =
-        repository.create(title = title, sourceMode = SourceMode.IMPORT, isDraft = false).id
+        // The title is the file's own name, which the person chose by saving it: automatic naming leaves it alone.
+        repository.create(title = title, sourceMode = SourceMode.IMPORT, isDraft = false, lockTitle = true).id
 
     private fun sniff(file: File): ImportFormat = runCatching {
         file.inputStream().use { input ->

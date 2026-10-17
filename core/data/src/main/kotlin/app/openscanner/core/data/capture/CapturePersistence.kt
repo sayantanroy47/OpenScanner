@@ -189,6 +189,8 @@ class CapturePersistence(
                     sourceMode = source.sourceMode,
                     docType = source.docType,
                     isDraft = true,
+                    // A part's title carries its number in the split; automatic naming leaves it as the split wrote it.
+                    lockTitle = true,
                 )
                 repository.movePages(group.pageIds, document.id).getOrThrow()
                 if (group.asn != null || group.barcode != null) {

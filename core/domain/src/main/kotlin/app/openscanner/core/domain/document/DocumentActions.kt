@@ -53,6 +53,8 @@ class DocumentActions(
         sourceMode = sourceMode,
         docType = docType,
         isDraft = isDraft,
+        // A title the caller gave is a choice; only the default one may be replaced by automatic naming.
+        lockTitle = title != null,
     )
 
     /** Creates the draft a capture session writes into from its first frame (FR-CAP-011). */

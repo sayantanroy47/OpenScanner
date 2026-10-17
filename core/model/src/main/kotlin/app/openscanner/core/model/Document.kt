@@ -115,6 +115,11 @@ data class Document(
     val asn: Long? = null,
     /** The first other code read on the document's pages, for `{barcode}` in a file name (M1 1.16-03). */
     val barcode: String? = null,
+    /**
+     * True once the person has named the document, or it was named from its file: automatic naming (FR-AI-003) never renames
+     * it again. False while the title is the default the app gave it, and the pipeline may name it (M1 2.3-04).
+     */
+    val titleLocked: Boolean = false,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

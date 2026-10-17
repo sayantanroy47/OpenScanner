@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
         EgressEntryEntity::class,
         // What was read off a business card or a passport (M1 1.14-03): one JSON row per document.
         DocumentFieldsEntity::class,
+        // The date, issuer and title read from the text, with their pages, boxes and confidence (M1 2.3-02, schema 10).
+        ExtractedFieldEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -78,6 +80,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun documentFieldsDao(): DocumentFieldsDao
 
+    abstract fun extractedFieldDao(): ExtractedFieldDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -96,7 +100,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 9
+        const val VERSION: Int = 10
 
         const val NAME: String = "openscanner.db"
 
@@ -137,6 +141,7 @@ object DatabaseFactory {
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(SearchIndexCallback)
+            .addMigrations(MIGRATION_9_10)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

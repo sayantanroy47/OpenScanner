@@ -71,8 +71,20 @@ interface DocumentDao {
     @Update
     suspend fun update(document: DocumentEntity)
 
-    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    /** A rename by the person: the title is theirs from now on, so automatic naming leaves it alone (M1 2.3-04). */
+    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt, titleLocked = 1 WHERE id = :id")
     suspend fun rename(id: String, title: String, updatedAt: Long)
+
+    /**
+     * The automatic name. It writes only while the title is unlocked, so a rename that lands in the meantime is never
+     * overwritten; returns the rows changed, which is 0 when the document was locked.
+     */
+    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id AND titleLocked = 0")
+    suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int
+
+    /** The titles of the live documents other than [id], which the `{counter}` token steps past. */
+    @Query("SELECT title FROM document WHERE id != :id AND trashedAt IS NULL")
+    suspend fun liveTitlesExcept(id: String): List<String>
 
     @Query("UPDATE document SET trashedAt = :trashedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long)
@@ -341,4 +353,27 @@ interface DocumentFieldsDao {
 
     @Query("DELETE FROM document_fields WHERE documentId = :documentId")
     suspend fun delete(documentId: String)
+}
+
+/** The values read from a document's text (M1 2.3-02): replaced as a whole each time the document is read. */
+@Dao
+interface ExtractedFieldDao {
+    @Query("SELECT * FROM extracted_field WHERE documentId = :documentId ORDER BY field")
+    fun observe(documentId: String): Flow<List<ExtractedFieldEntity>>
+
+    @Query("SELECT * FROM extracted_field WHERE documentId = :documentId ORDER BY field")
+    suspend fun get(documentId: String): List<ExtractedFieldEntity>
+
+    @Query("DELETE FROM extracted_field WHERE documentId = :documentId")
+    suspend fun deleteFor(documentId: String)
+
+    @Insert
+    suspend fun insertAll(rows: List<ExtractedFieldEntity>)
+
+    /** Replaces the document's values in one transaction, so a reader never sees half of a new set. */
+    @Transaction
+    suspend fun replaceFor(documentId: String, rows: List<ExtractedFieldEntity>) {
+        deleteFor(documentId)
+        if (rows.isNotEmpty()) insertAll(rows)
+    }
 }

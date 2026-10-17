@@ -51,6 +51,11 @@ data class DocumentEntity(
     @ColumnInfo(name = "asn", defaultValue = "NULL") val asn: Long? = null,
     /** The first other code read on the document's pages, for the `{barcode}` token of a file name (schema 9). */
     @ColumnInfo(name = "barcode", defaultValue = "NULL") val barcode: String? = null,
+    /**
+     * True once the person has named the document, so automatic naming never renames it (schema 10). Rows that existed
+     * before this column are locked: an update the person did not ask for does not change the library's titles.
+     */
+    @ColumnInfo(name = "titleLocked", defaultValue = "1") val titleLocked: Boolean = false,
 )
 
 /**
@@ -258,4 +263,52 @@ data class PageTextEntity(
     @ColumnInfo(name = "title") val title: String,
     @ColumnInfo(name = "text") val text: String,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
+ * One value read from a document's text, with where it was read and how sure the reader was (M1 2.3-02, FR-AI-004).
+ *
+ * One row per field per document: the document date, the issuer and the title. [literal] is the text the value was read
+ * from, as the recogniser wrote it, and the box is where on the page it was. The grounding rule (NFR-AI-001) is that a value
+ * is kept only while that text is there. Rows go with their document and with their page (schema 10).
+ */
+@Entity(
+    tableName = "extracted_field",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = PageEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["pageId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["documentId", "field"], unique = true),
+        Index(value = ["pageId"]),
+    ],
+)
+data class ExtractedFieldEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "pageId") val pageId: String,
+    /** `MetadataField.name`: `DATE`, `ISSUER` or `TITLE`. */
+    @ColumnInfo(name = "field") val field: String,
+    /** The value as stored: an ISO date for a date, the text itself for the others. */
+    @ColumnInfo(name = "value") val value: String,
+    /** The text on the page the value was read from. */
+    @ColumnInfo(name = "literal") val literal: String,
+    @ColumnInfo(name = "pageIndex") val pageIndex: Int,
+    /** Where on the page the literal is, as fractions of the page. */
+    @ColumnInfo(name = "boxLeft") val boxLeft: Float,
+    @ColumnInfo(name = "boxTop") val boxTop: Float,
+    @ColumnInfo(name = "boxRight") val boxRight: Float,
+    @ColumnInfo(name = "boxBottom") val boxBottom: Float,
+    @ColumnInfo(name = "confidence") val confidence: Float,
+    @ColumnInfo(name = "extractedAt") val extractedAt: Long,
 )
