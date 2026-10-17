@@ -588,6 +588,71 @@ class DocumentRepository(
         versions.forDocument(documentId.value)
     }
 
+    // ---------------------------------------------------------------- PDF documents (phase 3.5)
+
+    /** The PDF file of a PDF document: its one file (ARD 7.1). It is there once the document has been made. */
+    fun pdfFile(documentId: DocumentId): File = fileStore.pdfFile(documentId)
+
+    /** Where a PDF tool writes its result before [replacePdfFile] adopts it; beside [pdfFile], so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = fileStore.pdfWorkFile(documentId)
+
+    /**
+     * Makes a PDF document from [source], which is copied into the library and then removed from where it was. The file goes in
+     * place before the counts are written, and a failed copy takes the new row back out, so no row points at a missing file.
+     */
+    suspend fun createPdfDocument(title: String, source: File, pageCount: Int): OsResult<Document> =
+        withContext(dispatchers.io) {
+            val created = create(title = title, kind = DocumentKind.PDF)
+            val adopted = fileStore.adoptPdf(source, fileStore.pdfFile(created.id), keepSource = false)
+            if (!adopted.isSuccess) {
+                purge(created.id)
+                return@withContext OsResult.failure<Document>(OsError.Failed("error_pdf_create"))
+            }
+            documents.setPdfCounts(created.id.value, pageCount, adopted.getOrThrow(), now())
+            OsResult.success(document(created.id) ?: created)
+        }
+
+    /**
+     * Keeps a copy of the PDF file as it is now, before a change to it (FR-PDF-008). The copy is listed with the document's other
+     * versions, so a change can be taken back by hand.
+     */
+    suspend fun snapshotPdf(documentId: DocumentId, reason: String): OsResult<String> = withContext(dispatchers.io) {
+        val source = fileStore.pdfFile(documentId)
+        if (!source.isFile) return@withContext OsResult.failure<String>(OsError.NotFound)
+        val versionId = Ids.version()
+        val target = fileStore.pdfVersionFile(documentId, versionId)
+        if (!fileStore.adoptPdf(source, target, keepSource = true).isSuccess) {
+            return@withContext OsResult.failure<String>(OsError.Failed("error_snapshot"))
+        }
+        versions.insert(
+            VersionEntity(
+                id = versionId.value,
+                documentId = documentId.value,
+                path = target.absolutePath,
+                reason = reason,
+                createdAt = now(),
+            ),
+        )
+        OsResult.success(versionId.value)
+    }
+
+    /** Replaces a PDF document's file with [source], which is moved into place, and records its new page count and size. */
+    suspend fun replacePdfFile(documentId: DocumentId, source: File, pageCount: Int): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            val adopted = fileStore.adoptPdf(source, fileStore.pdfFile(documentId), keepSource = false)
+            if (!adopted.isSuccess) return@withContext OsResult.failure<Unit>(OsError.Failed("error_pdf_replace"))
+            documents.setPdfCounts(documentId.value, pageCount, adopted.getOrThrow(), now())
+            OsResult.success(Unit)
+        }
+
+    /** Records a PDF document's page count and its file's current size, after its file was changed in place. */
+    suspend fun refreshPdfCounts(documentId: DocumentId, pageCount: Int): OsResult<Unit> = withContext(dispatchers.io) {
+        val file = fileStore.pdfFile(documentId)
+        if (!file.isFile) return@withContext OsResult.failure<Unit>(OsError.NotFound)
+        documents.setPdfCounts(documentId.value, pageCount, file.length(), now())
+        OsResult.success(Unit)
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** Rewrites page indices to a dense 0..n-1 sequence after a deletion. */

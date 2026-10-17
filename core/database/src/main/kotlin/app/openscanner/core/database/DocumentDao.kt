@@ -97,6 +97,13 @@ interface DocumentDao {
     )
     suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
 
+    /**
+     * Sets a PDF document's page count and file size (phase 3.5). A PDF document has no page rows, so [refreshCounters] would
+     * count it as empty; its counts come from its file instead.
+     */
+    @Query("UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long)
+
     @Query("DELETE FROM document WHERE id = :id")
     suspend fun delete(id: String)
 
