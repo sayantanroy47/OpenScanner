@@ -286,7 +286,8 @@ object EInvoiceReader {
         val number = runCatching { BigDecimal(trimmed) }.getOrNull() ?: return null
         if (number.precision() > MAX_PRECISION) return null
         return runCatching {
-            number.setScale(digits, RoundingMode.HALF_UP).movePointRight(digits).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+            // An amount with more decimals than its currency has is refused, not rounded: the value would be a guess (as in PaymentCodes).
+            number.setScale(digits, RoundingMode.UNNECESSARY).movePointRight(digits).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
         }.getOrNull()
     }
 

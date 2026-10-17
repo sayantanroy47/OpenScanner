@@ -340,6 +340,56 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun several_tax_rate_lines_with_no_printed_total_are_not_reported_as_their_sum() {
+        val lines = listOf(
+            "Sharma Electronics",
+            "Mobile Cover 499.00",
+            "Charger 500.00",
+            "Taxable Value 999.00",
+            "CGST 9% 44.96",
+            "SGST 9% 44.96",
+            "Grand Total ₹ 1088.92",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-IN"), today)
+
+        assertThat(read.tax).isNull()
+        assertThat(read.total?.minor).isEqualTo(108892L)
+        assertThat(read.ungrounded).isAtLeast(1)
+        assertThat(read.lines.map { it.description }).containsExactly("Mobile Cover", "Charger").inOrder()
+    }
+
+    @Test
+    fun a_printed_total_tax_is_the_tax_even_with_its_rate_lines() {
+        val lines = listOf(
+            "Sharma Electronics",
+            "Charger 500.00",
+            "CGST 9% 22.50",
+            "SGST 9% 22.50",
+            "Total tax 45.00",
+            "Grand Total ₹ 545.00",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-IN"), today)
+
+        assertThat(read.tax?.minor).isEqualTo(4500L)
+        assertThat(read.tax?.literal).isEqualTo("45.00")
+    }
+
+    @Test
+    fun a_description_keeps_its_last_letter_and_a_quantity_without_a_unit_price_has_no_unit() {
+        val lines = listOf(
+            "Corner Shop",
+            "Lobby Box 12.50",
+            "2 x Butter 1,79 €",
+            "Total 16.79",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.lines.map { it.description }).containsExactly("Lobby Box", "Butter").inOrder()
+        assertThat(read.lines[1].quantityText).isEqualTo("2")
+        assertThat(read.lines[1].unitMinor).isNull()
+    }
+
+    @Test
     fun a_receipt_whose_items_add_up_passes_the_line_sum_check() {
         val read = readOf(corpus.first { it.id == "uk-supermarket" })
 

@@ -95,7 +95,9 @@ object ReceiptReader {
         val chosenTotal = pick(totals)
         val total = chosenTotal?.amount?.takeIf { it.confidence >= MIN_CONFIDENCE }
         val subtotal = pick(subtotals)?.amount?.takeIf { it.confidence >= MIN_CONFIDENCE }
-        val tax = taxAmount(taxes)?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        val (taxFound, taxUngrounded) = taxAmount(taxes, lines)
+        val tax = taxFound?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        if (taxUngrounded) ungrounded += 1
 
         // The currency the total's own line names; failing that, the first one the receipt names anywhere.
         val currencyFromTotal = chosenTotal?.let { candidate ->
@@ -134,17 +136,22 @@ object ReceiptReader {
     private fun pick(candidates: List<Candidate>): Candidate? =
         candidates.maxWithOrNull(compareBy<Candidate> { it.amount.confidence }.thenBy { it.lineIndex })
 
-    /** The tax of every tax line added together: a receipt with two rates prints one tax line for each. */
-    private fun taxAmount(taxes: List<Candidate>): ReadAmount? {
-        if (taxes.isEmpty()) return null
-        val first = taxes.first().amount
-        return ReadAmount(
-            minor = taxes.sumOf { it.amount.minor },
-            confidence = taxes.minOf { it.amount.confidence },
-            pageIndex = first.pageIndex,
-            box = first.box,
-            literal = first.literal,
-        )
+    /**
+     * The tax the receipt states. A printed total of the tax is the value; so is a receipt with one tax line. Several rate lines with no
+     * printed total are not a value on the page, so their sum is not reported: the second part of the result is true, and the caller
+     * counts that as ungrounded (NFR-AI-001).
+     */
+    private fun taxAmount(taxes: List<Candidate>, lines: List<ReceiptLine>): Pair<ReadAmount?, Boolean> {
+        if (taxes.isEmpty()) return null to false
+        val printedTotal = taxes.filter { candidate ->
+            lines.getOrNull(candidate.lineIndex)?.text?.let { TAX_TOTAL_LABEL.containsMatchIn(it) } == true
+        }
+        val chosen = when {
+            printedTotal.isNotEmpty() -> pick(printedTotal)
+            taxes.size == 1 -> taxes.single()
+            else -> null
+        }
+        return if (chosen != null) chosen.amount to false else null to true
     }
 
     private enum class LineKind(val base: Float) {
@@ -200,7 +207,7 @@ object ReceiptReader {
             if (!TAIL.matches(text.substring(last.end).trim())) return@forEachIndexed
             val head = text.substring(0, last.start).trim()
             val quantity = QUANTITY_FIRST.find(head)
-            val description = (quantity?.groupValues?.get(2) ?: head).trim().trimEnd('x', 'X', '×', '*', '-', ':', ' ')
+            val description = (quantity?.groupValues?.get(2) ?: head).trim().trimEnd('×', '*', '-', ':', ' ')
             if (description.count { it.isLetter() } < MIN_DESCRIPTION_LETTERS) return@forEachIndexed
             val box = line.boxOf(last.start, last.end)
             if (box == null || !Grounding.literalAt(line.page.text, box, last.literal)) {
@@ -208,7 +215,9 @@ object ReceiptReader {
                 return@forEachIndexed
             }
             val quantityText = quantity?.groupValues?.get(1)
-            val unit = if (quantityText != null && amounts.size >= 2) amounts[amounts.size - 2] else null
+            // With a quantity, the unit price is the amount before the line's amount, and it needs a third amount to be there:
+            // "2 x Butter 1,79" has the quantity and the price only, so its unit price is not read.
+            val unit = if (quantityText != null && amounts.size >= 3) amounts[amounts.size - 2] else null
             items += ReadLine(
                 description = description,
                 quantityText = quantityText,
@@ -307,7 +316,7 @@ object ReceiptReader {
 
     /** Lines that are never items: payments, change, totals, taxes, the receipt's own words, and rounding. */
     private val ITEM_EXCLUDED = Regex(
-        """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
+        """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\bcgst\b|\bsgst\b|\bigst\b|umsatzsteuer|impuesto|\btaxes\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
     )
 
     /** A quantity written before a description: `2 x Coffee`, `2× Coffee`. Group 1 is the quantity, group 2 the rest. */

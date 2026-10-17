@@ -45,7 +45,7 @@ object MoneyParser {
     /** The amount [text] is, when the whole of it is one amount with an optional currency mark around it; null otherwise. */
     fun parseWhole(text: String, digits: Int): Long? {
         val trimmed = text.trim()
-        val stripped = trimmed.replace(CURRENCY_MARK, "").trim()
+        val stripped = stripCurrency(trimmed)
         val found = find(stripped, digits).singleOrNull() ?: return null
         return found.minor.takeIf { found.start == 0 && found.end == stripped.length }
     }
@@ -77,8 +77,17 @@ object MoneyParser {
         return value
     }
 
-    /** A currency mark the amount may sit next to. Stripped before a whole-text read, never used to find an amount. */
-    private val CURRENCY_MARK = Regex("""(?i)(€|£|₹|\$|¥|₩|₺|₱|₪|zł|Kč|[A-Z]{3}|CHF|Fr\.)""")
+    /**
+     * Removes the currency marks around an amount before a whole-text read: symbols, and three-letter words only when they are a
+     * known ISO code. Any other three-letter word stays, so "Tax 12,50" is not read as the amount 12,50.
+     */
+    private fun stripCurrency(text: String): String =
+        CURRENCY_CODE.replace(text.replace(CURRENCY_SYMBOL, "")) { match ->
+            if (Currencies.isKnown(match.value)) "" else match.value
+        }
+
+    private val CURRENCY_SYMBOL = Regex("""€|£|₹|\$|¥|₩|₺|₱|₪|zł|Kč|CHF|Fr\.""")
+    private val CURRENCY_CODE = Regex("""\b[A-Za-z]{3}\b""")
 
     private const val MAX_INTEGER_DIGITS: Int = 12
 

@@ -96,6 +96,13 @@ class MoneyParserTest {
     }
 
     @Test
+    fun a_three_letter_word_that_is_not_a_currency_code_is_not_stripped_from_a_whole_text() {
+        assertThat(MoneyParser.parseWhole("Tax 12,50", 2)).isNull()
+        assertThat(MoneyParser.parseWhole("fee 5,00", 2)).isNull()
+        assertThat(MoneyParser.parseWhole("GBP 12,50", 2)).isEqualTo(1250L)
+    }
+
+    @Test
     fun currencies_are_detected_by_code_and_by_unambiguous_symbol() {
         assertThat(Currencies.detect("TOTAL EUR 12.00")?.code).isEqualTo("EUR")
         assertThat(Currencies.detect("Summe 4,17 €")?.code).isEqualTo("EUR")
