@@ -13,9 +13,11 @@ import kotlin.math.ceil
 class ContentStream {
     private val out = StringBuilder()
 
-    /** Draws the placed resource [name] (a source page or an image) under [matrix]. */
-    fun place(name: String, matrix: Affine): ContentStream = apply {
-        out.append("q ").append(matrix.toCm()).append(" cm /").append(name).append(" Do Q\n")
+    /** Draws the placed resource [name] (a source page or an image) under [matrix], at opacity [alpha] when given. */
+    fun place(name: String, matrix: Affine, alpha: Int? = null): ContentStream = apply {
+        out.append("q ")
+        if (alpha != null) out.append("/").append(graphicsState(alpha)).append(" gs ")
+        out.append(matrix.toCm()).append(" cm /").append(name).append(" Do Q\n")
     }
 
     /** Draws an image with the unit square mapped to [box], which is how an image XObject is placed. */
