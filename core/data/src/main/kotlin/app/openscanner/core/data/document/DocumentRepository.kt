@@ -19,13 +19,17 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.EngineVersions
+import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.LibraryFilter
+import app.openscanner.core.model.LibrarySort
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeCodec
 import app.openscanner.core.model.SourceMode
+import app.openscanner.core.model.TagId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -375,6 +379,121 @@ class DocumentRepository(
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_draft", it)) })
     }
 
+    // ---------------------------------------------------------------- organised library (M2 2.1)
+
+    /** The pinned documents the filter lets through, in the order asked for (FR-LIB-002, FR-LIB-003). */
+    fun observeLibraryPinned(sort: LibrarySort, filter: LibraryFilter): Flow<List<Document>> =
+        documents.observeLibraryPinned(
+            scopeAll = filter.isFiltering,
+            folderId = filter.folder?.value,
+            tagId = filter.tag?.value,
+            color = filter.color?.name,
+            docType = filter.type?.id,
+            ocrStatus = filter.ocr?.name,
+            sortKey = sort.key.name,
+            descending = sort.descending,
+        ).map { list -> list.map(DocumentEntity::toDomain) }
+
+    /**
+     * One window of the grid: [limit] unpinned documents from [offset]. The library asks for windows as the person scrolls, so
+     * it never holds the whole list (FR-LIB-003, the 1,000-document budget).
+     */
+    fun observeLibraryWindow(sort: LibrarySort, filter: LibraryFilter, limit: Int, offset: Int): Flow<List<Document>> =
+        documents.observeLibraryWindow(
+            scopeAll = filter.isFiltering,
+            folderId = filter.folder?.value,
+            tagId = filter.tag?.value,
+            color = filter.color?.name,
+            docType = filter.type?.id,
+            ocrStatus = filter.ocr?.name,
+            sortKey = sort.key.name,
+            descending = sort.descending,
+            limit = limit,
+            offset = offset,
+        ).map { list -> list.map(DocumentEntity::toDomain) }
+
+    /** How many unpinned documents the grid holds for [filter], for the header and the end of the windows. */
+    fun observeLibraryCount(filter: LibraryFilter): Flow<Int> = documents.observeLibraryCount(
+        scopeAll = filter.isFiltering,
+        folderId = filter.folder?.value,
+        tagId = filter.tag?.value,
+        color = filter.color?.name,
+        docType = filter.type?.id,
+        ocrStatus = filter.ocr?.name,
+    )
+
+    /** The organising state of [ids] as it is now, read before a bulk action so that action can be taken back. */
+    suspend fun labelsOf(ids: List<DocumentId>): List<DocumentLabels> = withContext(dispatchers.io) {
+        documents.labelsOf(ids.map { it.value }).map { row ->
+            DocumentLabels(
+                id = DocumentId(row.id),
+                folder = row.folderId?.let(::FolderId),
+                color = row.color?.let { name -> runCatching { DocumentColor.valueOf(name) }.getOrNull() },
+                pinned = row.pinned,
+            )
+        }
+    }
+
+    /** Puts [ids] in [folder], or at the top level for null. Organising leaves `updatedAt` alone: that stamp is the content's. */
+    suspend fun moveToFolder(ids: List<DocumentId>, folder: FolderId?): OsResult<Unit> = withContext(dispatchers.io) {
+        if (ids.isEmpty()) return@withContext OsResult.success(Unit)
+        runCatching { documents.setFolder(ids.map { it.value }, folder?.value) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_move_folder", it)) })
+    }
+
+    suspend fun setPinnedAll(ids: List<DocumentId>, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
+        if (ids.isEmpty()) return@withContext OsResult.success(Unit)
+        runCatching { documents.setPinnedAll(ids.map { it.value }, pinned) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
+    }
+
+    suspend fun setColorAll(ids: List<DocumentId>, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
+        if (ids.isEmpty()) return@withContext OsResult.success(Unit)
+        runCatching { documents.setColorAll(ids.map { it.value }, color?.name) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
+    }
+
+    /**
+     * Writes back what [labels] recorded: each document's folder, colour and pin as they were. Documents are grouped by value so an
+     * undo of a large bulk action is a handful of statements, not one per document.
+     */
+    suspend fun restoreLabels(labels: List<DocumentLabels>): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            labels.groupBy { it.folder }.forEach { (folder, rows) ->
+                documents.setFolder(rows.map { it.id.value }, folder?.value)
+            }
+            labels.groupBy { it.color }.forEach { (color, rows) ->
+                documents.setColorAll(rows.map { it.id.value }, color?.name)
+            }
+            labels.groupBy { it.pinned }.forEach { (pinned, rows) ->
+                documents.setPinnedAll(rows.map { it.id.value }, pinned)
+            }
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore_labels", it)) })
+    }
+
+    /**
+     * The documents a search is narrowed to: in one of [folders] when it is not null, and carrying [tag] when that is not null.
+     * Callers ask only when at least one of the two is set; a search with neither has no narrowing to do.
+     */
+    suspend fun documentIdsIn(folders: List<FolderId>?, tag: TagId?): List<DocumentId> = withContext(dispatchers.io) {
+        if (folders != null && folders.isEmpty()) return@withContext emptyList()
+        documents.idsMatching(
+            filterFolder = folders != null,
+            folderIds = folders.orEmpty().map { it.value },
+            tagId = tag?.value,
+        ).map(::DocumentId)
+    }
+
+    /** Every document in [folders], trashed ones included: a folder being removed must leave none of them pointing at it. */
+    suspend fun idsInFolders(folders: List<FolderId>): List<DocumentId> = withContext(dispatchers.io) {
+        if (folders.isEmpty()) emptyList() else documents.idsInFolders(folders.map { it.value }).map(::DocumentId)
+    }
+
+    /** The live documents in [folders]: what "delete the folder and trash what is in it" trashes. */
+    suspend fun liveIdsInFolders(folders: List<FolderId>): List<DocumentId> = withContext(dispatchers.io) {
+        if (folders.isEmpty()) emptyList() else documents.liveIdsInFolders(folders.map { it.value }).map(::DocumentId)
+    }
+
     // ---------------------------------------------------------------- pages
 
     /**
@@ -649,6 +768,7 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     asn = asn,
     barcode = barcode,
     titleLocked = titleLocked,
+    folder = folderId?.let(::FolderId),
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

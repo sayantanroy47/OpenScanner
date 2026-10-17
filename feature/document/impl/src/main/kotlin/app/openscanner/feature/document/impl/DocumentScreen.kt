@@ -3,6 +3,7 @@ package app.openscanner.feature.document.impl
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
@@ -112,6 +113,7 @@ import app.openscanner.core.domain.extract.ExtractedField
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.stack.SeparatorReader
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
@@ -503,6 +505,7 @@ fun DocumentScreen(
                     viewModel.onAction(DocumentAction.DismissDetails)
                     onBack()
                 },
+                onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
             )
         }
@@ -1143,106 +1146,182 @@ private fun DetailsSheet(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    onColor: (DocumentColor?) -> Unit,
 ) {
-    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.os_feature_document_impl_details_title),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                OsIconButton(
-                    icon = OsIcons.Edit,
-                    contentDescription = stringResource(
-                        R.string.os_feature_document_impl_cd_rename,
-                    ),
-                    onClick = onRename,
-                )
-            }
-            DetailRow(
-                label = stringResource(R.string.os_feature_document_impl_details_pages),
-                value = document.pageCount.toString(),
+        DetailsContent(
+            document = document,
+            onRename = onRename,
+            onFields = onFields,
+            onMerge = onMerge,
+            onInsertFile = onInsertFile,
+            onDelete = onDelete,
+            onSplit = onSplit,
+            onColor = onColor,
+            extracted = extracted,
+            onOpenPage = onOpenPage,
+        )
+    }
+}
+
+/**
+ * The details sheet's content, without the sheet around it, so the screenshot test can draw it (FR-LIB-002, FR-LIB-005).
+ */
+@Composable
+internal fun DetailsContent(
+    document: Document,
+    onRename: () -> Unit,
+    onFields: () -> Unit,
+    onMerge: () -> Unit,
+    onInsertFile: () -> Unit,
+    onDelete: () -> Unit,
+    onSplit: () -> Unit,
+    onColor: (DocumentColor?) -> Unit,
+    /** What was read off the text, with its page (M1 2.3-02). */
+    extracted: List<ExtractedField> = emptyList(),
+    /** Shows the page a value was read from; the sheet is closed first. */
+    onOpenPage: (Int) -> Unit = {},
+) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.os_feature_document_impl_details_title),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
             )
-            DetailRow(
-                label = stringResource(R.string.os_feature_document_impl_details_size),
-                value = android.text.format.Formatter.formatShortFileSize(context, document.sizeBytes),
+            OsIconButton(
+                icon = OsIcons.Edit,
+                contentDescription = stringResource(
+                    R.string.os_feature_document_impl_cd_rename,
+                ),
+                onClick = onRename,
             )
+        }
+        DetailRow(
+            label = stringResource(R.string.os_feature_document_impl_details_pages),
+            value = document.pageCount.toString(),
+        )
+        DetailRow(
+            label = stringResource(R.string.os_feature_document_impl_details_size),
+            value = android.text.format.Formatter.formatShortFileSize(context, document.sizeBytes),
+        )
+        DetailRow(
+            label = stringResource(R.string.os_feature_document_impl_details_source),
+            value = document.sourceMode.id.replace('_', ' '),
+        )
+        DetailRow(
+            label = stringResource(R.string.os_feature_document_impl_details_type),
+            value = document.docType.id.replace('_', ' '),
+        )
+        // The number off the paper's ASN label and the code read from it (M1 1.16-03), when there are any.
+        document.asn?.let { asn ->
             DetailRow(
-                label = stringResource(R.string.os_feature_document_impl_details_source),
-                value = document.sourceMode.id.replace('_', ' '),
+                label = stringResource(R.string.os_feature_document_impl_details_asn),
+                value = SeparatorReader.asnLabel(asn),
             )
+        }
+        document.barcode?.let { code ->
             DetailRow(
-                label = stringResource(R.string.os_feature_document_impl_details_type),
-                value = document.docType.id.replace('_', ' '),
+                label = stringResource(R.string.os_feature_document_impl_details_barcode),
+                value = code,
             )
-            // The number off the paper's ASN label and the code read from it (M1 1.16-03), when there are any.
-            document.asn?.let { asn ->
-                DetailRow(
-                    label = stringResource(R.string.os_feature_document_impl_details_asn),
-                    value = SeparatorReader.asnLabel(asn),
-                )
-            }
-            document.barcode?.let { code ->
-                DetailRow(
-                    label = stringResource(R.string.os_feature_document_impl_details_barcode),
-                    value = code,
-                )
-            }
-            DetailRow(
-                label = stringResource(R.string.os_feature_document_impl_details_status),
-                value = document.processingState.processingStateLabel(),
-            )
-            // A card and a passport are read into fields (M1 1.14); the row opens what was read.
-            val fieldsLabel = when (document.docType) {
-                DocumentType.BUSINESS_CARD -> R.string.os_feature_document_impl_contact_details
-                DocumentType.PASSPORT -> R.string.os_feature_document_impl_passport_details
-                else -> null
-            }
-            if (fieldsLabel != null) {
-                OsTextButton(
-                    text = stringResource(fieldsLabel),
-                    onClick = onFields,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        }
+        DetailRow(
+            label = stringResource(R.string.os_feature_document_impl_details_status),
+            value = document.processingState.processingStateLabel(),
+        )
+        ColorLabelRow(color = document.color, onColor = onColor)
+        // A card and a passport are read into fields (M1 1.14); the row opens what was read.
+        val fieldsLabel = when (document.docType) {
+            DocumentType.BUSINESS_CARD -> R.string.os_feature_document_impl_contact_details
+            DocumentType.PASSPORT -> R.string.os_feature_document_impl_passport_details
+            else -> null
+        }
+        if (fieldsLabel != null) {
             OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_action_insert_file),
-                onClick = onInsertFile,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            if (document.pageCount > 2) {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_document_impl_split_at_separators),
-                    onClick = onSplit,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            if (document.pageCount > 0) {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_document_impl_merge_into),
-                    onClick = onMerge,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            OsTextButton(
-                text = stringResource(R.string.os_feature_document_impl_delete_document),
-                onClick = onDelete,
-                color = OsTheme.colors.error,
+                text = stringResource(fieldsLabel),
+                onClick = onFields,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
+        ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_action_insert_file),
+            onClick = onInsertFile,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        if (document.pageCount > 2) {
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_split_at_separators),
+                onClick = onSplit,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        if (document.pageCount > 0) {
+            OsTextButton(
+                text = stringResource(R.string.os_feature_document_impl_merge_into),
+                onClick = onMerge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_delete_document),
+            onClick = onDelete,
+            color = OsTheme.colors.error,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
     }
+}
+
+/**
+ * The document's colour label (FR-LIB-002): the five colours and "No colour" as chips, the chosen one marked. A pick applies at once
+ * and the notice that follows carries its one undo. Choosing the colour a document already has clears it, as a toggle does.
+ */
+@Composable
+private fun ColorLabelRow(color: DocumentColor?, onColor: (DocumentColor?) -> Unit) {
+    Column(
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_details_colour),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DocumentColor.entries.forEach { option ->
+                OsChip(
+                    text = stringResource(option.labelRes()),
+                    selected = color == option,
+                    onClick = { onColor(if (color == option) null else option) },
+                )
+            }
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_color_none),
+                selected = color == null,
+                onClick = { onColor(null) },
+            )
+        }
+    }
+}
+
+/** A colour label's name, as the details sheet shows it. */
+@StringRes
+private fun DocumentColor.labelRes(): Int = when (this) {
+    DocumentColor.SAFFRON -> R.string.os_feature_document_impl_color_saffron
+    DocumentColor.CLAY -> R.string.os_feature_document_impl_color_clay
+    DocumentColor.SAGE -> R.string.os_feature_document_impl_color_sage
+    DocumentColor.SLATE -> R.string.os_feature_document_impl_color_slate
+    DocumentColor.PLUM -> R.string.os_feature_document_impl_color_plum
 }
 
 /** Where to put the pages (or this document's pages): a new document, or one of the others (M1 1.18-03). */
@@ -1365,6 +1444,10 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
 
     MoveNotice.Kind.CUT_FAILED -> {
         resources.getString(R.string.os_feature_document_impl_cut_failed)
+    }
+
+    MoveNotice.Kind.COLORED -> {
+        resources.getString(R.string.os_feature_document_impl_notice_colored)
     }
 }
 

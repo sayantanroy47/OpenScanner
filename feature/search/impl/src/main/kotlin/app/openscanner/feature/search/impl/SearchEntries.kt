@@ -4,6 +4,8 @@ package app.openscanner.feature.search.impl
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.model.PageId
@@ -17,6 +19,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.combine
 
 /**
  * The search destination (ADR-0014).
@@ -45,6 +48,8 @@ class SearchEntries(
     private val searchProvider: SearchProvider,
     private val actions: DocumentActions,
     private val repository: DocumentRepository,
+    private val folderRepository: FolderRepository,
+    private val tagRepository: TagRepository,
 ) : EntryInstaller {
     override val order: Int = 40
 
@@ -63,6 +68,12 @@ class SearchEntries(
                     onOpen = { documentId, pageId, query ->
                         navigator.goTo(PageViewerRoute(documentId, pageId, query))
                     },
+                    // The filter chips: the tags and folders as the library keeps them, and the documents a choice narrows to.
+                    catalog = combine(tagRepository.observeAll(), folderRepository.observeAll()) { tags, folders ->
+                        SearchCatalog(tags, folders)
+                    },
+                    documentsIn = { folders, tag -> repository.documentIdsIn(folders, tag) },
+                    folderAndDescendants = { folder -> folderRepository.folderAndDescendants(folder) },
                 )
             }
             SearchScreen(

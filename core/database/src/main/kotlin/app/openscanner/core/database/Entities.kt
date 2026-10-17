@@ -20,6 +20,8 @@ import androidx.room3.PrimaryKey
         Index(value = ["trashedAt"]),
         Index(value = ["updatedAt"]),
         Index(value = ["processingState"]),
+        // The library lists one folder at a time (schema 11).
+        Index(value = ["folderId"]),
     ],
 )
 data class DocumentEntity(
@@ -56,6 +58,82 @@ data class DocumentEntity(
      * before this column are locked: an update the person did not ask for does not change the library's titles.
      */
     @ColumnInfo(name = "titleLocked", defaultValue = "1") val titleLocked: Boolean = false,
+    /**
+     * The folder the document sits in, or null for the top level (schema 11). Deliberately **not** a foreign key: adding one
+     * to an existing table needs a rebuild, and the folder repository clears this column in the same transaction that removes
+     * a folder, so no row can point at a folder that is gone.
+     */
+    @ColumnInfo(name = "folderId", defaultValue = "NULL") val folderId: String? = null,
+)
+
+/**
+ * A folder in the library's tree (FR-LIB-002, schema 11).
+ *
+ * [parentId] is null for a top-level folder. The tree is walked by the repository, which keeps it acyclic; the foreign key
+ * only guarantees that a parent exists. [sortOrder] is kept for a future manual order and is 0 for every folder today.
+ */
+@Entity(
+    tableName = "folder",
+    foreignKeys = [
+        ForeignKey(
+            entity = FolderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["parentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["parentId"])],
+)
+data class FolderEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "parentId") val parentId: String?,
+    @ColumnInfo(name = "name") val name: String,
+    /** A `DocumentColor` name, or null for no colour label. */
+    @ColumnInfo(name = "color") val color: String?,
+    @ColumnInfo(name = "sortOrder", defaultValue = "0") val sortOrder: Int = 0,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
+ * A tag (FR-LIB-002, schema 11). The name is unique; the repository compares names without regard to case before it writes,
+ * so "Tax" and "tax" are one tag.
+ */
+@Entity(
+    tableName = "tag",
+    indices = [Index(value = ["name"], unique = true)],
+)
+data class TagEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+)
+
+/**
+ * The tags a document carries (FR-LIB-002, schema 11). A row goes with either end: deleting a document or a tag removes it.
+ */
+@Entity(
+    tableName = "document_tag",
+    primaryKeys = ["documentId", "tagId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = TagEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tagId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["tagId"])],
+)
+data class DocumentTagEntity(
+    @ColumnInfo(name = "documentId") val documentId: String,
+    @ColumnInfo(name = "tagId") val tagId: String,
 )
 
 /**

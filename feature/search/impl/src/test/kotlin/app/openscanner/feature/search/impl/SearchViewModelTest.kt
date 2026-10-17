@@ -12,6 +12,10 @@ import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchSource
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Folder
+import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.Tag
+import app.openscanner.core.model.TagId
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +28,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Instant
 
 /**
  * The search screen's behaviour (FR-SRCH-001).
@@ -75,15 +80,32 @@ class SearchViewModelTest {
         override suspend fun unindexPage(pageId: String) = Unit
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> {
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> {
             wordQueries++
             lastMatch = match
-            return words
+            return if (filtered) words.filter { it.documentId in docIds } else words
         }
 
-        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> =
-            substrings
-        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = scans
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = substrings
+
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scans
         override suspend fun indexedPageCount(): Int = indexed
         override suspend fun indexedDocumentCount(): Int = 1
         override suspend fun clear() = Unit
@@ -129,6 +151,100 @@ class SearchViewModelTest {
 
         // Seven keystrokes, one query. The debounce is what makes search-as-you-type affordable.
         assertThat(dao.wordQueries).isAtMost(2)
+    }
+
+    @Test
+    fun `choosing_a_tag_keeps_only_the_hits_in_the_documents_it_names`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = SearchViewModel(
+            searchProvider = SearchProvider(dao, TestDispatchers()),
+            onDelete = { OsResult.success(Unit) },
+            onOpen = { _, _, _ -> },
+            documentsIn = { _, tag -> if (tag == TagId("tax")) listOf(DocumentId("d2")) else emptyList() },
+        )
+
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d2")
+
+        viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d2")
+        assertThat(viewModel.uiState.value.filtering).isTrue()
+    }
+
+    @Test
+    fun `a_folder_filter_covers_the_folders_inside_it`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val asked = mutableListOf<List<FolderId>?>()
+        val viewModel = SearchViewModel(
+            searchProvider = SearchProvider(dao, TestDispatchers()),
+            onDelete = { OsResult.success(Unit) },
+            onOpen = { _, _, _ -> },
+            documentsIn = { folders, _ ->
+                asked += folders
+                listOf(DocumentId("d1"))
+            },
+            folderAndDescendants = { listOf(it, FolderId("child")) },
+        )
+
+        viewModel.onAction(SearchAction.SetFolderFilter(FolderId("top")))
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        advanceUntilIdle()
+
+        assertThat(asked.last()).containsExactly(FolderId("top"), FolderId("child"))
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1")
+    }
+
+    @Test
+    fun `clearing_the_filter_searches_the_whole_library_again`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = SearchViewModel(
+            searchProvider = SearchProvider(dao, TestDispatchers()),
+            onDelete = { OsResult.success(Unit) },
+            onOpen = { _, _, _ -> },
+            documentsIn = { _, _ -> listOf(DocumentId("d1")) },
+        )
+        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results).hasSize(1)
+
+        viewModel.onAction(SearchAction.SetTagFilter(null))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results).hasSize(2)
+        assertThat(viewModel.uiState.value.filtering).isFalse()
+    }
+
+    @Test
+    fun `the_catalog_fills_the_chips_as_the_library_changes`() = runTest {
+        val catalog = kotlinx.coroutines.flow.MutableStateFlow(SearchCatalog(emptyList(), emptyList()))
+        val viewModel = SearchViewModel(
+            searchProvider = SearchProvider(FakeSearchDao(), TestDispatchers()),
+            onDelete = { OsResult.success(Unit) },
+            onOpen = { _, _, _ -> },
+            catalog = catalog,
+        )
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.tags).isEmpty()
+
+        catalog.value = SearchCatalog(
+            tags = listOf(Tag(TagId("tax"), "Tax", documentCount = 2)),
+            folders = listOf(
+                Folder(
+                    FolderId("f"),
+                    name = "Work",
+                    createdAt = Instant.fromEpochMilliseconds(0),
+                    updatedAt = Instant.fromEpochMilliseconds(0),
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.tags.map { it.name }).containsExactly("Tax")
+        assertThat(viewModel.uiState.value.folders.map { it.name }).containsExactly("Work")
     }
 
     @Test

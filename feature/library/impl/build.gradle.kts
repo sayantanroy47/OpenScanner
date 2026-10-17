@@ -35,6 +35,9 @@ dependencies {
     // `TemporaryFileStoreRule`, `TestDispatchers`, and the DAO types a real `DocumentRepository` needs.
     testImplementation(project(":core:testing"))
     testImplementation(project(":core:database"))
+    // The ViewModel's stored view settings (grid or list, sort) are a `TypedSettingsStore` over a DataStore; a test supplies an
+    // in-memory DataStore, which needs the DataStore types on the test classpath.
+    testImplementation(libs.datastore)
 
     // `@ViewModelKey` and `@Inject` for the ViewModel this module contributes to the app's graph
     // (1.1-19 step 5).

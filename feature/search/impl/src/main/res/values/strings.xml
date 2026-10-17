@@ -22,4 +22,7 @@
     <string name="os_feature_search_impl_cd_back">Back</string>
     <string name="os_feature_search_impl_page_number">Page %1$d</string>
     <string name="os_feature_search_impl_today">today</string>
+    <!-- The narrowing chips (M2 2.1, FR-LIB-007). -->
+    <string name="os_feature_search_impl_any_tag">Any tag</string>
+    <string name="os_feature_search_impl_any_folder">Any folder</string>
 </resources>

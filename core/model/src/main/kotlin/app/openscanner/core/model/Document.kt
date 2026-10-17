@@ -120,6 +120,8 @@ data class Document(
      * it again. False while the title is the default the app gave it, and the pipeline may name it (M1 2.3-04).
      */
     val titleLocked: Boolean = false,
+    /** The folder the document sits in, or null for the top level (FR-LIB-002). */
+    val folder: FolderId? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

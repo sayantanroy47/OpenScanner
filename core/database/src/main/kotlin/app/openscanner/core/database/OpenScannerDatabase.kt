@@ -39,6 +39,10 @@ import kotlinx.coroutines.Dispatchers
         DocumentFieldsEntity::class,
         // The date, issuer and title read from the text, with their pages, boxes and confidence (M1 2.3-02, schema 10).
         ExtractedFieldEntity::class,
+        // The folder tree, the tags and which documents carry them (M2 2.1, FR-LIB-002). Schema 11, by MIGRATION_10_11.
+        FolderEntity::class,
+        TagEntity::class,
+        DocumentTagEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -81,6 +85,9 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun documentFieldsDao(): DocumentFieldsDao
 
     abstract fun extractedFieldDao(): ExtractedFieldDao
+    abstract fun folderDao(): FolderDao
+
+    abstract fun tagDao(): TagDao
 
     companion object {
         /**
@@ -100,7 +107,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 10
+        const val VERSION: Int = 11
 
         const val NAME: String = "openscanner.db"
 
@@ -141,7 +148,9 @@ object DatabaseFactory {
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(SearchIndexCallback)
-            .addMigrations(MIGRATION_9_10)
+            // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
+            // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the
