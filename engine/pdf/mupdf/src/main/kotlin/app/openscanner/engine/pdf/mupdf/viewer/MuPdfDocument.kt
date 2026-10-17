@@ -7,6 +7,13 @@ import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.form.FormDesignKind
+import app.openscanner.engine.pdf.form.FormFieldOption
+import app.openscanner.engine.pdf.form.FormFieldScripts
+import app.openscanner.engine.pdf.form.FormFieldSpec
+import app.openscanner.engine.pdf.form.FormRadioOption
+import app.openscanner.engine.pdf.form.PdfDrawnBox
+import app.openscanner.engine.pdf.form.PdfFormDesignDocument
 import app.openscanner.engine.pdf.form.PdfFormDocument
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -15,6 +22,7 @@ import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
@@ -53,7 +61,7 @@ internal class MuPdfDocument private constructor(
     /** The file the document was opened from: an incremental save writes back into it (M3 3.3). Null for a descriptor. */
     private val path: String?,
     private val forms: PdfFormNative,
-) : PdfDocument, PdfAnnotationDocument, PdfFormDocument, EngineMemory.Releasable {
+) : PdfDocument, PdfAnnotationDocument, PdfFormDocument, PdfFormDesignDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
 
@@ -191,6 +199,131 @@ internal class MuPdfDocument private constructor(
         written
     }
 
+    override suspend fun createField(page: Int, spec: FormFieldSpec): Int {
+        checkPage(page)
+        require(spec.kind != FormDesignKind.RADIO_GROUP) { "A radio group is made with createRadioGroup" }
+        return onActor {
+            // The widget is made with its kind and its shown value, then given the rest of its properties; a widget the properties
+            // cannot be given to is removed again, so a refusal leaves the page as it was.
+            val value = if (spec.kind == FormDesignKind.TEXT || spec.kind == FormDesignKind.COMBO_BOX) spec.defaultValue else ""
+            val id = forms.createWidget(
+                handle,
+                page,
+                spec.nativeKind,
+                bytes(spec.name),
+                rectOf(spec.rect),
+                spec.flags(),
+                optionBytes(spec.options),
+                bytes(value),
+                spec.maxLength,
+                bytes(spec.tooltip),
+                scriptBytes(spec.scripts),
+                bytes(spec.onState),
+            )
+            if (id == 0) return@onActor 0
+            val configured = forms.updateField(
+                handle,
+                page,
+                id,
+                bytes(spec.name),
+                rectOf(spec.rect),
+                spec.flags(),
+                bytes(spec.tooltip),
+                bytes(spec.defaultValue),
+                spec.maxLength,
+                optionBytes(spec.options),
+                scriptBytes(spec.scripts),
+            )
+            if (configured) {
+                changed(page)
+                id
+            } else {
+                forms.deleteField(handle, page, id)
+                0
+            }
+        }
+    }
+
+    override suspend fun createRadioGroup(
+        page: Int,
+        name: String,
+        tooltip: String,
+        flags: Int,
+        options: List<FormRadioOption>,
+    ): Int {
+        checkPage(page)
+        require(options.isNotEmpty()) { "A radio group has at least one option" }
+        return onActor {
+            val boxes = FloatArray(4 * options.size)
+            options.forEachIndexed { index, option ->
+                rectOf(option.rect).copyInto(boxes, destinationOffset = 4 * index)
+            }
+            val id = forms.createRadioGroup(
+                handle,
+                page,
+                bytes(name),
+                flags,
+                bytes(tooltip),
+                boxes,
+                Array(options.size) { bytes(options[it].onState) },
+            )
+            if (id != 0) changed(page)
+            id
+        }
+    }
+
+    override suspend fun updateField(page: Int, id: Int, spec: FormFieldSpec): Boolean {
+        checkPage(page)
+        return onActor {
+            val written = forms.updateField(
+                handle,
+                page,
+                id,
+                bytes(spec.name),
+                rectOf(spec.rect),
+                spec.flags(),
+                bytes(spec.tooltip),
+                bytes(spec.defaultValue),
+                spec.maxLength,
+                optionBytes(spec.options),
+                scriptBytes(spec.scripts),
+            )
+            if (written) changed(page)
+            written
+        }
+    }
+
+    override suspend fun deleteField(page: Int, id: Int): Boolean {
+        checkPage(page)
+        return onActor {
+            val deleted = forms.deleteField(handle, page, id)
+            if (deleted) changed(page)
+            deleted
+        }
+    }
+
+    override suspend fun setTabOrder(page: Int, ids: List<Int>): Boolean {
+        checkPage(page)
+        return onActor {
+            val ordered = forms.setTabOrder(handle, page, ids.toIntArray())
+            if (ordered) changed(page)
+            ordered
+        }
+    }
+
+    override suspend fun setCalculationOrder(ids: List<Int>): Boolean = onActor {
+        forms.setCalculationOrder(handle, ids.toIntArray())
+    }
+
+    override suspend fun calculationOrder(): List<String> = onActor {
+        forms.calculationOrder(handle).map { PdfFormCodec.text(it) }.filter { it.isNotEmpty() }
+    }
+
+    override suspend fun drawnBoxes(page: Int): List<PdfDrawnBox> {
+        checkPage(page)
+        return onActor { PdfFormCodec.drawnBoxes(forms.drawnBoxes(handle, page)) }
+    }
+
     override suspend fun hasUnsavedChanges(): Boolean = onActor { annots.hasUnsavedChanges(handle) }
 
     override suspend fun save(): Boolean = onActor {
@@ -268,6 +401,25 @@ internal class MuPdfDocument private constructor(
     private suspend fun <T> onActor(block: () -> T): T = withContext(actor) {
         ensureOpen()
         block()
+    }
+
+    /** The UTF-8 bytes of [text], as the native calls take text. */
+    private fun bytes(text: String): ByteArray = text.toByteArray(Charsets.UTF_8)
+
+    /** A box as the native calls take it: left, top, right, bottom in points. */
+    private fun rectOf(rect: PdfRect): FloatArray = floatArrayOf(rect.left, rect.top, rect.right, rect.bottom)
+
+    private fun optionBytes(options: List<FormFieldOption>): Array<ByteArray> = Array(options.size) { bytes(options[it].label) }
+
+    /** The four scripts K, F, V and C in that order, or an empty array when the spec has none (the native side then removes them). */
+    private fun scriptBytes(scripts: FormFieldScripts): Array<ByteArray> {
+        if (scripts.isEmpty) return emptyArray()
+        return arrayOf(
+            bytes(scripts.keystroke.orEmpty()),
+            bytes(scripts.format.orEmpty()),
+            bytes(scripts.validate.orEmpty()),
+            bytes(scripts.calculate.orEmpty()),
+        )
     }
 
     /** Actor-confined: refuses work once [close] has been asked for. */

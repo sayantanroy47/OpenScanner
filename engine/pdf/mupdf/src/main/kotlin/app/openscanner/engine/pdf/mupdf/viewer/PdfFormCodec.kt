@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import app.openscanner.engine.pdf.form.DrawnBoxKind
 import app.openscanner.engine.pdf.form.FormFieldOption
 import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
+import app.openscanner.engine.pdf.form.PdfDrawnBox
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfRect
 
@@ -73,6 +75,21 @@ internal object PdfFormCodec {
         else -> FormFieldType.BUTTON
     }
 
+    /**
+     * The boxes a page draws, from the five-float records the native side writes: the kind (0 rectangle, 1 line), then left, top, right
+     * and bottom. A trailing partial record is ignored.
+     */
+    fun drawnBoxes(values: FloatArray): List<PdfDrawnBox> {
+        val count = values.size / BOX_STRIDE
+        return List(count) { index ->
+            val base = index * BOX_STRIDE
+            PdfDrawnBox(
+                rect = PdfRect(left = values[base + 1], top = values[base + 2], right = values[base + 3], bottom = values[base + 4]),
+                kind = if (values[base].toInt() == BOX_LINE) DrawnBoxKind.LINE else DrawnBoxKind.RECTANGLE,
+            )
+        }
+    }
+
     /** The UTF-8 text of a byte array from the native side; empty for a missing one. */
     fun text(value: Any?): String = (value as? ByteArray)?.toString(Charsets.UTF_8) ?: ""
 
@@ -98,6 +115,12 @@ internal object PdfFormCodec {
         fun at(index: Int): String? = (items.getOrNull(index) as? ByteArray)?.toString(Charsets.UTF_8)?.ifEmpty { null }
         return FormFieldScripts(keystroke = at(0), format = at(1), validate = at(2), calculate = at(3))
     }
+
+    /** The floats of one drawn box in the native layout: kind, left, top, right, bottom. */
+    const val BOX_STRIDE: Int = 5
+
+    /** The kind number a line has in the native layout; a rectangle is 0. */
+    const val BOX_LINE: Int = 1
 
     // The pdf_widget_type numbers (form.h), as the native side writes them.
     private const val WIDGET_BUTTON: Int = 1

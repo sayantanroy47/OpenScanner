@@ -946,3 +946,577 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
     }
     return (jint)id;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The field designer (M4 4.2, FR-FRM-006 to FR-FRM-008): radio groups, the properties and deletion of a field, the tab and
+// calculation order, and the rectangles and lines a page draws, which the detector reads for the boxes and underlines of a paper form.
+//
+// A radio group is one field dictionary (Btn with the radio flag) whose kids are its option widgets; its id is the number of that
+// dictionary. A widget that is a kid keeps its field entries on the group, so every option shows the same name, tooltip, flags,
+// default value and scripts. The on-state of each option is its own.
+
+// The kind bits of /Ff that createWidget sets (radio, push button, combo box). A change of properties keeps them as they are.
+#define FORM_KIND_BITS ((1 << 15) | (1 << 16) | (1 << 17))
+
+// The dictionary that holds a widget's field entries: its group when it is a radio option, otherwise the widget itself.
+static pdf_obj *field_holder(fz_context *ctx, pdf_obj *widget_obj) {
+    pdf_obj *parent = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, widget_obj, "Parent"));
+    return parent != NULL ? parent : widget_obj;
+}
+
+// The AcroForm dictionary of `doc`, or NULL when the document has none.
+static pdf_obj *acroform_of(fz_context *ctx, pdf_document *doc) {
+    pdf_obj *root = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, pdf_trailer(ctx, doc), "Root"));
+    return root == NULL ? NULL : pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, root, "AcroForm"));
+}
+
+// Takes every entry of `array` that refers to object `num` out of it.
+static void unlist(fz_context *ctx, pdf_obj *array, int num) {
+    int i;
+    if (array == NULL) return;
+    for (i = pdf_array_len(ctx, array) - 1; i >= 0; i--) {
+        if (pdf_to_num(ctx, pdf_array_get(ctx, array, i)) == num) pdf_array_delete(ctx, array, i);
+    }
+}
+
+// Copies a Java int[] into a C array the caller frees. Null when memory ran out; `count` is set to the array's length.
+static int *ints_in(JNIEnv *env, jintArray array, int *count) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    int *out = (int *)malloc(sizeof(int) * (size_t)(n > 0 ? n : 1));
+    *count = (int)n;
+    if (out == NULL) return NULL;
+    if (n > 0) (*env)->GetIntArrayRegion(env, array, 0, n, (jint *)out);
+    return out;
+}
+
+// Creates a radio group named `name` on page `index`, with one option widget per box in `rects` (four floats each, page-local
+// points) and the on-state name of each in `onStates`. The group's flags are `flags` with the radio bit set. Returns the group's
+// object number, or 0 when MuPDF refuses.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_createRadioGroup(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jbyteArray name, jint flags, jbyteArray tooltip, jfloatArray rects,
+    jobjectArray onStates) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    char *field_name = text_in(env, name);
+    char *tip = text_in(env, tooltip);
+    int state_count = 0;
+    char **states = strings_in(env, onStates, &state_count);
+    jsize box_count = rects == NULL ? 0 : (*env)->GetArrayLength(env, rects);
+    float *boxes = (float *)malloc(sizeof(float) * (size_t)(box_count > 0 ? box_count : 1));
+    pdf_obj *group = NULL;
+    pdf_obj *kids = NULL;
+    int id = 0;
+
+    memset(&p, 0, sizeof(p));
+    if (boxes != NULL && box_count > 0) (*env)->GetFloatArrayRegion(env, rects, 0, box_count, (jfloat *)boxes);
+    fz_var(group);
+    fz_var(kids);
+    fz_var(id);
+    fz_try(ctx) {
+        pdf_obj *acroform;
+        pdf_obj *fields;
+        int i;
+        if (field_name == NULL || tip == NULL || states == NULL || boxes == NULL) {
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        }
+        if (box_count < 4 || box_count % 4 != 0 || state_count != box_count / 4) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "a radio group has one box and one on-state for each option");
+        }
+        form_page_open(ctx, r, index, &p);
+        acroform = ensure_acroform(ctx, p.doc);
+        fields = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, acroform, "Fields"));
+        group = pdf_add_new_dict(ctx, p.doc, 8);
+        pdf_dict_puts_drop(ctx, group, "FT", pdf_new_name(ctx, "Btn"));
+        pdf_dict_puts_drop(ctx, group, "T", pdf_new_text_string(ctx, field_name));
+        pdf_dict_puts_drop(ctx, group, "Ff", pdf_new_int(ctx, (flags & ~FORM_KIND_BITS) | (1 << 15)));
+        if (tip[0] != '\0') pdf_dict_puts_drop(ctx, group, "TU", pdf_new_text_string(ctx, tip));
+        kids = pdf_new_array(ctx, p.doc, state_count > 0 ? state_count : 1);
+        pdf_dict_puts(ctx, group, "Kids", kids);
+        for (i = 0; i < state_count; i++) {
+            pdf_annot *annot = pdf_create_annot(ctx, p.pdf, PDF_ANNOT_WIDGET);
+            pdf_obj *obj = pdf_annot_obj(ctx, annot);
+            fz_rect page_box;
+            page_box.x0 = boxes[4 * i + 0] + p.origin.x;
+            page_box.y0 = boxes[4 * i + 1] + p.origin.y;
+            page_box.x1 = boxes[4 * i + 2] + p.origin.x;
+            page_box.y1 = boxes[4 * i + 3] + p.origin.y;
+            pdf_dict_puts(ctx, obj, "Parent", group);
+            seed_button_appearance(ctx, p.doc, obj, states[i][0] != '\0' ? states[i] : "Yes");
+            pdf_set_annot_rect(ctx, annot, page_box);
+            pdf_array_push(ctx, kids, obj);
+        }
+        pdf_array_push(ctx, fields, group);
+        pdf_update_page(ctx, p.pdf);
+        id = pdf_to_num(ctx, group);
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        if (kids != NULL) pdf_drop_obj(ctx, kids);
+        if (group != NULL) pdf_drop_obj(ctx, group);
+        free(field_name);
+        free(tip);
+        strings_free(states, state_count);
+        free(boxes);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        id = 0;
+    }
+    return (jint)id;
+}
+
+// Sets the properties of field `id` on page `index`: its rectangle (the widget's own box), name, flags (without the kind bits),
+// tooltip, default value, maximum length, choice options, and the four scripts (K, F, V, C; empty for none). The entries go on the
+// field's group when the widget is a radio option. False when the widget is gone or MuPDF refuses.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_updateField(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jbyteArray name, jfloatArray rect, jint flags, jbyteArray tooltip,
+    jbyteArray defaultValue, jint maxLength, jobjectArray options, jobjectArray scripts) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    char *field_name = text_in(env, name);
+    char *tip = text_in(env, tooltip);
+    char *default_text = text_in(env, defaultValue);
+    int option_count = 0;
+    int script_count = 0;
+    char **option_text = strings_in(env, options, &option_count);
+    char **script_text = strings_in(env, scripts, &script_count);
+    jfloat box[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    if (rect != NULL && (*env)->GetArrayLength(env, rect) == 4) (*env)->GetFloatArrayRegion(env, rect, 0, 4, box);
+    fz_var(ok);
+    fz_try(ctx) {
+        static const char *const keys[4] = {"K", "F", "V", "C"};
+        pdf_annot *widget;
+        pdf_obj *obj;
+        pdf_obj *holder;
+        fz_rect page_box;
+        int old_kind;
+        int i;
+        if (field_name == NULL || tip == NULL || default_text == NULL || option_text == NULL || script_text == NULL) {
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        }
+        if (script_count != 0 && script_count != 4) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a field has four scripts or none");
+        form_page_open(ctx, r, index, &p);
+        widget = form_find(ctx, &p, id);
+        if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        obj = pdf_annot_obj(ctx, widget);
+        holder = field_holder(ctx, obj);
+        old_kind = pdf_field_flags(ctx, obj) & FORM_KIND_BITS;
+        page_box.x0 = box[0] + p.origin.x;
+        page_box.y0 = box[1] + p.origin.y;
+        page_box.x1 = box[2] + p.origin.x;
+        page_box.y1 = box[3] + p.origin.y;
+        pdf_set_annot_rect(ctx, widget, page_box);
+
+        pdf_dict_puts_drop(ctx, holder, "T", pdf_new_text_string(ctx, field_name));
+        pdf_dict_puts_drop(ctx, holder, "Ff", pdf_new_int(ctx, (flags & ~FORM_KIND_BITS) | old_kind));
+        if (tip[0] != '\0') {
+            pdf_dict_puts_drop(ctx, holder, "TU", pdf_new_text_string(ctx, tip));
+        } else {
+            pdf_dict_dels(ctx, holder, "TU");
+        }
+        if (default_text[0] != '\0') {
+            pdf_dict_puts_drop(ctx, holder, "DV", pdf_new_text_string(ctx, default_text));
+        } else {
+            pdf_dict_dels(ctx, holder, "DV");
+        }
+        if (maxLength > 0 && pdf_widget_type(ctx, widget) == PDF_WIDGET_TYPE_TEXT) {
+            pdf_dict_puts_drop(ctx, holder, "MaxLen", pdf_new_int(ctx, maxLength));
+        } else {
+            pdf_dict_dels(ctx, holder, "MaxLen");
+        }
+        pdf_dict_dels(ctx, holder, "Opt");
+        if (option_count > 0) {
+            pdf_obj *opt = pdf_new_array(ctx, p.doc, option_count);
+            for (i = 0; i < option_count; i++) pdf_array_push_drop(ctx, opt, pdf_new_text_string(ctx, option_text[i]));
+            pdf_dict_puts_drop(ctx, holder, "Opt", opt);
+        }
+        pdf_dict_dels(ctx, holder, "AA");
+        if (script_count == 4) {
+            for (i = 0; i < 4; i++) {
+                if (script_text[i][0] != '\0') put_script(ctx, p.doc, holder, keys[i], script_text[i]);
+            }
+        }
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        free(field_name);
+        free(tip);
+        free(default_text);
+        strings_free(option_text, option_count);
+        strings_free(script_text, script_count);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Deletes field `id` on page `index`: its widget leaves the page, and the field leaves the form's fields and calculation order. A
+// radio option leaves its group, and the group leaves the form when its last option goes. False when the widget is gone.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_deleteField(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *widget;
+        pdf_obj *obj;
+        pdf_obj *group;
+        pdf_obj *acroform;
+        int group_num = 0;
+        int target;
+        form_page_open(ctx, r, index, &p);
+        widget = form_find(ctx, &p, id);
+        if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        obj = pdf_annot_obj(ctx, widget);
+        group = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, obj, "Parent"));
+        acroform = acroform_of(ctx, p.doc);
+        target = id;
+        if (group != NULL) {
+            pdf_obj *kids = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, group, "Kids"));
+            group_num = pdf_to_num(ctx, pdf_dict_gets(ctx, obj, "Parent"));
+            unlist(ctx, kids, id);
+            target = pdf_array_len(ctx, kids) > 0 ? 0 : group_num;
+        }
+        if (acroform != NULL && target > 0) {
+            unlist(ctx, pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, acroform, "Fields")), target);
+            unlist(ctx, pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, acroform, "CO")), target);
+        }
+        pdf_delete_annot(ctx, p.pdf, widget);
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Puts the widgets of page `index` in the order `ids` gives, then the others in their existing order, and records that the page
+// is taken in annotation order (`/Tabs /A`). False when the page has no annotations or MuPDF refuses.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setTabOrder(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jintArray ids) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    int id_count = 0;
+    int *wanted = ints_in(env, ids, &id_count);
+    unsigned char *taken = NULL;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_var(taken);
+    fz_try(ctx) {
+        pdf_obj *page_obj;
+        pdf_obj *annots;
+        pdf_obj *order;
+        int count;
+        int i;
+        int j;
+        if (wanted == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        form_page_open(ctx, r, index, &p);
+        page_obj = pdf_lookup_page_obj(ctx, p.doc, index);
+        annots = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, page_obj, "Annots"));
+        if (annots == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "page %d has no annotations to order", index);
+        count = pdf_array_len(ctx, annots);
+        taken = (unsigned char *)calloc((size_t)(count > 0 ? count : 1), 1);
+        if (taken == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        order = pdf_new_array(ctx, p.doc, count > 0 ? count : 1);
+        for (i = 0; i < id_count; i++) {
+            for (j = 0; j < count; j++) {
+                pdf_obj *item = pdf_array_get(ctx, annots, j);
+                if (!taken[j] && item != NULL && pdf_to_num(ctx, item) == wanted[i]) {
+                    pdf_array_push(ctx, order, item);
+                    taken[j] = 1;
+                    break;
+                }
+            }
+        }
+        for (j = 0; j < count; j++) {
+            pdf_obj *item = pdf_array_get(ctx, annots, j);
+            if (!taken[j] && item != NULL) pdf_array_push(ctx, order, item);
+        }
+        free(taken);
+        taken = NULL;
+        pdf_dict_puts_drop(ctx, page_obj, "Annots", order);
+        pdf_dict_puts_drop(ctx, page_obj, "Tabs", pdf_new_name(ctx, "A"));
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        form_page_close(ctx, &p);
+        free(taken);
+        free(wanted);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Sets the calculation order (`/CO`) of the form to the fields `ids`, in that order. An empty list removes the array, so the
+// calculations run in the order the fields appear. False when MuPDF refuses.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setCalculationOrder(
+    JNIEnv *env, jclass clazz, jlong handle, jintArray ids) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = NULL;
+    int id_count = 0;
+    int *wanted = ints_in(env, ids, &id_count);
+    jboolean ok = JNI_FALSE;
+
+    fz_var(doc);
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_obj *acroform;
+        pdf_obj *order;
+        int i;
+        doc = pdf_document_from_fz_document(ctx, r->doc);
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        if (wanted == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        acroform = ensure_acroform(ctx, doc);
+        if (id_count == 0) {
+            pdf_dict_dels(ctx, acroform, "CO");
+        } else {
+            order = pdf_new_array(ctx, doc, id_count);
+            for (i = 0; i < id_count; i++) {
+                pdf_array_push_drop(ctx, order, pdf_new_indirect(ctx, doc, wanted[i], 0));
+            }
+            pdf_dict_puts_drop(ctx, acroform, "CO", order);
+        }
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        free(wanted);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// The rectangles and lines a page draws in its content (not its annotations): five floats each, the kind (0 for a rectangle, 1 for
+// an axis-aligned line, which includes a thin filled rectangle), then left, top, right and bottom in points from the top-left corner.
+
+typedef struct {
+    fz_point points[8];
+    int npoints;
+    int subpaths;
+    int curves;
+    int overflow;
+    fz_matrix ctm;
+} BoxShape;
+
+typedef struct {
+    fz_device base;
+    float ox;
+    float oy;
+    float *items;
+    int count;
+    int capacity;
+    int failed;
+} BoxDevice;
+
+static void shape_add(BoxShape *s, float x, float y) {
+    if (s->npoints < 8) {
+        s->points[s->npoints] = fz_transform_point(fz_make_point(x, y), s->ctm);
+        s->npoints++;
+    } else {
+        s->overflow = 1;
+    }
+}
+
+static void shape_moveto(fz_context *ctx, void *arg, float x, float y) {
+    BoxShape *s = (BoxShape *)arg;
+    (void)ctx;
+    s->subpaths++;
+    shape_add(s, x, y);
+}
+
+static void shape_lineto(fz_context *ctx, void *arg, float x, float y) {
+    (void)ctx;
+    shape_add((BoxShape *)arg, x, y);
+}
+
+static void shape_curveto(fz_context *ctx, void *arg, float x1, float y1, float x2, float y2, float x3, float y3) {
+    BoxShape *s = (BoxShape *)arg;
+    (void)ctx;
+    (void)x1;
+    (void)y1;
+    (void)x2;
+    (void)y2;
+    (void)x3;
+    (void)y3;
+    s->curves = 1;
+}
+
+static void shape_closepath(fz_context *ctx, void *arg) {
+    (void)ctx;
+    (void)arg;
+}
+
+static const fz_path_walker shape_walker = {shape_moveto, shape_lineto, shape_curveto, shape_closepath, NULL, NULL, NULL, NULL};
+
+// Classifies a walked path: 1 for an axis-aligned rectangle, 2 for an axis-aligned line (or a rectangle with no height or no width),
+// and 0 for anything else. The bounds of a rectangle or a line are written to `out`.
+static int shape_classify(const BoxShape *s, fz_rect *out) {
+    int n = s->npoints;
+    int i;
+    int j;
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    int straight;
+    if (s->overflow || s->curves || s->subpaths != 1 || n < 2) return 0;
+    if (n == 5 && s->points[4].x == s->points[0].x && s->points[4].y == s->points[0].y) n = 4;
+    if (n != 2 && n != 4) return 0;
+    x0 = s->points[0].x;
+    y0 = s->points[0].y;
+    x1 = x0;
+    y1 = y0;
+    for (i = 1; i < n; i++) {
+        if (s->points[i].x < x0) x0 = s->points[i].x;
+        if (s->points[i].y < y0) y0 = s->points[i].y;
+        if (s->points[i].x > x1) x1 = s->points[i].x;
+        if (s->points[i].y > y1) y1 = s->points[i].y;
+    }
+    out->x0 = x0;
+    out->y0 = y0;
+    out->x1 = x1;
+    out->y1 = y1;
+    if (n == 2) {
+        straight = s->points[0].x == s->points[1].x || s->points[0].y == s->points[1].y;
+        return straight ? 2 : 0;
+    }
+    for (i = 0; i < n; i++) {
+        int on_x = s->points[i].x == x0 || s->points[i].x == x1;
+        int on_y = s->points[i].y == y0 || s->points[i].y == y1;
+        if (!on_x || !on_y) return 0;
+        for (j = 0; j < i; j++) {
+            if (s->points[i].x == s->points[j].x && s->points[i].y == s->points[j].y) return 0;
+        }
+    }
+    if (x1 - x0 < 0.01f || y1 - y0 < 0.01f) return 2;
+    return 1;
+}
+
+// Adds the path, walked through `ctm`, to the device's list when it is a rectangle or a line.
+static void box_add(BoxDevice *d, fz_context *ctx, const fz_path *path, fz_matrix ctm) {
+    BoxShape shape;
+    fz_rect box;
+    int kind;
+    if (d->failed) return;
+    memset(&shape, 0, sizeof(shape));
+    shape.ctm = ctm;
+    fz_walk_path(ctx, path, &shape_walker, &shape);
+    kind = shape_classify(&shape, &box);
+    if (kind == 0) return;
+    if (d->count == d->capacity) {
+        int capacity = d->capacity > 0 ? d->capacity * 2 : 64;
+        float *grown = (float *)realloc(d->items, sizeof(float) * 5 * (size_t)capacity);
+        if (grown == NULL) {
+            d->failed = 1;
+            return;
+        }
+        d->items = grown;
+        d->capacity = capacity;
+    }
+    d->items[5 * d->count + 0] = (float)(kind - 1);
+    d->items[5 * d->count + 1] = box.x0 - d->ox;
+    d->items[5 * d->count + 2] = box.y0 - d->oy;
+    d->items[5 * d->count + 3] = box.x1 - d->ox;
+    d->items[5 * d->count + 4] = box.y1 - d->oy;
+    d->count++;
+}
+
+static void box_fill_path(fz_context *ctx, fz_device *dev, const fz_path *path, int even_odd, fz_matrix ctm,
+    fz_colorspace *colorspace, const float *color, float alpha, fz_color_params color_params) {
+    (void)even_odd;
+    (void)colorspace;
+    (void)color;
+    (void)alpha;
+    (void)color_params;
+    box_add((BoxDevice *)dev, ctx, path, ctm);
+}
+
+static void box_stroke_path(fz_context *ctx, fz_device *dev, const fz_path *path, const fz_stroke_state *stroke, fz_matrix ctm,
+    fz_colorspace *colorspace, const float *color, float alpha, fz_color_params color_params) {
+    (void)stroke;
+    (void)colorspace;
+    (void)color;
+    (void)alpha;
+    (void)color_params;
+    box_add((BoxDevice *)dev, ctx, path, ctm);
+}
+
+JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_drawnBoxes(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    FormPage p;
+    BoxDevice *dev = NULL;
+    int count = 0;
+    float *items = NULL;
+    jfloatArray result;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(dev);
+    fz_var(count);
+    fz_var(items);
+    fz_try(ctx) {
+        form_page_open(ctx, r, index, &p);
+        dev = fz_new_derived_device(ctx, BoxDevice);
+        dev->base.fill_path = box_fill_path;
+        dev->base.stroke_path = box_stroke_path;
+        dev->ox = p.origin.x;
+        dev->oy = p.origin.y;
+        fz_run_page_contents(ctx, p.page, &dev->base, fz_identity, NULL);
+        fz_close_device(ctx, &dev->base);
+        count = dev->failed ? 0 : dev->count;
+        items = dev->items;
+        dev->items = NULL;
+    }
+    fz_always(ctx) {
+        if (dev != NULL) {
+            free(dev->items);
+            dev->items = NULL;
+            fz_drop_device(ctx, &dev->base);
+        }
+        form_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        count = 0;
+    }
+    result = (*env)->NewFloatArray(env, 5 * count);
+    if (count > 0 && items != NULL) (*env)->SetFloatArrayRegion(env, result, 0, 5 * count, items);
+    free(items);
+    return result;
+}
