@@ -50,6 +50,12 @@ internal object NativePdfReader {
      */
     @JvmStatic external fun renderJpeg(handle: Long, index: Int, dpi: Int, maxEdge: Int, quality: Int): Array<Any?>
 
+    /**
+     * Page [index] drawn at [dpi] as raw 8-bit RGB, three bytes a pixel, with the long side capped at [maxEdge] pixels (0 for no
+     * cap): `[byte[], width, height]`, or an empty array when the page cannot be drawn. No lossy step is taken.
+     */
+    @JvmStatic external fun renderRgb(handle: Long, index: Int, dpi: Int, maxEdge: Int): Array<Any?>
+
     /** True when the document cannot be read until a password is given (the viewer says so; it does not ask yet). */
     @JvmStatic external fun needsPassword(handle: Long): Boolean
 

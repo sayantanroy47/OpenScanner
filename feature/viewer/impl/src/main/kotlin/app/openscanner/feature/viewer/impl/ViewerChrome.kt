@@ -348,6 +348,11 @@ fun ChromeBottom(
                     }
                     ViewModeChips(mode = state.viewMode, onAction = onAction)
                     OsIconButton(
+                        icon = OsIcons.Edit,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_enter),
+                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.Activate(true))) },
+                    )
+                    OsIconButton(
                         icon = OsIcons.Page,
                         contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_go_to),
                         onClick = { onAction(PdfViewerAction.ShowPanel(ViewerPanel.GO_TO)) },

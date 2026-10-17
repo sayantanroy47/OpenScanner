@@ -12,7 +12,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,13 +62,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -123,9 +135,16 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
+import app.openscanner.core.ui.DRAG_OUT_PAGE_MIME
+import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.PageRoute
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.followPress
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.routePage
+import app.openscanner.core.ui.startDragOut
 import app.openscanner.core.ui.processingStateLabel
 import app.openscanner.feature.document.impl.proactive.ProactiveSectionHost
 import kotlinx.coroutines.launch
@@ -185,6 +204,10 @@ fun DocumentScreen(
     onVerify: () -> Unit = {},
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
+    /** Opens the document's notes, voice notes and linked documents, from the details sheet (M2 6.6, FR-LIB-014). */
+    onOpenNotes: (DocumentId) -> Unit = {},
+    /** The document's files by kind, read when the details sheet opens (M2 6.6, FR-LIB-013). */
+    breakdownOf: suspend (DocumentId) -> StorageBreakdown = { StorageBreakdown.Empty },
     /** Opens another document, from the "See also", duplicate and linked lists in the details sheet (M6 6.3). */
     onOpenDocument: (String) -> Unit = {},
     undoHost: UndoHost? = null,
@@ -198,6 +221,14 @@ fun DocumentScreen(
         extras = documentId.asCreationExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The document's files by kind, read each time the details sheet opens, so the sheet shows what is on disk now.
+    val storage by androidx.compose.runtime.produceState<StorageBreakdown?>(
+        initialValue = null,
+        documentId,
+        state.detailsVisible,
+    ) {
+        value = if (state.detailsVisible) breakdownOf(documentId) else null
+    }
 
     // The plural for a deleted-page count is resolved from these resources rather than from a
     // composable call, because the count is known only when the selection bar reports it. It is
@@ -328,10 +359,15 @@ fun DocumentScreen(
                 }
             }
 
+            // The grid's area in the window: a mouse drag that leaves it drags a page out of the app (FR-UX-014).
+            var gridBounds by remember { mutableStateOf<Rect?>(null) }
+            val dragSource = LocalDragOutSource.current
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(PAGE_COLUMNS),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { gridBounds = it.boundsInRoot() },
                 // Room for the floating action dock.
                 contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 132.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -399,6 +435,8 @@ fun DocumentScreen(
                         page = page,
                         position = index,
                         total = state.pages.size,
+                        pageUri = { dragSource?.pageUri(documentId.value, page.id.value) },
+                        gridRect = { gridBounds },
                         isCurrent = index == state.currentPageIndex,
                         isSelected = page.id in state.selected,
                         retake = page.id in state.retake,
@@ -528,6 +566,11 @@ fun DocumentScreen(
                     viewModel.onAction(DocumentAction.DismissDetails)
                     viewModel.onAction(DocumentAction.GoToPage(index))
                 },
+                onOpenNotes = {
+                    viewModel.onAction(DocumentAction.DismissDetails)
+                    onOpenNotes(document.id)
+                },
+                storage = storage,
                 onRename = { viewModel.onAction(DocumentAction.ShowRename) },
                 onFields = { viewModel.onAction(DocumentAction.ShowFields) },
                 onMerge = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
@@ -831,8 +874,18 @@ private fun PageCell(
     deal: () -> Float = { 1f },
     /** Where the cover's cell is from this one, for the deal to start from. */
     dealFrom: () -> Offset = { Offset.Zero },
+    /** A URI for this page's picture, for dragging it out of the app; null when none can be made (FR-UX-014). */
+    pageUri: () -> Uri? = { null },
+    /** The page grid's area in the window, read while a mouse drag is routed; null means the grid is not measured yet. */
+    gridRect: () -> Rect? = { null },
 ) {
     val motion = OsTheme.motion.animationsEnabled
+    val view = LocalView.current
+    val viewConfiguration = LocalViewConfiguration.current
+    val paper = OsTheme.colors.paper.toArgb()
+    val dragLabel = stringResource(R.string.os_feature_document_impl_cd_page, position + 1)
+    var thumbCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var thumbSize by remember { mutableStateOf(IntSize.Zero) }
     val lift by animateFloatAsState(
         targetValue = if (isDragged && motion) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
@@ -878,16 +931,52 @@ private fun PageCell(
                 .pointerInput(page.id, selectionMode, isCurrent) {
                     detectTapGestures(onTap = { if (selectionMode) onToggle() else onOpen() })
                 }
-                .pointerInput(page.id) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDrag = { change, delta ->
-                            change.consume()
-                            onDrag(delta)
-                        },
-                        onDragEnd = { onDragEnd(false) },
-                        onDragCancel = { onDragEnd(true) },
-                    )
+                .onGloballyPositioned { thumbCoordinates = it }
+                .onSizeChanged { thumbSize = it }
+                // Routed by press (see routePage): a touch long press reorders, a mouse drag reorders inside the grid and drags the
+                // page out beyond it or with Ctrl held, and a touch drag without a long press is left to the grid to scroll.
+                .pointerInput(page.id, dragLabel) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        followPress(
+                            down = down,
+                            touchSlop = viewConfiguration.touchSlop,
+                            longPressMillis = viewConfiguration.longPressTimeoutMillis,
+                            insideOf = { offset ->
+                                val rect = gridRect()
+                                val coordinates = thumbCoordinates
+                                if (rect == null || coordinates == null) true else rect.contains(coordinates.localToRoot(offset))
+                            },
+                            decide = { press ->
+                                when (routePage(press.pointer, press.gesture, press.outside, press.ctrl)) {
+                                    PageRoute.REORDER -> {
+                                        onDragStart()
+                                        true
+                                    }
+                                    PageRoute.DRAG_OUT -> {
+                                        pageUri()?.let { startDragOut(view, listOf(it), DRAG_OUT_PAGE_MIME, dragLabel, thumbSize.width, thumbSize.height, paper) }
+                                        false
+                                    }
+                                    PageRoute.NONE -> false
+                                }
+                            },
+                            onMove = { press, change ->
+                                when (routePage(press.pointer, press.gesture, press.outside, press.ctrl)) {
+                                    PageRoute.REORDER -> {
+                                        onDrag(change.positionChange())
+                                        true
+                                    }
+                                    // A mouse drag that left the grid turns into a drag out: the reorder is cancelled first.
+                                    PageRoute.DRAG_OUT -> {
+                                        pageUri()?.let { startDragOut(view, listOf(it), DRAG_OUT_PAGE_MIME, dragLabel, thumbSize.width, thumbSize.height, paper) }
+                                        false
+                                    }
+                                    PageRoute.NONE -> false
+                                }
+                            },
+                            onEnd = { cancelled -> onDragEnd(cancelled) },
+                        )
+                    }
                 }
                 .semantics {
                     contentDescription = pageDescription
@@ -1190,6 +1279,8 @@ private fun DetailsSheet(
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
     onColor: (DocumentColor?) -> Unit,
+    onOpenNotes: () -> Unit = {},
+    storage: StorageBreakdown? = null,
     customFields: List<CustomFieldDef> = emptyList(),
     customValues: Map<String, CustomFieldValue> = emptyMap(),
     onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
@@ -1213,6 +1304,8 @@ private fun DetailsSheet(
             onColor = onColor,
             extracted = extracted,
             onOpenPage = onOpenPage,
+            onOpenNotes = onOpenNotes,
+            storage = storage,
             customFields = customFields,
             customValues = customValues,
             onSaveField = onSaveField,
@@ -1239,6 +1332,10 @@ internal fun DetailsContent(
     extracted: List<ExtractedField> = emptyList(),
     /** Shows the page a value was read from; the sheet is closed first. */
     onOpenPage: (Int) -> Unit = {},
+    /** Opens the notes, voice notes and linked documents of this document (M2 6.6, FR-LIB-014). */
+    onOpenNotes: () -> Unit = {},
+    /** The document's files by kind, or null while they are being read (M2 6.6, FR-LIB-013). */
+    storage: StorageBreakdown? = null,
     /** The custom fields of this document's type, and the values it holds for them (M6 6.1-05). */
     customFields: List<CustomFieldDef> = emptyList(),
     customValues: Map<String, CustomFieldValue> = emptyMap(),
@@ -1315,6 +1412,38 @@ internal fun DetailsContent(
             )
         }
         ExtractedRows(fields = extracted, onOpenPage = onOpenPage)
+        // What this document takes on disk, by kind (M2 6.6, FR-LIB-013), once the sheet has read it.
+        storage?.let { breakdown ->
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_pages),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.originalBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_renders),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.cacheBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_text),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.textBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_history),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.versionBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_voice),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.audioBytes),
+            )
+            DetailRow(
+                label = stringResource(R.string.os_feature_document_impl_details_storage_total),
+                value = android.text.format.Formatter.formatShortFileSize(context, breakdown.totalBytes),
+            )
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_action_notes),
+            onClick = onOpenNotes,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
         CustomFieldsSection(
             fields = customFields,
             values = customValues,

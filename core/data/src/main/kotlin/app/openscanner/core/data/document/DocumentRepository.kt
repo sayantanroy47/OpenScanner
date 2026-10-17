@@ -301,12 +301,15 @@ class DocumentRepository(
     }
 
     /** Records the number and the code read off the paper (M1 1.16-03); either may be null. */
-    suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(current.copy(asn = asn, barcode = barcode, updatedAt = now()))
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
-    }
+    suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?, barcodeFormat: String? = null): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            runCatching {
+                val current = documents.byId(id.value) ?: return@runCatching
+                // A format is only kept with the code it was read from: without a code there is no symbology to keep (FR-LIB-016).
+                val format = if (barcode == null) null else barcodeFormat
+                documents.update(current.copy(asn = asn, barcode = barcode, barcodeFormat = format, updatedAt = now()))
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
+        }
 
     /**
      * Moves pages to the end of another document, with their files (M1 1.16-04, and the document screen's page moves).
@@ -882,6 +885,8 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     barcode = barcode,
     titleLocked = titleLocked,
     folder = folderId?.let(::FolderId),
+    sensitive = sensitive,
+    barcodeFormat = barcodeFormat,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

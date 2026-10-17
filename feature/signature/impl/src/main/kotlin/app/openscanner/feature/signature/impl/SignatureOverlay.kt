@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -64,6 +65,26 @@ internal fun SignatureLayer(
         extras = extrasOf(context.documentId),
         key = "signature-overlay-${context.documentId.value}",
     )
+    // Annotate mode owns the pages while it is on: the signature layer closes its sheets and drops its selection, and draws nothing
+    // until the pages are its own again (mutual exclusion with 3.3's annotate overlay).
+    LaunchedEffect(context.suspended) {
+        if (context.suspended) {
+            viewModel.onAction(SignatureOverlayAction.CloseSheet)
+            viewModel.onAction(SignatureOverlayAction.CancelFinalize)
+            viewModel.onAction(SignatureOverlayAction.Select(null))
+        }
+    }
+    if (!context.suspended) {
+        SignatureLayerPage(context = context, viewModel = viewModel, modifier = modifier)
+    }
+}
+
+@Composable
+private fun SignatureLayerPage(
+    context: ViewerOverlayContext,
+    viewModel: SignatureOverlayViewModel,
+    modifier: Modifier,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
     val pageCount = context.pageCount

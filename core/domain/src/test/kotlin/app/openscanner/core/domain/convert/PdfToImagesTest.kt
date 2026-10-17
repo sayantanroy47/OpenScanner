@@ -2,12 +2,15 @@
 package app.openscanner.core.domain.convert
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.core.graphics.createBitmap
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
+import app.openscanner.engine.pdf.RgbPage
+import app.openscanner.engine.pdf.RgbPageRasterizer
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertThrows
@@ -69,6 +72,22 @@ class PdfToImagesTest {
         }
     }
 
+    private companion object {
+        const val PIXEL_WIDTH = 5
+        const val PIXEL_HEIGHT = 4
+
+        /** A page's pixels, which differ from page to page and from pixel to pixel. */
+        fun patternOf(page: Int): ByteArray {
+            val bytes = ByteArray(PIXEL_WIDTH * PIXEL_HEIGHT * RgbPage.CHANNELS)
+            for (index in 0 until PIXEL_WIDTH * PIXEL_HEIGHT) {
+                bytes[index * 3] = (37 * (page + 1) + index * 11).toByte()
+                bytes[index * 3 + 1] = (index * 13 + page).toByte()
+                bytes[index * 3 + 2] = (255 - index * 7 - page * 60).toByte()
+            }
+            return bytes
+        }
+    }
+
     private fun jpegPage(): ByteArray {
         val bitmap = createBitmap(100, 80, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.GREEN)
@@ -78,7 +97,20 @@ class PdfToImagesTest {
         return out.toByteArray()
     }
 
-    private fun converter(rasterizer: DocumentRasterizer) = PdfToImages(rasterizer, dispatchers)
+    /** The raw-pixel renderer: every page is a known pattern, so a PNG decoded back can be checked against it. */
+    private class FakePictures(private val pages: Int = 1) : RgbPageRasterizer {
+        val renderRequests = mutableListOf<Int>()
+
+        override suspend fun pageCount(file: File): Int = pages
+
+        override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage {
+            renderRequests += index
+            return RgbPage(PIXEL_WIDTH, PIXEL_HEIGHT, patternOf(index))
+        }
+    }
+
+    private fun converter(rasterizer: DocumentRasterizer, pictures: FakePictures = FakePictures()) =
+        PdfToImages(rasterizer, pictures, dispatchers)
 
     @Test
     fun `every page becomes one JPG file, numbered from one`() = runTest {
@@ -114,6 +146,31 @@ class PdfToImagesTest {
             0x4E.toByte(),
             0x47.toByte(),
         ).inOrder()
+    }
+
+    @Test
+    fun `PNG pages are the pixels the renderer drew, decoded back exactly, and never a JPEG of them`() = runTest {
+        val pictures = FakePictures(pages = 2)
+        val rasterizer = FakeRasterizer(pages = 2, page = jpegPage())
+        val sink = MemorySink()
+
+        converter(rasterizer, pictures).exportFiles(source, "Scan", PdfToImagesOptions(format = PictureFormat.PNG), sink)
+
+        assertThat(pictures.renderRequests).containsExactly(0, 1).inOrder()
+        assertThat(rasterizer.renderRequests).isEmpty()
+        for (index in 0 until 2) {
+            val bytes = sink.files.getValue("Scan_00${index + 1}.png").toByteArray()
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val expected = patternOf(index)
+            for (y in 0 until PIXEL_HEIGHT) for (x in 0 until PIXEL_WIDTH) {
+                val at = (y * PIXEL_WIDTH + x) * RgbPage.CHANNELS
+                val pixel = decoded.getPixel(x, y)
+                assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
+                assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
+                assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)
+            }
+            decoded.recycle()
+        }
     }
 
     @Test

@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.convert
+
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+
+/**
+ * A web page for a PDF (FR-CNV-011): only https is fetched, a relative picture is resolved against the page, a picture that fails or is not a
+ * picture is left out, the limits hold, and the page's own charset is honoured. The transport is a fake, so no request leaves the test.
+ */
+class WebPagesTest {
+    /** Answers from a map of url to reply, and records every url it was asked for in order. */
+    private class FakeTransport(private val replies: Map<String, WebReply> = emptyMap()) : WebTransport {
+        val requested = mutableListOf<String>()
+
+        override suspend fun get(url: String, accept: String, maxBytes: Int): WebReply {
+            requested += url
+            return replies[url] ?: WebReply.Failed("no reply for $url")
+        }
+    }
+
+    private fun page(html: String, contentType: String = "text/html; charset=utf-8"): WebReply.Ok =
+        WebReply.Ok(html.toByteArray(Charsets.UTF_8), contentType)
+
+    private fun picture(): WebReply.Ok = WebReply.Ok(byteArrayOf(1, 2, 3), "image/png")
+
+    @Test
+    fun the_page_is_fetched_and_its_pictures_are_fetched_from_their_resolved_https_addresses() = runTest {
+        val html = """<html><body><img src="pics/a.png"/><img src="https://cdn.example.org/b.jpg"/><p>text</p></body></html>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/articles/post" to page(html),
+                "https://example.org/articles/pics/a.png" to picture(),
+                "https://cdn.example.org/b.jpg" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/articles/post")
+
+        assertThat(fetched.html).contains("text")
+        assertThat(fetched.pictures.keys).containsExactly("pics/a.png", "https://cdn.example.org/b.jpg")
+        assertThat(transport.requested).containsExactly(
+            "https://example.org/articles/post",
+            "https://example.org/articles/pics/a.png",
+            "https://cdn.example.org/b.jpg",
+        ).inOrder()
+    }
+
+    @Test
+    fun a_plain_http_address_is_refused_before_anything_is_requested() = runTest {
+        val transport = FakeTransport()
+
+        val refused = runCatching { WebPages(transport).fetch("http://example.org/page") }.exceptionOrNull()
+
+        assertThat(refused).isInstanceOf(ConversionException::class.java)
+        assertThat((refused as ConversionException).failure).isEqualTo(ConversionFailure.WEB_UNAVAILABLE)
+        assertThat(transport.requested).isEmpty()
+    }
+
+    @Test
+    fun a_picture_on_plain_http_is_not_fetched_and_the_page_still_is() = runTest {
+        val html = """<body><img src="http://insecure.example.org/x.png"/><p>kept</p></body>"""
+        val transport = FakeTransport(mapOf("https://example.org/p" to page(html)))
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures).isEmpty()
+        assertThat(fetched.html).contains("kept")
+        assertThat(transport.requested).containsExactly("https://example.org/p")
+    }
+
+    @Test
+    fun a_picture_that_fails_or_is_not_a_picture_is_left_out_and_the_page_is_not() = runTest {
+        val html = """<body><img src="broken.png"/><img src="text.png"/><img src="good.png"/></body>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/p" to page(html),
+                "https://example.org/broken.png" to WebReply.Failed("HTTP 404"),
+                "https://example.org/text.png" to WebReply.Ok("<html/>".toByteArray(), "text/html"),
+                "https://example.org/good.png" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures.keys).containsExactly("good.png")
+    }
+
+    @Test
+    fun a_data_picture_is_already_in_the_page_and_is_not_fetched() = runTest {
+        val html = """<body><img src="data:image/png;base64,AAAA"/></body>"""
+        val transport = FakeTransport(mapOf("https://example.org/p" to page(html)))
+
+        WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(transport.requested).containsExactly("https://example.org/p")
+    }
+
+    @Test
+    fun no_more_pictures_than_the_limit_are_fetched() = runTest {
+        val html = (1..10).joinToString("") { """<img src="p$it.png"/>""" }.let { "<body>$it</body>" }
+        val replies = mutableMapOf<String, WebReply>("https://example.org/p" to page(html))
+        (1..10).forEach { replies["https://example.org/p$it.png"] = picture() }
+        val transport = FakeTransport(replies)
+
+        val fetched = WebPages(transport, WebLimits(maxPictures = 3)).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures.keys).containsExactly("p1.png", "p2.png", "p3.png").inOrder()
+        assertThat(transport.requested).hasSize(4)
+    }
+
+    @Test
+    fun a_repeated_picture_is_fetched_once() = runTest {
+        val html = """<body><img src="same.png"/><img src="same.png"/></body>"""
+        val transport = FakeTransport(
+            mapOf("https://example.org/p" to page(html), "https://example.org/same.png" to picture()),
+        )
+
+        WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(transport.requested.count { it == "https://example.org/same.png" }).isEqualTo(1)
+    }
+
+    @Test
+    fun a_refused_page_is_reported_as_refused() = runTest {
+        val transport = FakeTransport(mapOf("https://example.org/p" to WebReply.Refused))
+
+        val refused = runCatching { WebPages(transport).fetch("https://example.org/p") }.exceptionOrNull() as ConversionException
+
+        assertThat(refused.failure).isEqualTo(ConversionFailure.WEB_REFUSED)
+    }
+
+    @Test
+    fun a_page_that_does_not_answer_is_reported_as_unavailable() = runTest {
+        val transport = FakeTransport(mapOf("https://example.org/p" to WebReply.Failed("HTTP 500")))
+
+        val failed = runCatching { WebPages(transport).fetch("https://example.org/p") }.exceptionOrNull() as ConversionException
+
+        assertThat(failed.failure).isEqualTo(ConversionFailure.WEB_UNAVAILABLE)
+    }
+
+    @Test
+    fun the_charset_the_server_names_is_the_one_the_page_is_read_in() = runTest {
+        val bytes = "<body>café</body>".toByteArray(Charsets.ISO_8859_1)
+        val transport = FakeTransport(
+            mapOf("https://example.org/p" to WebReply.Ok(bytes, "text/html; charset=ISO-8859-1")),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.html).contains("café")
+    }
+
+    @Test
+    fun a_charset_the_page_declares_in_a_meta_tag_is_used_when_the_server_names_none() = runTest {
+        val bytes = "<html><head><meta charset=\"windows-1252\"></head><body>café</body></html>".toByteArray(Charsets.ISO_8859_1)
+        val transport = FakeTransport(mapOf("https://example.org/p" to WebReply.Ok(bytes, "text/html")))
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.html).contains("café")
+    }
+
+    @Test
+    fun picture_sources_are_listed_once_with_the_ampersand_entity_decoded() {
+        val sources = pictureSources("""<img src="a.png?x=1&amp;y=2"/><img src='a.png?x=1&amp;y=2'/><img src="data:image/png;base64,A"/>""")
+
+        assertThat(sources).containsExactly("a.png?x=1&y=2")
+    }
+}

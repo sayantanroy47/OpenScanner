@@ -142,6 +142,10 @@ class PdfViewerViewModelTest {
 
         val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
+        override suspend fun annotationStyles(): RecentStyles = RecentStyles()
+
+        override suspend fun saveAnnotationStyles(styles: RecentStyles) = Unit
+
         override suspend fun reading(id: DocumentId): PdfReadingState = reading
 
         override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) {
@@ -271,10 +275,11 @@ class PdfViewerViewModelTest {
 
     @Test
     fun each_refusal_of_the_engine_has_its_own_failure() = runTest(dispatcher) {
+        // A password refusal is not a failure any more: it asks for the password (its own tests cover that).
         val expected = mapOf(
-            PdfOpenFailure.PASSWORD_REQUIRED to ViewerFailure.PASSWORD,
             PdfOpenFailure.UNREADABLE to ViewerFailure.UNREADABLE,
             PdfOpenFailure.NO_PAGES to ViewerFailure.NO_PAGES,
+            PdfOpenFailure.UNSAFE to ViewerFailure.UNSAFE,
         )
         for ((reason, failure) in expected) {
             val model = viewModel(engine = FakeEngine(refuse = reason))

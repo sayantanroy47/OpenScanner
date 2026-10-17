@@ -15,6 +15,8 @@
       online is still absent: a download that cannot connect says so by failing.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Voice notes (M2 6.6, FR-LIB-014). Asked for the first time a person records one, never at launch. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!--
       A language-pack download runs as a foreground data-sync job with its progress in the shade (M1 1.9-05). The notification
@@ -222,6 +224,30 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <!--
+          The PDF parser for files from outside the app (phase 4.5, FR-SEC-013). MuPDF runs here, in an isolated process with its own
+          process name, so a malformed or hostile PDF that crashes the parser ends this process and nothing else. Not exported: only
+          this app binds it, with a read-only descriptor. The process name is `:pdfparse`; OpenScannerApplication keys off that suffix
+          (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. The worker reads the descriptor it is handed and never a
+          path; whether an isolated process can read it is confirmed on the device (see docs/implementation/phases/4.5.md).
+        -->
+        <service
+            android:name=".pdf.PdfParseService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":pdfparse" />
+
+        <!--
+          What a drag carries out of the app (FR-UX-014). Not exported: another app reads a dragged document or page only through the
+          read grant its drop receives, and only for the token issued for that drag (see DocumentDragProvider). The export happens when
+          the address is opened, not when the drag starts.
+        -->
+        <provider
+            android:name=".drag.DocumentDragProvider"
+            android:authorities="${applicationId}.dragout"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!--
           Documents are shared through FileProvider content URIs with temporary grants, never by

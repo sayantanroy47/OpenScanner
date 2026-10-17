@@ -38,6 +38,11 @@ class ViewerOverlayContext(
     val pixelsPerPoint: Float,
     /** The glass the viewer's pages are drawn into, so a layer's own glass surfaces blur the same pages as the viewer's bars. */
     val glass: GlassState,
+    /**
+     * True while another mode owns the pages (annotate mode, M3 3.3). A suspended layer draws nothing, takes no touches and closes any
+     * sheet it has open, so two page modes never run at once.
+     */
+    val suspended: Boolean = false,
     private val origins: (Int) -> Offset?,
     private val sizes: (Int) -> ViewerPageSize?,
 ) {
