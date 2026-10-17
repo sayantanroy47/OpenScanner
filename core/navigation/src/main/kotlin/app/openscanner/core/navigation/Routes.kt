@@ -156,6 +156,13 @@ data class ShareRoute(
 @Serializable
 data object SendingRoute : NavKey
 
+/**
+ * One smart folder, opened from its Home tile (M6 6.4, FR-LIB-010, M2 6.6 FR-UX-013): the search screen with that folder run.
+ * The search screen is the folder's home, so the route is a search with the folder already open.
+ */
+@Serializable
+data class SmartFolderRoute(val folderId: String) : NavKey
+
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable
 data class SearchResultsRoute(val query: String) : NavKey

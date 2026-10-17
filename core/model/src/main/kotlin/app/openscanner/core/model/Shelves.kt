@@ -165,13 +165,14 @@ data class KitItem(
 
 // ---------------------------------------------------------------- Home (FR-UX-013)
 
-/** What a Home tile opens. Smart views join this list when the smart-folder phase lands (6.4). */
+/** What a Home tile opens: the shelf, a kit, a folder, a person, or a smart folder (a saved search, M6 6.4). */
 @Serializable
 enum class HomeTileKind(val storedName: String) {
     SHELF("shelf"),
     KIT("kit"),
     FOLDER("folder"),
     PERSON("person"),
+    SMART("smart"),
     ;
 
     companion object {

@@ -14,6 +14,7 @@
     <string name="os_feature_library_impl_trashed_message">Document moved to trash</string>
     <!-- Home tiles (M2 6.6, FR-UX-013) -->
     <string name="os_feature_library_impl_home_cards">IDs and cards</string>
+    <string name="os_feature_library_impl_home_smart_count">%1$s · %2$d</string>
     <string name="os_feature_library_impl_home_arrange">Arrange</string>
     <string name="os_feature_library_impl_home_done">Done</string>
     <string name="os_feature_library_impl_home_move_earlier">Move %1$s earlier</string>

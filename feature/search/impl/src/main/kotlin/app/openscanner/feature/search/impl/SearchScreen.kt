@@ -89,6 +89,12 @@ import app.openscanner.core.ui.adaptive.LocalOsWindowSize
  * A question in plain words also shows how it was read, and the sentence that answers it with the page it came from. The
  * smart folders and the timeline sit under the field while it is empty.
  */
+/**
+ * The Home pin of the smart folder the search screen has open (M2 6.6, FR-UX-013): whether it is on Home now, and the toggle that puts it
+ * there or takes it off.
+ */
+data class SmartPin(val pinned: Boolean, val onToggle: () -> Unit)
+
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
@@ -98,15 +104,28 @@ fun SearchScreen(
     onOpenTimeline: () -> Unit = {},
     /** The page's thumbnail and its number in the document, for a result row; null while it is unknown. */
     pageInfo: suspend (pageId: String) -> PageInfo? = { null },
+    /** The smart folder this screen was opened for from a Home tile (M2 6.6). It is run once the folders are known. */
+    openSmartFolderId: String? = null,
+    /** The Home pin of the open folder, or null when the screen does not offer one (M2 6.6). */
+    smartPin: SmartPin? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusRequester = androidx.compose.runtime.remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    // The folder from Home is run once, so closing it does not run it again when the folders next change.
+    var openedFromHome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // Focus on entry, once: re-requesting it on every recomposition would fight the user for the
         // caret while they scroll the results.
         focusRequester.requestFocus()
+    }
+    LaunchedEffect(openSmartFolderId, state.smartFolders) {
+        val id = openSmartFolderId ?: return@LaunchedEffect
+        if (!openedFromHome && state.smartFolders.any { it.folder.id == id }) {
+            openedFromHome = true
+            viewModel.onAction(SearchAction.OpenFolder(id))
+        }
     }
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
@@ -192,6 +211,7 @@ fun SearchScreen(
                 isSaved = state.isSavedQuery,
                 onSave = { viewModel.onAction(SearchAction.SaveFolder) },
                 onRemove = { viewModel.onAction(SearchAction.RemoveFolder) },
+                pin = if (state.isSavedQuery) smartPin else null,
             )
         }
 
@@ -628,6 +648,7 @@ private fun SavedQueryActions(
     isSaved: Boolean,
     onSave: () -> Unit,
     onRemove: () -> Unit,
+    pin: SmartPin? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
@@ -640,6 +661,14 @@ private fun SavedQueryActions(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f).padding(start = 6.dp),
             )
+            if (pin != null) {
+                OsTextButton(
+                    text = stringResource(
+                        if (pin.pinned) R.string.os_feature_search_impl_unpin_home else R.string.os_feature_search_impl_pin_home,
+                    ),
+                    onClick = pin.onToggle,
+                )
+            }
             OsTextButton(
                 text = stringResource(R.string.os_feature_search_impl_remove_folder),
                 onClick = onRemove,

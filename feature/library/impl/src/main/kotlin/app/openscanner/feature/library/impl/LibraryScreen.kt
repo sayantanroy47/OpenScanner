@@ -137,6 +137,8 @@ fun LibraryScreen(
     onOpenKit: (KitId) -> Unit = {},
     /** Opens a person, pet, vehicle or home from its Home tile (M2 6.6, FR-UX-013). */
     onOpenPerson: (PersonId) -> Unit = {},
+    /** Opens a smart folder from its Home tile, with its search run (M6 6.4, FR-UX-013). */
+    onOpenSmartFolder: (String) -> Unit = {},
     /** Opens the Tools hub, one tap from Home (FR-LIB-009). */
     onTools: () -> Unit = {},
 ) {
@@ -271,6 +273,7 @@ fun LibraryScreen(
                     onOpenFolder = { viewModel.onAction(LibraryAction.OpenFolder(it)) },
                     onOpenKit = onOpenKit,
                     onOpenPerson = onOpenPerson,
+                    onOpenSmartFolder = onOpenSmartFolder,
                 )
             }
             if (state.breadcrumb.isNotEmpty()) {
