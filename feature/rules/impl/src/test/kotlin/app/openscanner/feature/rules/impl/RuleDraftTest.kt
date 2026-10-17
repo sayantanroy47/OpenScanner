@@ -130,6 +130,16 @@ class RuleDraftTest {
     }
 
     @Test
+    fun `a new scheduled rule counts its first period from when it is saved`() {
+        val scheduled = named.copy(trigger = RuleTrigger.Scheduled(app.openscanner.core.model.Cadence.MONTHLY))
+
+        assertThat(scheduled.toRule(now = 800L).lastRunAt).isEqualTo(800L)
+        assertThat(named.toRule(now = 800L).lastRunAt).isNull()
+        val kept = RuleDraft(id = RuleId("r"), name = "x", trigger = RuleTrigger.Scheduled(), lastRunAt = 5L, actions = named.actions)
+        assertThat(kept.toRule(now = 800L).lastRunAt).isEqualTo(5L)
+    }
+
+    @Test
     fun `a saved rule opens as the same draft it was saved from`() {
         val rule = Rule(
             id = RuleId("r-1"),

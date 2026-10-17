@@ -49,7 +49,8 @@ data class RuleDraft(
         actions = actions,
         stopProcessing = stopProcessing,
         holdWhenUnsure = holdWhenUnsure,
-        lastRunAt = lastRunAt,
+        // A new scheduled rule counts its first period from when it is made, so it does not fire the day it is saved.
+        lastRunAt = lastRunAt ?: if (id == null && trigger is RuleTrigger.Scheduled) now else null,
         createdAt = if (id == null) now else createdAt,
         updatedAt = now,
     )
