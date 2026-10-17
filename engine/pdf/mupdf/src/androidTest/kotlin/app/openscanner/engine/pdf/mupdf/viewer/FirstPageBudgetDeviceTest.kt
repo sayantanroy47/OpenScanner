@@ -31,7 +31,7 @@ class FirstPageBudgetDeviceTest {
         val engine = MuPdfEngine(DefaultAppDispatchers())
 
         val started = System.nanoTime()
-        val document = engine.open(file)
+        val document = engine.open(app.openscanner.engine.pdf.viewer.PdfSource.FilePath(file))
         val size = document.pageSize(0)
         val scale = VIEWER_SCALE
         val tile = document.renderTile(
