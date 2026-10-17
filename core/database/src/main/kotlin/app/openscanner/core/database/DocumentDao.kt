@@ -83,19 +83,31 @@ interface DocumentDao {
     @Query("UPDATE document SET isDraft = :isDraft, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setDraft(id: String, isDraft: Boolean, updatedAt: Long)
 
+    /**
+     * Recounts a scan from its pages. A PDF document has no page rows: its count and cover were written when it was imported
+     * ([setPdfDetails]), and a recount from pages would wipe them, so the kind decides which counts are the pages'.
+     */
     @Query(
         """
         UPDATE document SET
-            pageCount = (SELECT COUNT(*) FROM page WHERE page.documentId = document.id),
+            pageCount = CASE WHEN kind = 'PDF' THEN pageCount
+                ELSE (SELECT COUNT(*) FROM page WHERE page.documentId = document.id) END,
             sizeBytes = :sizeBytes,
-            coverThumb = (
+            coverThumb = CASE WHEN kind = 'PDF' THEN coverThumb ELSE (
                 SELECT thumbPath FROM page WHERE page.documentId = document.id ORDER BY pageIndex ASC LIMIT 1
-            ),
+            ) END,
             updatedAt = :updatedAt
         WHERE id = :id
         """,
     )
     suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
+
+    /** A PDF document's page count, size and cover, written once when it is imported (M3 3.1, FR-CAP-012). */
+    @Query(
+        "UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, coverThumb = :coverThumb, " +
+            "updatedAt = :updatedAt WHERE id = :id",
+    )
+    suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long)
 
     @Query("DELETE FROM document WHERE id = :id")
     suspend fun delete(id: String)

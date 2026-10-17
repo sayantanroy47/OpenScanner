@@ -7,6 +7,7 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
@@ -104,23 +105,50 @@ class ImportJobTest {
     }
 
     @Test
-    fun each_pdf_is_a_document_of_its_own_named_after_the_file_with_one_page_per_page() = runTest {
+    fun each_pdf_is_a_pdf_document_of_its_own_named_after_the_file() = runTest {
         val outcome = job().run(ImportRequest(listOf(pdf("Contract.pdf", 3), pdf("Receipt.pdf", 1))))
 
         assertThat(titlesOf(outcome.documents)).containsExactly("Contract", "Receipt").inOrder()
-        assertThat(repository.pages(outcome.documents[0])).hasSize(3)
-        assertThat(repository.pages(outcome.documents[1])).hasSize(1)
-        assertThat(File(repository.pages(outcome.documents[0])[1].originalPath).readText()).endsWith("#1")
+        assertThat(outcome.pagesImported).isEqualTo(4)
+        outcome.documents.forEach { id ->
+            assertThat(repository.document(id)!!.kind).isEqualTo(DocumentKind.PDF)
+            // A PDF document is its file, not a set of page scans.
+            assertThat(repository.pages(id)).isEmpty()
+        }
+        assertThat(repository.document(outcome.documents[0])!!.pageCount).isEqualTo(3)
+        assertThat(repository.document(outcome.documents[1])!!.pageCount).isEqualTo(1)
     }
 
     @Test
-    fun pictures_and_documents_in_one_request_make_a_gallery_document_and_one_per_pdf() = runTest {
+    fun a_pdf_is_kept_exactly_as_it_was_given_with_a_cover_of_its_first_page() = runTest {
+        val source = pdf("Contract.pdf", 3)
+        val bytes = source.file.readBytes()
+
+        val outcome = job().run(ImportRequest(listOf(source)))
+
+        val id = outcome.documents.single()
+        assertThat(repository.pdfFile(id)!!.readBytes()).isEqualTo(bytes)
+        assertThat(repository.document(id)!!.coverThumbPath).isNotNull()
+        // The fake rasterizer draws "<staged name>#<page>"; the cover is page 0.
+        assertThat(File(repository.document(id)!!.coverThumbPath!!).readText()).endsWith("#0")
+    }
+
+    @Test
+    fun a_pdf_document_is_not_queued_for_the_pipeline_because_it_has_no_pages_to_read() = runTest {
+        job().run(ImportRequest(listOf(pdf("Contract.pdf", 3))))
+
+        assertThat(requested).isEmpty()
+    }
+
+    @Test
+    fun pictures_and_documents_in_one_request_make_a_gallery_document_and_one_pdf_document_per_pdf() = runTest {
         val outcome = job().run(ImportRequest(listOf(pdf("Scan.pdf", 2), jpeg("a.jpg"), jpeg("b.jpg"))))
 
         assertThat(outcome.documents).hasSize(2)
         // The pictures are imported first: they are the pages the person chose together.
         assertThat(repository.pages(outcome.documents[0])).hasSize(2)
         assertThat(repository.document(outcome.documents[1])!!.title).isEqualTo("Scan")
+        assertThat(repository.document(outcome.documents[1])!!.kind).isEqualTo(DocumentKind.PDF)
     }
 
     @Test
@@ -147,11 +175,13 @@ class ImportJobTest {
 
     @Test
     fun a_page_that_will_not_draw_is_reported_with_its_number_and_the_other_pages_still_come_in() = runTest {
-        val outcome = job().run(ImportRequest(listOf(pdf("flaky.pdf", 3))))
+        // A PDF inserted into a scan is drawn page by page, so a page that will not draw is a page missing from the scan.
+        val scan = repository.create(title = "Scan", isDraft = false)
+        val outcome = job().run(ImportRequest(listOf(pdf("flaky.pdf", 3)), target = scan.id))
 
         assertThat(outcome.pagesImported).isEqualTo(2)
         assertThat(outcome.failed).containsExactly("flaky.pdf (2)")
-        assertThat(repository.pages(outcome.documents.single())).hasSize(2)
+        assertThat(repository.pages(scan.id)).hasSize(2)
     }
 
     @Test
@@ -165,21 +195,34 @@ class ImportJobTest {
     }
 
     @Test
-    fun progress_counts_pages_not_files() = runTest {
+    fun progress_counts_pages_of_scans_and_one_unit_per_pdf_document() = runTest {
         val seen = mutableListOf<Pair<Int, Int>>()
 
         job().run(ImportRequest(listOf(pdf("a.pdf", 3), jpeg("b.jpg")))) { done, total -> seen += done to total }
 
-        assertThat(seen.first()).isEqualTo(0 to 4)
-        assertThat(seen.last()).isEqualTo(4 to 4)
+        // One picture and one PDF document: a PDF is kept as a file, so it is one step, not one per page.
+        assertThat(seen.first()).isEqualTo(0 to 2)
+        assertThat(seen.last()).isEqualTo(2 to 2)
         assertThat(seen.map { it.first }).isInOrder()
     }
 
     @Test
-    fun every_document_that_gained_pages_is_handed_to_the_pipeline_once() = runTest {
+    fun progress_counts_the_pages_of_a_pdf_inserted_into_a_scan() = runTest {
+        val scan = repository.create(title = "Scan", isDraft = false)
+        val seen = mutableListOf<Pair<Int, Int>>()
+
+        job().run(ImportRequest(listOf(pdf("a.pdf", 3)), target = scan.id)) { done, total -> seen += done to total }
+
+        assertThat(seen.first()).isEqualTo(0 to 3)
+        assertThat(seen.last()).isEqualTo(3 to 3)
+    }
+
+    @Test
+    fun every_scan_that_gained_pages_is_handed_to_the_pipeline_once() = runTest {
         val outcome = job().run(ImportRequest(listOf(jpeg("a.jpg"), jpeg("b.jpg"), pdf("c.pdf", 2))))
 
-        assertThat(requested).containsExactlyElementsIn(outcome.documents)
+        // The gallery of pictures is a scan and is queued; the PDF document is not.
+        assertThat(requested).containsExactly(outcome.documents[0])
         assertThat(requested.toSet()).hasSize(requested.size)
     }
 
@@ -196,12 +239,21 @@ class ImportJobTest {
 
     @Test
     fun a_small_device_draws_smaller_pages_and_keeps_smaller_pictures() = runTest {
-        job(DeviceTier.T0_LITE).run(ImportRequest(listOf(pdf("a.pdf", 1), jpeg("b.jpg"))))
+        val scan = repository.create(title = "Scan", isDraft = false)
+        job(DeviceTier.T0_LITE).run(ImportRequest(listOf(pdf("a.pdf", 1), jpeg("b.jpg")), target = scan.id))
 
         val small = ImportLimits.of(DeviceTier.T0_LITE)
         assertThat(documents.renders.single()).isEqualTo(Triple(0, 300, small.pageLongEdgePx))
         assertThat(images.limits.single()).isEqualTo(small.pictureLongEdgePx)
         assertThat(small.pageLongEdgePx).isLessThan(ImportLimits.of(DeviceTier.T2_FLAGSHIP).pageLongEdgePx)
+    }
+
+    @Test
+    fun a_pdf_document_draws_only_a_small_cover_whatever_the_device() = runTest {
+        job(DeviceTier.T0_LITE).run(ImportRequest(listOf(pdf("a.pdf", 1))))
+
+        // The cover is for the library card: one page at 150 dpi, 720 pixels on its long edge, on every tier.
+        assertThat(documents.renders.single()).isEqualTo(Triple(0, 150, 720))
     }
 
     @Test

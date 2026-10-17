@@ -26,9 +26,9 @@ import java.io.File
  * a document of its own, named after the file, one page per page: it is a document already, and merging two PDFs into one is
  * not something choosing them says. When the request names a [ImportRequest.target] document everything is appended to it.
  *
- * **A PDF is treated as a scan, not as text.** Each page is drawn at 300 dpi (less on a small device) and stored as the
- * page's original, exactly like a photograph; whatever text the PDF carried is ignored and the pipeline reads the picture, so
- * a PDF and a photograph of it behave the same from then on.
+ * **A PDF is a PDF document (M3 3.1, FR-CAP-012).** Chosen on its own, it becomes a document of kind PDF that keeps the file as it
+ * was given; the viewer opens it, and no page is drawn from it. Chosen into an existing scan, its pages are drawn at 300 dpi
+ * (less on a small device) and stored as the page's originals, exactly like photographs, so the scan's pipeline reads them.
  *
  * **One bad file does not stop the others.** A file that cannot be read is reported by name and the rest are imported; a
  * document that ended with no pages is not created at all.
@@ -66,11 +66,18 @@ class ImportJob(
         classified.filter { it.second == ImportFormat.UNKNOWN }.forEach { failed += it.first.displayName }
 
         // How many pages there will be, so progress is a fraction and not a spinner. Counting a PDF opens it once.
+        val pagesOf = classified.associate { (staged, format) ->
+            staged to when {
+                format.isDocument -> documents.pageCount(staged.file).also { if (it == 0) failed += staged.displayName }
+                else -> 0
+            }
+        }
+        // A PDF that becomes a PDF document is one unit of work, not one per page: its pages are never drawn here.
         val counts = classified.associate { (staged, format) ->
             staged to when {
                 format.isPicture -> 1
-                format.isDocument -> documents.pageCount(staged.file).also { if (it == 0) failed += staged.displayName }
-                else -> 0
+                format == ImportFormat.PDF && request.target == null -> if (pagesOf.getValue(staged) > 0) 1 else 0
+                else -> pagesOf.getValue(staged)
             }
         }
         val total = counts.values.sum()
@@ -78,6 +85,7 @@ class ImportJob(
         onProgress(0, total)
 
         val touched = LinkedHashSet<DocumentId>()
+        val pdfDocuments = HashSet<DocumentId>()
         var imported = 0
         var gallery: DocumentId? = request.target
 
@@ -117,8 +125,29 @@ class ImportJob(
             onProgress(++done, total)
         }
 
+        // A PDF with nowhere to go but a new document is kept as the PDF it is, and the viewer opens it (M3 3.1, FR-CAP-012).
+        // Inserted into a scan, it is drawn page by page as before, because a scan's pages are pictures.
+        for ((staged, format) in classified) {
+            if (format != ImportFormat.PDF || request.target != null) continue
+            val pages = pagesOf.getValue(staged)
+            if (pages > 0) {
+                val cover = documents.render(staged.file, 0, COVER_DPI, COVER_LONG_EDGE_PX)?.jpeg
+                val title = request.title ?: stemOf(staged.displayName)
+                val created = repository.createPdfDocument(title, staged.file, pages, cover)
+                if (created == null) {
+                    failed += staged.displayName
+                } else {
+                    imported += pages
+                    touched += created.id
+                    pdfDocuments += created.id
+                }
+                onProgress(++done, total)
+            }
+        }
+
         for ((staged, format) in classified) {
             if (!format.isDocument) continue
+            if (format == ImportFormat.PDF && request.target == null) continue
             val pages = counts.getValue(staged)
             var document: DocumentId? = request.target
             for (index in 0 until pages) {
@@ -136,7 +165,8 @@ class ImportJob(
             }
         }
 
-        touched.forEach { requester.request(it) }
+        // A PDF document has no pages for the pipeline to read, so only scans are queued.
+        touched.filter { it !in pdfDocuments }.forEach { requester.request(it) }
         val summary = "${request.files.size} files, $imported pages into ${touched.size} documents, " +
             "${failed.size} failed"
         OsLog.i("Import", summary)
@@ -172,6 +202,12 @@ class ImportJob(
         "Imported " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(now()))
 
     private fun stemOf(name: String): String = name.substringBeforeLast('.').ifBlank { name }
+
+    private companion object {
+        /** The picture on a PDF document's library card: the first page, small enough to draw in a list. */
+        const val COVER_DPI = 150
+        const val COVER_LONG_EDGE_PX = 720
+    }
 }
 
 /** What to import: files that have already been copied into the app, and where they go. */

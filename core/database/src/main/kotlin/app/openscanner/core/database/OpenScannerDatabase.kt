@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
         EgressEntryEntity::class,
         // What was read off a business card or a passport (M1 1.14-03): one JSON row per document.
         DocumentFieldsEntity::class,
+        // How each PDF document was laid out in the viewer (M3 3.1, schema 10): one row per PDF document.
+        PdfViewStateEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -57,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 7, to = 8),
         // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
         AutoMigration(from = 8, to = 9),
+        // 9 -> 10 (M3 3.1) is written by hand in `MigrationPdfDocuments.kt`: `pdf_view_state` is one new table.
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -78,6 +81,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun documentFieldsDao(): DocumentFieldsDao
 
+    abstract fun pdfViewStateDao(): PdfViewStateDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -96,7 +101,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 9
+        const val VERSION: Int = 10
 
         const val NAME: String = "openscanner.db"
 
@@ -137,6 +142,7 @@ object DatabaseFactory {
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(SearchIndexCallback)
+            .addMigrations(MIGRATION_9_10)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the
