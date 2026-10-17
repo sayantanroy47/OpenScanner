@@ -4,7 +4,6 @@ package app.openscanner.core.domain.proactive
 import app.openscanner.core.domain.extract.DateParser
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.Grounding
-import app.openscanner.core.domain.extract.PageBox
 import java.time.LocalDate
 import java.util.Locale
 
@@ -81,39 +80,6 @@ object DueDateFinder {
             return kind to match.range.first
         }
         return null
-    }
-
-    // ------------------------------------------------------------------ the lines and their boxes
-
-    private class Span(val start: Int, val end: Int, val box: PageBox)
-
-    private class Line(val page: ExtractionPage, val text: String, val spans: List<Span>) {
-        /** The box that holds the words the range [start, end) of [text] touches, or null when none does. */
-        fun boxOf(start: Int, end: Int): PageBox? {
-            val hit = spans.filter { it.start < end && start < it.end }
-            if (hit.isEmpty()) return null
-            return PageBox(
-                left = hit.minOf { it.box.left },
-                top = hit.minOf { it.box.top },
-                right = hit.maxOf { it.box.right },
-                bottom = hit.maxOf { it.box.bottom },
-            )
-        }
-    }
-
-    private fun linesOf(page: ExtractionPage): List<Line> = page.text.lines.mapNotNull { ocrLine ->
-        val words = ocrLine.words.filter { it.text.isNotBlank() && it.hasUsableBox }
-        if (words.isEmpty()) return@mapNotNull null
-        val text = StringBuilder()
-        val spans = ArrayList<Span>(words.size)
-        words.forEachIndexed { index, word ->
-            if (index > 0) text.append(' ')
-            val start = text.length
-            text.append(word.text.trim())
-            val b = word.bounds
-            spans += Span(start, text.length, PageBox(b[0], b[1], b[2], b[3]))
-        }
-        Line(page, text.toString(), spans)
     }
 
     private val PATTERNS: Map<DueKind, Regex> = mapOf(

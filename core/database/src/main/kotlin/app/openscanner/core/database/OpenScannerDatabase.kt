@@ -49,6 +49,8 @@ import kotlinx.coroutines.Dispatchers
         PageFingerprintEntity::class,
         DocumentReferenceEntity::class,
         DocumentLinkEntity::class,
+        // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 12.
+        DocumentActionEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,

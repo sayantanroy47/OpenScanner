@@ -8,10 +8,11 @@ import androidx.sqlite.execSQL
 /**
  * Schema 11 to 12, for proactive and linked documents (M6 phase 6.3, FR-AI-011, FR-AI-015, FR-AI-016).
  *
- * Four new tables and nothing else: no existing row or column changes, so the migration is additive and can be applied to any
+ * Five new tables and nothing else: no existing row or column changes, so the migration is additive and can be applied to any
  * library at version 11.
  *
  * - `document_due`: dates read from the text (due, expiry, appointment, renewal) with the state the person gave them.
+ * - `document_action`: requests read from the text that are not dates (sign, pay, reply, return, bring, call, confirm).
  * - `page_fingerprint`: each page's perceptual hash and blank-page verdict, for duplicate detection and the blank warning.
  * - `document_reference`: reference numbers read from the text, normalised, for "See also".
  * - `document_link`: the links the person made between two documents, with their kind.
@@ -80,6 +81,24 @@ object MigrationProactive {
         "CREATE UNIQUE INDEX IF NOT EXISTS `index_document_link_fromDocumentId_toDocumentId` " +
             "ON `document_link` (`fromDocumentId`, `toDocumentId`)",
         "CREATE INDEX IF NOT EXISTS `index_document_link_toDocumentId` ON `document_link` (`toDocumentId`)",
+        """
+        CREATE TABLE IF NOT EXISTS `document_action` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `documentId` TEXT NOT NULL,
+            `kind` TEXT NOT NULL,
+            `literal` TEXT NOT NULL,
+            `itemKey` TEXT NOT NULL,
+            `pageIndex` INTEGER NOT NULL,
+            `confidence` REAL NOT NULL,
+            `state` TEXT NOT NULL,
+            `reminderAt` INTEGER,
+            `createdAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            FOREIGN KEY(`documentId`) REFERENCES `document`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent(),
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_document_action_documentId_itemKey` " +
+            "ON `document_action` (`documentId`, `itemKey`)",
     )
 }
 

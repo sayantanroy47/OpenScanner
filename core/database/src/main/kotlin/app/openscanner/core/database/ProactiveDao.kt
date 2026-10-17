@@ -7,8 +7,8 @@ import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import kotlinx.coroutines.flow.Flow
 
-/** The first page's hash of one other document, for the duplicate check (M6 6.3, FR-AI-016). */
-class FirstPageHashRow(
+/** One page's hash of another document, for the duplicate check (M6 6.3, FR-AI-016). */
+class PageHashRow(
     val documentId: String,
     val dhash: Long,
 )
@@ -45,8 +45,12 @@ interface ProactiveDao {
     @Query("SELECT * FROM page_fingerprint WHERE documentId = :documentId ORDER BY pageIndex ASC")
     suspend fun fingerprintsOf(documentId: String): List<PageFingerprintEntity>
 
-    @Query("SELECT documentId AS documentId, dhash AS dhash FROM page_fingerprint WHERE pageIndex = 0 AND documentId != :excludeId")
-    suspend fun firstPageHashesExcept(excludeId: String): List<FirstPageHashRow>
+    /** The hashes of every page that is not blank, of every document but [excludeId], in page order within a document. */
+    @Query(
+        "SELECT documentId AS documentId, dhash AS dhash FROM page_fingerprint " +
+            "WHERE blank = 0 AND documentId != :excludeId ORDER BY documentId ASC, pageIndex ASC",
+    )
+    suspend fun pageHashesExcept(excludeId: String): List<PageHashRow>
 
     @Query("DELETE FROM page_fingerprint WHERE documentId = :documentId")
     suspend fun deleteFingerprints(documentId: String)
@@ -77,6 +81,24 @@ interface ProactiveDao {
     /** The recognised text of each page of [documentId], in page order. */
     @Query("SELECT text FROM page_text WHERE documentId = :documentId ORDER BY pageId ASC")
     suspend fun pageTextOf(documentId: String): List<String>
+
+    @Query("SELECT * FROM document_action WHERE documentId = :documentId ORDER BY pageIndex ASC, id ASC")
+    suspend fun actionsOf(documentId: String): List<DocumentActionEntity>
+
+    @Query("SELECT * FROM document_action WHERE documentId = :documentId ORDER BY pageIndex ASC, id ASC")
+    fun observeActions(documentId: String): Flow<List<DocumentActionEntity>>
+
+    @Query("SELECT * FROM document_action WHERE id = :id")
+    suspend fun actionById(id: Long): DocumentActionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertActions(rows: List<DocumentActionEntity>)
+
+    @Query("UPDATE document_action SET state = :state, reminderAt = :reminderAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setActionState(id: Long, state: String, reminderAt: Long?, updatedAt: Long)
+
+    @Query("DELETE FROM document_action WHERE id IN (:ids)")
+    suspend fun deleteActions(ids: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertLink(link: DocumentLinkEntity)

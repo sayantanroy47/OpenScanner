@@ -47,6 +47,41 @@ data class DocumentDueEntity(
 )
 
 /**
+ * A request found in a document's text that is not a date: sign, pay, reply, return, bring, call or confirm (M6 6.3, FR-AI-011).
+ *
+ * One row per request per document. [itemKey] is the request's letters and digits in lower case, which is the key a re-read is merged
+ * by. [state] takes the same three values a due date does, and the row goes with its document.
+ */
+@Entity(
+    tableName = "document_action",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["documentId", "itemKey"], unique = true)],
+)
+data class DocumentActionEntity(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "documentId") val documentId: String,
+    /** `ActionKind.name`. */
+    @ColumnInfo(name = "kind") val kind: String,
+    /** The whole line the request is on, as written. */
+    @ColumnInfo(name = "literal") val literal: String,
+    @ColumnInfo(name = "itemKey") val itemKey: String,
+    @ColumnInfo(name = "pageIndex") val pageIndex: Int,
+    @ColumnInfo(name = "confidence") val confidence: Float,
+    /** `DueState.name`. */
+    @ColumnInfo(name = "state") val state: String,
+    @ColumnInfo(name = "reminderAt") val reminderAt: Long?,
+    @ColumnInfo(name = "createdAt") val createdAt: Long,
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long,
+)
+
+/**
  * The perceptual hash and the blank-page verdict of one page (M6 6.3, FR-AI-016).
  *
  * Written once per page when the document is processed, from the page's render, so duplicate detection and the blank-page

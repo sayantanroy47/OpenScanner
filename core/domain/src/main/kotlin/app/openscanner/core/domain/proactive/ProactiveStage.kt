@@ -40,6 +40,8 @@ class ProactiveStage(
         }
         val candidates = DueDateFinder.find(extraction, locale(), today())
         store.applyDue(documentId, DueMerge.plan(store.dueOf(documentId), candidates), now())
+        val actions = ActionItemFinder.find(extraction)
+        store.applyActions(documentId, ActionMerge.plan(store.actionsOf(documentId), actions), now())
 
         val fingerprints = pages.mapNotNull { page ->
             val image = imageOf(page) ?: return@mapNotNull null

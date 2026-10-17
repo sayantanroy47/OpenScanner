@@ -74,10 +74,43 @@ internal class FakeProactiveStore : ProactiveStore {
     override suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint> =
         fingerprints[documentId].orEmpty().sortedBy { it.pageIndex }
 
-    override suspend fun firstPageHashesExcept(documentId: DocumentId): List<Pair<DocumentId, Long>> =
-        fingerprints.filterKeys { it != documentId }.mapNotNull { (id, rows) ->
-            rows.minByOrNull { it.pageIndex }?.let { id to it.dhash }
+    override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> =
+        fingerprints.filterKeys { it != documentId }
+            .mapValues { (_, rows) -> rows.filterNot { it.blank }.sortedBy { it.pageIndex }.map { it.dhash } }
+            .filterValues { it.isNotEmpty() }
+
+    val actions = mutableListOf<ActionRecord>()
+    private var nextActionId = 1L
+
+    override fun observeActions(documentId: DocumentId): Flow<List<ActionRecord>> =
+        flowOf(actions.filter { it.documentId == documentId })
+
+    override suspend fun actionsOf(documentId: DocumentId): List<ActionRecord> = actions.filter { it.documentId == documentId }
+
+    override suspend fun actionById(id: Long): ActionRecord? = actions.firstOrNull { it.id == id }
+
+    override suspend fun applyActions(documentId: DocumentId, plan: ActionPlan, now: Long) {
+        actions.removeAll { it.id in plan.delete }
+        plan.insert.forEach { candidate ->
+            actions += ActionRecord(
+                id = nextActionId++,
+                documentId = documentId,
+                kind = candidate.kind,
+                literal = candidate.literal,
+                itemKey = candidate.itemKey,
+                pageIndex = candidate.pageIndex,
+                confidence = candidate.confidence,
+                state = DueState.SUGGESTED,
+                reminderAt = null,
+            )
         }
+    }
+
+    override suspend fun setActionState(id: Long, state: DueState, reminderAt: Long?, now: Long) {
+        val index = actions.indexOfFirst { it.id == id }
+        if (index < 0) return
+        actions[index] = actions[index].copy(state = state, reminderAt = if (state == DueState.REMINDER_SET) reminderAt else null)
+    }
 
     override suspend fun replaceReferences(documentId: DocumentId, values: Set<String>) {
         references[documentId] = values

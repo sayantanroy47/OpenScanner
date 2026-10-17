@@ -48,7 +48,7 @@ class MigrationProactiveTest {
             assertEquals(true, row.step())
             assertEquals("Bill", row.getText(0))
         }
-        listOf("document_due", "page_fingerprint", "document_reference", "document_link").forEach { table ->
+        listOf("document_due", "document_action", "page_fingerprint", "document_reference", "document_link").forEach { table ->
             after.prepare("SELECT COUNT(*) FROM $table").use { count ->
                 count.step()
                 assertEquals("$table starts empty", 0L, count.getLong(0))

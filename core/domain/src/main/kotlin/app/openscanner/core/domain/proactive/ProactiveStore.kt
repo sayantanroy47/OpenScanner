@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.proactive
 
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.database.DocumentActionEntity
 import app.openscanner.core.database.DocumentDueEntity
 import app.openscanner.core.database.DocumentLinkEntity
 import app.openscanner.core.database.DocumentReferenceEntity
@@ -39,8 +40,24 @@ interface ProactiveStore {
 
     suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint>
 
-    /** The first page's hash of every other document, with the document it belongs to. */
-    suspend fun firstPageHashesExcept(documentId: DocumentId): List<Pair<DocumentId, Long>>
+    /**
+     * The hashes of the non-blank pages of every other document, in page order, keyed by the document they belong to. A document
+     * with no such page is not in the map.
+     */
+    suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>>
+
+    /** The requests kept for [documentId] (FR-AI-011), in page order, as they change. */
+    fun observeActions(documentId: DocumentId): Flow<List<ActionRecord>>
+
+    suspend fun actionsOf(documentId: DocumentId): List<ActionRecord>
+
+    suspend fun actionById(id: Long): ActionRecord?
+
+    /** Applies a merge made by [ActionMerge.plan]. */
+    suspend fun applyActions(documentId: DocumentId, plan: ActionPlan, now: Long)
+
+    /** Sets a request's state. [reminderAt] is kept only for [DueState.REMINDER_SET]. */
+    suspend fun setActionState(id: Long, state: DueState, reminderAt: Long?, now: Long)
 
     /** Replaces the reference numbers kept for [documentId] with [values]. */
     suspend fun replaceReferences(documentId: DocumentId, values: Set<String>)
@@ -131,10 +148,64 @@ class RoomProactiveStore(
         }
     }
 
-    override suspend fun firstPageHashesExcept(documentId: DocumentId): List<Pair<DocumentId, Long>> =
+    override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> =
         withContext(dispatchers.io) {
-            dao.firstPageHashesExcept(documentId.value).map { DocumentId(it.documentId) to it.dhash }
+            dao.pageHashesExcept(documentId.value)
+                .groupBy({ DocumentId(it.documentId) }, { it.dhash })
         }
+
+    override fun observeActions(documentId: DocumentId): Flow<List<ActionRecord>> =
+        dao.observeActions(documentId.value).map { rows -> rows.mapNotNull(::toAction) }
+
+    override suspend fun actionsOf(documentId: DocumentId): List<ActionRecord> = withContext(dispatchers.io) {
+        dao.actionsOf(documentId.value).mapNotNull(::toAction)
+    }
+
+    override suspend fun actionById(id: Long): ActionRecord? = withContext(dispatchers.io) {
+        dao.actionById(id)?.let(::toAction)
+    }
+
+    override suspend fun applyActions(documentId: DocumentId, plan: ActionPlan, now: Long) = withContext(dispatchers.io) {
+        if (plan.delete.isNotEmpty()) dao.deleteActions(plan.delete)
+        if (plan.insert.isNotEmpty()) {
+            dao.insertActions(
+                plan.insert.map { candidate ->
+                    DocumentActionEntity(
+                        documentId = documentId.value,
+                        kind = candidate.kind.name,
+                        literal = candidate.literal,
+                        itemKey = candidate.itemKey,
+                        pageIndex = candidate.pageIndex,
+                        confidence = candidate.confidence,
+                        state = DueState.SUGGESTED.name,
+                        reminderAt = null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                },
+            )
+        }
+    }
+
+    override suspend fun setActionState(id: Long, state: DueState, reminderAt: Long?, now: Long) = withContext(dispatchers.io) {
+        dao.setActionState(id, state.name, if (state == DueState.REMINDER_SET) reminderAt else null, now)
+    }
+
+    private fun toAction(row: DocumentActionEntity): ActionRecord? {
+        val kind = ActionKind.entries.firstOrNull { it.name == row.kind } ?: return null
+        val state = DueState.entries.firstOrNull { it.name == row.state } ?: return null
+        return ActionRecord(
+            id = row.id,
+            documentId = DocumentId(row.documentId),
+            kind = kind,
+            literal = row.literal,
+            itemKey = row.itemKey,
+            pageIndex = row.pageIndex,
+            confidence = row.confidence,
+            state = state,
+            reminderAt = row.reminderAt,
+        )
+    }
 
     override suspend fun replaceReferences(documentId: DocumentId, values: Set<String>) = withContext(dispatchers.io) {
         dao.deleteReferences(documentId.value)

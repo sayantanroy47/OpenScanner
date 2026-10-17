@@ -171,6 +171,34 @@ class ProactiveStageTest {
         assertThat(runBlocking { store.fingerprintsOf(doc) }.single().blank).isTrue()
     }
 
+    @Test
+    fun a_request_in_the_text_is_kept_as_a_suggestion_and_nothing_is_scheduled() {
+        texts[page0.id] = read("Please sign and return the form")
+        texts[page1.id] = read("Thank you")
+
+        runStage()
+
+        val actions = runBlocking { store.actionsOf(doc) }
+        assertThat(actions).hasSize(1)
+        assertThat(actions.single().kind).isEqualTo(ActionKind.SIGN)
+        assertThat(actions.single().state).isEqualTo(DueState.SUGGESTED)
+        assertThat(actions.single().reminderAt).isNull()
+    }
+
+    @Test
+    fun a_dismissed_request_is_not_offered_again_when_the_text_is_read_again() {
+        texts[page0.id] = read("Please sign and return the form")
+        runStage()
+        val id = runBlocking { store.actionsOf(doc).single().id }
+        runBlocking { store.setActionState(id, DueState.DISMISSED, reminderAt = null, now = NOW) }
+
+        runStage()
+
+        val actions = runBlocking { store.actionsOf(doc) }
+        assertThat(actions).hasSize(1)
+        assertThat(actions.single().state).isEqualTo(DueState.DISMISSED)
+    }
+
     private companion object {
         const val NOW = 1_000_000L
         const val HOUR = 3_600_000L

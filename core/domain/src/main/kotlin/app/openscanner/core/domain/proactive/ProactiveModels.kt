@@ -27,6 +27,20 @@ data class DueRecord(
     val reminderAt: Long?,
 )
 
+/** A request kept for a document, with the state the person gave it (FR-AI-011). Its states are those of a due date. */
+data class ActionRecord(
+    val id: Long,
+    val documentId: DocumentId,
+    val kind: ActionKind,
+    val literal: String,
+    val itemKey: String,
+    val pageIndex: Int,
+    val confidence: Float,
+    val state: DueState,
+    /** When the reminder fires, in epoch milliseconds; null until one is set. */
+    val reminderAt: Long?,
+)
+
 /** A page's perceptual hash and blank-page verdict (FR-AI-016). */
 data class PageFingerprint(
     val pageId: String,
@@ -71,12 +85,18 @@ data class RelatedMatch(
     val score: Int,
 )
 
-/** A document that may be a duplicate of this one, with how close its first page and its text are (FR-AI-016). */
+/**
+ * A document that may be a duplicate of this one (FR-AI-016): how many of this document's pages have a close match among the other's,
+ * out of the larger page count of the two, and how alike their text is.
+ */
 data class DuplicateMatch(
     val documentId: DocumentId,
-    val hashDistance: Int,
+    val matchedPages: Int,
+    val comparedPages: Int,
     val textSimilarity: Float,
-)
+) {
+    val matchedFraction: Float get() = matchedPages.toFloat() / comparedPages
+}
 
 /** One step of a link chain, counted from the document it starts at (FR-AI-015). */
 data class ChainStep(
