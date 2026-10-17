@@ -3,28 +3,36 @@ package app.openscanner.core.domain.proactive
 
 import app.openscanner.core.model.DocumentId
 
-/** When two documents' first pages and texts are close enough to be the same document (FR-AI-016). */
+/**
+ * When two documents are the same document (FR-AI-016), read page by page.
+ *
+ * A page of one document matches a page of the other when their picture hashes are within [SAME_PAGE_DISTANCE] bits: a second scan
+ * of one page differs by a few bits, a different page by about 32. Each page of the document is looked at against every page of the
+ * other, so a reordered copy matches and so does a copy that was partly rescanned. Blank pages are left out, because every blank page
+ * hashes alike and would make any two documents with blank pages look the same.
+ *
+ * Two documents are duplicates when at least [MATCHED_PAGES] of the larger page count matches and their text is at least [SAME_TEXT]
+ * alike. The text check keeps two different letters on the same letterhead, which share their pictures' layout, from matching.
+ */
 object DuplicateRules {
-    /** The most bits two first pages may differ in and still be looked at as duplicates, out of 64. */
-    const val VISUAL_DISTANCE: Int = 10
-
-    /** The most bits that count as the same page: a second scan of one page differs by a few bits, a different page by about 32. */
+    /** The most bits two pages may differ in and still be the same page, out of 64. */
     const val SAME_PAGE_DISTANCE: Int = 6
 
-    /** The text share that makes two documents the same when their pages look alike. */
+    /** The share of the larger document's pages that must match. */
+    const val MATCHED_PAGES: Float = 0.6f
+
+    /** The text share that the two documents must reach. */
     const val SAME_TEXT: Float = 0.5f
 
-    /** The text share that makes two documents the same when their pages look nearly identical. */
-    const val NEAR_TEXT: Float = 0.8f
+    /** How many pages of [mine] have a matching page in [theirs]. */
+    fun matchedPages(mine: List<Long>, theirs: List<Long>): Int =
+        mine.count { a -> theirs.any { b -> PerceptualHash.distance(a, b) <= SAME_PAGE_DISTANCE } }
 
-    /**
-     * Duplicate when the pages look the same and the text is at least half shared, or when the pages look alike and the text is
-     * nearly identical. Neither the picture nor the text alone is enough: two different letters on the same letterhead look alike
-     * and share a few words; two scans of the same letter share every word but may be photographed differently.
-     */
-    fun isDuplicate(hashDistance: Int, textSimilarity: Float): Boolean =
-        (hashDistance <= SAME_PAGE_DISTANCE && textSimilarity >= SAME_TEXT) ||
-            (hashDistance <= VISUAL_DISTANCE && textSimilarity >= NEAR_TEXT)
+    /** The larger of the two page counts: the denominator a match is judged against. */
+    fun comparedPages(mine: List<Long>, theirs: List<Long>): Int = maxOf(mine.size, theirs.size)
+
+    fun isDuplicate(matchedFraction: Float, textSimilarity: Float): Boolean =
+        matchedFraction >= MATCHED_PAGES && textSimilarity >= SAME_TEXT
 }
 
 /**
@@ -47,22 +55,28 @@ class ProactiveInsights(
     }
 
     /**
-     * The documents that look like [documentId] at the first page and read like it. Only documents with a first-page hash close
-     * enough are read as text, so a large library costs one comparison per document and a text read for the few that look alike.
+     * The documents that are duplicates of [documentId], page by page (see [DuplicateRules]). Every page is compared, so a reordered
+     * or partly rescanned copy is found. The text is read only for the documents whose pages already match enough, so a large library
+     * costs a comparison of hashes for each document and a text read for the few that look alike.
      */
     suspend fun duplicatesOf(documentId: DocumentId): List<DuplicateMatch> {
-        val mine = store.fingerprintsOf(documentId).minByOrNull { it.pageIndex }?.dhash ?: return emptyList()
+        val mine = store.fingerprintsOf(documentId).filterNot { it.blank }.sortedBy { it.pageIndex }.map { it.dhash }
+        if (mine.isEmpty()) return emptyList()
+        val close = store.pageHashesExcept(documentId).mapNotNull { (other, theirs) ->
+            val matched = DuplicateRules.matchedPages(mine, theirs)
+            val compared = DuplicateRules.comparedPages(mine, theirs)
+            if (matched.toFloat() / compared < DuplicateRules.MATCHED_PAGES) null else Triple(other, matched, compared)
+        }
+        if (close.isEmpty()) return emptyList()
         val myWords = TextSimilarity.tokens(store.pageTextOf(documentId))
-        return store.firstPageHashesExcept(documentId).mapNotNull { (other, hash) ->
-            val distance = PerceptualHash.distance(mine, hash)
-            if (distance > DuplicateRules.VISUAL_DISTANCE) return@mapNotNull null
+        return close.mapNotNull { (other, matched, compared) ->
             val similarity = TextSimilarity.jaccard(myWords, TextSimilarity.tokens(store.pageTextOf(other)))
-            if (DuplicateRules.isDuplicate(distance, similarity)) {
-                DuplicateMatch(documentId = other, hashDistance = distance, textSimilarity = similarity)
+            if (DuplicateRules.isDuplicate(matched.toFloat() / compared, similarity)) {
+                DuplicateMatch(documentId = other, matchedPages = matched, comparedPages = compared, textSimilarity = similarity)
             } else {
                 null
             }
-        }.sortedWith(compareByDescending<DuplicateMatch> { it.textSimilarity }.thenBy { it.hashDistance })
+        }.sortedWith(compareByDescending<DuplicateMatch> { it.matchedFraction }.thenByDescending { it.textSimilarity })
     }
 
     /**

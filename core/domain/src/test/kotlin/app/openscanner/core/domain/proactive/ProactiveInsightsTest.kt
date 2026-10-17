@@ -19,6 +19,17 @@ class ProactiveInsightsTest {
     private fun insights(store: FakeProactiveStore, withWords: Map<String, Set<DocumentId>> = emptyMap()) =
         ProactiveInsights(store) { query -> withWords[query].orEmpty() }
 
+    // Four page hashes whose pairwise distances are all 32 bits, so no two of them match.
+    private val h1 = 0x0000000000000000L
+    private val h2 = 0x00000000FFFFFFFFL
+    private val h3 = -0x100000000L
+    private val h4 = 0x0F0F0F0F0F0F0F0FL
+
+    // Three hashes that are 32 bits from each of h1 to h4 and from each other.
+    private val x1 = 0x3333333333333333L
+    private val x2 = 0x5555555555555555L
+    private val x3 = -0x5555555555555556L
+
     // ------------------------------------------------------------------ see also
 
     @Test
@@ -102,49 +113,99 @@ class ProactiveInsightsTest {
         assertThat(RelatedRules.weight(RelatedReason.SAME_ISSUER)).isGreaterThan(RelatedRules.weight(RelatedReason.SIMILAR_WORDS))
     }
 
-    // ------------------------------------------------------------------ duplicates
+    // ------------------------------------------------------------------ duplicates, page by page
 
     @Test
-    fun a_page_that_looks_the_same_and_reads_the_same_is_a_duplicate() = runBlocking {
+    fun two_documents_whose_pages_match_in_order_and_read_the_same_are_duplicates() = runBlocking {
         val store = FakeProactiveStore()
-        store.seed(a, text = words(10), hashes = listOf(0L))
-        store.seed(b, text = words(10), hashes = listOf(0L))
+        store.seed(a, text = words(10), hashes = listOf(h1, h2))
+        store.seed(b, text = words(10), hashes = listOf(h1, h2))
 
         val duplicates = insights(store).duplicatesOf(a)
 
         assertThat(duplicates.map { it.documentId }).containsExactly(b)
+        assertThat(duplicates.single().matchedPages).isEqualTo(2)
+        assertThat(duplicates.single().comparedPages).isEqualTo(2)
         assertThat(duplicates.single().textSimilarity).isEqualTo(1f)
-        assertThat(duplicates.single().hashDistance).isEqualTo(0)
     }
 
     @Test
-    fun a_page_that_looks_the_same_but_reads_differently_is_not_a_duplicate() = runBlocking {
+    fun a_copy_with_its_pages_in_another_order_is_still_a_duplicate() = runBlocking {
         val store = FakeProactiveStore()
-        store.seed(a, text = words(10), hashes = listOf(0L))
-        store.seed(b, text = "lorem ipsum dolor sit amet", hashes = listOf(0L))
+        store.seed(a, text = words(10), hashes = listOf(h1, h2, h3))
+        store.seed(b, text = words(10), hashes = listOf(h3, h1, h2))
+
+        val duplicates = insights(store).duplicatesOf(a)
+
+        assertThat(duplicates.map { it.documentId }).containsExactly(b)
+        assertThat(duplicates.single().matchedPages).isEqualTo(3)
+    }
+
+    @Test
+    fun a_partly_rescanned_copy_with_most_of_its_pages_matching_is_a_duplicate() = runBlocking {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10), hashes = listOf(h1, h2, h3, h4))
+        // Three of four pages match; the fourth was rescanned and no longer looks like its original.
+        store.seed(b, text = words(10), hashes = listOf(h1, h2, h3, x1))
+
+        val duplicates = insights(store).duplicatesOf(a)
+
+        assertThat(duplicates.map { it.documentId }).containsExactly(b)
+        assertThat(duplicates.single().matchedPages).isEqualTo(3)
+        assertThat(duplicates.single().comparedPages).isEqualTo(4)
+    }
+
+    @Test
+    fun a_document_that_shares_only_a_few_pages_with_another_is_not_a_duplicate() = runBlocking {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10), hashes = listOf(h1, h2, h3, h4))
+        store.seed(b, text = words(10), hashes = listOf(h1, x1, x2, x3))
 
         assertThat(insights(store).duplicatesOf(a)).isEmpty()
     }
 
     @Test
-    fun a_page_that_reads_the_same_but_looks_very_different_is_not_a_duplicate() = runBlocking {
+    fun pages_that_match_but_read_differently_are_not_a_duplicate() = runBlocking {
         val store = FakeProactiveStore()
-        store.seed(a, text = words(10), hashes = listOf(0L))
-        store.seed(b, text = words(10), hashes = listOf(0xFFFL))
+        store.seed(a, text = words(10), hashes = listOf(h1, h2))
+        store.seed(b, text = "lorem ipsum dolor sit amet", hashes = listOf(h1, h2))
 
         assertThat(insights(store).duplicatesOf(a)).isEmpty()
     }
 
     @Test
-    fun the_picture_and_the_text_rules_are_applied_together_as_the_spec_states() = runBlocking {
+    fun two_pages_of_a_longer_document_are_not_enough_to_make_it_a_duplicate() = runBlocking {
         val store = FakeProactiveStore()
-        store.seed(a, text = words(10), hashes = listOf(0L))
-        // Four bits off and most of the words shared: a second scan of a page that was photographed a little differently.
-        store.seed(b, text = words(10).substringBeforeLast(" ") + " other", hashes = listOf(0b1111L))
-        // Eight bits off with identical text: the same words on a page drawn differently is a near-duplicate.
-        store.seed(c, text = words(10), hashes = listOf(0xFFL))
-        // Eight bits off and no words shared: looks alike, reads like another page, so not a duplicate.
-        store.seed(d, text = "one two three four five six seven eight nine ten", hashes = listOf(0xFFL))
+        store.seed(a, text = words(10), hashes = listOf(h1, h2))
+        store.seed(b, text = words(10), hashes = listOf(h1, h2, x1, x2))
+
+        assertThat(insights(store).duplicatesOf(a)).isEmpty()
+    }
+
+    @Test
+    fun blank_pages_are_left_out_so_documents_with_blank_pages_do_not_match_by_accident() = runBlocking {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10), hashes = listOf(h1, h2), blank = listOf(true, true))
+        store.seed(b, text = words(10), hashes = listOf(h1, h2), blank = listOf(true, true))
+
+        assertThat(insights(store).duplicatesOf(a)).isEmpty()
+    }
+
+    @Test
+    fun a_document_with_no_fingerprints_has_no_duplicates() = runBlocking {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10))
+        store.seed(b, text = words(10), hashes = listOf(h1))
+
+        assertThat(insights(store).duplicatesOf(a)).isEmpty()
+    }
+
+    @Test
+    fun duplicates_are_ranked_by_how_many_pages_match_then_by_text() = runBlocking {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10), hashes = listOf(h1, h2, h3, h4))
+        store.seed(b, text = words(10), hashes = listOf(h1, h2, h3, x1))
+        store.seed(c, text = words(10), hashes = listOf(h1, h2, h3, h4))
 
         val found = insights(store).duplicatesOf(a).map { it.documentId }
 
@@ -152,23 +213,22 @@ class ProactiveInsightsTest {
     }
 
     @Test
-    fun a_document_with_no_fingerprint_has_no_duplicates() = runBlocking {
-        val store = FakeProactiveStore()
-        store.seed(a, text = words(10))
-        store.seed(b, text = words(10), hashes = listOf(0L))
-
-        assertThat(insights(store).duplicatesOf(a)).isEmpty()
+    fun the_duplicate_rule_needs_most_of_the_pages_and_most_of_the_text() {
+        assertThat(DuplicateRules.isDuplicate(matchedFraction = 0.6f, textSimilarity = 0.5f)).isTrue()
+        assertThat(DuplicateRules.isDuplicate(matchedFraction = 0.59f, textSimilarity = 0.9f)).isFalse()
+        assertThat(DuplicateRules.isDuplicate(matchedFraction = 1f, textSimilarity = 0.49f)).isFalse()
+        assertThat(DuplicateRules.isDuplicate(matchedFraction = 1f, textSimilarity = 1f)).isTrue()
     }
 
     @Test
-    fun the_duplicate_rule_needs_both_the_picture_and_the_text() {
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 0, textSimilarity = 0.5f)).isTrue()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 6, textSimilarity = 0.49f)).isFalse()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 7, textSimilarity = 0.5f)).isFalse()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 7, textSimilarity = 0.8f)).isTrue()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 10, textSimilarity = 0.8f)).isTrue()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 11, textSimilarity = 1f)).isFalse()
-        assertThat(DuplicateRules.isDuplicate(hashDistance = 0, textSimilarity = 0f)).isFalse()
+    fun a_page_matches_another_when_their_hashes_differ_by_no_more_than_six_bits() {
+        assertThat(DuplicateRules.matchedPages(listOf(0L), listOf(0b111111L))).isEqualTo(1)
+        assertThat(DuplicateRules.matchedPages(listOf(0L), listOf(0b1111111L))).isEqualTo(0)
+    }
+
+    @Test
+    fun the_compared_pages_are_the_larger_of_the_two_counts() {
+        assertThat(DuplicateRules.comparedPages(listOf(1L, 2L), listOf(1L, 2L, 3L, 4L))).isEqualTo(4)
     }
 
     // ------------------------------------------------------------------ the page set
@@ -247,8 +307,8 @@ class ProactiveInsightsTest {
     @Test
     fun the_report_gathers_the_page_set_the_duplicates_and_the_related_documents() = runBlocking {
         val store = FakeProactiveStore()
-        store.seed(a, text = words(10), issuer = "Acme", hashes = listOf(0L, 0L))
-        store.seed(b, text = words(10), issuer = "Acme", hashes = listOf(0L))
+        store.seed(a, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))
+        store.seed(b, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))
 
         val report = insights(store).report(a, listOf("Page 1 of 2", "Page 2 of 2"), issuer = "Acme")
 
