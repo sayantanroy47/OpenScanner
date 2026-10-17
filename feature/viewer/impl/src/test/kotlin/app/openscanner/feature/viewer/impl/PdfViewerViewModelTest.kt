@@ -88,7 +88,11 @@ class PdfViewerViewModelTest {
         val document: FakeDocument? = FakeDocument(),
         val refuse: PdfOpenFailure? = null,
     ) : PdfEngine {
+        /** How many times the viewer has opened a file, so a test can see a reopen. */
+        var opens = 0
+
         override suspend fun open(file: File): PdfDocument {
+            opens++
             refuse?.let { throw PdfOpenException(it) }
             return checkNotNull(document)
         }
@@ -110,6 +114,10 @@ class PdfViewerViewModelTest {
             saved += mode
             this.mode = mode
         }
+
+        override fun fileChanges(id: DocumentId): kotlinx.coroutines.flow.Flow<Unit> = changes
+
+        val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     }
 
     private fun viewModel(
@@ -131,6 +139,21 @@ class PdfViewerViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun a_written_file_is_read_again_so_the_pages_come_from_the_new_file() = runTest(dispatcher) {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val model = viewModel(engine = engine, library = library)
+        advanceUntilIdle()
+        assertThat(engine.opens).isEqualTo(1)
+        // A signature was finalised over the document: the viewer hears it and opens the file again.
+        library.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        assertThat(engine.opens).isEqualTo(2)
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.failure).isNull()
     }
 
     @Test

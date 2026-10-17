@@ -104,6 +104,8 @@ class PdfViewerViewModel(
 
     init {
         viewModelScope.launch { open() }
+        // A signature finalised over this document replaces its file: the pages are read again from the new one (M3 3.4).
+        viewModelScope.launch { library.fileChanges(documentId).collect { reopen() } }
     }
 
     fun onAction(action: PdfViewerAction) {
@@ -184,6 +186,24 @@ class PdfViewerViewModel(
             mutable.update { it.copy(outline = outline) }
         }
         labelChanged(mutable.value.currentPage)
+    }
+
+    /**
+     * Closes the document it has open and reads the file again, for when the file was replaced under it. The person's place and
+     * zoom stay where they were; the pages, their sizes and the tiles drawn from the old file are dropped.
+     */
+    private suspend fun reopen() {
+        val closing = document
+        document = null
+        renderer?.close()
+        renderer = null
+        withContext(NonCancellable) { closing?.close() }
+        mutableImages.value = emptyMap()
+        links.clear()
+        labels.clear()
+        thumbnails = null
+        mutable.update { it.copy(loading = true, failure = null, sizes = emptyMap(), layout = null, outline = null, pageCount = 0) }
+        open()
     }
 
     /** Reads every page's size, in batches, so the layout catches up with the pages as they are read. */
