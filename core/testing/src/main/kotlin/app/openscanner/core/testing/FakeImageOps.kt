@@ -8,6 +8,7 @@ import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.BilevelResult
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
+import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.imaging.SheetPiece
 import app.openscanner.engine.imaging.WarpResult
 
@@ -76,6 +77,14 @@ class FakeImageOps : ImageOps {
         bilevels += maxLongEdgePx
         calls += "bilevel"
         return BilevelResult(ByteArray(((WIDTH + 7) / 8) * HEIGHT) { 0xFF.toByte() }, WIDTH, HEIGHT)
+    }
+
+    /** The redactions asked for, as the input picture's bytes and the regions painted over it. */
+    val redactions = mutableListOf<Pair<ByteArray, List<RedactRegion>>>()
+
+    override suspend fun redact(jpeg: ByteArray, regions: List<RedactRegion>): WarpResult {
+        redactions += jpeg to regions
+        return result("redact", jpeg, 7)
     }
 
     override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int) = result("thumbnail", jpeg, 6)

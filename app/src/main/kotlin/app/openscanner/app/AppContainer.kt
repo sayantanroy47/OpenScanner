@@ -41,6 +41,7 @@ import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
+import app.openscanner.core.domain.export.MaskingPageSource
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.export.RenderedPageSource
 import app.openscanner.core.domain.export.TableExporter
@@ -562,10 +563,14 @@ class AppContainer(
         ExportDocument(
             exporters = exporters,
             fileStore = fileStore,
-            pageSource = RenderedPageSource(
-                renderer = pageRenderer,
-                pagesOf = { document -> documentRepository.pages(document.id) },
-                dispatchers = dispatchers,
+            // A share-safe copy's masks are painted here, on the copy the writer receives; the render itself is never changed.
+            pageSource = MaskingPageSource(
+                base = RenderedPageSource(
+                    renderer = pageRenderer,
+                    pagesOf = { document -> documentRepository.pages(document.id) },
+                    dispatchers = dispatchers,
+                    imageOps = imageOps,
+                ),
                 imageOps = imageOps,
             ),
             dispatchers = dispatchers,

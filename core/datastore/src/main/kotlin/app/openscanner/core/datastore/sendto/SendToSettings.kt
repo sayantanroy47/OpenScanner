@@ -46,6 +46,11 @@ data class SendToSettings(
     val emailBody: String = "",
     /** True once the person has been asked to allow notifications for sends, so the question is asked at most once (FR-SND-007). */
     val notificationsAsked: Boolean = false,
+    /**
+     * True to look for national ID, tax ID, card and account numbers before a share, and offer a masked copy (FR-SND-018).
+     * On by default; the person can turn it off, and the choice is kept.
+     */
+    val shareSafeCheck: Boolean = true,
 ) {
     /** True when the review card is due: enough files have gone out, and it has not been asked before. */
     val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER

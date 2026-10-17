@@ -74,6 +74,7 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.pii.PiiKind
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.PaperPreset
@@ -230,6 +231,14 @@ fun ShareScreen(
                     }
                     SizeEstimateCard(state)
 
+                    ShareSafeSection(
+                        state = state,
+                        onUseMasked = { viewModel.onAction(ShareAction.UseMaskedCopy) },
+                        onUseOriginal = { viewModel.onAction(ShareAction.UseOriginal) },
+                        onToggle = { viewModel.onAction(ShareAction.ToggleFinding(it)) },
+                        onCheck = { viewModel.onAction(ShareAction.SetShareSafeCheck(it)) },
+                    )
+
                     if (state.format == ExportFormat.PDF) {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -248,7 +257,9 @@ fun ShareScreen(
                                 )
                             }
                             androidx.compose.material3.Switch(
-                                checked = state.includeTextLayer,
+                                // A masked copy never carries the recognised text: the words under the black boxes would stay in it.
+                                checked = state.includeTextLayer && !state.masking,
+                                enabled = !state.masking,
                                 onCheckedChange = { viewModel.onAction(ShareAction.SetIncludeTextLayer(it)) },
                                 colors = androidx.compose.material3.SwitchDefaults.colors(
                                     checkedThumbColor = androidx.compose.ui.graphics.Color.White,
@@ -287,6 +298,8 @@ fun ShareScreen(
                                     // The share button's own precondition. Saying "the export failed" about a file that was
                                     // built correctly would send the user looking for free space.
                                     "no_apps" -> R.string.os_feature_sendto_impl_no_apps
+
+                                    "share_safe_none_selected" -> R.string.os_feature_sendto_impl_share_safe_none_selected
 
                                     "export_too_many_pages" -> R.string.os_feature_sendto_impl_too_many_pages
 
@@ -604,6 +617,102 @@ private val PAPER_CHOICES = listOf(
 private val TEMPLATE_TOKENS = listOf("{title}", "{date}", "{time}", "{pages}")
 
 /** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
+/**
+ * The share-safe check (FR-SND-018): the offer that comes before the share button, the list of what a masked copy hides, and
+ * the switch that turns the check off. The original is never changed by any of it.
+ */
+@Composable
+private fun ShareSafeSection(
+    state: ShareUiState,
+    onUseMasked: () -> Unit,
+    onUseOriginal: () -> Unit,
+    onToggle: (String) -> Unit,
+    onCheck: (Boolean) -> Unit,
+) {
+    val findings = state.piiFindings
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        if (state.shareSafeOffered) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(OsTheme.colors.surface)
+                    .padding(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.os_feature_sendto_impl_share_safe_title),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.os_feature_sendto_impl_share_safe_found,
+                        findings.size,
+                        findings.size,
+                    ),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_action),
+                        onClick = onUseMasked,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_sendto_impl_share_safe_original_action),
+                        onClick = onUseOriginal,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else if (state.maskedCopy) {
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_note),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            findings.forEach { finding ->
+                OsSwitchRow(
+                    title = stringResource(piiKindLabel(finding.kind)),
+                    subtitle = finding.last4.takeIf { it.isNotEmpty() }
+                        ?.let { stringResource(R.string.os_feature_sendto_impl_share_safe_ending, it) },
+                    checked = finding.id in state.maskedIds,
+                    onCheckedChange = { onToggle(finding.id) },
+                )
+            }
+            OsTextButton(
+                text = stringResource(R.string.os_feature_sendto_impl_share_safe_original_action),
+                onClick = onUseOriginal,
+            )
+        } else if (findings.isNotEmpty()) {
+            OsTextButton(
+                text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_action),
+                onClick = onUseMasked,
+            )
+        }
+        OsSwitchRow(
+            title = stringResource(R.string.os_feature_sendto_impl_share_safe_check_title),
+            checked = state.shareSafeCheck,
+            onCheckedChange = onCheck,
+        )
+    }
+}
+
+/** The name a person sees for a kind of personal number, as a string resource. */
+private fun piiKindLabel(kind: PiiKind): Int = when (kind) {
+    PiiKind.PASSPORT_ZONE -> R.string.os_feature_sendto_impl_share_safe_kind_passport
+    PiiKind.CARD_NUMBER -> R.string.os_feature_sendto_impl_share_safe_kind_card
+    PiiKind.IBAN -> R.string.os_feature_sendto_impl_share_safe_kind_iban
+    PiiKind.AADHAAR -> R.string.os_feature_sendto_impl_share_safe_kind_aadhaar
+    PiiKind.US_SSN -> R.string.os_feature_sendto_impl_share_safe_kind_ssn
+    PiiKind.INDIAN_PAN -> R.string.os_feature_sendto_impl_share_safe_kind_pan
+    PiiKind.EMAIL -> R.string.os_feature_sendto_impl_share_safe_kind_email
+    PiiKind.PHONE -> R.string.os_feature_sendto_impl_share_safe_kind_phone
+    PiiKind.DATE_OF_BIRTH -> R.string.os_feature_sendto_impl_share_safe_kind_birth
+}
+
 @Composable
 internal fun SheetLabel(text: String) {
     Text(
