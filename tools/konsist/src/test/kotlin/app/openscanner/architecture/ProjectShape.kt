@@ -62,7 +62,7 @@ object ProjectShape {
     }
 
     /** The directories `settings.gradle.kts` auto-discovers modules under, plus the standalone ones. */
-    private val MODULE_ROOTS = setOf("core", "engine", "feature", "capture")
+    private val MODULE_ROOTS = setOf("core", "engine", "feature", "capture", "destinations")
 
     private const val PACKAGE_ROOT = "app/openscanner/"
 
@@ -71,6 +71,7 @@ object ProjectShape {
         "core" -> "core"
         "engine" -> "engine"
         "capture" -> "capture"
+        "destinations" -> "destination"
         "app" -> "app"
         "feature" -> if (module.endsWith(":api")) "feature-api" else "feature-impl"
         else -> null

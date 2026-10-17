@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderContents
+import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -18,6 +19,7 @@ import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.organize.OrganizeUndo
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
@@ -260,8 +262,24 @@ class LibraryViewModel(
     private val tags: TagRepository,
     private val organize: OrganizeActions,
     private val viewSettings: TypedSettingsStore<LibraryViewSettings>,
+    private val outside: ExternalPdfRepository,
 ) : ViewModel() {
     private val lastTrashed = MutableStateFlow<List<Document>>(emptyList())
+
+    /**
+     * The PDFs other apps shared with OpenScanner to be read, most recent first (M3 3.2, FR-VWR-008). Shown under the documents, so
+     * a file opened from Gmail or the Files app is one tap away the next time.
+     */
+    val recentOutside: StateFlow<List<ExternalPdf>> = outside.observeRecent().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /** Takes [uri] off the list of PDFs opened from outside. Nothing in the library or the file is touched. */
+    fun forgetOutside(uri: String) {
+        viewModelScope.launch { outside.forget(uri) }
+    }
 
     /** The selection and the merge just made: what the screen is doing rather than what the library holds. */
     private data class Selection(val selected: List<DocumentId> = emptyList(), val merged: Int? = null)

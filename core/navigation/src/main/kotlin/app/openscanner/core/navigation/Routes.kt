@@ -22,6 +22,10 @@ data object LibraryRoute : NavKey
 @Serializable
 data object SearchRoute : NavKey
 
+/** The timeline (FR-LIB-011): the library's documents grouped by the month each was scanned. Opened from search. */
+@Serializable
+data object TimelineRoute : NavKey
+
 /**
  * The viewfinder (FR-CAP-009, FR-CAP-010).
  *
@@ -42,6 +46,13 @@ data class CameraRoute(
 @Serializable
 data object SettingsRoute : NavKey
 
+/**
+ * One section of Settings, opened beside the section list on a medium or expanded window (FR-UX-008). On a compact
+ * window the sections are one scrolling page and this key is never pushed.
+ */
+@Serializable
+data class SettingsSectionRoute(val sectionId: String) : NavKey
+
 /** What the app knows about itself, as lines a person can read and share (M1 1.25-02, FR-SEC-012). */
 @Serializable
 data object DiagnosticsRoute : NavKey
@@ -50,7 +61,9 @@ data object DiagnosticsRoute : NavKey
 @Serializable
 data object CrashReportRoute : NavKey
 
-/** The first-run screens: the privacy promise, the camera permission, a first scan (M1 1.25-01, FR-UX-012). Shown once. */
+/**
+ * The first-run screens: the privacy promise, the camera permission, a first scan (M1 1.25-01, FR-UX-012). Shown once.
+ */
 @Serializable
 data object OnboardingRoute : NavKey
 
@@ -61,6 +74,14 @@ data object DesignGalleryRoute : NavKey
 @Serializable
 data object LicensesRoute : NavKey
 
+/** The editor for one automation rule, or for a new rule when [ruleId] is null (M6 6.5, FR-WFL-001). */
+@Serializable
+data class RuleEditRoute(val ruleId: String? = null) : NavKey
+
+/** The rule log: what each rule did to which document and when, with undo and the held matches (M6 6.5, FR-WFL-001). */
+@Serializable
+data object RuleLogRoute : NavKey
+
 /** The trash (FR-LIB-006). */
 @Serializable
 data object TrashRoute : NavKey
@@ -68,6 +89,20 @@ data object TrashRoute : NavKey
 /** The document screen for one document (FR-EDT-008). */
 @Serializable
 data class DocumentRoute(val documentId: String) : NavKey
+
+/**
+ * One PDF document, read in the viewer (M3 3.1, FR-VWR-001 to FR-VWR-004). A PDF document opens here rather than in the document
+ * screen, which has pages to show and a PDF does not.
+ */
+@Serializable
+data class ViewerRoute(val documentId: String) : NavKey
+
+/**
+ * One PDF another app shared with OpenScanner to be read, without importing it (M3 3.2, FR-VWR-008). [uri] is the content or file
+ * address the sender granted; the viewer reads it through a descriptor and only copies it into the library when asked.
+ */
+@Serializable
+data class ExternalViewerRoute(val uri: String) : NavKey
 
 /** The review screen for one page of one document (FR-EDT-001, Phase 5). */
 @Serializable
@@ -86,7 +121,8 @@ data class PageViewerRoute(val documentId: String, val pageId: String, val query
  * Bringing files in as scan pages (M1 1.12, FR-LIB-001, FR-EDT-008).
  *
  * With neither argument it is the chooser: photographs or files. [target] is a document the pages are appended to
- * ("Insert from file"). [workId] is an import that is already running - the share target starts one and opens the route to
+  * ("Insert from file"). [workId] is an import that is already running - the share target starts one and opens the
+  * route to
  * watch it - and the screen goes straight to its progress.
  */
 @Serializable
@@ -105,7 +141,8 @@ data class ReturnRoute(val documentId: String) : NavKey
 data object BarcodeHistoryRoute : NavKey
 
 /**
- * The passport and ID photo maker for one page of the library (M1 1.20-02, FR-EDT-020): frame the head to a country's rule,
+  * The passport and ID photo maker for one page of the library (M1 1.20-02, FR-EDT-020): frame the head to a country's
+  * rule,
  * choose the background and the print sheet, and save or share the result.
  */
 @Serializable
@@ -123,9 +160,16 @@ data class VerifyRoute(val documentId: String) : NavKey
 @Serializable
 data class ShareRoute(
     val documentId: String,
-    /** Straight to the system's share chooser once the default file is built: the review's Share, the third tap (FR-UX-003). */
+    /**
+     * Straight to the system's share chooser once the default file is built: the review's Share, the third tap
+     * (FR-UX-003).
+     */
     val quick: Boolean = false,
 ) : NavKey
+
+/** The Sending list: every send to a destination, its progress and its failures (FR-SND-007, phase 2.4). */
+@Serializable
+data object SendingRoute : NavKey
 
 /** The search results screen (FR-LIB-007, Phase 10). */
 @Serializable
@@ -138,6 +182,42 @@ data class SearchResultsRoute(val query: String) : NavKey
 @Serializable
 data object InboxRoute : NavKey
 
+/** Reordering, rotating and deleting the pages of one PDF document, saved as an incremental update (FR-PDF-001). */
+@Serializable
+data class PdfOrganizeRoute(val documentId: String) : NavKey
+
+/** Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set. */
+@Serializable
+data class PdfMergeRoute(val initialDocumentId: String? = null) : NavKey
+
+/** Splitting one PDF document by ranges, every N pages, target size or bookmarks (FR-PDF-003). */
+@Serializable
+data class PdfSplitRoute(val documentId: String) : NavKey
+
+/** Compressing one PDF document with a size prediction before anything is written (FR-PDF-004). */
+@Serializable
+data class PdfCompressRoute(val documentId: String) : NavKey
+
+/** Password-protecting one PDF document with AES-256 and permissions (FR-PDF-007). */
+@Serializable
+data class PdfProtectRoute(val documentId: String) : NavKey
+
+/** Removing the password and restrictions from one PDF document, as an explicit action (FR-PDF-007). */
+@Serializable
+data class PdfUnlockRoute(val documentId: String) : NavKey
+
+/** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
+@Serializable
+data object ToolsRoute : NavKey
+
+/** Images to PDF: pick pictures, put them in order, choose the page and add the PDF to the library (FR-CNV-001). */
+@Serializable
+data object ImagesToPdfRoute : NavKey
+
+/** PDF to pictures: pick a PDF and save its pages as JPG, PNG or WebP, one file per page or in a ZIP (FR-CNV-002). */
+@Serializable
+data object PdfToImagesRoute : NavKey
+>
 /** The dock''s three slots, in order. */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),

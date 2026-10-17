@@ -10,19 +10,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -90,9 +86,14 @@ class UndoHost(
     suspend fun showSuspend(message: String, actionLabel: String? = null): SnackbarResult =
         hostState.showSnackbar(OsSnackbarVisuals(message = message, actionLabel = actionLabel))
 
-    /** Shows [message] with an Undo action and runs [onUndo] only when the user taps it. */
+    /** The newest undo still on offer: the one Ctrl+Z runs (FR-UX-008). Cleared when its snackbar goes away. */
+    private var newest: UndoOffer? = null
+
+    /** Shows [message] with an Undo action and runs [onUndo] only when the user taps it or presses Ctrl+Z. */
     fun showUndo(message: String, undoLabel: String, onUndo: suspend () -> Unit) {
         scope.launch {
+            val offer = UndoOffer(onUndo)
+            newest = offer
             val result = hostState.showSnackbar(
                 OsSnackbarVisuals(
                     message = message,
@@ -100,9 +101,38 @@ class UndoHost(
                     duration = SnackbarDuration.Short,
                 ),
             )
-            if (result == SnackbarResult.ActionPerformed) onUndo()
+            if (result == SnackbarResult.ActionPerformed) {
+                take(offer)
+            } else if (newest === offer) {
+                newest = null
+            }
         }
     }
+
+    /**
+     * Runs the newest undo still on offer, as its snackbar's Undo would, and dismisses the snackbar on screen. False
+     * when no undo is waiting, so the key goes on to the screen beneath it.
+     */
+    fun undoLast(): Boolean {
+        val offer = newest ?: return false
+        newest = null
+        hostState.currentSnackbarData?.takeIf { it.visuals.actionLabel != null }?.dismiss()
+        scope.launch { take(offer) }
+        return true
+    }
+
+    /** Runs [offer]'s action once: a second request, from a queued Undo button or from Ctrl+Z, does nothing. */
+    private suspend fun take(offer: UndoOffer) {
+        if (offer.taken) return
+        offer.taken = true
+        if (newest === offer) newest = null
+        offer.onUndo()
+    }
+}
+
+/** One undo on offer, and whether it has run already (by its Undo button or by Ctrl+Z, whichever came first). */
+private class UndoOffer(val onUndo: suspend () -> Unit) {
+    var taken: Boolean = false
 }
 
 /** Remembers an [UndoHost] bound to [hostState]. */

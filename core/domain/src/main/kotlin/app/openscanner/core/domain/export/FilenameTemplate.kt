@@ -32,9 +32,21 @@ object FilenameTemplate {
         pageCount: Int,
         counter: Int = 1,
         now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
+    ): String = sanitise(expand(template, document, pageCount, counter, now))
+
+    /**
+     * [resolve] without the file-name rules: the tokens are filled in and the text is otherwise kept as written. An email's
+     * subject and body use this, because a body has line breaks and is longer than a file name may be (FR-SND-005).
+     */
+    fun expand(
+        template: String,
+        document: Document,
+        pageCount: Int,
+        counter: Int = 1,
+        now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
     ): String {
         val base = if (template.isBlank()) DEFAULT else template
-        val resolved = TOKEN.replace(base) { match ->
+        return TOKEN.replace(base) { match ->
             val body = match.groupValues[1]
             when {
                 body.equals("title", true) -> {
@@ -88,7 +100,6 @@ object FilenameTemplate {
                 }
             }
         }
-        return sanitise(resolved)
     }
 
     /** A user-written pattern that turns out not to be legal falls back to the plain date. */

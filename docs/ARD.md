@@ -217,7 +217,7 @@ flowchart TD
   serializable keys, persisted with `rememberSaveable`. Per-entry ViewModels come from
   `lifecycle-viewmodel-navigation3`. The Scan orb and the launcher shortcut start with a back stack of
   `[Camera]`, so nothing else composes on the way to the viewfinder. Scenes provide list-detail and
-  supporting-pane layouts on medium/expanded windows (v1.1+, `material3-adaptive`). Predictive back is
+  supporting-pane layouts on medium/expanded windows (`material3-adaptive`, M2 phase 2.5). Predictive back is
   wired for every destination.
 - **UDF per screen:** `ViewModel` exposes `StateFlow<UiState>` (immutable, `@Immutable`/`@Stable`),
   accepts `onAction(Action)`, and emits one-shot `Effect`s via a `Channel`. Long work never runs in
@@ -688,6 +688,10 @@ it only **writes scan PDFs**. Reading, viewing and editing PDFs arrive in v1.1+ 
     (`limitedParallelism(1)`) for all mutations and object access.
   - **Rendering** uses per-page `DisplayList`s created on the actor and rendered **in parallel** on a
     render pool (display lists are safe to render concurrently with cloned contexts).
+    *Amended in phase 3.1:* the first viewer build renders on the document actor itself, in order, with no
+    render pool. Tiles are cancelled through a MuPDF cookie, so a scrolled-away tile stops without a second
+    thread. The render pool stays the next step if the 120 Hz criterion fails on the reference device; see
+    [the phase note](implementation/phases/3.1-pdf-viewer.md).
 - **Viewer:** viewport-driven tiles (256/512 px) with a low-res placeholder → hi-res refinement, an LRU
   tile cache with a `Bitmap` reuse pool, prefetch of the next pages in the scroll direction, and
   cancellation of off-screen work.
@@ -1205,6 +1209,7 @@ each re-pin is a reviewed change.
 | UI | Material 3 | 1.4.0 (stable) | Both | `@OptIn` Expressive for `MotionScheme` only; revisit at 1.5.0 stable |
 | UI | androidx.graphics:graphics-shapes | 1.1.0 (22 Oct 2025) | Both | Orb morph |
 | UI | Navigation 3 | 1.2.0 (23 Sep 2026) | Both | `[Camera]` initial back stack for fast entry |
+| UI | `material3-adaptive` (`adaptive`, `adaptive-layout`, `adaptive-navigation3`) | 1.3.0 (stable; release date not checked) | Both | Window size and posture (FR-UX-008); list-detail scenes in the Navigation 3 host; adopted in M2 phase 2.5 |
 | UI | Lifecycle (+ `lifecycle-viewmodel-navigation3`) | 2.11.0 (17 Jun 2026) | Both | Per-entry ViewModels |
 | UI | Activity / Core | 1.13.0 (11 Mar 2026) / 1.19.1 (23 Sep 2026) | Both | Drop `core-ktx` (merged into `core`) |
 | UI | Haze (`haze-blur`) | 2.0.1 (29 Sep 2026) | Both | Behind in-house `GlassSurface`; no `haze-glass` ([ADR-0011](adr/0011-haze-glass-tiers.md)) |
@@ -1231,7 +1236,7 @@ each re-pin is a reviewed change.
 | Perf | JankStats (`metrics-performance`) | 1.0.0 (8 Oct 2025) | Both | Production frame monitoring |
 | Test | Roborazzi / ktlint / Dependency Analysis plugin | 1.76.0 / 1.8.0 / 3.19.2 | Build only | detekt 2.0.0-alpha.6 optional |
 | `play` extras | None required | n/a | `play` | ML Kit Document Scanner, ML Kit barcode/text and the LiteRT GPU accelerator are not used in v1.0 |
-| Deferred | sqlite-vec; UVDoc dewarp; Tink, Keystore, SQLCipher; material3-adaptive; libtiff | 0.1.9; n/a; pinned at adoption; 1.3.0; 4.7.2 | Both, later | Semantic search, book dewarp, app lock / cloud tokens / vault, large screens, TIFF export (also the fallback G4 encoder if S11 rejects MuPDF's) |
+| Deferred | sqlite-vec; UVDoc dewarp; Tink, Keystore, SQLCipher; libtiff | 0.1.9; n/a; pinned at adoption; 4.7.2 | Both, later | Semantic search, book dewarp, app lock / cloud tokens / vault, TIFF export (also the fallback G4 encoder if S11 rejects MuPDF's) |
 
 ---
 

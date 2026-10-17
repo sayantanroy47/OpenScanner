@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf.mupdf.viewer
+
+import app.openscanner.core.common.EngineMemory
+import app.openscanner.engine.pdf.cache.BudgetCache
+import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfLink
+import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.RenderedTile
+import app.openscanner.engine.pdf.viewer.TileRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * One open PDF, owned by a single-threaded actor (M3 3.1, ARD §10 "document actor").
+ *
+ * MuPDF's context and document are not thread-safe, so every native call for this document runs on [actor], a dispatcher
+ * with parallelism one: calls are serialised in the order they were made, and never overlap. The actor also owns the display
+ * lists, which are recorded once per page and drawn from for every tile of that page.
+ *
+ * Cancellation is the part a single thread cannot give for free. A render is one long native call, so cancelling the caller
+ * does not interrupt it on its own; the render's cookie is aborted instead, and MuPDF returns early. A render still queued
+ * behind others is skipped before it starts. Either way the caller gets [CancellationException].
+ */
+internal class MuPdfDocument private constructor(
+    private val native: PdfNative,
+    private val handle: Long,
+    private val actor: CoroutineDispatcher,
+    override val pageCount: Int,
+) : PdfDocument, EngineMemory.Releasable {
+    /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
+    private val trimScope = CoroutineScope(SupervisorJob() + actor)
+
+    /** Registered with the app's memory registry while the document is open, so a trim reaches it (ARD 9, 12.5). */
+    private var registration: EngineMemory.Registration? = null
+
+    /** Actor-confined: the size of each page once read. */
+    private val sizes = arrayOfNulls<PdfSize>(pageCount)
+
+    /** Actor-confined: the display list of each recently drawn page, least recently used dropped first. */
+    private val lists = BudgetCache<Int, Long>(
+        budget = DISPLAY_LIST_BUDGET,
+        sizeOf = { 1L },
+        onEvict = { _, list -> native.dropDisplayList(handle, list) },
+    )
+
+    /** The cookies of renders in flight, so [close] can stop them rather than wait for them. */
+    private val renders: MutableSet<RenderCookie> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    private var closed = false
+
+    override suspend fun pageSize(index: Int): PdfSize {
+        checkPage(index)
+        return onActor { sizes[index] ?: readSize(index).also { sizes[index] = it } }
+    }
+
+    override suspend fun pageLabel(index: Int): String {
+        checkPage(index)
+        return onActor { native.pageLabel(handle, index).ifBlank { (index + 1).toString() } }
+    }
+
+    override suspend fun outline(): List<PdfOutlineItem> = onActor {
+        PdfNativeMapping.outline(native.outline(handle))
+    }
+
+    override suspend fun links(index: Int): List<PdfLink> {
+        checkPage(index)
+        return onActor { PdfNativeMapping.links(native.links(handle, index)) }
+    }
+
+    override suspend fun pageText(index: Int): PdfPageText {
+        checkPage(index)
+        return onActor { PdfNativeMapping.pageText(native.pageText(handle, index)) }
+    }
+
+    override suspend fun renderTile(request: TileRequest): RenderedTile? {
+        checkPage(request.page)
+        require(request.scale > 0f && request.width > 0 && request.height > 0) { "A tile has a scale and a size" }
+        val cookie = RenderCookie(native)
+        renders += cookie
+        val started = AtomicBoolean(false)
+        // Cancelling the caller aborts the render in progress; it is removed again when the render returns either way.
+        val watcher = currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { cookie.abort() }
+        try {
+            val tile = withContext(actor) {
+                started.set(true)
+                try {
+                    ensureOpen()
+                    val list = displayList(request.page) ?: return@withContext null
+                    val bytes = native.renderTile(
+                        handle,
+                        list,
+                        cookie.handle,
+                        request.scale,
+                        request.left,
+                        request.top,
+                        request.width,
+                        request.height,
+                    ) ?: return@withContext null
+                    RenderedTile(request.width, request.height, bytes)
+                } finally {
+                    renders -= cookie
+                    cookie.free()
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            return tile
+        } finally {
+            watcher?.dispose()
+            // A render that never reached the actor frees its own cookie here; one that did has freed it already.
+            if (!started.get()) {
+                renders -= cookie
+                cookie.free()
+            }
+        }
+    }
+
+    /**
+     * On memory pressure, drops the display lists (they are rebuilt from the page when a tile needs them). A mild trim keeps
+     * them: the viewer is still drawing. Queued on the actor, so the drop never overlaps a render.
+     */
+    override fun release(level: Int) {
+        if (level < EngineMemory.TRIM_MODERATE || closed) return
+        trimScope.launch { if (!closed) lists.clear() }
+    }
+
+    override suspend fun close() {
+        if (closed) return
+        closed = true
+        registration?.unregister()
+        trimScope.cancel()
+        renders.toList().forEach { it.abort() }
+        withContext(actor) {
+            lists.clear()
+            native.close(handle)
+        }
+    }
+
+    /** Runs [block] on the actor, refusing when the document has been closed. */
+    private suspend fun <T> onActor(block: () -> T): T = withContext(actor) {
+        ensureOpen()
+        block()
+    }
+
+    /** Actor-confined: refuses work once [close] has been asked for. */
+    private fun ensureOpen() {
+        if (closed) throw CancellationException("The PDF was closed")
+    }
+
+    /** Actor-confined: the display list of [page], recorded on first use; null when the page cannot be drawn. */
+    private fun displayList(page: Int): Long? {
+        lists[page]?.let { return it }
+        val list = native.displayList(handle, page)
+        if (list == 0L) return null
+        lists.put(page, list)
+        return list
+    }
+
+    private fun readSize(index: Int): PdfSize {
+        val size = native.pageSize(handle, index)
+        return PdfSize(width = size.getOrElse(0) { 0f }, height = size.getOrElse(1) { 0f })
+    }
+
+    private fun checkPage(index: Int) {
+        require(index in 0 until pageCount) { "Page $index is not in a document of $pageCount pages" }
+    }
+
+    companion object {
+        /** How many pages keep their display list. A list is a few kilobytes to a few megabytes; a tile is drawn from one. */
+        const val DISPLAY_LIST_BUDGET: Long = 16
+
+        /**
+         * Opens [source] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
+         * [PdfOpenException] when the source cannot be read, needs a password that was not given (or was refused), or has no pages.
+         */
+        suspend fun open(native: PdfNative, source: PdfSource, password: String?, actor: CoroutineDispatcher): MuPdfDocument =
+            withContext(actor) {
+                val handle = when (source) {
+                    is PdfSource.FilePath -> native.open(source.path.absolutePath)
+                    is PdfSource.Descriptor -> native.openDescriptor(source.fd)
+                }
+                if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
+                if (!native.isOpen(handle)) {
+                    val message = native.lastError(handle)
+                    native.close(handle)
+                    throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+                }
+                if (native.needsPassword(handle)) {
+                    val given = password.orEmpty()
+                    if (given.isEmpty()) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+                    }
+                    if (!native.authenticate(handle, given)) {
+                        native.close(handle)
+                        throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+                    }
+                }
+                val count = native.pageCount(handle)
+                if (count < 0) {
+                    val message = native.lastError(handle)
+                    native.close(handle)
+                    throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+                }
+                if (count == 0) {
+                    native.close(handle)
+                    throw PdfOpenException(PdfOpenFailure.NO_PAGES)
+                }
+                MuPdfDocument(native, handle, actor, count).also { it.registration = EngineMemory.register(it) }
+            }
+    }
+}
+
+/**
+ * The cancellation cookie of one render. It is aborted from the caller's thread and freed on the actor, so the two are guarded
+ * by one lock: an abort that arrives after the cookie was freed does nothing, rather than touching memory MuPDF has released.
+ */
+internal class RenderCookie(private val native: PdfNative) {
+    val handle: Long = native.newCookie()
+    private val lock = Any()
+    private var freed = false
+
+    fun abort() {
+        synchronized(lock) {
+            if (!freed) native.abortCookie(handle)
+        }
+    }
+
+    fun free() {
+        synchronized(lock) {
+            if (!freed) {
+                freed = true
+                native.freeCookie(handle)
+            }
+        }
+    }
+}

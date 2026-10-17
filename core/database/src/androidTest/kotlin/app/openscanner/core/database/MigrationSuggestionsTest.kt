@@ -10,9 +10,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Schema 11 to 12 (M6 phase 6.1): the suggestion, history, classifier, correspondent and custom-field tables arrive, and
+ * Schema 17 to 18 (M6 phase 6.1): the suggestion, history, classifier, correspondent and custom-field tables arrive, and
  * `document.correspondentId` arrives empty. Every existing document survives unchanged. Device lane, written and not run in the
- * build pass of this phase: Room validates the result against `12.json`, which the build writes.
+ * build pass of this phase: Room validates the result against `18.json`, which the build writes.
  */
 class MigrationSuggestionsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -26,8 +26,8 @@ class MigrationSuggestionsTest {
     )
 
     @Test
-    fun migrate11To12KeepsEveryDocumentAndAddsTheSuggestionTables() {
-        val before = helper.createDatabase(11)
+    fun migrate17To18KeepsEveryDocumentAndAddsTheSuggestionTables() {
+        val before = helper.createDatabase(17)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
                 "sourceMode, processingState, createdAt, updatedAt, trashedAt, isDraft) " +
@@ -35,7 +35,7 @@ class MigrationSuggestionsTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(12, true, MIGRATION_11_12)
+        val after = helper.runMigrationsAndValidate(18, true, MIGRATION_17_18)
 
         after.prepare("SELECT title, correspondentId FROM document WHERE id = 'd1'").use { row ->
             assertEquals(true, row.step())
@@ -52,8 +52,8 @@ class MigrationSuggestionsTest {
 
     @Test
     fun theSuggestionTableExistsOnAnEmptyLibraryAfterTheMigration() {
-        helper.createDatabase(11).close()
-        val after = helper.runMigrationsAndValidate(12, true, MIGRATION_11_12)
+        helper.createDatabase(17).close()
+        val after = helper.runMigrationsAndValidate(18, true, MIGRATION_17_18)
         after.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'suggestion'").use { row ->
             row.step()
             assertEquals(1L, row.getLong(0))

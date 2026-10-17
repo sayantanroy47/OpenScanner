@@ -78,6 +78,9 @@ object OsIcons {
 
     val Close: ImageVector by lazy { fold("Close") { ink("M6 6l12 12M18 6 6 18") } }
 
+    /** Three dots: the overflow button that opens a menu of the less common actions (phase 3.5 reachability). */
+    val More: ImageVector by lazy { fold("More") { ink("M5 12h.01M12 12h.01M19 12h.01") } }
+
     val ChevronRight: ImageVector by lazy { fold("ChevronRight", mirror = true) { ink("m9.5 6 6 6-6 6") } }
 
     val Back: ImageVector by lazy { fold("Back", mirror = true) { ink("m14.5 6-6 6 6 6") } }
@@ -331,12 +334,20 @@ object OsIcons {
         }
     }
 
+    /** A document's contents: short lines set in from the margin, then the long ones, as a bookmark list (M3 3.1). */
+    val Outline: ImageVector by lazy {
+        fold("Outline") {
+            ink("M4.5 7h2M4.5 12h2M4.5 17h2")
+            ink("M9.5 7h10M11.5 12h8M11.5 17h8")
+        }
+    }
+
     /** All of the family, for the design gallery and the icon test. */
     val all: List<ImageVector>
         get() = listOf(
             Page, Pages, Library, Scan, Search, Camera, Crop, Rotate, Share, Delete, Flash, Text, Receipt, IdCard, Book,
             Qr, Settings, Copy, Download, Print, Edit, Shield, Language, Undo, Add, Remove, Check, Close, Back,
-            ChevronRight, ChevronUp, ChevronDown, Warning, Info,
+            ChevronRight, ChevronUp, ChevronDown, Warning, Info, Outline,
         )
 }
 

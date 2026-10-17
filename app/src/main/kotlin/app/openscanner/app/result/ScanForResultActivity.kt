@@ -5,10 +5,12 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -24,21 +26,32 @@ import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.ReturnRoute
 import app.openscanner.core.navigation.rememberAppBackStack
+import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
+import app.openscanner.core.ui.keyboard.ShortcutRouter
 import app.openscanner.feature.camera.contract.ScanIntents
 
 /**
- * The scanner as a service to other apps (M1 1.13-05, FR-INT-001): they send an intent, the person scans, and what comes back
- * is a file the caller can read.
+  * The scanner as a service to other apps (M1 1.13-05, FR-INT-001): they send an intent, the person scans, and what
+  * comes back is a file the caller can read.
  *
- * It runs the app's own camera and review screens on a back stack of its own, so the person sees the scanner they know - and
- * then, instead of landing in the library, a sheet that says what is about to be sent and to whom. It answers three intents
- * ([ScanIntentRequest.Kind]); anything else finishes at once with `RESULT_CANCELED`.
+  * It runs the app's own camera and review screens on a back stack of its own, so the person sees the scanner they know
+  * - and then, instead of landing in the library, a sheet that says what is about to be sent and to whom. It answers
+  * three intents ([ScanIntentRequest.Kind]); anything else finishes at once with `RESULT_CANCELED`.
  *
- * The caller is shown by name so the person knows where the scan is going, and **nothing is returned until they confirm**:
- * a caller cannot read a scan out of the app by starting this activity.
+  * The caller is shown by name so the person knows where the scan is going, and **nothing is returned until they
+  * confirm**: a caller cannot read a scan out of the app by starting this activity.
  */
 class ScanForResultActivity : ComponentActivity() {
     private var request: ScanIntentRequest? = null
+
+    /**
+     * The hardware shortcuts (FR-UX-008), routed the same way as the library's activity; a root screen never closes on
+     * Escape.
+     */
+    private val shortcuts = ShortcutRouter(
+        canGoBack = { (application as OpenScannerApplication).container.navigator.canGoBack },
+        back = { onBackPressedDispatcher.onBackPressed() },
+    )
 
     /** The name of the app that started this, for the return screen. */
     var callerLabel: String? = null
@@ -75,12 +88,14 @@ class ScanForResultActivity : ComponentActivity() {
                 ).resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
-                OpenScannerShell(
-                    container = container,
-                    backStack = backStack,
-                    modifier = Modifier.fillMaxSize(),
-                    showDock = false,
-                )
+                CompositionLocalProvider(LocalShortcutDispatcher provides shortcuts.dispatcher) {
+                    OpenScannerShell(
+                        container = container,
+                        backStack = backStack,
+                        modifier = Modifier.fillMaxSize(),
+                        showDock = false,
+                    )
+                }
                 // The review screen ends by opening the document; here that means "the scan is done, send it".
                 LaunchedEffect(container.navigator.current) {
                     when (val current = container.navigator.current) {
@@ -101,6 +116,9 @@ class ScanForResultActivity : ComponentActivity() {
         setResult(Activity.RESULT_OK, answer)
         finish()
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        shortcuts.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
     /** Closes without sending anything. */
     fun cancel() {

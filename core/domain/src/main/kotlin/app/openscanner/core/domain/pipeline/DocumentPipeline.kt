@@ -9,6 +9,7 @@ import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.rules.DocumentFinishedHook
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.model.DocumentId
@@ -54,6 +55,10 @@ class DocumentPipeline(
     private val evidence: EvidenceService? = null,
     /** How many pages are rendered and read at the same time; the device tier decides (M1 1.8-14). */
     private val pagesAtOnce: Int = 1,
+    /** Told when a document has finished, so the rules can file it (FR-WFL-001); null in a build or test with no rules. */
+    private val finished: DocumentFinishedHook? = null,
+    /** Reads due dates, page fingerprints and reference numbers once the text and the name are settled (M6 6.3); null without it. */
+    private val proactive: ProactiveStage? = null,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
@@ -78,12 +83,30 @@ class DocumentPipeline(
         naming?.run(documentId)
         // After the naming: the inbox holds the name's own suggestion, and this stage leaves that kind alone.
         suggestions?.run(documentId)
+        // The proactive reads come after the name, because the issuer they match on is the one naming has just kept (M6 6.3).
+        // A failure here must not mark a document whose pages are fine as failed, so it is logged and left.
+        proactive?.let { stage ->
+            runCatching { stage.run(documentId) }.onFailure { OsLog.w("Pipeline", "proactive reads not kept") }
+        }
         tables?.run(documentId)
         evidence?.sealIfNeeded(documentId)
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)
         val outcome = if (failure == null) "done" else "failed"
         OsLog.i("Pipeline", "processed ${pages.size} pages, $worked needed work, $outcome")
+        // The rules see a document only once it is whole, and a failed rule never fails a document that was processed.
+        if (failure == null) notifyFinished(documentId)
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
+    }
+
+    private suspend fun notifyFinished(documentId: DocumentId) {
+        val hook = finished ?: return
+        try {
+            hook.finished(documentId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.e("Pipeline", "rules after processing failed", failure)
+        }
     }
 
     /** One page: its render and thumbnail, then its text. Returns how the render went and the text's error, if any. */

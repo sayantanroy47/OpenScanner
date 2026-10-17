@@ -2,8 +2,13 @@
 package app.openscanner.feature.document.impl
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
@@ -19,10 +24,13 @@ import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
 import app.openscanner.core.navigation.VerifyRoute
+import app.openscanner.core.navigation.ViewerRoute
+import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.feature.document.impl.evidence.VerifyScreen
 import app.openscanner.feature.document.impl.table.TableScreen
 import app.openscanner.feature.document.impl.viewer.PageViewerScreen
+import app.openscanner.feature.viewer.api.pdfViewerRouteFor
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -55,28 +63,42 @@ import dev.zacsweers.metro.SingleIn
 @Inject
 class DocumentEntries(
     private val navigator: AppNavigator,
+    private val documents: DocumentRepository,
+    private val toolMenu: DocumentToolMenu,
 ) : EntryInstaller {
     override val order: Int = 150
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<DocumentRoute> { route ->
-            // Scoped so the library card's cover can land on the first page (idea board 25).
-            NavScoped {
-                DocumentScreenHost(
-                    documentId = DocumentId(route.documentId),
-                    // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
-                    onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
-                    onShare = { navigator.goTo(ShareRoute(route.documentId)) },
-                    // The page id is the *screen's* to supply — it is the one that knows which page the user is
-                    // looking at — so this lambda receives it rather than inventing one.
-                    onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
-                    onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
-                    onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
-                    onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
-                    onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
-                    onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
-                    onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
-                )
+        // The detail pane beside the library on a wide window (FR-UX-008); a full screen on a phone, as before.
+        entry<DocumentRoute>(metadata = detailPaneMetadata()) { route ->
+            // A PDF document has no pages to show here: it is read in the viewer, which replaces this screen (M3 3.1).
+            OpenScanOrPdf(
+                documentId = DocumentId(route.documentId),
+                documents = documents,
+                onPdf = { viewer -> navigator.replaceTop(viewer) },
+            ) {
+                // Scoped so the library card's cover can land on the first page (idea board 25).
+                NavScoped {
+                    DocumentScreenHost(
+                        documentId = DocumentId(route.documentId),
+                        // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
+                        onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                        onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                        // The page id is the *screen's* to supply — it is the one that knows which page the user is
+                        // looking at — so this lambda receives it rather than inventing one.
+                        onEdit = { pageId -> navigator.goTo(EditorRoute(route.documentId, pageId)) },
+                        onReadText = { pageId -> navigator.goTo(PageViewerRoute(route.documentId, pageId)) },
+                        onInsertFile = { navigator.goTo(ImportRoute(target = route.documentId)) },
+                        onMakeIdPhoto = { pageId -> navigator.goTo(IdPhotoRoute(route.documentId, pageId)) },
+                        onOpenTable = { pageId -> navigator.goTo(TableRoute(route.documentId, pageId)) },
+                        onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
+                        onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                        // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
+                        onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                        toolMenu = toolMenu,
+                        onOpenTool = { destination -> navigator.goTo(destination) },
+                    )
+                }
             }
         }
         entry<VerifyRoute> { route ->
@@ -105,6 +127,27 @@ class DocumentEntries(
     }
 }
 
+/**
+ * Shows [content] for a scan, and hands a PDF document to the viewer instead (M3 3.1, FR-CAP-012).
+ *
+ * The check reads the document's kind once it is loaded; a PDF document's route is replaced, so Back from the viewer goes to
+ * whatever came before this screen, as it would have from the document screen.
+ */
+@Composable
+private fun OpenScanOrPdf(
+    documentId: DocumentId,
+    documents: DocumentRepository,
+    onPdf: (ViewerRoute) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val document by documents.observeDocument(documentId).collectAsStateWithLifecycle(initialValue = null)
+    val viewer = document?.let(::pdfViewerRouteFor)
+    LaunchedEffect(viewer) {
+        if (viewer != null) onPdf(viewer)
+    }
+    if (viewer == null) content()
+}
+
 /** A named composable for the entry, so the `entry {}` lambda stays a one-liner. */
 @Composable
 private fun DocumentScreenHost(
@@ -118,7 +161,14 @@ private fun DocumentScreenHost(
     onOpenTable: (String) -> Unit,
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
+    onOpenDocument: (String) -> Unit,
+    toolMenu: DocumentToolMenu,
+    onOpenTool: (NavKey) -> Unit,
 ) {
+    // The tools that apply to this document, read once for it; the screen offers them in its overflow menu.
+    val tools by produceState(initialValue = emptyList<DocumentTool>(), documentId, toolMenu) {
+        value = toolMenu.toolsFor(documentId)
+    }
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
@@ -130,6 +180,9 @@ private fun DocumentScreenHost(
         onOpenTable = onOpenTable,
         onVerify = onVerify,
         onAddPages = onAddPages,
+        onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
+        tools = tools,
+        onOpenTool = onOpenTool,
     )
 }

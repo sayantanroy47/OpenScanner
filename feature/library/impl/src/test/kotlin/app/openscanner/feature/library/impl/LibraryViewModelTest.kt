@@ -118,6 +118,7 @@ class LibraryViewModelTest {
             tags,
             organize,
             settings,
+            OutsidePdfFixtures.repository(),
         )
         backgroundScope.launch { viewModel.state.collect { } }
         yield()

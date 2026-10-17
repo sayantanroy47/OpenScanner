@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the Tools hub (FR-LIB-009). Each tool's name and line are here, because the descriptors are in this module;
+  a tool contributed by another module keeps its own strings there.
+-->
+<resources>
+    <string name="os_feature_tools_impl_title">Tools</string>
+    <string name="os_feature_tools_impl_subtitle">Every tool in one place</string>
+    <string name="os_feature_tools_impl_search_placeholder">Search tools</string>
+    <string name="os_feature_tools_impl_cd_back">Back</string>
+    <string name="os_feature_tools_impl_cd_clear">Clear search</string>
+    <string name="os_feature_tools_impl_recent">Recent</string>
+    <string name="os_feature_tools_impl_recommended">Recommended</string>
+    <string name="os_feature_tools_impl_no_results_title">No tools match</string>
+    <string name="os_feature_tools_impl_no_results_message">Try a shorter word, or clear the search.</string>
+
+    <string name="os_feature_tools_impl_chooser_title">Choose a document</string>
+    <string name="os_feature_tools_impl_chooser_empty">There are no documents in the library yet.</string>
+    <plurals name="os_feature_tools_impl_chooser_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+
+    <!-- Group headings, in the order the hub shows them. -->
+    <string name="os_feature_tools_impl_group_scan">Scan</string>
+    <string name="os_feature_tools_impl_group_organize">Organize</string>
+    <string name="os_feature_tools_impl_group_optimize">Optimize</string>
+    <string name="os_feature_tools_impl_group_convert">Convert</string>
+    <string name="os_feature_tools_impl_group_edit">Edit</string>
+    <string name="os_feature_tools_impl_group_sign">Sign</string>
+    <string name="os_feature_tools_impl_group_secure">Secure</string>
+    <string name="os_feature_tools_impl_group_ai">AI</string>
+
+    <!-- Scan: the camera's modes, each opening the camera in that mode. -->
+    <string name="os_feature_tools_impl_tool_scan_document_title">Scan a document</string>
+    <string name="os_feature_tools_impl_tool_scan_document_subtitle">Pages, with their edges found for you</string>
+    <string name="os_feature_tools_impl_tool_scan_receipt_title">Receipt</string>
+    <string name="os_feature_tools_impl_tool_scan_receipt_subtitle">Long receipts, read and cleaned up</string>
+    <string name="os_feature_tools_impl_tool_scan_idcard_title">ID card</string>
+    <string name="os_feature_tools_impl_tool_scan_idcard_subtitle">Both sides of a card, on one page</string>
+    <string name="os_feature_tools_impl_tool_scan_book_title">Book</string>
+    <string name="os_feature_tools_impl_tool_scan_book_subtitle">Facing pages, one after another</string>
+    <string name="os_feature_tools_impl_tool_scan_whiteboard_title">Whiteboard</string>
+    <string name="os_feature_tools_impl_tool_scan_whiteboard_subtitle">Board notes, with the glare taken out</string>
+    <string name="os_feature_tools_impl_tool_scan_businesscard_title">Business card</string>
+    <string name="os_feature_tools_impl_tool_scan_businesscard_subtitle">A card, cropped and straightened</string>
+    <string name="os_feature_tools_impl_tool_scan_passport_title">Passport</string>
+    <string name="os_feature_tools_impl_tool_scan_passport_subtitle">The data page, read and checked</string>
+    <string name="os_feature_tools_impl_tool_scan_table_title">Table</string>
+    <string name="os_feature_tools_impl_tool_scan_table_subtitle">A table, as cells you can correct</string>
+    <string name="os_feature_tools_impl_tool_scan_photo_title">Photo</string>
+    <string name="os_feature_tools_impl_tool_scan_photo_subtitle">A picture, kept as it is</string>
+    <string name="os_feature_tools_impl_tool_scan_idphoto_title">ID photo</string>
+    <string name="os_feature_tools_impl_tool_scan_idphoto_subtitle">A portrait to a country\'s size rule</string>
+    <string name="os_feature_tools_impl_tool_scan_textgrab_title">Text grab</string>
+    <string name="os_feature_tools_impl_tool_scan_textgrab_subtitle">Copy the words in view, keep no page</string>
+    <string name="os_feature_tools_impl_tool_scan_barcode_title">Barcode</string>
+    <string name="os_feature_tools_impl_tool_scan_barcode_subtitle">Read codes as the camera sees them</string>
+    <string name="os_feature_tools_impl_tool_scan_long_title">Long scan</string>
+    <string name="os_feature_tools_impl_tool_scan_long_subtitle">One tall picture of a long page</string>
+    <string name="os_feature_tools_impl_tool_import_title">Import photos or files</string>
+    <string name="os_feature_tools_impl_tool_import_subtitle">Bring pictures and PDFs into the library</string>
+    <string name="os_feature_tools_impl_tool_barcode_history_title">Barcode history</string>
+    <string name="os_feature_tools_impl_tool_barcode_history_subtitle">What the barcode mode has read</string>
+
+    <!-- Organize -->
+    <string name="os_feature_tools_impl_tool_search_title">Search</string>
+    <string name="os_feature_tools_impl_tool_search_subtitle">Find words in titles and in text</string>
+
+    <!-- Convert -->
+    <string name="os_feature_tools_impl_tool_export_title">Share or save</string>
+    <string name="os_feature_tools_impl_tool_export_subtitle">PDF, JPG, ZIP and more, to any app or folder</string>
+    <string name="os_feature_tools_impl_tool_text_title">Recognized text</string>
+    <string name="os_feature_tools_impl_tool_text_subtitle">Copy or correct the text on each page</string>
+
+    <!-- Secure -->
+    <string name="os_feature_tools_impl_tool_secure_evidence_title">Evidence scan</string>
+    <string name="os_feature_tools_impl_tool_secure_evidence_subtitle">Pages with a signed record that proves them</string>
+    <string name="os_feature_tools_impl_tool_verify_title">Check evidence</string>
+    <string name="os_feature_tools_impl_tool_verify_subtitle">Check a document\'s record against its pages</string>
+</resources>

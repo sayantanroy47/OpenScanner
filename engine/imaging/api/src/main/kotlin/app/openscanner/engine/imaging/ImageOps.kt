@@ -73,6 +73,18 @@ interface ImageOps {
     suspend fun bilevel(jpeg: ByteArray, maxLongEdgePx: Int): BilevelResult
 
     /**
+     * The picture with each of [regions] painted solid black, and nothing else changed (FR-AI-018, FR-SND-018).
+     *
+     * This is raster redaction: the pixels under a region are overwritten before the picture is encoded again, so no
+     * copy of the text or the number survives in the output, unlike an overlay that a reader could remove. The picture
+     * is decoded at the same bound [reencode] uses; the result reports the size it actually has.
+     *
+     * Throws when the picture cannot be decoded or encoded. It never falls back to the original bytes, because a
+     * fallback here would share the very content the caller asked to hide.
+     */
+    suspend fun redact(jpeg: ByteArray, regions: List<RedactRegion>): WarpResult
+
+    /**
      * A small thumbnail for the tray and the library.
      *
      * Kept separate from the render because a thumbnail is produced once per page while a render is

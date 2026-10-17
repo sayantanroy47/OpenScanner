@@ -401,12 +401,21 @@ class FakeDocumentStore {
             val counted = pageRows.values.count { it.documentId == id }
             val cover = pageRows.values.filter { it.documentId == id }.minByOrNull { it.pageIndex }?.thumbPath
             documentRows[id]?.let {
+                // A PDF document has no page rows: its count and cover are the ones it was imported with.
+                val pdf = it.kind == "PDF"
                 documentRows[id] = it.copy(
-                    pageCount = counted,
+                    pageCount = if (pdf) it.pageCount else counted,
                     sizeBytes = sizeBytes,
-                    coverThumb = cover,
+                    coverThumb = if (pdf) it.coverThumb else cover,
                     updatedAt = updatedAt,
                 )
+            }
+            publish()
+        }
+
+        override suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long) {
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, coverThumb = coverThumb, updatedAt = updatedAt)
             }
             publish()
         }

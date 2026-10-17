@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf.mupdf.viewer
+
+import app.openscanner.core.common.EngineMemory
+import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.TileRequest
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The document actor, against a fake of the native calls: ordering, cancellation, caching and the open failures. The real
+ * MuPDF runs only on a device, where the native library is loaded.
+ */
+class MuPdfDocumentTest {
+    /** Records every native call, and can hold a render open until its cookie is aborted. */
+    private class FakeNative(
+        val pages: Int = 3,
+        val passwordLocked: Boolean = false,
+        val openable: Boolean = true,
+        val listsAvailable: Boolean = true,
+        val acceptedPassword: String = "secret",
+    ) : PdfNative {
+        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val inNative = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+        val sizeReads = mutableListOf<Int>()
+        val listsMade = mutableListOf<Pair<Int, Long>>()
+        val dropped = mutableListOf<Long>()
+        val freedCookies = mutableListOf<Long>()
+        val closed = mutableListOf<Long>()
+        val aborted: MutableSet<Long> = Collections.synchronizedSet(HashSet())
+        val renderStarted = CountDownLatch(1)
+        var holdRenders = false
+
+        /** Suspends (so the test's own coroutines keep running) until a render has entered the native library. */
+        suspend fun awaitRenderStarted(): Boolean = withContext(Dispatchers.IO) {
+            renderStarted.await(5, TimeUnit.SECONDS)
+        }
+        private var nextCookie = 100L
+        private var nextList = 500L
+
+        private fun <T> call(block: () -> T): T {
+            threads += Thread.currentThread().name
+            val now = inNative.incrementAndGet()
+            maxConcurrent.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+            try {
+                Thread.sleep(1)
+                return block()
+            } finally {
+                inNative.decrementAndGet()
+            }
+        }
+
+        // MuPDF hands back a handle even for a file it cannot parse; the caller asks `isOpen` and then `lastError`.
+        override fun open(path: String): Long = call { 1L }
+
+        /** The descriptors opened, so a test can see which source the engine read. */
+        val descriptorsOpened = mutableListOf<Int>()
+
+        override fun openDescriptor(fd: Int): Long = call {
+            descriptorsOpened += fd
+            1L
+        }
+
+        /** Passwords tried, in order. The document opens with [acceptedPassword] only. */
+        val passwordsTried = mutableListOf<String>()
+
+        override fun authenticate(handle: Long, password: String): Boolean = call {
+            passwordsTried += password
+            password == acceptedPassword
+        }
+
+        override fun isOpen(handle: Long): Boolean = call { openable }
+
+        override fun lastError(handle: Long): String = call { "damaged" }
+
+        override fun close(handle: Long) {
+            call { closed += handle }
+        }
+
+        override fun pageCount(handle: Long): Int = call { pages }
+
+        override fun pageSize(handle: Long, index: Int): FloatArray = call {
+            sizeReads += index
+            floatArrayOf(612f, 792f)
+        }
+
+        override fun needsPassword(handle: Long): Boolean = call { passwordLocked }
+
+        override fun pageLabel(handle: Long, index: Int): String = call { "" }
+
+        override fun outline(handle: Long): Array<Any?> = call { arrayOf() }
+
+        override fun links(handle: Long, index: Int): Array<Any?> = call { arrayOf() }
+
+        override fun displayList(handle: Long, index: Int): Long = call {
+            if (!listsAvailable) return@call 0L
+            val list = nextList++
+            listsMade += index to list
+            list
+        }
+
+        override fun dropDisplayList(handle: Long, list: Long) {
+            call { dropped += list }
+        }
+
+        override fun newCookie(): Long = call { nextCookie++ }
+
+        override fun abortCookie(cookie: Long) {
+            aborted += cookie
+        }
+
+        override fun freeCookie(cookie: Long) {
+            call { freedCookies += cookie }
+        }
+
+        override fun renderTile(
+            handle: Long,
+            list: Long,
+            cookie: Long,
+            scale: Float,
+            tileX: Int,
+            tileY: Int,
+            width: Int,
+            height: Int,
+        ): ByteArray? = call {
+            renderStarted.countDown()
+            if (holdRenders) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (cookie !in aborted && System.nanoTime() < deadline) Thread.sleep(1)
+                return@call null
+            }
+            ByteArray(width * height * 4)
+        }
+
+        override fun pageText(handle: Long, index: Int): Array<Any?> = call { arrayOf() }
+    }
+
+    private lateinit var actor: java.util.concurrent.ExecutorService
+    private lateinit var dispatcher: CoroutineDispatcher
+    private val file = File("unused.pdf")
+
+    @Before
+    fun setUp() {
+        actor = Executors.newSingleThreadExecutor()
+        dispatcher = actor.asCoroutineDispatcher()
+    }
+
+    @After
+    fun tearDown() {
+        actor.shutdownNow()
+    }
+
+    private suspend fun open(native: FakeNative, password: String? = null): MuPdfDocument =
+        MuPdfDocument.open(native, PdfSource.FilePath(file), password, dispatcher)
+
+    private fun request(page: Int, width: Int = 4, height: Int = 4) =
+        TileRequest(page = page, scale = 1f, left = 0, top = 0, width = width, height = height)
+
+    @Test
+    fun a_document_opens_with_its_page_count() = runBlocking {
+        val document = open(FakeNative(pages = 7))
+        assertThat(document.pageCount).isEqualTo(7)
+        document.close()
+    }
+
+    @Test
+    fun an_unreadable_file_is_refused_with_the_reason() = runBlocking {
+        val failure = runCatching { open(FakeNative(openable = false)) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(PdfOpenException::class.java)
+        assertThat((failure as PdfOpenException).reason).isEqualTo(PdfOpenFailure.UNREADABLE)
+        assertThat(failure.message).isEqualTo("damaged")
+    }
+
+    @Test
+    fun a_password_locked_document_says_so_and_is_closed() = runBlocking {
+        val native = FakeNative(passwordLocked = true)
+        val failure = runCatching { open(native) }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.PASSWORD_REQUIRED)
+        assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun a_locked_document_opens_with_the_password_it_accepts() = runBlocking {
+        val native = FakeNative(passwordLocked = true, acceptedPassword = "letmein")
+        val document = open(native, password = "letmein")
+        assertThat(document.pageCount).isEqualTo(3)
+        assertThat(native.passwordsTried).containsExactly("letmein")
+        assertThat(native.closed).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun a_locked_document_refuses_a_wrong_password_and_is_closed() = runBlocking {
+        val native = FakeNative(passwordLocked = true, acceptedPassword = "letmein")
+        val failure = runCatching { open(native, password = "guess") }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.WRONG_PASSWORD)
+        assertThat(native.passwordsTried).containsExactly("guess")
+        assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun an_empty_password_is_no_password_at_all() = runBlocking {
+        val native = FakeNative(passwordLocked = true)
+        val failure = runCatching { open(native, password = "") }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.PASSWORD_REQUIRED)
+        assertThat(native.passwordsTried).isEmpty()
+    }
+
+    @Test
+    fun a_password_is_not_tried_on_a_document_that_needs_none() = runBlocking {
+        val native = FakeNative(passwordLocked = false)
+        val document = open(native, password = "anything")
+        assertThat(native.passwordsTried).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun a_descriptor_is_read_in_place_and_reports_its_reason_when_refused() = runBlocking {
+        val native = FakeNative(openable = true)
+        val document = MuPdfDocument.open(native, PdfSource.Descriptor(fd = 42), null, dispatcher)
+        assertThat(native.descriptorsOpened).containsExactly(42)
+        assertThat(document.pageCount).isEqualTo(3)
+        document.close()
+
+        val damaged = runCatching {
+            MuPdfDocument.open(FakeNative(openable = false), PdfSource.Descriptor(fd = 7), null, dispatcher)
+        }.exceptionOrNull() as PdfOpenException
+        assertThat(damaged.reason).isEqualTo(PdfOpenFailure.UNREADABLE)
+    }
+
+    @Test
+    fun a_document_with_no_pages_is_refused() = runBlocking {
+        val failure = runCatching { open(FakeNative(pages = 0)) }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.NO_PAGES)
+    }
+
+    @Test
+    fun every_native_call_runs_on_the_one_actor_thread() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        (0 until 20).map { index -> async { document.pageText(index % 3) } }.awaitAll()
+        assertThat(native.threads).hasSize(1)
+        assertThat(native.threads.single()).isNotEqualTo(Thread.currentThread().name)
+        document.close()
+    }
+
+    @Test
+    fun calls_never_overlap_inside_the_native_library() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        (0 until 30).map { index -> async { document.renderTile(request(index % 3)) } }.awaitAll()
+        assertThat(native.maxConcurrent.get()).isEqualTo(1)
+        document.close()
+    }
+
+    @Test
+    fun a_page_size_is_read_once_and_then_remembered() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        assertThat(document.pageSize(1)).isEqualTo(PdfSize(612f, 792f))
+        assertThat(document.pageSize(1)).isEqualTo(PdfSize(612f, 792f))
+        assertThat(native.sizeReads).containsExactly(1)
+        document.close()
+    }
+
+    @Test
+    fun a_page_index_outside_the_document_is_refused() = runBlocking {
+        val document = open(FakeNative(pages = 2))
+        assertThat(runCatching { document.pageSize(2) }.isFailure).isTrue()
+        assertThat(runCatching { document.pageText(-1) }.isFailure).isTrue()
+        document.close()
+    }
+
+    @Test
+    fun a_tile_is_drawn_from_the_page_display_list_and_recorded_once() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        val tile = document.renderTile(request(0, width = 8, height = 2))
+        assertThat(tile).isNotNull()
+        assertThat(tile!!.width).isEqualTo(8)
+        assertThat(tile.rgba.size).isEqualTo(8 * 2 * 4)
+        document.renderTile(request(0))
+        assertThat(native.listsMade.map { it.first }).containsExactly(0)
+        document.close()
+    }
+
+    @Test
+    fun display_lists_beyond_the_budget_are_dropped_least_recently_used_first() = runBlocking {
+        val native = FakeNative(pages = 20)
+        val document = open(native)
+        for (page in 0 until 20) document.renderTile(request(page))
+        // The budget keeps 16 display lists; pages 0 to 3 were the least recently drawn.
+        assertThat(native.dropped).hasSize(4)
+        // Drawing an old page again records its list again.
+        document.renderTile(request(0))
+        assertThat(native.listsMade.count { it.first == 0 }).isEqualTo(2)
+        document.close()
+    }
+
+    @Test
+    fun a_page_that_cannot_be_drawn_gives_no_tile() = runBlocking {
+        val document = open(FakeNative(listsAvailable = false))
+        assertThat(document.renderTile(request(0))).isNull()
+        document.close()
+    }
+
+    @Test
+    fun cancelling_a_render_aborts_it_and_throws_cancellation() = runBlocking {
+        val native = FakeNative().apply { holdRenders = true }
+        val document = open(native)
+        val job = launch { document.renderTile(request(1)) }
+        // Wait until the render is inside the native library, holding the actor.
+        assertThat(native.awaitRenderStarted()).isTrue()
+        job.cancelAndJoin()
+        assertThat(native.aborted).isNotEmpty()
+        assertThat(native.freedCookies.size).isAtLeast(1)
+        document.close()
+    }
+
+    @Test
+    fun a_render_cancelled_while_queued_behind_another_is_never_drawn() = runBlocking {
+        val native = FakeNative().apply { holdRenders = true }
+        val document = open(native)
+        // A held render occupies the actor; a second one queues behind it and is cancelled before the actor reaches it.
+        val first: Job = launch { runCatching { document.renderTile(request(0)) } }
+        assertThat(native.awaitRenderStarted()).isTrue()
+        val queued: Job = launch { document.renderTile(request(1)) }
+        delay(50) // let the second render reach the actor's queue before it is cancelled
+        queued.cancel()
+        first.cancelAndJoin()
+        queued.join()
+        // The queued render never recorded a display list for page 1: it was skipped before the actor ran it.
+        assertThat(native.listsMade.map { it.first }).doesNotContain(1)
+        document.close()
+    }
+
+    @Test
+    fun after_close_the_document_refuses_work_and_releases_its_lists() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        document.close()
+        assertThat(native.dropped).hasSize(1)
+        assertThat(native.closed).hasSize(1)
+        assertThat(runCatching { document.pageText(0) }.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
+        // Closing twice is harmless.
+        document.close()
+        assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun close_stops_a_render_that_is_running() = runBlocking {
+        val native = FakeNative().apply { holdRenders = true }
+        val document = open(native)
+        val render = async { runCatching { document.renderTile(request(0)) } }
+        assertThat(native.awaitRenderStarted()).isTrue()
+        document.close()
+        val outcome = render.await()
+        // The held render is aborted and gives no tile: either it returns nothing or it is cancelled.
+        assertThat(outcome.isFailure || outcome.getOrNull() == null).isTrue()
+        assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun a_memory_trim_drops_the_display_lists_and_the_document_still_draws() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        document.release(EngineMemory.TRIM_MODERATE)
+        // The trim is queued on the actor before this call, so the lists have been dropped when it returns.
+        document.pageText(0)
+        assertThat(native.dropped).hasSize(1)
+        assertThat(document.renderTile(request(0))).isNotNull()
+        assertThat(native.listsMade.count { it.first == 0 }).isEqualTo(2)
+        document.close()
+    }
+
+    @Test
+    fun a_mild_trim_keeps_the_display_lists() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        document.release(EngineMemory.TRIM_MODERATE - 1)
+        document.pageText(0)
+        assertThat(native.dropped).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun the_memory_registry_reaches_an_open_document_and_not_a_closed_one() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        EngineMemory.onTrimMemory(EngineMemory.TRIM_CRITICAL)
+        document.pageText(0)
+        assertThat(native.dropped).hasSize(1)
+
+        document.renderTile(request(1))
+        document.close()
+        assertThat(native.dropped).hasSize(2)
+        // Closed: the registry no longer holds it, and a later trim neither reaches it nor fails.
+        EngineMemory.onTrimMemory(EngineMemory.TRIM_CRITICAL)
+        assertThat(native.dropped).hasSize(2)
+    }
+
+    @Test
+    fun the_label_falls_back_to_the_page_number() = runBlocking {
+        val document = open(FakeNative())
+        assertThat(document.pageLabel(2)).isEqualTo("3")
+        document.close()
+    }
+}

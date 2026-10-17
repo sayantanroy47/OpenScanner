@@ -102,6 +102,9 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.theme.AppType
@@ -124,6 +127,7 @@ import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.processingStateLabel
+import app.openscanner.feature.document.impl.proactive.ProactiveSectionHost
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -181,7 +185,13 @@ fun DocumentScreen(
     onVerify: () -> Unit = {},
     /** More pages from the camera, from the board's Add tile. */
     onAddPages: () -> Unit = {},
+    /** Opens another document, from the "See also", duplicate and linked lists in the details sheet (M6 6.3). */
+    onOpenDocument: (String) -> Unit = {},
     undoHost: UndoHost? = null,
+    /** The tools that apply to this document, for the overflow menu. Empty shows none. */
+    tools: List<DocumentTool> = emptyList(),
+    /** Opens the screen a chosen tool goes to. */
+    onOpenTool: (NavKey) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
         key = "document-${documentId.value}",
@@ -294,6 +304,26 @@ fun DocumentScreen(
                             text = stringResource(R.string.os_feature_document_impl_action_edit),
                             onClick = { onEdit(currentPage.id.value) },
                         )
+                    }
+                    if (tools.isNotEmpty()) {
+                        var toolsOpen by remember { mutableStateOf(false) }
+                        Box {
+                            OsIconButton(
+                                icon = OsIcons.More,
+                                contentDescription = stringResource(R.string.os_feature_document_impl_cd_tools),
+                                onClick = { toolsOpen = true },
+                            )
+                            OsContextMenu(
+                                offset = if (toolsOpen) Offset.Zero else null,
+                                onDismiss = { toolsOpen = false },
+                                items = tools.map { tool ->
+                                    OsContextItem(
+                                        label = stringResource(tool.action.labelRes),
+                                        onClick = { onOpenTool(tool.destination) },
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -513,6 +543,13 @@ fun DocumentScreen(
                 },
                 onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
+                proactive = {
+                    ProactiveSectionHost(
+                        documentId = documentId,
+                        onOpenDocument = { target -> onOpenDocument(target.value) },
+                        onMessage = { message -> undoHost?.show(message) },
+                    )
+                },
             )
         }
     }
@@ -1157,6 +1194,8 @@ private fun DetailsSheet(
     customValues: Map<String, CustomFieldValue> = emptyMap(),
     onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
     onClearField: (fieldId: String) -> Unit = {},
+    /** The proactive section: due dates, the text's actions, page checks, duplicates, related and linked documents (M6 6.3). */
+    proactive: @Composable () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1178,6 +1217,7 @@ private fun DetailsSheet(
             customValues = customValues,
             onSaveField = onSaveField,
             onClearField = onClearField,
+            proactiveSection = proactive,
         )
     }
 }
@@ -1204,6 +1244,8 @@ internal fun DetailsContent(
     customValues: Map<String, CustomFieldValue> = emptyMap(),
     onSaveField: (fieldId: String, value: String) -> Unit = { _, _ -> },
     onClearField: (fieldId: String) -> Unit = {},
+    /** The proactive section, placed after the values read from the text (M6 6.3). Empty when a screenshot draws the bare content. */
+    proactiveSection: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1279,6 +1321,7 @@ internal fun DetailsContent(
             onSave = onSaveField,
             onClear = onClearField,
         )
+        proactiveSection()
         OsTextButton(
             text = stringResource(R.string.os_feature_document_impl_action_insert_file),
             onClick = onInsertFile,

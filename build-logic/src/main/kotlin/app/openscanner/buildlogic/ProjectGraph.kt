@@ -24,6 +24,7 @@ object ModuleGraph {
             "core" -> "core"
             "engine" -> "engine"
             "capture" -> "capture"
+            "destinations" -> "destinations"
             "feature" -> if (segments.last() == "api") "feature-api" else "feature-impl"
             else -> null
         }
@@ -52,12 +53,14 @@ object ModuleGraph {
      * auto-wiring: it depends on every `feature:*:impl` and `capture:*` module by path.
      */
     val allowed: Map<String, Set<String>> = mapOf(
-        "app" to setOf("core", "engine", "feature-api", "feature-impl", "capture"),
+        "app" to setOf("core", "engine", "feature-api", "feature-impl", "capture", "destinations"),
         "core" to setOf("core", "engine"),
         "engine" to setOf("core", "engine"),
         "feature-api" to setOf("core", "engine"),
         "feature-impl" to setOf("core", "engine", "feature-api"),
         "capture" to setOf("core", "engine", "feature-api"),
+        // A destination is a plug-in point (phase 2.4, ADR-0014): one host `feature:sendto:api` and the core contracts.
+        "destinations" to setOf("core", "engine", "feature-api"),
     )
 
     /** `true` when a module at [from] may depend on a module at [to]. */

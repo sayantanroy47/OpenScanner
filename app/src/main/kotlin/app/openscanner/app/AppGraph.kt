@@ -10,13 +10,27 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.security.EgressHttp
+import app.openscanner.core.security.SecretVault
+import app.openscanner.feature.sendto.impl.AutoExportCoordinator
+import app.openscanner.feature.sendto.impl.SendQueue
+import android.content.Context
+import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.pdf.PdfPasswordRepository
+import app.openscanner.core.data.pdf.PdfReadingRepository
+import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
@@ -43,12 +57,22 @@ import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
+import app.openscanner.core.domain.proactive.ProactiveInsights
+import app.openscanner.core.domain.proactive.ProactiveStore
+import app.openscanner.core.domain.proactive.ReminderScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.rules.RuleDocuments
+import app.openscanner.core.domain.rules.RuleEngine
+import app.openscanner.core.domain.rules.RuleSender
+import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.LanguagePackManager
@@ -58,9 +82,14 @@ import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -119,6 +148,15 @@ interface AppGraph : ViewModelGraph {
     val entryInstallers: Set<EntryInstaller>
 
     /**
+     * Every tool the Tools hub lists (FR-LIB-009, ADR-0014).
+     *
+     * The same shape as [entryInstallers]: a feature contributes a `ToolDescriptor` with `@ContributesIntoSet` and the hub
+     * receives it here, with no list to edit. `allowEmpty` for the same reason: a build with no tools still has a hub.
+     */
+    @Multibinds(allowEmpty = true)
+    val toolDescriptors: Set<ToolDescriptor>
+
+    /**
      * The app's navigator (ADR 5.2 rule 1).
      *
      * **The first binding that comes from [AppContainer], and the model for the rest.** The container stays
@@ -158,6 +196,11 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun documentActions(container: AppContainer): DocumentActions = container.documentActions
 
+    /** The PDF tools the page-tool ViewModels call (phase 3.5). The container owns the one instance, so every screen writes through the same rules. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfToolApi(container: AppContainer): PdfToolApi = container.pdfToolActions
+
     @Provides
     @SingleIn(AppScope::class)
     fun documentPipeline(container: AppContainer): DocumentPipeline = container.documentPipeline
@@ -183,6 +226,31 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
+    /** The PDF reader the viewer opens documents with (M3 3.1). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
+    /** Where each PDF was read, its colours and keep-awake switch (M3 3.2, FR-VWR-006). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfReadingRepository(container: AppContainer): PdfReadingRepository = container.pdfReadingRepository
+
+    /** The PDFs other apps shared with OpenScanner (M3 3.2, FR-VWR-008). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun externalPdfRepository(container: AppContainer): ExternalPdfRepository = container.externalPdfRepository
+
+    /** The passwords remembered for protected PDFs (M3 3.2, FR-VWR-007). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfPasswordRepository(container: AppContainer): PdfPasswordRepository = container.pdfPasswordRepository
+
     @Provides
     @SingleIn(AppScope::class)
     fun capturePersistence(container: AppContainer): CapturePersistence = container.capturePersistence
@@ -206,6 +274,39 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun importScheduler(container: AppContainer): ImportScheduler = container.importScheduler
+
+    /**
+     * The conversion tools' seams and engines (FR-CNV-001, FR-CNV-002). Each is the container's own instance, so the
+     * stager and the scheduler the import screen uses are the same ones these tools use.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pickedFiles(container: AppContainer): PickedFiles = container.pickedFiles
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun importQueue(container: AppContainer): ImportQueue = container.importQueue
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun imagesToPdf(container: AppContainer): ImagesToPdf = container.imagesToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfToImages(container: AppContainer): PdfToImages = container.pdfToImages
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun conversionWorkspace(container: AppContainer): ConversionWorkspace = container.conversionWorkspace
+
+    /** The Tools hub's recent list and its library, for the hub's ViewModel (FR-LIB-009). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recentTools(container: AppContainer): RecentTools = container.recentTools
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun toolDocuments(container: AppContainer): ToolDocuments = container.toolDocuments
 
     /** Where saved exports go and what they are called (M1 1.11-10). */
     @Provides
@@ -275,6 +376,40 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun customFieldRepository(container: AppContainer): CustomFieldRepository = container.customFieldRepository
 
+    /** The automation rules and their log (M6 6.5, FR-WFL-001): the store the engine and the Rules screens share. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleStore(container: AppContainer): RuleStore = container.ruleRepository
+
+    /** The documents as the rules see them: facts to read, and the few writes a rule makes. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleDocuments(container: AppContainer): RuleDocuments = container.ruleDocuments
+
+    /**
+     * The rules engine, built from the store, the documents and the send queue (through [RuleSender], which the sending feature
+     * contributes). One instance: its lock is what keeps two events from interleaving.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun ruleEngine(store: RuleStore, documents: RuleDocuments, sender: RuleSender): RuleEngine =
+        RuleEngine(store = store, documents = documents, sender = sender)
+
+    /** The due dates, links and page checks kept per document, read by the document screen (M6 6.3). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun proactiveStore(container: AppContainer): ProactiveStore = container.proactiveStore
+
+    /** The duplicates, "See also" documents and link chains of a document (M6 6.3, FR-AI-015, 016). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun proactiveInsights(container: AppContainer): ProactiveInsights = container.proactiveInsights
+
+    /** Sets and takes back due-date reminders, each on the person's tap (M6 6.3, NFR-AI-003). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun reminderScheduler(container: AppContainer): ReminderScheduler = container.reminderScheduler
+
     @Provides
     @SingleIn(AppScope::class)
     fun pageMoves(container: AppContainer): PageMoves = container.pageMoves
@@ -342,6 +477,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun searchProvider(container: AppContainer): SearchProvider = container.searchProvider
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun naturalSearch(container: AppContainer): NaturalSearch = container.naturalSearch
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun smartFolders(container: AppContainer): SmartFolders = container.smartFolders
 
     @Provides
     @SingleIn(AppScope::class)
@@ -452,8 +595,36 @@ interface AppGraph : ViewModelGraph {
     /** The document pipeline, for the pipeline worker's resolver (the same reasoning as above). */
     val documentPipelineAccessor: DocumentPipeline
 
+    /** The rules engine, for the document pipeline's finish hook and the scheduled-rules worker (the same reasoning as above). */
+    val ruleEngineAccessor: RuleEngine
+
     /** The language pack manager, for the pack download worker's resolver (the same reasoning as above). */
     val languagePacksAccessor: LanguagePackManager
+
+    // Phase 2.4 (Send): the application context a destination reads resources and the content resolver from, the upload
+    // queue's storage, the egress-logged HTTP helper and the sign-in vault. Destinations themselves are contributed to
+    // `Set<UploadDestination>` and `Set<IntentDestination>` by their own modules (ADR-0014), so they are not listed here.
+    @Provides
+    @SingleIn(AppScope::class)
+    fun applicationContext(container: AppContainer): Context = container.androidContext
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun uploadQueue(container: AppContainer): UploadQueueRepository = container.uploadQueue
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun egressHttp(container: AppContainer): EgressHttp = container.egressHttp
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun secretVault(container: AppContainer): SecretVault = container.secretVault
+
+    /** The send queue, read by the upload worker and by the screens that start or cancel sends (phase 2.4). */
+    val sendQueueAccessor: SendQueue
+
+    /** Starts auto-export, from the application's start-up (phase 2.4, FR-SND-003). */
+    val autoExportAccessor: AutoExportCoordinator
 
     /**
      * How the graph is built.

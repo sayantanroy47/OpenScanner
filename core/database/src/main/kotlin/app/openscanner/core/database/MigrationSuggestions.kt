@@ -6,14 +6,14 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Schema 11 to 12 (M6 6.1: the suggestion inbox, the history of AI changes, the personal classifier, correspondents and custom
+ * Schema 17 to 18 (M6 6.1: the suggestion inbox, the history of AI changes, the personal classifier, correspondents and custom
  * typed fields).
  *
  * Everything is additive: five new tables and one nullable column, `document.correspondentId`, so no existing row changes. The
  * statements are what Room generates for the entities in `SuggestEntities.kt` (the same index names, the same foreign keys with
  * cascade), so Room's validation on open finds exactly the schema it expects. Identifiers are back-quoted, as Room quotes them.
  *
- * `MigrationSuggestionsTest` (androidTest, unrun in this phase) checks these statements against the exported `12.json`.
+ * `MigrationSuggestionsTest` (androidTest, unrun in this phase) checks these statements against the exported `18.json`.
  */
 object MigrationSuggestions {
     val statements: List<String> = listOf(
@@ -113,8 +113,8 @@ object MigrationSuggestions {
     )
 }
 
-/** The migration from schema 11 to 12. Registered in `DatabaseFactory`. */
-object MIGRATION_11_12 : Migration(11, 12) {
+/** The migration from schema 17 to 18 (M6 6.1). Registered in `DatabaseFactory`. Named by its numbers, as the other migrations are. */
+object MIGRATION_17_18 : Migration(17, 18) {
     override suspend fun migrate(connection: SQLiteConnection) {
         MigrationSuggestions.statements.forEach { connection.execSQL(it) }
     }

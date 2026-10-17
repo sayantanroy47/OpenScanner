@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +88,7 @@ fun OsPrimaryButton(
     val interaction = remember { MutableInteractionSource() }
     var taps by remember { mutableIntStateOf(0) }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val scale = if (!motion.animationsEnabled) {
         1f
     } else {
@@ -117,6 +119,8 @@ fun OsPrimaryButton(
             // The board's primary action is a pill (Save, Share, Next), not a rounded rectangle.
             .clip(RoundedCornerShape(percent = 50))
             .background(background)
+            .osHoverTint(hovered)
+            .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -371,17 +375,21 @@ fun OsListRow(
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 58.dp)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
+                    Modifier
+                        .osHoverTint(hovered)
+                        .osPointer(interaction)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
                 } else {
                     Modifier
                 },
