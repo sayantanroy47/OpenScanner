@@ -7,10 +7,15 @@ import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.DocumentFieldsDao
 import app.openscanner.core.database.DocumentFieldsEntity
+import app.openscanner.core.database.DocumentLabelRow
+import app.openscanner.core.database.DocumentTagEntity
 import app.openscanner.core.database.EgressEntryDao
 import app.openscanner.core.database.EgressEntryEntity
 import app.openscanner.core.database.ExportPresetDao
 import app.openscanner.core.database.ExportPresetEntity
+import app.openscanner.core.database.FolderDao
+import app.openscanner.core.database.FolderEntity
+import app.openscanner.core.database.FolderRow
 import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
@@ -18,6 +23,9 @@ import app.openscanner.core.database.PageEntity
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.TagDao
+import app.openscanner.core.database.TagEntity
+import app.openscanner.core.database.TagRow
 import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.database.VersionDao
 import app.openscanner.core.database.VersionEntity
@@ -170,6 +178,83 @@ class FakeDocumentStore {
     private fun publish() {
         documentsFlow.update { documentRows.values.toList() }
         pagesFlow.update { pageRows.values.toList() }
+        revision.update { it + 1 }
+    }
+
+    // ---------------------------------------------------------------- organising tables (M2 2.1)
+
+    private val folderRows = LinkedHashMap<String, FolderEntity>()
+    private val tagRows = LinkedHashMap<String, TagEntity>()
+    private val linkRows = LinkedHashMap<Pair<String, String>, DocumentTagEntity>()
+
+    /** Bumped by every write, so the organising flows (which read several tables) re-emit when any of them changes. */
+    private val revision = MutableStateFlow(0)
+
+    /** The `folder` table. */
+    val folders: FolderDao = FakeFolderDao()
+
+    /** The `tag` and `document_tag` tables. */
+    val tags: TagDao = FakeTagDao()
+
+    /** The library's rows, as the SQL in `DocumentDao.observeLibrary*` selects them: live, not a draft, pinned or not. */
+    private fun libraryRows(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        pinned: Boolean,
+    ): List<DocumentEntity> = documentRows.values.filter { d ->
+        d.trashedAt == null && !d.isDraft && d.pinned == pinned &&
+            (scopeAll || d.folderId == folderId) &&
+            (tagId == null || linkRows.containsKey(d.id to tagId)) &&
+            (color == null || d.color == color) &&
+            (docType == null || d.docType == docType)
+    }
+
+    /**
+     * The `ORDER BY` of `LibraryOrder.CLAUSE`: the key and its direction, then the newest change, then the id.
+     *
+     * Names compare without regard to case, as `COLLATE NOCASE` does. The fake sorts in memory, which is fine for the sizes a host
+     * test uses; the cost of the real statement is measured on the device.
+     */
+    private fun libraryOrder(sortKey: String, descending: Boolean): Comparator<DocumentEntity> {
+        val primary: Comparator<DocumentEntity> = when (sortKey) {
+            "NAME" -> Comparator { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+            "CREATED" -> compareBy { it.createdAt }
+            "SIZE" -> compareBy { it.sizeBytes }
+            "PAGES" -> compareBy { it.pageCount }
+            else -> compareBy { it.updatedAt }
+        }
+        val ordered = if (descending) primary.reversed() else primary
+        return ordered.thenByDescending { it.updatedAt }.thenBy { it.id }
+    }
+
+    /** The live documents directly in a folder, as the folder tile's count reads them. */
+    private fun liveCount(folderId: String): Int =
+        documentRows.values.count { it.trashedAt == null && !it.isDraft && it.folderId == folderId }
+
+    private fun folderRow(row: FolderEntity): FolderRow = FolderRow(
+        id = row.id,
+        parentId = row.parentId,
+        name = row.name,
+        color = row.color,
+        createdAt = row.createdAt,
+        updatedAt = row.updatedAt,
+        documentCount = liveCount(row.id),
+    )
+
+    private fun tagRow(row: TagEntity): TagRow = TagRow(
+        id = row.id,
+        name = row.name,
+        documentCount = linkRows.keys.count { (document, tag) ->
+            tag == row.id && documentRows[document]?.let { it.trashedAt == null && !it.isDraft } == true
+        },
+    )
+
+    /** Removes a document's tag links, as the cascading foreign key does when the document goes. */
+    private fun cascadeDocument(id: String) {
+        linkRows.keys.removeAll { it.first == id }
     }
 
     /**
@@ -293,10 +378,193 @@ class FakeDocumentStore {
         override suspend fun delete(id: String) {
             documentRows.remove(id)
             pageRows.entries.removeIf { it.value.documentId == id }
+            cascadeDocument(id)
             publish()
         }
 
         override suspend fun allIdsIncludingTrashed(): List<String> = documentRows.keys.toList()
+
+        override fun observeLibraryPinned(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            sortKey: String,
+            descending: Boolean,
+        ): Flow<List<DocumentEntity>> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = true)
+                .sortedWith(libraryOrder(sortKey, descending))
+        }
+
+        override fun observeLibraryWindow(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            sortKey: String,
+            descending: Boolean,
+            limit: Int,
+            offset: Int,
+        ): Flow<List<DocumentEntity>> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = false)
+                .sortedWith(libraryOrder(sortKey, descending))
+                .drop(offset)
+                .take(limit)
+        }
+
+        override fun observeLibraryCount(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+        ): Flow<Int> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, pinned = false).size
+        }
+
+        override suspend fun labelsOf(ids: List<String>): List<DocumentLabelRow> = ids.mapNotNull { id ->
+            documentRows[id]?.let { DocumentLabelRow(it.id, it.folderId, it.color, it.pinned) }
+        }
+
+        /** Organising does not touch `updatedAt`; the real statement sets only `folderId`. */
+        override suspend fun setFolder(ids: List<String>, folderId: String?) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(folderId = folderId) } }
+            publish()
+        }
+
+        override suspend fun clearFolder(folderId: String) {
+            documentRows.replaceAll { _, row -> if (row.folderId == folderId) row.copy(folderId = null) else row }
+            publish()
+        }
+
+        override suspend fun idsInFolders(folderIds: List<String>): List<String> =
+            documentRows.values.filter { it.folderId in folderIds }.map { it.id }
+
+        override suspend fun liveIdsInFolders(folderIds: List<String>): List<String> =
+            documentRows.values.filter { it.folderId in folderIds && it.trashedAt == null && !it.isDraft }.map { it.id }
+
+        override suspend fun setPinnedAll(ids: List<String>, pinned: Boolean) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(pinned = pinned) } }
+            publish()
+        }
+
+        override suspend fun setColorAll(ids: List<String>, color: String?) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(color = color) } }
+            publish()
+        }
+
+        override suspend fun idsMatching(filterFolder: Boolean, folderIds: List<String>, tagId: String?): List<String> =
+            documentRows.values.filter { d ->
+                (!filterFolder || d.folderId in folderIds) && (tagId == null || linkRows.containsKey(d.id to tagId))
+            }.map { it.id }
+    }
+
+    private inner class FakeFolderDao : FolderDao {
+        private fun sorted(rows: Collection<FolderEntity>): List<FolderRow> = rows
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .map(::folderRow)
+
+        override fun observeChildren(parentId: String?): Flow<List<FolderRow>> = revision.map {
+            sorted(folderRows.values.filter { it.parentId == parentId })
+        }
+
+        override fun observeAll(): Flow<List<FolderRow>> = revision.map { sorted(folderRows.values) }
+
+        override suspend fun byId(id: String): FolderEntity? = folderRows[id]
+
+        override suspend fun children(parentId: String?): List<FolderEntity> =
+            folderRows.values.filter { it.parentId == parentId }
+
+        override suspend fun all(): List<FolderEntity> = folderRows.values.toList()
+
+        override suspend fun insert(folder: FolderEntity) {
+            check(folderRows.putIfAbsent(folder.id, folder) == null) {
+                "A folder with id '${folder.id}' already exists. The real primary key rejects this insert."
+            }
+            publish()
+        }
+
+        override suspend fun update(folder: FolderEntity) {
+            check(folderRows.containsKey(folder.id)) { "No folder with id '${folder.id}' to update." }
+            folderRows[folder.id] = folder
+            publish()
+        }
+
+        override suspend fun setParent(id: String, parentId: String?) {
+            folderRows[id]?.let { folderRows[id] = it.copy(parentId = parentId) }
+            publish()
+        }
+
+        /** The real foreign key is `ON DELETE CASCADE`, so a folder's subfolders go with it, recursively. */
+        override suspend fun delete(id: String) {
+            folderRows.remove(id)
+            folderRows.values.filter { it.parentId == id }.map { it.id }.forEach { delete(it) }
+            publish()
+        }
+
+        override suspend fun count(): Int = folderRows.size
+    }
+
+    private inner class FakeTagDao : TagDao {
+        private fun sortedTags(rows: Collection<TagEntity>): List<TagRow> = rows
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .map(::tagRow)
+
+        override fun observeAll(): Flow<List<TagRow>> = revision.map { sortedTags(tagRows.values) }
+
+        override fun observeOfDocument(documentId: String): Flow<List<TagRow>> = revision.map {
+            sortedTags(tagRows.values.filter { linkRows.containsKey(documentId to it.id) })
+        }
+
+        override suspend fun byId(id: String): TagEntity? = tagRows[id]
+
+        override suspend fun byName(name: String): TagEntity? =
+            tagRows.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+        /** The real `name` index is unique, so a second insert of a name the table holds throws. */
+        override suspend fun insert(tag: TagEntity) {
+            check(tagRows.values.none { it.name.equals(tag.name, ignoreCase = true) }) {
+                "A tag named '${tag.name}' already exists. The real unique index rejects this insert."
+            }
+            check(tagRows.putIfAbsent(tag.id, tag) == null) { "A tag with id '${tag.id}' already exists." }
+            publish()
+        }
+
+        override suspend fun rename(id: String, name: String) {
+            tagRows[id]?.let { tagRows[id] = it.copy(name = name) }
+            publish()
+        }
+
+        override suspend fun delete(id: String) {
+            tagRows.remove(id)
+            linkRows.keys.removeAll { it.second == id }
+            publish()
+        }
+
+        /** `INSERT OR IGNORE`: a pair that is already there is left alone. */
+        override suspend fun link(links: List<DocumentTagEntity>) {
+            links.forEach { link ->
+                check(documentRows.containsKey(link.documentId)) { "No document '${link.documentId}' to tag." }
+                check(tagRows.containsKey(link.tagId)) { "No tag '${link.tagId}' to apply." }
+                linkRows.putIfAbsent(link.documentId to link.tagId, link)
+            }
+            publish()
+        }
+
+        override suspend fun unlink(documentId: String, tagId: String) {
+            linkRows.remove(documentId to tagId)
+            publish()
+        }
+
+        override suspend fun linksOf(documentIds: List<String>): List<DocumentTagEntity> =
+            linkRows.values.filter { it.documentId in documentIds }
+
+        override suspend fun linksOfTag(tagId: String): List<DocumentTagEntity> =
+            linkRows.values.filter { it.tagId == tagId }
+
+        override suspend fun count(): Int = tagRows.size
     }
 
     private inner class FakePageDao : PageDao {
@@ -514,14 +782,30 @@ class FakeDocumentStore {
             searchRows.removeAll { it.documentId == documentId }
         }
 
-        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> =
-            error("The fake index does not rank; a test about ranking runs on the device")
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> = error("The fake index does not rank; a test about ranking runs on the device")
 
-        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> =
-            error("The fake index has no trigrams; a test about substrings runs on the device")
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = error("The fake index has no trigrams; a test about substrings runs on the device")
 
-        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> =
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> =
             searchRows.asReversed().take(scanned)
+                .filter { !filtered || it.documentId in docIds }
                 .filter { it.text.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true) }
                 .take(limit)
                 .map {
