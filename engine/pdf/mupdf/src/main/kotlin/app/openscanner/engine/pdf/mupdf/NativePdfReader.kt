@@ -101,4 +101,16 @@ internal object NativePdfReader {
 
     /** The inspector's facts as key and value pairs: a String key, then a String, Integer or Boolean value. */
     @JvmStatic external fun inspection(handle: Long): Array<Any?>
+
+    /** Adds an embedded file in memory, replacing one of the same name. False when it could not be added. */
+    @JvmStatic external fun addAttachment(handle: Long, name: String, mime: String, bytes: ByteArray): Boolean
+
+    /** Removes embedded file [index] in memory. False when it could not be removed. */
+    @JvmStatic external fun deleteAttachment(handle: Long, index: Int): Boolean
+
+    /** Appends the in-memory edits to the file at [path], which must be the file this handle was opened from. */
+    @JvmStatic external fun saveIncremental(handle: Long, path: String): Boolean
+
+    /** The image count (Integer), then three objects per font: base name, subtype and whether its program is embedded. */
+    @JvmStatic external fun pageUsage(handle: Long, index: Int): Array<Any?>
 }

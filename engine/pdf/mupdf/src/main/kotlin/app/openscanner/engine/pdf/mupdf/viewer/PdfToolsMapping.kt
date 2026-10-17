@@ -7,6 +7,7 @@ import app.openscanner.engine.pdf.viewer.PdfConformance
 import app.openscanner.engine.pdf.viewer.PdfFont
 import app.openscanner.engine.pdf.viewer.PdfInspection
 import app.openscanner.engine.pdf.viewer.PdfLayer
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfPermissions
 
 /**
@@ -127,6 +128,26 @@ internal object PdfToolsMapping {
             formFieldCount = count("formFieldCount"),
             activeContent = active,
         )
+    }
+
+    /**
+     * A page's usage: the image count (Integer, 0 when it is missing or damaged), then three objects a font. A font is kept only
+     * when its name and subtype are both there.
+     */
+    fun pageUsage(page: Int, raw: Array<Any?>): PdfPageUsage {
+        val images = (raw.getOrNull(0) as? Int)?.coerceAtLeast(0) ?: 0
+        val fonts = ArrayList<PdfFont>()
+        var at = 1
+        while (at + FONT_STRIDE <= raw.size) {
+            val name = raw[at] as? String
+            val subtype = raw[at + 1] as? String
+            val embedded = raw[at + 2] as? Boolean
+            if (name != null && subtype != null && embedded != null) {
+                fonts += PdfFont(name = name.ifBlank { "(unnamed)" }, subtype = subtype, embedded = embedded)
+            }
+            at += FONT_STRIDE
+        }
+        return PdfPageUsage(page = page, images = images, fonts = distinctFonts(fonts))
     }
 
     /** Each font once per name and embedding: a font a document lists on many pages is one line for the person. */

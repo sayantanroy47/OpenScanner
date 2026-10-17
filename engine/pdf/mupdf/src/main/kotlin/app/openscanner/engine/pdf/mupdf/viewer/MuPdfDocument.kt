@@ -9,6 +9,7 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfInspection
 import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfLink
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
@@ -47,6 +48,8 @@ internal class MuPdfDocument private constructor(
     private val actor: CoroutineDispatcher,
     override val pageCount: Int,
     private val tools: PdfNativeTools,
+    /** The file the document was opened from: the one an incremental save appends to. */
+    private val path: String,
 ) : PdfDocument, PdfAdvancedDocument, EngineMemory.Releasable {
     /** Runs memory-pressure releases on [actor], so they never overlap a native call. Cancelled when the document closes. */
     private val trimScope = CoroutineScope(SupervisorJob() + actor)
@@ -115,6 +118,18 @@ internal class MuPdfDocument private constructor(
     }
 
     override suspend fun attachmentBytes(index: Int): ByteArray? = onActor { tools.attachmentBytes(handle, index) }
+
+    override suspend fun addAttachment(name: String, mimeType: String, bytes: ByteArray): Boolean =
+        onActor { tools.addAttachment(handle, name, mimeType, bytes) }
+
+    override suspend fun deleteAttachment(index: Int): Boolean = onActor { tools.deleteAttachment(handle, index) }
+
+    override suspend fun saveEditsInPlace(): Boolean = onActor { tools.saveIncremental(handle, path) }
+
+    override suspend fun pageUsage(index: Int): PdfPageUsage {
+        checkPage(index)
+        return onActor { PdfToolsMapping.pageUsage(index, tools.pageUsage(handle, index)) }
+    }
 
     override suspend fun renderTile(request: TileRequest): RenderedTile? {
         checkPage(request.page)
@@ -244,7 +259,8 @@ internal class MuPdfDocument private constructor(
                     native.close(handle)
                     throw PdfOpenException(PdfOpenFailure.NO_PAGES)
                 }
-                MuPdfDocument(native, handle, actor, count, tools).also { it.registration = EngineMemory.register(it) }
+                MuPdfDocument(native, handle, actor, count, tools, file.absolutePath)
+                    .also { it.registration = EngineMemory.register(it) }
             }
     }
 }

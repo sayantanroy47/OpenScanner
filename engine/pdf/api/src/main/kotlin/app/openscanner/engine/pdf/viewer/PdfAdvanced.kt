@@ -26,7 +26,29 @@ interface PdfAdvancedDocument {
 
     /** The bytes of embedded file [index] (its [PdfAttachment.index]), or null when it cannot be read. */
     suspend fun attachmentBytes(index: Int): ByteArray?
+
+    /**
+     * Adds an embedded file to the document in memory, replacing one of the same name. Nothing is written until
+     * [saveEditsInPlace]. False when the file could not be added.
+     */
+    suspend fun addAttachment(name: String, mimeType: String, bytes: ByteArray): Boolean
+
+    /** Removes embedded file [index] in memory. False when there is no such file or it could not be removed. */
+    suspend fun deleteAttachment(index: Int): Boolean
+
+    /**
+     * Appends the edits made in memory to the file this document was opened from, as an incremental update: the bytes already
+     * in the file are kept. Only a copy the app owns may be given to this: the caller makes the copy, edits it, saves it here, and
+     * replaces the original once this returns true.
+     */
+    suspend fun saveEditsInPlace(): Boolean
+
+    /** The fonts and images page [index] uses, from its resources (FR-VWR-017). */
+    suspend fun pageUsage(index: Int): PdfPageUsage
 }
+
+/** What one page draws with: the number of images it uses and the fonts in its resources. */
+data class PdfPageUsage(val page: Int, val images: Int, val fonts: List<PdfFont>)
 
 /** One optional content group, and whether it is shown. */
 data class PdfLayer(val index: Int, val name: String, val visible: Boolean)

@@ -560,3 +560,282 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     put_int(env, result, &at, "additionalActionCount", counts.additional);
     return result;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Editing embedded files (FR-VWR-014) and per-page usage (FR-VWR-017).
+//
+// An edit is made on a copy the app owns and written with an incremental save: the copy is opened, changed in memory, and
+// saved by appending the changed objects to the same file, which MuPDF does when the file it appends to is the one the
+// document was read from. The Kotlin side makes the copy, snapshots the original, and replaces the file once the save is done.
+
+#define OS_MAX_PAGE_FONTS 128
+#define OS_MAX_FORM_DEPTH 4
+
+typedef struct {
+    char *key;
+    pdf_obj *value;
+} TreeEntry;
+
+// A name tree key as text: keys are names in a flattened dictionary, and strings in a tree as the file wrote them.
+static const char *key_text(fz_context *ctx, pdf_obj *key) {
+    return pdf_is_name(ctx, key) ? pdf_to_name(ctx, key) : pdf_to_text_string(ctx, key);
+}
+
+static int compare_tree_entries(const void *a, const void *b) {
+    const TreeEntry *x = (const TreeEntry *)a;
+    const TreeEntry *y = (const TreeEntry *)b;
+    return strcmp(x->key, y->key);
+}
+
+static void free_tree_entries(TreeEntry *entries, int count) {
+    for (int i = 0; i < count; i++) free(entries[i].key);
+    free(entries);
+}
+
+// The number of embedded files the document lists; 0 when it has none or the tree cannot be read.
+static int embedded_file_total(fz_context *ctx, pdf_document *doc) {
+    pdf_obj *tree = NULL;
+    int count = 0;
+    fz_var(tree);
+    fz_var(count);
+    fz_try(ctx) {
+        tree = embedded_files(ctx, doc);
+        count = tree != NULL ? pdf_dict_len(ctx, tree) : 0;
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, tree);
+    }
+    fz_catch(ctx) {
+        count = 0;
+    }
+    return count;
+}
+
+// Rewrites the EmbeddedFiles name tree as one sorted leaf: every entry but the one at index `skip` (or -1), with `add_name`
+// (when not NULL) added as `add_value` in place of any entry of that name. Returns 1 when the tree was written. The order of the
+// tree is what [attachments] and [attachmentBytes] index, so an index means the same entry until the next edit.
+static int rewrite_embedded_files(fz_context *ctx, pdf_document *doc, int skip, const char *add_name, pdf_obj *add_value) {
+    pdf_obj *flat = NULL;
+    pdf_obj *tree = NULL;
+    TreeEntry *entries = NULL;
+    int count = 0;
+    int ok = 0;
+    fz_var(flat);
+    fz_var(tree);
+    fz_var(entries);
+    fz_var(count);
+    fz_var(ok);
+    fz_try(ctx) {
+        flat = pdf_load_name_tree(ctx, doc, PDF_NAME(EmbeddedFiles));
+        int existing = flat != NULL ? pdf_dict_len(ctx, flat) : 0;
+        entries = (TreeEntry *)calloc((size_t)existing + 1, sizeof(TreeEntry));
+        if (entries == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (int i = 0; i < existing; i++) {
+            if (i == skip) continue;
+            const char *key = key_text(ctx, pdf_dict_get_key(ctx, flat, i));
+            if (add_name != NULL && strcmp(key, add_name) == 0) continue;
+            entries[count].key = strdup(key);
+            if (entries[count].key == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+            entries[count].value = pdf_dict_get_val(ctx, flat, i);
+            count++;
+        }
+        if (add_name != NULL) {
+            entries[count].key = strdup(add_name);
+            if (entries[count].key == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+            entries[count].value = add_value;
+            count++;
+        }
+        qsort(entries, (size_t)count, sizeof(TreeEntry), compare_tree_entries);
+        pdf_obj *names = pdf_new_array(ctx, doc, 2 * count);
+        for (int i = 0; i < count; i++) {
+            pdf_array_push_drop(ctx, names, pdf_new_text_string(ctx, entries[i].key));
+            pdf_array_push(ctx, names, entries[i].value);
+        }
+        tree = pdf_new_dict(ctx, doc, 2);
+        pdf_dict_put_drop(ctx, tree, PDF_NAME(Names), names);
+        pdf_obj *catalog = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root)));
+        if (catalog == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no catalog");
+        pdf_obj *names_dict = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, catalog, PDF_NAME(Names)));
+        if (names_dict == NULL || !pdf_is_dict(ctx, names_dict)) {
+            pdf_dict_put_dict(ctx, catalog, PDF_NAME(Names), 2);
+            names_dict = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, catalog, PDF_NAME(Names)));
+        }
+        if (names_dict == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no name dictionary");
+        pdf_dict_put_drop(ctx, names_dict, PDF_NAME(EmbeddedFiles), tree);
+        tree = NULL;
+        ok = 1;
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, tree);
+        pdf_drop_obj(ctx, flat);
+        free_tree_entries(entries, count);
+    }
+    fz_catch(ctx) {
+        ok = 0;
+    }
+    return ok;
+}
+
+// Adds an embedded file named [name] with [bytes], replacing one of the same name. True when it was added.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_addAttachment(
+    JNIEnv *env, jclass clazz, jlong handle, jstring name, jstring mime, jbyteArray bytes) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = pdf_doc_of(r);
+    if (doc == NULL || name == NULL || bytes == NULL) return JNI_FALSE;
+    const char *filename = (*env)->GetStringUTFChars(env, name, NULL);
+    const char *mimetype = mime != NULL ? (*env)->GetStringUTFChars(env, mime, NULL) : NULL;
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    pdf_obj *filespec = NULL;
+    fz_buffer *contents = NULL;
+    int ok = 0;
+    fz_var(filespec);
+    fz_var(contents);
+    fz_var(ok);
+    if (filename != NULL && data != NULL) {
+        fz_try(ctx) {
+            contents = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)data, (size_t)length);
+            filespec = pdf_add_embedded_file(ctx, doc, filename, mimetype, contents, -1, -1, 1);
+            ok = rewrite_embedded_files(ctx, doc, -1, filename, filespec);
+        }
+        fz_always(ctx) {
+            fz_drop_buffer(ctx, contents);
+            pdf_drop_obj(ctx, filespec);
+        }
+        fz_catch(ctx) {
+            ok = 0;
+        }
+    }
+    if (data != NULL) (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+    if (mimetype != NULL) (*env)->ReleaseStringUTFChars(env, mime, mimetype);
+    if (filename != NULL) (*env)->ReleaseStringUTFChars(env, name, filename);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Removes embedded file [index], in the order [attachments] lists them. True when it was removed.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_deleteAttachment(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = pdf_doc_of(r);
+    if (doc == NULL || index < 0 || index >= embedded_file_total(ctx, doc)) return JNI_FALSE;
+    int ok = 0;
+    fz_var(ok);
+    fz_try(ctx) {
+        ok = rewrite_embedded_files(ctx, doc, index, NULL, NULL);
+    }
+    fz_catch(ctx) {
+        ok = 0;
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Saves the edits by appending them to [path], which must be the file this handle was opened from (the copy the caller made).
+// True when the save finished. Only the changed objects are appended, so the bytes of the original are kept as they were.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_saveIncremental(
+    JNIEnv *env, jclass clazz, jlong handle, jstring path) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = pdf_doc_of(r);
+    if (doc == NULL || path == NULL) return JNI_FALSE;
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    int ok = 0;
+    fz_var(ok);
+    if (file != NULL) {
+        fz_try(ctx) {
+            pdf_write_options opts = pdf_default_write_options;
+            opts.do_incremental = 1;
+            opts.do_garbage = 0;
+            opts.do_encrypt = PDF_ENCRYPT_KEEP;
+            pdf_save_document(ctx, doc, file, &opts);
+            ok = 1;
+        }
+        fz_catch(ctx) {
+            ok = 0;
+        }
+        (*env)->ReleaseStringUTFChars(env, path, file);
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// The fonts and images a page uses, from its resources, following form XObjects a few levels down. Object 0 is the image
+// count (Integer); then three objects a font: base name, subtype and whether its program is embedded.
+typedef struct {
+    int images;
+    FontRecord *fonts;
+    int font_count;
+} PageUsage;
+
+static void collect_page_font(fz_context *ctx, pdf_obj *font, PageUsage *usage) {
+    if (usage->font_count >= OS_MAX_PAGE_FONTS || font == NULL || !pdf_is_dict(ctx, font)) return;
+    FontRecord *record = &usage->fonts[usage->font_count];
+    name_text(ctx, dict_value(ctx, font, "BaseFont"), record->name, sizeof(record->name));
+    name_text(ctx, dict_value(ctx, font, "Subtype"), record->subtype, sizeof(record->subtype));
+    record->embedded = font_is_embedded(ctx, font);
+    usage->font_count++;
+}
+
+static void walk_resources(fz_context *ctx, pdf_obj *resources, int depth, PageUsage *usage) {
+    if (resources == NULL || !pdf_is_dict(ctx, resources) || depth > OS_MAX_FORM_DEPTH) return;
+    pdf_obj *fonts = dict_value(ctx, resources, "Font");
+    if (fonts != NULL && pdf_is_dict(ctx, fonts)) {
+        int n = pdf_dict_len(ctx, fonts);
+        for (int i = 0; i < n; i++) {
+            collect_page_font(ctx, pdf_resolve_indirect(ctx, pdf_dict_get_val(ctx, fonts, i)), usage);
+        }
+    }
+    pdf_obj *xobjects = dict_value(ctx, resources, "XObject");
+    if (xobjects != NULL && pdf_is_dict(ctx, xobjects)) {
+        int n = pdf_dict_len(ctx, xobjects);
+        for (int i = 0; i < n; i++) {
+            pdf_obj *xobject = pdf_resolve_indirect(ctx, pdf_dict_get_val(ctx, xobjects, i));
+            if (name_equals(ctx, dict_value(ctx, xobject, "Subtype"), "Image")) {
+                usage->images++;
+            } else if (name_equals(ctx, dict_value(ctx, xobject, "Subtype"), "Form")) {
+                walk_resources(ctx, dict_value(ctx, xobject, "Resources"), depth + 1, usage);
+            }
+        }
+    }
+}
+
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_pageUsage(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    pdf_document *doc = pdf_doc_of(r);
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    PageUsage usage;
+    memset(&usage, 0, sizeof(usage));
+    usage.fonts = (FontRecord *)calloc(OS_MAX_PAGE_FONTS, sizeof(FontRecord));
+    fz_page *page = NULL;
+    fz_var(page);
+    fz_var(usage);
+    if (doc != NULL && usage.fonts != NULL) {
+        fz_try(ctx) {
+            page = fz_load_page(ctx, r->doc, index);
+            pdf_page *pdf = pdf_page_from_fz_page(ctx, page);
+            if (pdf != NULL) walk_resources(ctx, pdf_page_resources(ctx, pdf), 0, &usage);
+        }
+        fz_always(ctx) {
+            fz_drop_page(ctx, page);
+        }
+        fz_catch(ctx) {
+            // A page whose resources cannot be read reports what was found before the damage.
+        }
+    }
+    jobjectArray result = (*env)->NewObjectArray(env, 1 + 3 * usage.font_count, object_class, NULL);
+    tools_set(env, result, 0, tools_box_int(env, usage.images));
+    for (int i = 0; i < usage.font_count; i++) {
+        tools_set(env, result, 1 + 3 * i, (*env)->NewStringUTF(env, usage.fonts[i].name));
+        tools_set(env, result, 1 + 3 * i + 1, (*env)->NewStringUTF(env, usage.fonts[i].subtype));
+        tools_set(env, result, 1 + 3 * i + 2, tools_box_bool(env, usage.fonts[i].embedded));
+    }
+    free(usage.fonts);
+    return result;
+}

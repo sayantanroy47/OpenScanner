@@ -26,6 +26,15 @@ internal interface PdfNativeTools {
 
     /** Key and value pairs: a String key, then a String, Integer or Boolean value. */
     fun inspection(handle: Long): Array<Any?>
+
+    fun addAttachment(handle: Long, name: String, mime: String, bytes: ByteArray): Boolean
+
+    fun deleteAttachment(handle: Long, index: Int): Boolean
+
+    fun saveIncremental(handle: Long, path: String): Boolean
+
+    /** The image count, then three objects a font. */
+    fun pageUsage(handle: Long, index: Int): Array<Any?>
 }
 
 /** The production seam: every call goes straight to the JNI surface. */
@@ -42,4 +51,13 @@ internal object JniPdfNativeTools : PdfNativeTools {
     override fun fonts(handle: Long): Array<Any?> = NativePdfReader.fonts(handle)
 
     override fun inspection(handle: Long): Array<Any?> = NativePdfReader.inspection(handle)
+
+    override fun addAttachment(handle: Long, name: String, mime: String, bytes: ByteArray): Boolean =
+        NativePdfReader.addAttachment(handle, name, mime, bytes)
+
+    override fun deleteAttachment(handle: Long, index: Int): Boolean = NativePdfReader.deleteAttachment(handle, index)
+
+    override fun saveIncremental(handle: Long, path: String): Boolean = NativePdfReader.saveIncremental(handle, path)
+
+    override fun pageUsage(handle: Long, index: Int): Array<Any?> = NativePdfReader.pageUsage(handle, index)
 }
