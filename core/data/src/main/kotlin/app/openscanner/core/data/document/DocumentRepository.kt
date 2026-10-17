@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.versions.DocumentVersions
+import app.openscanner.core.data.versions.RetentionPolicy
 import app.openscanner.core.data.versions.RoomVersionStore
 import app.openscanner.core.data.versions.VersionFiles
 import app.openscanner.core.database.DocumentDao
@@ -759,7 +760,10 @@ class DocumentRepository(
      * The one versioning service (FR-LIB-012, phase 5.5). A PDF's file and a scan document's page list are both snapshotted and restored
      * through it, and the History screen reads it.
      */
-    val documentVersions: DocumentVersions = DocumentVersions(RoomVersionStore(versions, dispatchers), RepositoryVersionFiles())
+    val documentVersions: DocumentVersions = DocumentVersions(RoomVersionStore(versions, dispatchers), RepositoryVersionFiles()).also {
+        // Every snapshot keeps the newest ten versions of its document until the retention setting is built (FR-LIB-012).
+        it.retentionSource = { RetentionPolicy.DEFAULT }
+    }
 
     /**
      * Keeps the scan document's page list before a destructive page operation (FR-PDF-008). Delegates to [documentVersions], so the

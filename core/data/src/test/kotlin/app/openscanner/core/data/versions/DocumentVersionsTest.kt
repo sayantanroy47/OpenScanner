@@ -182,6 +182,56 @@ class DocumentVersionsTest {
         assertThat(versions.storageCost("d2")).isEqualTo(3L)
     }
 
+    @Test
+    fun `a retention source is applied after every snapshot that has no policy of its own`() = runTest {
+        versions.retentionSource = { RetentionPolicy(keepLast = 2) }
+        for (round in 1..3) {
+            writeCurrent("d1", "PDF $round")
+            versions.snapshotPdf("d1", "edit-$round")
+        }
+
+        assertThat(versions.list("d1").map { it.tool }).containsExactly("edit-3", "edit-2").inOrder()
+    }
+
+    @Test
+    fun `a sweep removes what the policy does not keep from every document and reports the bytes freed`() = runTest {
+        writeCurrent("d1", "PDF 1")
+        versions.snapshotPdf("d1", "edit-1")
+        writeCurrent("d1", "PDF 22")
+        versions.snapshotPdf("d1", "edit-2")
+        writeCurrent("d1", "PDF 333")
+        versions.snapshotPdf("d1", "edit-3")
+        writeCurrent("d2", "PDF 4444")
+        versions.snapshotPdf("d2", "edit-4")
+
+        val sweep = versions.sweep(RetentionPolicy(keepLast = 1))
+
+        assertThat(sweep.removed).isEqualTo(2)
+        assertThat(sweep.bytesFreed).isEqualTo(11L)
+        assertThat(versions.list("d1").map { it.tool }).containsExactly("edit-3")
+        assertThat(versions.list("d2").map { it.tool }).containsExactly("edit-4")
+    }
+
+    @Test
+    fun `the total storage cost is the bytes every document's versions take together`() = runTest {
+        writeCurrent("d1", "12345")
+        versions.snapshotPdf("d1", "edit-1")
+        writeCurrent("d2", "999")
+        versions.snapshotPdf("d2", "edit-2")
+
+        assertThat(versions.documentIds()).containsExactly("d1", "d2")
+        assertThat(versions.totalStorageCost()).isEqualTo(8L)
+    }
+
+    @Test
+    fun `the file a version keeps is read back, and an unknown version has none`() = runTest {
+        writeCurrent("d1", "PDF 7")
+        val id = versions.snapshotPdf("d1", "edit-1")!!
+
+        assertThat(versions.fileOf(id)?.readText()).isEqualTo("PDF 7")
+        assertThat(versions.fileOf("no-such-version")).isNull()
+    }
+
     /** Rows in memory; the path of each is kept so a test can read a version's file. */
     private class MemoryVersionStore : VersionStore {
         private val rows = linkedMapOf<String, StoredVersion>()
@@ -200,6 +250,8 @@ class DocumentVersionsTest {
         override suspend fun delete(versionId: String) {
             rows.remove(versionId)
         }
+
+        override suspend fun documentIds(): List<String> = rows.values.map { it.record.documentId }.distinct()
     }
 
     /** Files on a real temporary directory, and page lists held in memory. */

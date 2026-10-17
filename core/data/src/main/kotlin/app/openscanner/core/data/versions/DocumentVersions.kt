@@ -14,6 +14,9 @@ interface VersionStore {
     suspend fun insert(version: VersionRecord, path: String)
 
     suspend fun delete(versionId: String)
+
+    /** The ids of every document that has at least one version. */
+    suspend fun documentIds(): List<String>
 }
 
 /** A version row together with the file it points at. */
@@ -52,6 +55,9 @@ interface VersionFiles {
     suspend fun remove(path: String)
 }
 
+/** What a retention sweep removed: how many versions, and the bytes they took. */
+data class RetentionSweep(val removed: Int, val bytesFreed: Long)
+
 /**
  * The one versioning service (FR-LIB-012, phase 5.5). Every change that destroys what a document held is preceded by a snapshot:
  * a PDF's file ([snapshotPdf]) or a scan document's page list ([snapshotManifest]). Page edits, compression, signing, annotation
@@ -66,6 +72,12 @@ class DocumentVersions(
     private val files: VersionFiles,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    /**
+     * The retention policy the app keeps (phase 5.5, the retention setting). Applied after every snapshot that is not given its own
+     * [RetentionPolicy], so the setting governs every version the app makes. Null leaves the versions alone.
+     */
+    var retentionSource: (suspend () -> RetentionPolicy)? = null
+
     /**
      * Keeps a copy of a PDF document's current file, named for [tool] (the change about to be made), and returns the new version's id.
      * Null when there is no file to keep or the copy fails; the caller must not make its change then.
@@ -107,7 +119,7 @@ class DocumentVersions(
             ),
             target.absolutePath,
         )
-        retention?.let { applyRetention(documentId, it) }
+        (retention ?: retentionSource?.invoke())?.let { applyRetention(documentId, it) }
         return versionId
     }
 
@@ -116,6 +128,32 @@ class DocumentVersions(
 
     /** The bytes the document's versions take: the storage cost the retention setting shows. */
     suspend fun storageCost(documentId: String): Long = RetentionPolicy.storageCost(store.list(documentId))
+
+    /** The ids of the documents that have versions. */
+    suspend fun documentIds(): List<String> = store.documentIds()
+
+    /** The bytes every document's versions take together: the total the retention setting shows. */
+    suspend fun totalStorageCost(): Long = documentIds().sumOf { storageCost(it) }
+
+    /** The file a version keeps, or null when the version is unknown or its file is gone. Read by the History preview. */
+    suspend fun fileOf(versionId: String): File? = store.get(versionId)?.let { File(it.path) }?.takeIf { it.isFile }
+
+    /**
+     * Applies [policy] to every document's versions, the way "free space now" does. Returns how many versions were removed and the
+     * bytes they took.
+     */
+    suspend fun sweep(policy: RetentionPolicy): RetentionSweep {
+        var removed = 0
+        var freed = 0L
+        for (documentId in documentIds()) {
+            for (victim in policy.victims(store.list(documentId), now())) {
+                freed += victim.sizeBytes
+                delete(victim.id)
+                removed++
+            }
+        }
+        return RetentionSweep(removed, freed)
+    }
 
     /**
      * Makes version [versionId] the document's current state again. For a PDF, [pageCount] reads the page count of the restored file.

@@ -229,4 +229,5 @@
     <string name="os_feature_library_impl_outside_kept">Still available to open</string>
     <string name="os_feature_library_impl_outside_not_kept">Open it again from the app that sent it</string>
     <string name="os_feature_library_impl_outside_remove">Remove from this list</string>
+    <string name="os_feature_library_impl_recipe_action">Run a recipe</string>
 </resources>

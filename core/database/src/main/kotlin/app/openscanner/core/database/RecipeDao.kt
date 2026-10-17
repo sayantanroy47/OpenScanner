@@ -28,6 +28,18 @@ interface RecipeDao {
     @Query("SELECT * FROM recipe_run WHERE id = :id")
     suspend fun run(id: String): RecipeRunEntity?
 
+    /** Every run, newest first: the recent runs the recipe list shows. */
+    @Query("SELECT * FROM recipe_run ORDER BY createdAt DESC")
+    fun observeRuns(): Flow<List<RecipeRunEntity>>
+
+    /** One run, as it changes: the run screen follows its progress through this. */
+    @Query("SELECT * FROM recipe_run WHERE id = :id")
+    fun observeRun(id: String): Flow<RecipeRunEntity?>
+
+    /** One run's documents in the order the run handles them, as they change. */
+    @Query("SELECT * FROM recipe_run_item WHERE runId = :runId ORDER BY position ASC")
+    fun observeItems(runId: String): Flow<List<RecipeRunItemEntity>>
+
     @Query("UPDATE recipe_run SET finished = :finished, updatedAt = :now WHERE id = :id")
     suspend fun setRunFinished(id: String, finished: Boolean, now: Long)
 

@@ -3,6 +3,8 @@ package app.openscanner.core.domain.recipe.steps
 
 import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.naming.NamingTemplate
+import app.openscanner.core.domain.recipe.RecipeParameter
+import app.openscanner.core.domain.recipe.RecipeParameterKind
 import app.openscanner.core.domain.recipe.RecipeStepExecutor
 import app.openscanner.core.domain.recipe.StepContext
 import app.openscanner.core.domain.recipe.StepOutcome
@@ -34,6 +36,20 @@ class CompressStepExecutor(
     private val editor: PdfEditor,
 ) : RecipeStepExecutor {
     override val type: String = TYPE
+
+    override val parameters: List<RecipeParameter> = listOf(
+        RecipeParameter("maxDpi", RecipeParameterKind.NUMBER, required = true, min = 36, max = 1200),
+        RecipeParameter("jpegQuality", RecipeParameterKind.NUMBER, required = true, min = 1, max = 100),
+        RecipeParameter(
+            "colorMode",
+            RecipeParameterKind.CHOICE,
+            default = JsonPrimitive("keep"),
+            options = listOf("keep", "grayscale", "blackAndWhite"),
+        ),
+        RecipeParameter("subsetFonts", RecipeParameterKind.FLAG, default = JsonPrimitive(false)),
+        RecipeParameter("objectStreams", RecipeParameterKind.FLAG, default = JsonPrimitive(false)),
+        RecipeParameter("dropThumbnails", RecipeParameterKind.FLAG, default = JsonPrimitive(false)),
+    )
 
     override fun validate(params: JsonObject): String? =
         runCatching { compressionOf(params) }.fold(onSuccess = { null }, onFailure = { it.message ?: REASON_BAD_SETTINGS })
@@ -109,6 +125,13 @@ class ProtectStepExecutor(
 ) : RecipeStepExecutor {
     override val type: String = TYPE
 
+    override val parameters: List<RecipeParameter> = listOf(
+        RecipeParameter("print", RecipeParameterKind.FLAG, default = JsonPrimitive(true)),
+        RecipeParameter("copy", RecipeParameterKind.FLAG, default = JsonPrimitive(true)),
+        RecipeParameter("modify", RecipeParameterKind.FLAG, default = JsonPrimitive(false)),
+        RecipeParameter("annotate", RecipeParameterKind.FLAG, default = JsonPrimitive(false)),
+    )
+
     override fun validate(params: JsonObject): String? =
         listOf("print", "copy", "modify", "annotate").firstOrNull { key ->
             params[key] != null && (params[key] as? JsonPrimitive)?.booleanOrNull == null
@@ -161,6 +184,10 @@ class ProtectStepExecutor(
  */
 class RenameStepExecutor : RecipeStepExecutor {
     override val type: String = TYPE
+
+    override val parameters: List<RecipeParameter> = listOf(
+        RecipeParameter("template", RecipeParameterKind.TEXT, required = true),
+    )
 
     override fun validate(params: JsonObject): String? {
         val template = (params["template"] as? JsonPrimitive)?.takeIf { it.isString }?.content

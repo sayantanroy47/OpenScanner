@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the version history (FR-LIB-012, phase 5.5): the saved versions of one document, with a preview, restore and delete.
+  The action's name is the document action's label; the screen uses the rest. Each tool label says what was about to change.
+-->
+<resources>
+    <string name="os_feature_history_impl_action_history">Version history</string>
+    <string name="os_feature_history_impl_title">Version history</string>
+    <string name="os_feature_history_impl_cd_back">Back</string>
+
+    <string name="os_feature_history_impl_storage">Earlier versions take %1$s</string>
+    <string name="os_feature_history_impl_list_heading">Saved versions</string>
+    <string name="os_feature_history_impl_row_title">%1$s, %2$s</string>
+
+    <string name="os_feature_history_impl_empty_title">No earlier versions yet</string>
+    <string name="os_feature_history_impl_empty_message">A version is kept each time pages are edited, made smaller or signed, so you can go back to it.</string>
+    <string name="os_feature_history_impl_missing_title">This document is no longer here</string>
+    <string name="os_feature_history_impl_missing_message">Its versions went with it, so there is nothing to show.</string>
+
+    <string name="os_feature_history_impl_selected_heading">Selected version</string>
+    <string name="os_feature_history_impl_preview_description">First page of the selected version</string>
+    <string name="os_feature_history_impl_preview_pages">This version has %1$d pages.</string>
+    <string name="os_feature_history_impl_preview_unavailable">No preview for this version.</string>
+
+    <string name="os_feature_history_impl_restore">Restore this version</string>
+    <string name="os_feature_history_impl_delete">Delete this version</string>
+    <string name="os_feature_history_impl_delete_confirm">Delete this version for good? The document itself is not changed.</string>
+    <string name="os_feature_history_impl_delete_action">Delete</string>
+    <string name="os_feature_history_impl_keep">Keep it</string>
+    <string name="os_feature_history_impl_undo">Undo</string>
+
+    <string name="os_feature_history_impl_message_restored">Version restored.</string>
+    <string name="os_feature_history_impl_message_restore_failed">That version could not be restored. The document is as it was.</string>
+    <string name="os_feature_history_impl_message_deleted">Version deleted.</string>
+    <string name="os_feature_history_impl_message_delete_failed">That version could not be deleted.</string>
+    <string name="os_feature_history_impl_message_undone">Restore undone.</string>
+    <string name="os_feature_history_impl_message_undo_failed">The restore could not be undone.</string>
+
+    <string name="os_feature_history_impl_tool_edit_pages">Before pages were edited</string>
+    <string name="os_feature_history_impl_tool_compress">Before the file was made smaller</string>
+    <string name="os_feature_history_impl_tool_restore">Before a restore</string>
+    <string name="os_feature_history_impl_tool_signature_finalize">Before a signature was added</string>
+    <string name="os_feature_history_impl_tool_annotate_save">Before annotations were saved</string>
+    <string name="os_feature_history_impl_tool_purge">Before the document was deleted</string>
+    <string name="os_feature_history_impl_tool_delete_page">Before a page was deleted</string>
+    <string name="os_feature_history_impl_tool_delete_pages">Before pages were deleted</string>
+    <string name="os_feature_history_impl_tool_reset_page">Before a page was reset</string>
+    <string name="os_feature_history_impl_tool_manual">Saved by you</string>
+    <string name="os_feature_history_impl_tool_attachments">Before attachments changed</string>
+    <string name="os_feature_history_impl_tool_generic">Saved version</string>
+</resources>

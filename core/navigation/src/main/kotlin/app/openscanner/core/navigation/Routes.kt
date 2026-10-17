@@ -326,3 +326,23 @@ enum class DockDestination(val route: NavKey, val labelKey: String) {
 /** PDF structure tools for one document: making it searchable, its bookmarks, or its page labels (M3 5.2). [section] names the tab. */
 @Serializable
 data class PdfStructureRoute(val documentId: String, val section: String) : NavKey
+
+/** One document's version history (FR-LIB-012, phase 5.5): every saved version, with its preview, restore and delete. */
+@Serializable
+data class DocumentHistoryRoute(val documentId: String) : NavKey
+
+/** The saved PDF recipes (FR-WFL-003, phase 5.5). With [documentIds], the list chooses the recipe to run on those documents. */
+@Serializable
+data class RecipesRoute(val documentIds: List<String> = emptyList()) : NavKey
+
+/** The recipe editor (phase 5.5): a new recipe when [recipeId] is null, otherwise the saved recipe. */
+@Serializable
+data class RecipeEditRoute(val recipeId: String? = null) : NavKey
+
+/** The start of a batch run of [recipeId] on [documentIds] (phase 5.5): the password when a step needs one, then the run begins. */
+@Serializable
+data class RecipeRunSetupRoute(val recipeId: String, val documentIds: List<String>) : NavKey
+
+/** One batch run (phase 5.5): its progress and each document's result, while it runs or after it has finished. */
+@Serializable
+data class RecipeRunRoute(val runId: String) : NavKey

@@ -408,6 +408,7 @@ internal fun SelectionBar(
     onColor: () -> Unit,
     onMerge: () -> Unit,
     onTrash: () -> Unit,
+    onRecipe: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var overflow by remember { mutableStateOf(false) }
@@ -478,6 +479,15 @@ internal fun SelectionBar(
                             onClick = {
                                 overflow = false
                                 onMerge()
+                            },
+                        )
+                    }
+                    onRecipe?.let { recipe ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.os_feature_library_impl_recipe_action)) },
+                            onClick = {
+                                overflow = false
+                                recipe()
                             },
                         )
                     }
