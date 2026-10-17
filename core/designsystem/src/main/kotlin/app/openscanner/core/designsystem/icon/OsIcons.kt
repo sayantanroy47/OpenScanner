@@ -127,6 +127,59 @@ object OsIcons {
         }
     }
 
+    /** A folder: the library's tree and the folder picker (M2 2.1). */
+    val Folder: ImageVector by lazy {
+        fold("Folder") {
+            ink("M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z")
+        }
+    }
+
+    /** A tag: the tag picker (M2 2.1). */
+    val Tag: ImageVector by lazy {
+        fold("Tag") {
+            ink("M4 4.5v6.2l8.6 8.6a1.8 1.8 0 0 0 2.5 0l4.4-4.4a1.8 1.8 0 0 0 0-2.5L10.5 4H4.5")
+            spark("M8 8h0.01")
+        }
+    }
+
+    /** A pin: pinning a document to the top of the library (M2 2.1). */
+    val Pin: ImageVector by lazy {
+        fold("Pin") {
+            ink("M9 4h6l-1 5 3 3v1H7v-1l3-3z")
+            ink("M12 13v7")
+        }
+    }
+
+    /** The grid layout of the library (M2 2.1). */
+    val Grid: ImageVector by lazy {
+        fold("Grid") {
+            ink("M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z")
+        }
+    }
+
+    /** The list layout of the library (M2 2.1). */
+    val ListView: ImageVector by lazy {
+        fold("List") {
+            ink("M9 6.5h11M9 12h11M9 17.5h11")
+            spark("M4.8 6.5h0.01M4.8 12h0.01M4.8 17.5h0.01")
+        }
+    }
+
+    /** Sort and filter: the library's sliders (M2 2.1). */
+    val Sliders: ImageVector by lazy {
+        fold("Sliders") {
+            ink("M4 7h9.5M17.5 7H20M4 17h2.5M10.5 17H20")
+            ink("M14 4.8v4.4M7 14.8v4.4")
+        }
+    }
+
+    /** Three dots: the overflow of a selection (M2 2.1). */
+    val More: ImageVector by lazy {
+        fold("More") {
+            spark("M6 12h0.01M12 12h0.01M18 12h0.01")
+        }
+    }
+
     /** A paper plane: sending is the one thing OpenScanner does with a page that leaves the phone. */
     val Share: ImageVector by lazy {
         fold("Share") {
