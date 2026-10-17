@@ -18,6 +18,8 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.process)
+    // `BackHandler` in the lock gate (the back key sends a locked app to the background, not to the screen under it).
+    implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     // The system biometric prompt (FR-SEC-004). It needs a FragmentActivity, and the app's activity is one, so the app module
     // compiles against the fragment classes this exposes (`api`, not `implementation`, for that reason).
