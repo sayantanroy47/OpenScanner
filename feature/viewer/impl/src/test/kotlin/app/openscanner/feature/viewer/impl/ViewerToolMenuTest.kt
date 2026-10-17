@@ -5,7 +5,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
+import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PdfReadingPosition
+import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentRoute
@@ -47,6 +50,20 @@ class ViewerToolMenuTest {
             app.openscanner.core.model.PdfViewMode.CONTINUOUS
 
         override suspend fun setViewMode(id: DocumentId, mode: app.openscanner.core.model.PdfViewMode) = Unit
+
+        override suspend fun reading(id: DocumentId): PdfReadingState = PdfReadingState.DEFAULT
+
+        override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) = Unit
+
+        override suspend fun setKeepAwake(id: DocumentId, keepAwake: Boolean) = Unit
+
+        override suspend fun savePosition(id: DocumentId, position: PdfReadingPosition) = Unit
+
+        override suspend fun rememberedPassword(key: String): String? = null
+
+        override suspend fun rememberPassword(key: String, password: String) = Unit
+
+        override suspend fun forgetPassword(key: String) = Unit
 
         override suspend fun annotationStyles(): RecentStyles = RecentStyles()
 
