@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":feature:viewer:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
+    // The annotate mode's remembered colours and widths (FR-ANN-005): one settings file, provided by the app graph.
+    implementation(project(":core:datastore"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
