@@ -112,4 +112,25 @@ class PdfNativeMappingTest {
         assertThat(PdfNativeMapping.target(-1, " ")).isNull()
         assertThat(PdfNativeMapping.target(-1, null)).isNull()
     }
+
+    @Test
+    fun a_page_text_with_its_pictures_carries_them_in_points() {
+        val raw = arrayOf<Any?>(intArrayOf(65, 10), floatArrayOf(0f, 0f, 5f, 5f, 0f, 0f, 0f, 0f), floatArrayOf(10f, 20f, 110f, 220f))
+        val text = PdfNativeMapping.pageText(raw)
+        assertThat(text.size).isEqualTo(2)
+        assertThat(text.images).containsExactly(PdfRect(10f, 20f, 110f, 220f))
+    }
+
+    @Test
+    fun a_page_text_without_the_picture_array_has_no_pictures() {
+        val raw = arrayOf<Any?>(intArrayOf(65), floatArrayOf(0f, 0f, 5f, 5f))
+        assertThat(PdfNativeMapping.pageText(raw).images).isEmpty()
+    }
+
+    @Test
+    fun an_empty_or_inverted_picture_box_is_not_a_picture() {
+        val images = PdfNativeMapping.images(floatArrayOf(5f, 5f, 5f, 9f, 0f, 0f, 10f, 10f, 1f, 2f))
+        assertThat(images).containsExactly(PdfRect(0f, 0f, 10f, 10f))
+        assertThat(PdfNativeMapping.images(null)).isEmpty()
+    }
 }

@@ -10,18 +10,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
-import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ToolsRoute
 import app.openscanner.core.navigation.TrashRoute
+import app.openscanner.core.navigation.listPaneMetadata
+import app.openscanner.core.navigation.openDetail
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.feature.library.impl.importing.ImportScreen
 import dev.zacsweers.metro.AppScope
@@ -77,19 +79,23 @@ class LibraryEntries
         override val order: Int = 100
 
         override fun EntryProviderScope<NavKey>.install() {
-            entry<LibraryRoute> {
+            // The list pane of the list-detail scene on a wide window (FR-UX-008); on a phone it is drawn alone, as
+            // before.
+            entry<LibraryRoute>(metadata = listPaneMetadata()) {
                 // Scoped so a card's cover can travel into the document screen (idea board 25).
                 NavScoped {
                     Box(Modifier.fillMaxSize()) {
                         LibraryScreen(
-                            onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
+                            onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
                             onOpenTrash = { navigator.goTo(TrashRoute) },
                             onScan = { navigator.goTo(CameraRoute()) },
                             onResumeDraft = { documentId ->
                                 navigator.goTo(CameraRoute(documentId = documentId.value))
                             },
                             onSearch = { navigator.goTo(SearchRoute) },
+                            onOpenOutside = { uri -> navigator.goTo(ExternalViewerRoute(uri)) },
                             onImport = { navigator.goTo(ImportRoute()) },
+                            onTools = { navigator.goTo(ToolsRoute) },
                             undoHost = LocalUndoHost.current,
                         )
                         // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).

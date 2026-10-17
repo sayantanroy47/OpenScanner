@@ -11,6 +11,8 @@ dependencies {
     implementation(project(":core:data"))
     // The annotate mode's remembered colours and widths (FR-ANN-005): one settings file, provided by the app graph.
     implementation(project(":core:datastore"))
+    // The import queue an outside PDF is added to the library through (M3 3.2, FR-VWR-008).
+    implementation(project(":core:domain"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))

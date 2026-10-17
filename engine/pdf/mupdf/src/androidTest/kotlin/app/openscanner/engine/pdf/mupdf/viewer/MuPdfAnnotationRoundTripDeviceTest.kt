@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
@@ -91,7 +92,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
         val original = file.readBytes()
         val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
-        val document = MuPdfDocument.open(JniPdfNative, file, actor)
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val written = everyKind().map { document.add(it) }
         assertTrue("the document has changes to save", document.hasUnsavedChanges())
         assertTrue("the save wrote something", document.save())
@@ -104,7 +105,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
             saved.copyOfRange(0, original.size).contentEquals(original),
         )
 
-        val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val back = reopened.annotations(0)
         assertEquals("every annotation comes back", written.size, back.size)
         written.zip(back).forEach { (expected, actual) ->
@@ -128,12 +129,12 @@ class MuPdfAnnotationRoundTripDeviceTest {
         val file = File(context.cacheDir, "annotation-markup.pdf")
         file.writeBytes(blankPdf())
         val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val document = MuPdfDocument.open(JniPdfNative, file, actor)
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         document.add(everyKind().first { it.kind == AnnotationKind.HIGHLIGHT })
         document.save()
         document.close()
 
-        val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val highlight = reopened.annotations(0).single { it.kind == AnnotationKind.HIGHLIGHT }
         assertEquals(1, highlight.quads.size)
         assertClose(100f, highlight.quads.single().upperLeft.x, "quad left")
@@ -148,7 +149,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
         file.writeBytes(blankPdf())
         val original = file.readBytes()
         val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val document = MuPdfDocument.open(JniPdfNative, file, actor)
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val note = document.add(everyKind().first { it.kind == AnnotationKind.NOTE })
         document.save()
         assertTrue(document.remove(0, note.id))
@@ -157,7 +158,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
 
         val saved = file.readBytes()
         assertTrue(saved.copyOfRange(0, original.size).contentEquals(original))
-        val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         assertTrue(reopened.annotations(0).none { it.kind == AnnotationKind.NOTE })
         reopened.close()
         actor.close()
@@ -174,7 +175,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
                 .compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
         }.toByteArray()
 
-        val document = MuPdfDocument.open(JniPdfNative, file, actor)
+        val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val stamp = document.add(
             PdfAnnotation(0, 0, AnnotationKind.STAMP, PdfRect(50f, 50f, 210f, 130f), image = PdfImage(jpeg, 2f)),
         )
@@ -183,7 +184,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
 
         val saved = file.readBytes()
         assertTrue("the original bytes are still the start of the file", saved.copyOfRange(0, original.size).contentEquals(original))
-        val reopened = MuPdfDocument.open(JniPdfNative, file, actor)
+        val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val back = reopened.annotations(0).single { it.kind == AnnotationKind.STAMP }
         assertEquals("the stamp keeps its object number", stamp.id, back.id)
         assertClose(50f, back.rect.left, "stamp left")

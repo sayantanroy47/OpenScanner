@@ -2,11 +2,17 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.pdf.PdfPasswordRepository
+import app.openscanner.core.data.pdf.PdfReadingRepository
+import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
 import app.openscanner.core.datastore.annotation.PenPresetSettings
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PdfReadingPosition
+import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.annot.PdfColor
 import dev.zacsweers.metro.AppScope
@@ -16,14 +22,17 @@ import dev.zacsweers.metro.SingleIn
 import java.io.File
 
 /**
- * What the viewer needs from the library: a PDF document's title and file, the view mode it was last shown in (M3 3.1), and the
+ * What the viewer needs from the library: a PDF document's title and file, how it was last shown and read (M3 3.1, 3.2), and the
  * colours and widths annotate mode last used (M3 3.3).
  *
  * An interface so the ViewModel can be tested without a database; [DocumentViewerLibrary] is the one implementation the app
- * uses.
+ * uses. The passwords are keyed by [PdfPasswordRepository] keys, so a library document and an outside file are kept apart.
  */
 interface ViewerLibrary {
     suspend fun title(id: DocumentId): String?
+
+    /** The document itself, for the tools that apply to it (phase 3.5 reachability); null when there is no such document. */
+    suspend fun document(id: DocumentId): Document?
 
     /** The PDF file of the document, or null when there is none to read. */
     suspend fun pdfFile(id: DocumentId): File?
@@ -31,6 +40,22 @@ interface ViewerLibrary {
     suspend fun viewMode(id: DocumentId): PdfViewMode
 
     suspend fun setViewMode(id: DocumentId, mode: PdfViewMode)
+
+    /** How the document was last read: its theme, the place it was left at and the keep-awake switch. */
+    suspend fun reading(id: DocumentId): PdfReadingState
+
+    suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme)
+
+    suspend fun setKeepAwake(id: DocumentId, keepAwake: Boolean)
+
+    suspend fun savePosition(id: DocumentId, position: PdfReadingPosition)
+
+    /** The password remembered under [key], or null when none is. */
+    suspend fun rememberedPassword(key: String): String?
+
+    suspend fun rememberPassword(key: String, password: String)
+
+    suspend fun forgetPassword(key: String)
 
     /** The colours and widths annotate mode used last, or the starting palette when there are none. */
     suspend fun annotationStyles(): RecentStyles
@@ -44,15 +69,33 @@ interface ViewerLibrary {
 class DocumentViewerLibrary(
     private val documents: DocumentRepository,
     private val viewStates: PdfViewStateRepository,
+    private val readings: PdfReadingRepository,
+    private val passwords: PdfPasswordRepository,
     private val styleStore: TypedSettingsStore<AnnotationStyleSettings>,
 ) : ViewerLibrary {
     override suspend fun title(id: DocumentId): String? = documents.document(id)?.title
+
+    override suspend fun document(id: DocumentId): Document? = documents.document(id)
 
     override suspend fun pdfFile(id: DocumentId): File? = documents.pdfFile(id)
 
     override suspend fun viewMode(id: DocumentId): PdfViewMode = viewStates.viewMode(id)
 
     override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = viewStates.setViewMode(id, mode)
+
+    override suspend fun reading(id: DocumentId): PdfReadingState = readings.state(id)
+
+    override suspend fun setTheme(id: DocumentId, theme: PdfReadingTheme) = readings.setTheme(id, theme)
+
+    override suspend fun setKeepAwake(id: DocumentId, keepAwake: Boolean) = readings.setKeepAwake(id, keepAwake)
+
+    override suspend fun savePosition(id: DocumentId, position: PdfReadingPosition) = readings.savePosition(id, position)
+
+    override suspend fun rememberedPassword(key: String): String? = passwords.remembered(key)
+
+    override suspend fun rememberPassword(key: String, password: String) = passwords.remember(key, password)
+
+    override suspend fun forgetPassword(key: String) = passwords.forget(key)
 
     override suspend fun annotationStyles(): RecentStyles = styleStore.get().toRecentStyles()
 

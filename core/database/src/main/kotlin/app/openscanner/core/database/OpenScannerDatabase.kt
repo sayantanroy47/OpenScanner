@@ -43,11 +43,39 @@ import kotlinx.coroutines.Dispatchers
         FolderEntity::class,
         TagEntity::class,
         DocumentTagEntity::class,
+        // The inbox of proposals, the history of AI changes, the classifier's examples, correspondents and custom
+        // typed fields (M6 6.1). Schema 18, by MIGRATION_17_18.
+        SuggestionEntity::class,
+        AiChangeEntity::class,
+        ClassifierExampleEntity::class,
+        CorrespondentEntity::class,
+        CustomFieldDefEntity::class,
+        CustomFieldValueEntity::class,
         // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
         // a retry never sends the same content twice (NFR-REL-003).
         UploadJobEntity::class,
         // How each PDF document was laid out in the viewer (M3 3.1, schema 13): one row per PDF document.
         PdfViewStateEntity::class,
+        // The chunks of each page's text and, once an embedder has run, their vectors (M6 6.4, schema 14).
+        TextChunkEntity::class,
+        // The smart folders: saved searches that are run again whenever the library changes (M6 6.4, FR-LIB-010).
+        SavedSearchEntity::class,
+        // The automation rules and the log of what they did (M6 6.5, FR-WFL-001, schema 15): one row per rule, one per
+        // rule-and-document event, so a rule acts once per event and every change can be taken back.
+        AutomationRuleEntity::class,
+        RuleLogEntity::class,
+        // Where each PDF was read, its theme and keep-awake switch (M3 3.2, schema 16): one row per PDF document.
+        PdfReadingStateEntity::class,
+        // The PDFs opened from outside the library, most recent first (M3 3.2, schema 16).
+        ExternalPdfEntity::class,
+        // The due dates read from the text, the page fingerprints, the reference numbers and the links the person made
+        // (M6 6.3, FR-AI-011, 015, 016). Schema 17, by MIGRATION_16_17.
+        DocumentDueEntity::class,
+        PageFingerprintEntity::class,
+        DocumentReferenceEntity::class,
+        DocumentLinkEntity::class,
+        // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 17.
+        DocumentActionEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -68,7 +96,6 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 7, to = 8),
         // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
         AutoMigration(from = 8, to = 9),
-        // 9 -> 10 (M3 3.1) is written by hand in `MigrationPdfDocuments.kt`: `pdf_view_state` is one new table.
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -96,6 +123,27 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun uploadJobDao(): UploadJobDao
     abstract fun pdfViewStateDao(): PdfViewStateDao
+    abstract fun semanticDao(): SemanticDao
+
+    abstract fun automationRuleDao(): AutomationRuleDao
+
+    abstract fun ruleLogDao(): RuleLogDao
+
+    abstract fun pdfReadingStateDao(): PdfReadingStateDao
+
+    abstract fun externalPdfDao(): ExternalPdfDao
+
+    abstract fun proactiveDao(): ProactiveDao
+
+    abstract fun suggestionDao(): SuggestionDao
+
+    abstract fun aiChangeDao(): AiChangeDao
+
+    abstract fun classifierDao(): ClassifierDao
+
+    abstract fun correspondentDao(): CorrespondentDao
+
+    abstract fun customFieldDao(): CustomFieldDao
 
     companion object {
         /**
@@ -115,7 +163,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 13
+        const val VERSION: Int = 18
 
         const val NAME: String = "openscanner.db"
 
@@ -158,9 +206,24 @@ object DatabaseFactory {
             .addCallback(SearchIndexCallback)
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
+            // 17 -> 18 (M6 6.1): the suggestion inbox, AI history, classifier examples, correspondents, custom fields.
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
-                        // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
+            // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
+            // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
+            // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
+            // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
+            .addMigrations(
+                MIGRATION_9_10,
+                MIGRATION_10_11,
+                MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
+                MIGRATION_14_15,
+                MIGRATION_15_16,
+                MIGRATION_16_17,
+                MIGRATION_17_18,
+            )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

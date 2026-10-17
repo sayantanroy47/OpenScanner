@@ -114,6 +114,13 @@ interface DocumentDao {
     )
     suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
 
+    /**
+     * Sets a PDF document's page count and file size (phase 3.5). A PDF document has no page rows, so [refreshCounters] would
+     * count it as empty; its counts come from its file instead.
+     */
+    @Query("UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long)
+
     /** A PDF document's page count, size and cover, written once when it is imported (M3 3.1, FR-CAP-012). */
     @Query(
         "UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, coverThumb = :coverThumb, " +
@@ -550,6 +557,10 @@ interface ExtractedFieldDao {
 
     @Query("DELETE FROM extracted_field WHERE documentId = :documentId")
     suspend fun deleteFor(documentId: String)
+
+    /** Records the person's settled value and confidence for one field (M6 6.1-01: an accepted or edited date). */
+    @Query("UPDATE extracted_field SET value = :value, confidence = :confidence WHERE documentId = :documentId AND field = :field")
+    suspend fun setValue(documentId: String, field: String, value: String, confidence: Float)
 
     @Insert
     suspend fun insertAll(rows: List<ExtractedFieldEntity>)

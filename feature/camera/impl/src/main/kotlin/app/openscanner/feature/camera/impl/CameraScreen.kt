@@ -8,18 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,10 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,11 +36,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -68,20 +57,17 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CameraChrome
-import app.openscanner.core.designsystem.component.CountdownRing
 import app.openscanner.core.designsystem.component.LevelNeedle
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.PaperCutArt
-import app.openscanner.core.designsystem.component.ScanOrb
 import app.openscanner.core.designsystem.component.cameraChrome
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.CaptureFlash
-import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.HapticCue
 import app.openscanner.core.designsystem.theme.OpenScannerThemeForced
@@ -92,9 +78,9 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.model.CameraState
-import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.osScreenViewModel
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -131,7 +117,9 @@ fun CameraScreen(
     onFinished: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Opens the ID photo maker on a page, when the mode asks for it (M1 1.20-02); null goes to [onFinished] instead. */
+    /**
+     * Opens the ID photo maker on a page, when the mode asks for it (M1 1.20-02); null goes to [onFinished] instead.
+     */
     onIdPhoto: ((documentId: String, pageId: String) -> Unit)? = null,
     /** Puts an ID card's two sides on one sheet; null when this build has no composer (M1 1.7-03). */
     sheets: SheetComposer? = null,
@@ -241,7 +229,8 @@ fun CameraScreen(
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Evidence mode records where the phone is, so it asks - once, with the reason - the first time the mode is on the screen
+    // Evidence mode records where the phone is, so it asks - once, with the reason - the first time the mode is on the
+    // screen
     // (M1 1.23-02, FR-SEC-007). Declining is fine: the record then says that no location was available.
     var located by remember { mutableStateOf(evidence?.canLocate() == true) }
     var askedLocation by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -261,7 +250,8 @@ fun CameraScreen(
     val resources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(state.finishedDocumentId) {
         val finished = state.finishedDocumentId ?: return@LaunchedEffect
-        // What finishing took out is said on the way out, with a way back (M1 1.16-02): the message outlives this screen.
+        // What finishing took out is said on the way out, with a way back (M1 1.16-02): the message outlives this
+        // screen.
         state.finishNotice?.let { notice ->
             if (notice.droppedBlanks.isNotEmpty()) {
                 val count = notice.droppedBlanks.size
@@ -315,7 +305,8 @@ fun CameraScreen(
         onDispose { /* the ViewModel stops the camera in onCleared */ }
     }
 
-    // The volume keys are a shutter while the camera is shown (M1 1.13-04), as they are in the platform camera; the system
+    // The volume keys are a shutter while the camera is shown (M1 1.13-04), as they are in the platform camera; the
+    // system
     // gets them back the moment the camera leaves the screen.
     app.openscanner.core.ui.OnHardwareKey { keyCode ->
         val volume =
@@ -345,7 +336,8 @@ fun CameraScreen(
                 onLenses = viewModel::onLenses,
                 onFocus = { x, y, lock -> viewModel.onAction(CameraAction.FocusAt(x, y, lock)) },
                 lensKey = state.activeLensId,
-                // Codes and live text need the detail: a barcode's bars and a line's letters are lost at the usual size.
+                // Codes and live text need the detail: a barcode's bars and a line's letters are lost at the usual
+                // size.
                 highDetail = state.readsBarcodes || state.readsTextLive,
                 modifier = Modifier.fillMaxSize().glassSource(glass),
             )
@@ -392,7 +384,8 @@ fun CameraScreen(
             }
 
             GuidanceChip(
-                // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does not
+                // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does
+                // not
                 // apply; it says what it does need.
                 hint = if (state.readsBarcodes) Guidance.Hint.NONE else state.guidance.hint,
                 promptKey = if (state.readsBarcodes) "barcode_point" else state.promptKey,
@@ -480,6 +473,13 @@ fun CameraScreen(
                 )
             }
 
+            // Landscape puts the controls on the trailing edge, where a wide window has the room; portrait keeps the
+            // bar at the bottom. A tabletop fold keeps the bar in its bottom half, below the hinge, so the viewfinder
+            // is the top half (FR-UX-008).
+            val windowSize = LocalOsWindowSize.current
+            val density = LocalDensity.current
+            val sideControls = windowSize.isLandscape && !windowSize.hasTabletopHinge
+            val hingeTop = windowSize.tabletopHingeBottomPx?.let { with(density) { it.toDp() } }
             CameraBottomSheet(
                 state = state,
                 glass = glass,
@@ -488,8 +488,17 @@ fun CameraScreen(
                 onOpenBarcodeHistory = onOpenBarcodeHistory,
                 moreOpen = moreOpen,
                 onTrayBounds = { trayBounds = it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter),
+                side = sideControls,
+                modifier = if (sideControls) {
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .then(if (hingeTop != null) Modifier.padding(top = hingeTop) else Modifier)
+                },
             )
 
             // The page lift (idea board 19): the new page rises flat off the viewfinder, then drops onto the tray.

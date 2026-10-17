@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.SendingLaunch
 import app.openscanner.core.navigation.SendingRoute
@@ -25,6 +26,9 @@ object LaunchRoutes {
 
     /** Open a document ([EXTRA_DOCUMENT]); what a tap on the recent-documents widget sends. */
     const val ACTION_OPEN = "app.openscanner.action.OPEN"
+
+    /** The type a PDF is sent with, which the `VIEW` intent filter claims (M3 3.2, FR-VWR-008). */
+    const val PDF_MIME = "application/pdf"
 
     const val EXTRA_MODE = "app.openscanner.extra.MODE"
     const val EXTRA_DOCUMENT = "app.openscanner.extra.DOCUMENT"
@@ -50,9 +54,16 @@ object LaunchRoutes {
 
             intent.action == SendingLaunch.ACTION -> SendingRoute
 
+            // A PDF another app sends to be read: opened in place, not imported (M3 3.2, FR-VWR-008).
+            isPdfView(intent) -> intent.data?.let { ExternalViewerRoute(uri = it.toString()) }
+
             else -> null
         }
     }
+
+    /** True for a request to view a PDF, which carries its address in the data (Gmail, WhatsApp, Files and Chrome send these). */
+    fun isPdfView(intent: Intent): Boolean =
+        intent.action == Intent.ACTION_VIEW && intent.type == PDF_MIME && intent.data != null
 
     /** An intent that opens the document [documentId], for a widget to hold. */
     fun openIntent(packageName: String, documentId: String): Intent =

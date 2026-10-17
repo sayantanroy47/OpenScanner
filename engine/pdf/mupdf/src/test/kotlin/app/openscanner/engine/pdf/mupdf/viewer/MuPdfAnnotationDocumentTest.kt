@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -47,6 +48,10 @@ class MuPdfAnnotationDocumentTest {
         private var nextList = 500L
 
         override fun open(path: String): Long = 1L
+
+        override fun openDescriptor(fd: Int): Long = 1L
+
+        override fun authenticate(handle: Long, password: String): Boolean = true
 
         override fun isOpen(handle: Long): Boolean = true
 
@@ -194,7 +199,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     private fun open(reader: FakeReader, annots: FakeAnnots): MuPdfDocument = runBlocking {
-        MuPdfDocument.open(reader, file, executor.asCoroutineDispatcher(), annots)
+        MuPdfDocument.open(reader, PdfSource.FilePath(file), null, executor.asCoroutineDispatcher(), annots)
     }
 
     private fun note(page: Int, text: String = "a note") = PdfAnnotation(

@@ -7,7 +7,41 @@
 
     <string name="os_feature_viewer_impl_failure_title">This PDF can\'t be shown</string>
     <string name="os_feature_viewer_impl_failure_missing">Its file is no longer in the library. Nothing was changed.</string>
-    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password, which OpenScanner can\'t ask for yet.</string>
+    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password.</string>
+
+    <string name="os_feature_viewer_impl_password_title">This PDF is protected</string>
+    <string name="os_feature_viewer_impl_password_message">Enter its password to open it. Nothing is sent anywhere; the password is only used to open this file.</string>
+    <string name="os_feature_viewer_impl_password_refused">That password didn\'t open it. Try again.</string>
+    <string name="os_feature_viewer_impl_password_field">Password</string>
+    <string name="os_feature_viewer_impl_password_remember">Remember this password</string>
+    <string name="os_feature_viewer_impl_password_remember_hint">Kept sealed on this phone, outside the library and its backups.</string>
+    <string name="os_feature_viewer_impl_password_open">Open</string>
+
+    <string name="os_feature_viewer_impl_reading">Reading settings</string>
+    <string name="os_feature_viewer_impl_reading_title">Reading</string>
+    <string name="os_feature_viewer_impl_theme_paper">Paper</string>
+    <string name="os_feature_viewer_impl_theme_night">Night</string>
+    <string name="os_feature_viewer_impl_theme_sepia">Sepia</string>
+    <string name="os_feature_viewer_impl_keep_awake">Keep the screen on</string>
+    <string name="os_feature_viewer_impl_keep_awake_hint">The screen stays on while this PDF is open.</string>
+
+    <string name="os_feature_viewer_impl_selection_copy">Copy the selected text</string>
+    <string name="os_feature_viewer_impl_selection_share">Share the selected text</string>
+    <string name="os_feature_viewer_impl_selection_line">Select the whole line</string>
+    <string name="os_feature_viewer_impl_selection_clear">Clear the selection</string>
+    <string name="os_feature_viewer_impl_selection_handle_start">Start of the selected text. Drag to change it.</string>
+    <string name="os_feature_viewer_impl_selection_handle_end">End of the selected text. Drag to change it.</string>
+    <string name="os_feature_viewer_impl_share_title">Share text</string>
+    <string name="os_feature_viewer_impl_selection_more">More actions on the selected text</string>
+    <string name="os_feature_viewer_impl_text_actions_title">Define or translate</string>
+    <string name="os_feature_viewer_impl_text_actions_hint">Opens the text in an app you already have on this phone. OpenScanner sends it only to that app, read-only.</string>
+    <string name="os_feature_viewer_impl_text_actions_none">No app on this phone takes selected text. Install a dictionary or translation app to see it here.</string>
+
+    <string name="os_feature_viewer_impl_password_saved">A password is kept for this PDF.</string>
+    <string name="os_feature_viewer_impl_password_forget">Forget it</string>
+
+    <string name="os_feature_viewer_impl_add_to_library">Add this PDF to the library</string>
+    <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>
     <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
     <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
 
@@ -88,6 +122,7 @@
     <string name="os_feature_viewer_impl_whole_word">Whole word</string>
 
     <string name="os_feature_viewer_impl_outline">Outline</string>
+    <string name="os_feature_viewer_impl_tools">Page tools for this document</string>
     <string name="os_feature_viewer_impl_outline_loading">Reading the outline…</string>
     <string name="os_feature_viewer_impl_outline_empty">This PDF has no outline.</string>
     <string name="os_feature_viewer_impl_pages">Pages</string>

@@ -7,11 +7,15 @@
 #ifndef OS_PDF_MUPDF_READER_H
 #define OS_PDF_MUPDF_READER_H
 
+#include <stdio.h>
+
 #include "mupdf/fitz.h"
 
 typedef struct {
     fz_context *ctx;
     fz_document *doc;
+    /* Set when the document was opened from a descriptor: the duplicate MuPDF reads through, closed after the document. */
+    FILE *file;
     char error[256];
 } PdfReader;
 
