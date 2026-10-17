@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.FlowKind
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.engine.office.OfficeFormat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -99,6 +100,30 @@ class ConvertScreenshotTest(
             )
         }
         screenshot.capture("pdf_to_images_source")
+    }
+
+    @Test
+    fun pdfToOfficeChooseFile() {
+        screenshot.setContent {
+            PdfToOfficeContent(state = PdfToOfficeUiState(), onAction = {}, onBack = {})
+        }
+        screenshot.capture("pdf_to_office_choose")
+    }
+
+    @Test
+    fun pdfToOfficeWithSource() {
+        screenshot.setContent {
+            PdfToOfficeContent(
+                state = PdfToOfficeUiState(
+                    source = StagedFile(File("report.pdf"), "Quarterly report.pdf"),
+                    pageCount = 12,
+                    format = OfficeFormat.MARKDOWN,
+                ),
+                onAction = {},
+                onBack = {},
+            )
+        }
+        screenshot.capture("pdf_to_office_source")
     }
 
     @Test

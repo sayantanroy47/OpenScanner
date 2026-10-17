@@ -10,6 +10,8 @@
     <string name="os_feature_convert_impl_tool_pdf_to_images_subtitle">Save each page as JPG, PNG or WebP</string>
     <string name="os_feature_convert_impl_tool_archival_title">Archival images</string>
     <string name="os_feature_convert_impl_tool_archival_subtitle">Keep every pixel: lossless PNG or a multi-page TIFF</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_office_title">PDF to document</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_office_subtitle">Word, slides, web page, Markdown, JSON or EPUB, with the layout kept</string>
 
     <string name="os_feature_convert_impl_cd_back">Back</string>
 
@@ -24,6 +26,7 @@
     <string name="os_feature_convert_impl_failure_too_large">This file is too large to convert at once.</string>
     <string name="os_feature_convert_impl_failure_web_unavailable">This page could not be fetched. Check the address starts with https:// and that the page is there.</string>
     <string name="os_feature_convert_impl_failure_web_refused">The page was not fetched, because it was not approved.</string>
+    <string name="os_feature_convert_impl_failure_no_text">This PDF has no text to convert. Make it searchable first.</string>
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
@@ -90,6 +93,21 @@
         <item quantity="one">Saved %d picture.</item>
         <item quantity="other">Saved %d pictures.</item>
     </plurals>
+
+    <!-- PDF to document (M5 5.3, FR-CNV-006, 008, 009, 010). The pages, the page range and the choosing are the PDF to pictures strings. -->
+    <string name="os_feature_convert_impl_office_title">PDF to document</string>
+    <string name="os_feature_convert_impl_office_subtitle">The text, headings, lists, tables and pictures, in another format</string>
+    <string name="os_feature_convert_impl_office_format_docx">Word (DOCX)</string>
+    <string name="os_feature_convert_impl_office_format_pptx">Slides (PPTX)</string>
+    <string name="os_feature_convert_impl_office_format_html">Web page (HTML)</string>
+    <string name="os_feature_convert_impl_office_format_markdown">Markdown for Obsidian</string>
+    <string name="os_feature_convert_impl_office_format_json">Structured text (JSON)</string>
+    <string name="os_feature_convert_impl_office_format_epub">E-book (EPUB)</string>
+    <string name="os_feature_convert_impl_office_note_markdown">A ZIP with the note and its pictures. Unzip it into your vault.</string>
+    <string name="os_feature_convert_impl_office_note_text">Only the text layer of the PDF is read. Pages that are only pictures have no text, so make them searchable first.</string>
+    <string name="os_feature_convert_impl_office_save">Save document</string>
+    <string name="os_feature_convert_impl_office_saving">Making the document</string>
+    <string name="os_feature_convert_impl_office_saved">Document saved.</string>
 
     <!-- Archival images (FR-CNV-013) -->
     <string name="os_feature_convert_impl_archival_title">Archival images</string>

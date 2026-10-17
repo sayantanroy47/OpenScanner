@@ -9,6 +9,7 @@ import app.openscanner.core.navigation.FlowToPdfRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
+import app.openscanner.core.navigation.PdfToOfficeRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -36,6 +37,9 @@ class ConvertEntries(
         }
         entry<PdfToImagesRoute> {
             PdfToImagesScreen(onBack = { navigator.back() })
+        }
+        entry<PdfToOfficeRoute> {
+            PdfToOfficeScreen(onBack = { navigator.back() })
         }
         entry<ArchivalImagesRoute> {
             ArchivalImagesScreen(onBack = { navigator.back() })

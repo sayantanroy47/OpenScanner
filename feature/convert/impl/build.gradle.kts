@@ -15,6 +15,8 @@ dependencies {
     implementation(project(":engine:pdf:api"))
     implementation(project(":engine:imaging:api"))
     implementation(project(":engine:flow"))
+    // The office formats the PDF to document tool offers, and the file name each is saved under (M5 5.3).
+    implementation(project(":engine:office"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

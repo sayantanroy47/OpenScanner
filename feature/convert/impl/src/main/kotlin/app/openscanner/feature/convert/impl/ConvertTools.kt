@@ -7,6 +7,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.navigation.ArchivalImagesRoute
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
+import app.openscanner.core.navigation.PdfToOfficeRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.navigation.ToolGroup
 import dev.zacsweers.metro.AppScope
@@ -60,4 +61,19 @@ class ArchivalImagesTool : ToolDescriptor {
     override val order: Int = 30
 
     override fun routeFor(documentId: String?): NavKey = ArchivalImagesRoute
+}
+
+/** PDF to document, listed under Convert in the Tools hub (M5 5.3, FR-CNV-006, 008, 009, 010). It opens its screen directly. */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class PdfToOfficeTool : ToolDescriptor {
+    override val id: String = "convert.pdf-to-office"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_office_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_office_subtitle
+    override val icon: ImageVector = OsIcons.Page
+    override val order: Int = 40
+
+    override fun routeFor(documentId: String?): NavKey = PdfToOfficeRoute
 }
