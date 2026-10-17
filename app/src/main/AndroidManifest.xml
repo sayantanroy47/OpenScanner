@@ -202,6 +202,19 @@
         </activity>
 
         <!--
+          The PDF parser for files from outside the app (phase 4.5, FR-SEC-013). MuPDF runs here, in an isolated process with its own
+          process name, so a malformed or hostile PDF that crashes the parser ends this process and nothing else. Not exported: only
+          this app binds it, with a read-only descriptor. The process name is `:pdfparse`; OpenScannerApplication keys off that suffix
+          (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. Reading the descriptor through /proc/self/fd needs no
+          file access the isolated process lacks; that is confirmed on the device (see docs/implementation/phases/4.5.md).
+        -->
+        <service
+            android:name=".pdf.PdfParseService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":pdfparse" />
+
+        <!--
           Documents are shared through FileProvider content URIs with temporary grants, never by
           path (ARD §7.3, §15.3). The provider is declared now so Phase 4 only adds the paths.
         -->

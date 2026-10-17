@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
 import app.openscanner.app.evidence.AndroidEvidenceCapture
+import app.openscanner.app.pdf.PdfParseService
 import app.openscanner.app.result.ScanRequestHolder
 import app.openscanner.app.widget.WidgetUpdates
 import app.openscanner.core.common.AppDispatchers
@@ -158,9 +159,11 @@ import app.openscanner.engine.ocr.paddle.RecModel
 import app.openscanner.engine.ocr.table.Table
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
+import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
-import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
@@ -544,8 +547,24 @@ class AppContainer(
     /** Picture files in as upright JPEGs (M1 1.12-03). */
     val imageImporter: ImageImporter by lazy { AndroidImageImporter(dispatchers) }
 
-    /** The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). */
-    val documentRasterizer: DocumentRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+    /**
+     * PDFs from outside the app, read in the isolated parser process (phase 4.5, FR-SEC-013). The external-open path (3.2) and the
+     * drag-and-drop import read through this; internal documents keep the in-process [pdfEngine].
+     */
+    val isolatedPdfEngine: IsolatedPdfEngine by lazy {
+        IsolatedPdfEngine(
+            MessengerPdfWorkerLinkFactory(
+                application,
+                android.content.ComponentName(application, PdfParseService::class.java),
+            ),
+        )
+    }
+
+    /**
+     * The pages of a PDF or a TIFF, drawn as pictures (M1 1.12-04). A PDF is parsed in the isolated process, because an import is
+     * where a file from outside first meets the app (FR-SEC-013).
+     */
+    val documentRasterizer: DocumentRasterizer by lazy { IsolatedDocumentRasterizer(isolatedPdfEngine) }
 
     /** Opens PDF documents for the viewer: one actor per open document (M3 3.1, ARD §10). */
     val pdfEngine: PdfEngine by lazy { MuPdfEngine(dispatchers) }

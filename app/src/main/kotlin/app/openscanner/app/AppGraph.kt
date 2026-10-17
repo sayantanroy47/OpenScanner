@@ -65,6 +65,7 @@ import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
@@ -208,6 +209,14 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfEngine(container: AppContainer): PdfEngine = container.pdfEngine
+
+    /**
+     * The PDF reader for files from outside the app, in the isolated parser process (phase 4.5, FR-SEC-013). The external-open path
+     * takes it from here; a document the library owns still opens with [pdfEngine].
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun isolatedPdfEngine(container: AppContainer): IsolatedPdfEngine = container.isolatedPdfEngine
 
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     @Provides
