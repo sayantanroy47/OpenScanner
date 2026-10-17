@@ -141,6 +141,7 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_edit_invalid" -> R.string.os_feature_pagetools_impl_error_edit_invalid
     "pdf_edit_encrypted_rewrite" -> R.string.os_feature_pagetools_impl_error_encrypted_rewrite
     "pdf_edit_last_page" -> R.string.os_feature_pagetools_impl_error_last_page
+    "pdf_insert_locked" -> R.string.os_feature_pagetools_impl_error_locked_insert
     "pdf_merge_needs_two" -> R.string.os_feature_pagetools_impl_error_merge_two
     "pdf_no_pages" -> R.string.os_feature_pagetools_impl_error_no_pages
     "pdf_range_empty", "pdf_range_invalid", "pdf_range_outside" -> R.string.os_feature_pagetools_impl_error_range

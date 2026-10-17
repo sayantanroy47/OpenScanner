@@ -62,6 +62,9 @@ internal object NativePdfEdit {
     /** Appends page [page] of document [document] to [output], turned to [rotation] degrees. */
     @JvmStatic external fun appendPage(session: Long, output: Int, document: Int, page: Int, rotation: Int): Int
 
+    /** Appends a blank page of [widthPt] by [heightPt] points to [output] (phase 3.5, insert blank page). */
+    @JvmStatic external fun appendBlank(session: Long, output: Int, widthPt: Float, heightPt: Float): Int
+
     /** Writes the outline of [output]: [titles] and [layout] (pairs of page index and depth, one pair per title). */
     @JvmStatic external fun setBookmarks(session: Long, output: Int, titles: Array<String>, layout: IntArray): Int
 

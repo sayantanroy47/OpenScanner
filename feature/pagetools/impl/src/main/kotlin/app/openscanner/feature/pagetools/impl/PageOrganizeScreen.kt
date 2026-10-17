@@ -3,6 +3,16 @@ package app.openscanner.feature.pagetools.impl
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,12 +81,21 @@ fun PageOrganizeScreen(
 
                 OrganizeStatus.READY -> {
                     PdfIntro(stringResource(R.string.os_feature_pagetools_impl_organize_intro))
+                    if (state.pickerAfter != null) {
+                        InsertPicker(
+                            documents = state.library,
+                            onPick = { viewModel.onAction(PageOrganizeAction.InsertFrom(it)) },
+                            onClose = { viewModel.onAction(PageOrganizeAction.ClosePicker) },
+                        )
+                    }
+                    // Rows are keyed by position, not by page: a document can hold the same page twice, and a key must be unique.
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                        itemsIndexed(state.pages, key = { _, page -> page.sourceIndex }) { position, page ->
+                        itemsIndexed(state.pages) { position, page ->
                             PageRow(
                                 position = position,
                                 page = page,
                                 count = state.pages.size,
+                                selected = position in state.selected,
                                 onAction = viewModel::onAction,
                             )
                         }
@@ -84,7 +103,8 @@ fun PageOrganizeScreen(
                     ActionBar(
                         dirty = state.dirty,
                         undoSteps = state.undoSteps,
-                        saving = false,
+                        selectedCount = state.selected.size,
+                        extractedId = state.extractedDocumentId,
                         onAction = viewModel::onAction,
                     )
                 }
@@ -116,17 +136,20 @@ private fun PageRow(
     position: Int,
     page: OutputPage,
     count: Int,
+    selected: Boolean,
     onAction: (PageOrganizeAction) -> Unit,
 ) {
     val rowStep = with(LocalDensity.current) { ROW_STEP.toPx() }
     val currentPosition = rememberUpdatedState(position)
+    val currentCount = rememberUpdatedState(count)
     val currentAction = rememberUpdatedState(onAction)
+    var moreOpen by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
             // A long press picks the page up; dragging it past a row's height moves it one place, as the move buttons do.
-            .pointerInput(page.sourceIndex, count) {
+            .pointerInput(Unit) {
                 var dragged = 0f
                 var index = 0
                 detectDragGesturesAfterLongPress(
@@ -142,7 +165,7 @@ private fun PageRow(
                             val direction = if (steps > 0) 1 else -1
                             repeat(kotlin.math.abs(steps)) {
                                 val target = index + direction
-                                if (target in 0 until count) {
+                                if (target in 0 until currentCount.value) {
                                     currentAction.value(PageOrganizeAction.Move(index, direction))
                                     index = target
                                 }
@@ -191,6 +214,68 @@ private fun PageRow(
             enabled = count > 1,
             onClick = { onAction(PageOrganizeAction.Remove(position)) },
         )
+        // The less common page actions, kept out of the row's way: duplicate, blank and inserted pages, and selection for extraction.
+        Box {
+            OsIconButton(
+                icon = OsIcons.More,
+                contentDescription = stringResource(R.string.os_feature_pagetools_impl_cd_page_more),
+                onClick = { moreOpen = true },
+            )
+            OsContextMenu(
+                offset = if (moreOpen) Offset.Zero else null,
+                onDismiss = { moreOpen = false },
+                items = listOf(
+                    OsContextItem(
+                        label = stringResource(R.string.os_feature_pagetools_impl_menu_duplicate),
+                        onClick = { onAction(PageOrganizeAction.Duplicate(position)) },
+                    ),
+                    OsContextItem(
+                        label = stringResource(R.string.os_feature_pagetools_impl_menu_insert_blank),
+                        onClick = { onAction(PageOrganizeAction.InsertBlank(position)) },
+                    ),
+                    OsContextItem(
+                        label = stringResource(R.string.os_feature_pagetools_impl_menu_insert_document),
+                        onClick = { onAction(PageOrganizeAction.OpenPicker(position)) },
+                    ),
+                    OsContextItem(
+                        label = stringResource(
+                            if (selected) {
+                                R.string.os_feature_pagetools_impl_menu_deselect
+                            } else {
+                                R.string.os_feature_pagetools_impl_menu_select
+                            },
+                        ),
+                        onClick = { onAction(PageOrganizeAction.ToggleSelect(position)) },
+                    ),
+                ),
+            )
+        }
+    }
+}
+
+/** The library's PDF documents, one tap each, to insert every page of one after the page the picker was opened on. */
+@Composable
+private fun InsertPicker(
+    documents: List<Document>,
+    onPick: (DocumentId) -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_pagetools_impl_insert_pick),
+            style = MaterialTheme.typography.titleSmall,
+            color = OsTheme.colors.ink,
+        )
+        if (documents.isEmpty()) {
+            PdfIntro(stringResource(R.string.os_feature_pagetools_impl_merge_none_available))
+        }
+        documents.forEach { document ->
+            OsListRow(title = document.title, onClick = { onPick(document.id) })
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_pagetools_impl_insert_cancel),
+            onClick = onClose,
+        )
     }
 }
 
@@ -199,7 +284,8 @@ private fun PageRow(
 private fun ActionBar(
     dirty: Boolean,
     undoSteps: Int,
-    saving: Boolean,
+    selectedCount: Int,
+    extractedId: String?,
     onAction: (PageOrganizeAction) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -210,22 +296,32 @@ private fun ActionBar(
             style = MaterialTheme.typography.bodySmall,
             color = OsTheme.colors.inkMuted,
         )
+        if (extractedId != null) {
+            PdfIntro(stringResource(R.string.os_feature_pagetools_impl_organize_extracted))
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OsSecondaryButton(
                 text = stringResource(R.string.os_feature_pagetools_impl_organize_undo),
                 onClick = { onAction(PageOrganizeAction.Undo) },
-                enabled = undoSteps > 0 && !saving,
+                enabled = undoSteps > 0,
             )
             OsTextButton(
                 text = stringResource(R.string.os_feature_pagetools_impl_organize_discard),
                 onClick = { onAction(PageOrganizeAction.Discard) },
-                enabled = dirty && !saving,
+                enabled = dirty,
             )
             OsPrimaryButton(
                 text = stringResource(R.string.os_feature_pagetools_impl_organize_save),
                 onClick = { onAction(PageOrganizeAction.Save) },
-                enabled = dirty && !saving,
+                enabled = dirty,
                 modifier = Modifier.weight(1f),
+            )
+        }
+        if (selectedCount > 0) {
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_pagetools_impl_organize_extract, selectedCount),
+                onClick = { onAction(PageOrganizeAction.ExtractSelected) },
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
     }

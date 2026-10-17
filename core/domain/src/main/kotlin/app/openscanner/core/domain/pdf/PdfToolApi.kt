@@ -27,8 +27,14 @@ interface PdfToolApi {
     /** Opens a PDF document's file to read its pages, bookmarks and permissions. */
     suspend fun inspect(documentId: DocumentId, password: String?): PdfOpenResult
 
-    /** Saves [pages] as the document's pages (FR-PDF-001). */
+    /**
+     * Saves [pages] as the document's pages (FR-PDF-001): reordered, rotated, removed, duplicated, with blank pages and pages inserted
+     * from other library PDFs. A save in place when the file allows it; otherwise the file is written again.
+     */
     suspend fun editPages(documentId: DocumentId, password: String?, info: PdfInfo, pages: List<OutputPage>): OsResult<Unit>
+
+    /** Writes [pages], in their order, as a new document (FR-PDF-001: extract). The original is not changed. */
+    suspend fun extract(documentId: DocumentId, password: String?, info: PdfInfo, pages: List<OutputPage>): OsResult<Document>
 
     /** Makes a new document from several PDF documents (FR-PDF-002). */
     suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document>

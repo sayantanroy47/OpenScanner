@@ -7,8 +7,11 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.domain.pdf.OutputPage
 import app.openscanner.core.domain.pdf.PageRotation
 import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
 import app.openscanner.engine.pdf.PdfInfo
+import app.openscanner.engine.pdf.PdfOpenResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -42,6 +45,14 @@ data class PageOrganizeUiState(
     val errorKey: String? = null,
     /** Set for one state after a save went through, so the screen can confirm it once. */
     val justSaved: Boolean = false,
+    /** The PDF documents in the library, offered when pages are inserted from one. */
+    val library: List<Document> = emptyList(),
+    /** The position an insertion from a document goes after, while its picker is open. Null when the picker is closed. */
+    val pickerAfter: Int? = null,
+    /** The positions the person selected to extract. */
+    val selected: Set<Int> = emptySet(),
+    /** The new document an extraction made, which the screen confirms. */
+    val extractedDocumentId: String? = null,
 ) {
     /** Whether the working order differs from the file's. */
     val dirty: Boolean get() = pages != saved
@@ -70,6 +81,26 @@ sealed interface PageOrganizeAction {
     data object Save : PageOrganizeAction
 
     data object DismissMessage : PageOrganizeAction
+
+    /** Puts a copy of the page at [position] straight after it. */
+    data class Duplicate(val position: Int) : PageOrganizeAction
+
+    /** Puts a blank page straight after the page at [afterPosition]. */
+    data class InsertBlank(val afterPosition: Int) : PageOrganizeAction
+
+    /** Opens the library picker for pages to insert after the page at [afterPosition]. */
+    data class OpenPicker(val afterPosition: Int) : PageOrganizeAction
+
+    data object ClosePicker : PageOrganizeAction
+
+    /** Inserts every page of another library PDF at the open picker's place. */
+    data class InsertFrom(val documentId: DocumentId) : PageOrganizeAction
+
+    /** Selects or deselects the page at [position] for extraction. */
+    data class ToggleSelect(val position: Int) : PageOrganizeAction
+
+    /** Writes the selected pages, in their order, as a new document (FR-PDF-001: extract). */
+    data object ExtractSelected : PageOrganizeAction
 }
 
 /**
@@ -102,6 +133,11 @@ class PageOrganizeViewModel(
 
     init {
         open(password = null)
+        viewModelScope.launch {
+            tools.pdfDocuments().collect { documents ->
+                screen.update { it.copy(library = documents.filter { document -> document.id != documentId }) }
+            }
+        }
     }
 
     fun onAction(action: PageOrganizeAction) {
@@ -113,7 +149,23 @@ class PageOrganizeViewModel(
             PageOrganizeAction.Undo -> undo()
             PageOrganizeAction.Discard -> discard()
             PageOrganizeAction.Save -> save()
-            PageOrganizeAction.DismissMessage -> screen.update { it.copy(errorKey = null, justSaved = false) }
+            PageOrganizeAction.DismissMessage -> screen.update { it.copy(errorKey = null, justSaved = false, extractedDocumentId = null) }
+            is PageOrganizeAction.Duplicate -> edit { pages ->
+                if (action.position in pages.indices) insertAt(pages, action.position + 1, listOf(pages[action.position])) else pages
+            }
+
+            is PageOrganizeAction.InsertBlank -> edit { pages ->
+                insertAt(pages, action.afterPosition + 1, listOf(OutputPage(BLANK_PAGE_INDEX, rotation = 0)))
+            }
+
+            is PageOrganizeAction.OpenPicker -> screen.update { it.copy(pickerAfter = action.afterPosition) }
+            PageOrganizeAction.ClosePicker -> screen.update { it.copy(pickerAfter = null) }
+            is PageOrganizeAction.InsertFrom -> insertFrom(action.documentId)
+            is PageOrganizeAction.ToggleSelect -> screen.update {
+                it.copy(selected = if (action.position in it.selected) it.selected - action.position else it.selected + action.position)
+            }
+
+            PageOrganizeAction.ExtractSelected -> extractSelected()
         }
     }
 
@@ -146,7 +198,42 @@ class PageOrganizeViewModel(
         val next = change(current.pages)
         if (next == current.pages) return
         history.addLast(current.pages)
-        screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false) }
+        // A position names a page only until the list changes, so a change clears the selection.
+        screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false, selected = emptySet()) }
+    }
+
+    private fun insertFrom(documentId: DocumentId) {
+        val after = screen.value.pickerAfter ?: screen.value.pages.lastIndex
+        viewModelScope.launch {
+            when (val result = tools.inspect(documentId, password = null)) {
+                is PdfOpenResult.Opened -> {
+                    val inserted = (0 until result.info.pageCount).map { index ->
+                        OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = documentId)
+                    }
+                    screen.update { it.copy(pickerAfter = null) }
+                    edit { pages -> insertAt(pages, after + 1, inserted) }
+                }
+
+                PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword ->
+                    screen.update { it.copy(errorKey = REASON_LOCKED_INSERT) }
+
+                is PdfOpenResult.Unreadable -> screen.update { it.copy(errorKey = result.reasonKey) }
+            }
+        }
+    }
+
+    private fun extractSelected() {
+        val current = screen.value
+        val document = opened ?: return
+        if (current.status != OrganizeStatus.READY || current.selected.isEmpty()) return
+        val pages = current.selected.sorted().mapNotNull { current.pages.getOrNull(it) }
+        viewModelScope.launch {
+            tools.extract(documentId, document.password, document.info, pages)
+                .onSuccess { created ->
+                    screen.update { it.copy(extractedDocumentId = created.id.value, selected = emptySet()) }
+                }
+                .onFailure { error -> screen.update { it.copy(errorKey = error.messageKey) } }
+        }
     }
 
     private fun remove(position: Int) {
@@ -199,6 +286,13 @@ class PageOrganizeViewModel(
     companion object {
         /** The message for removing the last page of a document. */
         const val REASON_LAST_PAGE = "pdf_edit_last_page"
+
+        /** The message for inserting from a document that is locked, which cannot be read without its password. */
+        const val REASON_LOCKED_INSERT = "pdf_insert_locked"
+
+        /** [pages] with [added] put in at [index], clamped to the list. */
+        fun insertAt(pages: List<OutputPage>, index: Int, added: List<OutputPage>): List<OutputPage> =
+            pages.toMutableList().apply { addAll(index.coerceIn(0, size), added) }
 
         /** The pages of [info] in the order the file has them, each at the rotation it already shows. */
         fun identityOf(info: PdfInfo): List<OutputPage> =

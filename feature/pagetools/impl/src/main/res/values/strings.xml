@@ -55,6 +55,17 @@
     <string name="os_feature_pagetools_impl_cd_move_later">Move page later</string>
     <string name="os_feature_pagetools_impl_cd_rotate">Rotate page</string>
     <string name="os_feature_pagetools_impl_cd_remove_page">Remove page</string>
+    <string name="os_feature_pagetools_impl_cd_page_more">More actions for this page</string>
+    <string name="os_feature_pagetools_impl_menu_duplicate">Duplicate page</string>
+    <string name="os_feature_pagetools_impl_menu_insert_blank">Insert blank page after</string>
+    <string name="os_feature_pagetools_impl_menu_insert_document">Insert pages from a document</string>
+    <string name="os_feature_pagetools_impl_menu_select">Select for extraction</string>
+    <string name="os_feature_pagetools_impl_menu_deselect">Deselect</string>
+    <string name="os_feature_pagetools_impl_insert_pick">Choose a document. All its pages go in after this page.</string>
+    <string name="os_feature_pagetools_impl_insert_cancel">Cancel</string>
+    <string name="os_feature_pagetools_impl_organize_extract">Extract %1$d selected pages as a new document</string>
+    <string name="os_feature_pagetools_impl_organize_extracted">Extracted to a new document in your library.</string>
+    <string name="os_feature_pagetools_impl_error_locked_insert">That document is locked. Remove its password first, then insert its pages.</string>
 
     <!-- Merge (FR-PDF-002) -->
     <string name="os_feature_pagetools_impl_merge_title">Merge</string>

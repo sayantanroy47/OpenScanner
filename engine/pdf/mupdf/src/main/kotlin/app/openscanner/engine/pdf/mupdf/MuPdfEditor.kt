@@ -2,6 +2,9 @@
 package app.openscanner.engine.pdf.mupdf
 
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.engine.pdf.BLANK_PAGE_HEIGHT_PT
+import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
+import app.openscanner.engine.pdf.BLANK_PAGE_WIDTH_PT
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfEditor
@@ -71,9 +74,12 @@ class MuPdfEditor(
             for (source in assembly.sources) {
                 val document = documents.getValue(source.path)
                 for (page in source.pages) {
-                    check(NativePdfEdit.appendPage(session, output, document, page.index, page.rotation) == 0) {
-                        NativePdfEdit.lastError(session)
+                    val status = if (page.index == BLANK_PAGE_INDEX) {
+                        NativePdfEdit.appendBlank(session, output, BLANK_PAGE_WIDTH_PT, BLANK_PAGE_HEIGHT_PT)
+                    } else {
+                        NativePdfEdit.appendPage(session, output, document, page.index, page.rotation)
                     }
+                    check(status == 0) { NativePdfEdit.lastError(session) }
                     pageCount++
                 }
             }

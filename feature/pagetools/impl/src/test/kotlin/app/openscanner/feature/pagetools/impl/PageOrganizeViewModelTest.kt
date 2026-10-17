@@ -5,6 +5,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.OutputPage
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
 import app.openscanner.engine.pdf.PdfOpenResult
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,108 @@ class PageOrganizeViewModelTest {
 
         assertThat(model.state.value.errorKey).isNull()
         assertThat(model.indexes()).containsExactly(0)
+    }
+
+    @Test
+    fun `duplicating a page puts a second copy straight after it`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.Duplicate(position = 1))
+
+        assertThat(model.indexes()).containsExactly(0, 1, 1, 2).inOrder()
+        assertThat(model.state.value.undoSteps).isEqualTo(1)
+    }
+
+    @Test
+    fun `a blank page goes straight after the page it was asked for`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.InsertBlank(afterPosition = 0))
+
+        assertThat(model.state.value.pages.map { it.sourceIndex })
+            .containsExactly(0, BLANK_PAGE_INDEX, 1, 2).inOrder()
+    }
+
+    @Test
+    fun `the picker lists the library's PDF documents other than this one`() {
+        tools.add(testDocument("other", "Appendix"))
+        val model = organizer()
+
+        assertThat(model.state.value.library.map { it.id.value }).containsExactly("other")
+    }
+
+    @Test
+    fun `inserting from a document places every one of its pages where the picker was opened`() {
+        tools.add(testDocument("other", "Appendix"))
+        val model = organizer()
+        tools.inspectAnswer = { id, _ ->
+            if (id.value == "other") PdfOpenResult.Opened(testInfo(2)) else PdfOpenResult.Opened(testInfo(3))
+        }
+        model.onAction(PageOrganizeAction.OpenPicker(afterPosition = 0))
+
+        model.onAction(PageOrganizeAction.InsertFrom(DocumentId("other")))
+
+        val pages = model.state.value.pages
+        assertThat(pages.map { it.sourceIndex }).containsExactly(0, 0, 1, 1, 2).inOrder()
+        assertThat(pages.map { it.document?.value }).containsExactly(null, "other", "other", null, null).inOrder()
+        assertThat(model.state.value.pickerAfter).isNull()
+    }
+
+    @Test
+    fun `a locked document cannot be inserted, and the picker says why`() {
+        tools.add(testDocument("locked", "Locked"))
+        val model = organizer()
+        tools.inspectAnswer = { id, _ ->
+            if (id.value == "locked") PdfOpenResult.PasswordRequired else PdfOpenResult.Opened(testInfo(3))
+        }
+        model.onAction(PageOrganizeAction.OpenPicker(afterPosition = 0))
+
+        model.onAction(PageOrganizeAction.InsertFrom(DocumentId("locked")))
+
+        assertThat(model.indexes()).containsExactly(0, 1, 2).inOrder()
+        assertThat(model.state.value.errorKey).isEqualTo(PageOrganizeViewModel.REASON_LOCKED_INSERT)
+    }
+
+    @Test
+    fun `selecting pages and extracting them writes the selection in its order as a new document`() {
+        val model = organizer()
+        model.onAction(PageOrganizeAction.ToggleSelect(position = 2))
+        model.onAction(PageOrganizeAction.ToggleSelect(position = 0))
+
+        model.onAction(PageOrganizeAction.ExtractSelected)
+
+        assertThat(tools.extractCalls.single().map { it.sourceIndex }).containsExactly(0, 2).inOrder()
+        assertThat(model.state.value.extractedDocumentId).isEqualTo("extracted")
+        assertThat(model.state.value.selected).isEmpty()
+    }
+
+    @Test
+    fun `toggling a selected page off removes it from the selection`() {
+        val model = organizer()
+        model.onAction(PageOrganizeAction.ToggleSelect(position = 1))
+
+        model.onAction(PageOrganizeAction.ToggleSelect(position = 1))
+
+        assertThat(model.state.value.selected).isEmpty()
+    }
+
+    @Test
+    fun `a change to the order clears the selection, since positions no longer name the same pages`() {
+        val model = organizer()
+        model.onAction(PageOrganizeAction.ToggleSelect(position = 1))
+
+        model.onAction(PageOrganizeAction.Move(position = 0, delta = 1))
+
+        assertThat(model.state.value.selected).isEmpty()
+    }
+
+    @Test
+    fun `extracting with nothing selected does nothing`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.ExtractSelected)
+
+        assertThat(tools.extractCalls).isEmpty()
     }
 
     @Test

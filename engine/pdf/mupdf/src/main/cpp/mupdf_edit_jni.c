@@ -586,6 +586,40 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_appen
     return result;
 }
 
+// Appends a blank page of the given size to the output (phase 3.5, insert blank page): an empty page with its own resources
+// dictionary and no content, so it draws nothing.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_appendBlank(
+    JNIEnv *env, jclass clazz, jlong handle, jint output, jfloat widthPt, jfloat heightPt) {
+    (void)env;
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *dst = document_at(s, output);
+    if (dst == NULL || output != s->output) {
+        set_error(s, "no such output");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_obj *resources = NULL;
+    pdf_obj *page = NULL;
+    fz_var(resources);
+    fz_var(page);
+    int result = 0;
+    fz_try(ctx) {
+        resources = pdf_new_dict(ctx, dst, 1);
+        page = pdf_add_page(ctx, dst, fz_make_rect(0, 0, widthPt, heightPt), 0, resources, NULL);
+        pdf_insert_page(ctx, dst, -1, page);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, resources);
+        pdf_drop_obj(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    return result;
+}
+
 // Writes the bookmarks of the output. [layout] is pairs of (output page index, depth), one pair per title.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setBookmarks(
     JNIEnv *env, jclass clazz, jlong handle, jint output, jobjectArray titles, jintArray layout) {

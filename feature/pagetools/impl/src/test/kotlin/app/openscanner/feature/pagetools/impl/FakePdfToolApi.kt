@@ -168,6 +168,19 @@ class FakePdfToolApi : PdfToolApi {
         return protectResult
     }
 
+    var extractResult: OsResult<Document> = OsResult.success(testDocument("extracted", "Extracted"))
+    val extractCalls = mutableListOf<List<OutputPage>>()
+
+    override suspend fun extract(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+    ): OsResult<Document> {
+        extractCalls += pages
+        return extractResult
+    }
+
     override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> {
         unlockCalls += documentId to password
         return unlockResult

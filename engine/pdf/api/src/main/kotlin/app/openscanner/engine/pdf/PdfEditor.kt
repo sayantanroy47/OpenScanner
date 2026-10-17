@@ -63,6 +63,19 @@ sealed interface PdfOpenResult {
     data class Unreadable(val reasonKey: String) : PdfOpenResult
 }
 
+/**
+ * The page index that stands for a blank page in a [PdfSourcePage] (phase 3.5, insert blank page). The writer makes a page of
+ * [BLANK_PAGE_WIDTH_PT] by [BLANK_PAGE_HEIGHT_PT] points with nothing on it; the source it is listed under is only where the
+ * page sits in the order.
+ */
+const val BLANK_PAGE_INDEX = -1
+
+/** A blank page's size in points: US Letter. */
+const val BLANK_PAGE_WIDTH_PT = 612f
+
+/** A blank page's height in points: US Letter. */
+const val BLANK_PAGE_HEIGHT_PT = 792f
+
 /** One page of a source, in the order it appears in the output, turned to [rotation] degrees (0, 90, 180 or 270). */
 data class PdfSourcePage(val index: Int, val rotation: Int)
 

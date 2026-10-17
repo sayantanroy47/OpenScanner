@@ -150,14 +150,18 @@ class PdfToolActions(
         info: PdfInfo,
         pages: List<OutputPage>,
     ): OsResult<Unit> {
-        if (!PagePlan.isValid(info.pageCount, pages)) return fail(REASON_EDIT_INVALID)
+        val own = ownOnly(pages, documentId)
+        if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
         val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
-        val incremental = PagePlan.canSaveIncrementally(PagePlan.removed(info.pageCount, pages), info.bookmarks)
+        val incremental = PagePlan.isInPlaceResult(own) &&
+            PagePlan.canSaveIncrementally(PagePlan.removed(info.pageCount, own), info.bookmarks)
         if (info.encrypted && !incremental) return fail(REASON_ENCRYPTED_REWRITE)
+        val loaded = insertedFiles(own, documentId)
+        val inserted = loaded.getOrNull() ?: return fail(loaded.errorOrNull()?.messageKey ?: REASON_UNREADABLE)
         if (!repository.snapshotPdf(documentId, REASON_EDIT).isSuccess) return fail(REASON_SNAPSHOT)
 
-        val kept = pages.map { PdfSourcePage(index = it.sourceIndex, rotation = it.rotation) }
+        val kept = own.map { PdfSourcePage(index = it.sourceIndex, rotation = it.rotation) }
         if (incremental) {
             when (val saved = editor.editInPlace(file.absolutePath, password, kept)) {
                 is PdfInPlaceResult.Saved -> return repository.refreshPdfCounts(documentId, pages.size)
@@ -169,8 +173,8 @@ class PdfToolActions(
         val assembly = PdfAssembly(
             destination = work.absolutePath,
             title = title,
-            sources = listOf(PdfSource(file.absolutePath, password, kept)),
-            bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.newIndexOf(pages)),
+            sources = AssemblyRuns.runs(own, file.absolutePath, password, inserted),
+            bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.ownPositions(own)),
         )
         return when (val written = editor.assemble(assembly)) {
             is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, pages.size)
@@ -276,6 +280,61 @@ class PdfToolActions(
         }
     }
 
+    override suspend fun extract(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+    ): OsResult<Document> = withContext(dispatchers.io) { runExtract(documentId, password, info, pages) }
+
+    /** Writes [pages], in their order, as a new document: the selection the person made, as it reads now (FR-PDF-001). */
+    private suspend fun runExtract(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+    ): OsResult<Document> {
+        val own = ownOnly(pages, documentId)
+        if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
+        val file = repository.pdfFile(documentId) ?: return missing()
+        val title = titleOf(documentId) ?: return missing()
+        val loaded = insertedFiles(own, documentId)
+        val inserted = loaded.getOrNull() ?: return fail(loaded.errorOrNull()?.messageKey ?: REASON_UNREADABLE)
+        val extractedTitle = "$title ($LABEL_EXTRACTED)"
+        val target = scratchFile("extract")
+        val assembly = PdfAssembly(
+            destination = target.absolutePath,
+            title = extractedTitle,
+            sources = AssemblyRuns.runs(own, file.absolutePath, password, inserted),
+            bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.ownPositions(own)),
+        )
+        return when (val written = editor.assemble(assembly)) {
+            is PdfWriteResult.Written -> repository.createToolDocument(extractedTitle, File(written.path), own.size)
+            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        }
+    }
+
+    /** The pages with the edited document's own id taken off, so a page of this document is never treated as inserted. */
+    private fun ownOnly(pages: List<OutputPage>, documentId: DocumentId): List<OutputPage> =
+        pages.map { if (it.document == documentId) it.copy(document = null) else it }
+
+    /**
+     * The other library PDFs the pages come from, opened without a password: an inserted document that is locked cannot be written
+     * from, and the failure says so.
+     */
+    private suspend fun insertedFiles(pages: List<OutputPage>, own: DocumentId): OsResult<Map<DocumentId, InsertedFile>> {
+        val ids = pages.mapNotNull { it.document }.filter { it != own }.distinct()
+        val files = HashMap<DocumentId, InsertedFile>()
+        for (id in ids) {
+            val file = repository.pdfFile(id) ?: return fail(REASON_MISSING)
+            when (val opened = editor.inspect(file.absolutePath, password = null)) {
+                is PdfOpenResult.Opened -> files[id] = InsertedFile(file.absolutePath, null, opened.info)
+                else -> return fail(openFailure(opened))
+            }
+        }
+        return OsResult.success(files)
+    }
+
     private suspend fun titleOf(documentId: DocumentId): String? = repository.document(documentId)?.title
 
     /** The whole document as a source, or null when the document has no file. */
@@ -312,6 +371,7 @@ class PdfToolActions(
         const val LABEL_COMPRESSED = "compressed"
         const val LABEL_PROTECTED = "protected"
         const val LABEL_UNLOCKED = "unlocked"
+        const val LABEL_EXTRACTED = "extracted"
 
         /** A part's title, numbered, e.g. "Contract (part 2 of 5)". */
         fun partTitle(title: String, part: Int, parts: Int): String = "$title (part $part of $parts)"
