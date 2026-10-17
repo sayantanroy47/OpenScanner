@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,11 +63,13 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 
 /**
  * Searching the library (FR-SRCH-001).
@@ -232,52 +235,65 @@ private fun ResultList(
     val titleMatches = matches.filter { it.matchedInTitle }
     val textMatches = matches.filter { !it.matchedInTitle }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 32.dp)) {
-        item(key = "filters") {
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_search_impl_filter_all),
-                    onClick = { filter = ResultFilter.ALL },
-                    selected = filter == ResultFilter.ALL,
-                )
-                OsChip(
-                    text = stringResource(R.string.os_feature_search_impl_filter_titles),
-                    onClick = { filter = ResultFilter.TITLES },
-                    selected = filter == ResultFilter.TITLES,
-                )
-                OsChip(
-                    text = stringResource(R.string.os_feature_search_impl_filter_text),
-                    onClick = { filter = ResultFilter.TEXT },
-                    selected = filter == ResultFilter.TEXT,
+    // A reading column: on a wide window the results keep to a comfortable measure and sit centred (FR-UX-008).
+    val maxWidth = OsWindowLayout.contentMaxWidth(LocalOsWindowSize.current.width)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.fillMaxSize().widthIn(max = maxWidth),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 32.dp),
+        ) {
+            item(key = "filters") {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_search_impl_filter_all),
+                        onClick = { filter = ResultFilter.ALL },
+                        selected = filter == ResultFilter.ALL,
+                    )
+                    OsChip(
+                        text = stringResource(R.string.os_feature_search_impl_filter_titles),
+                        onClick = { filter = ResultFilter.TITLES },
+                        selected = filter == ResultFilter.TITLES,
+                    )
+                    OsChip(
+                        text = stringResource(R.string.os_feature_search_impl_filter_text),
+                        onClick = { filter = ResultFilter.TEXT },
+                        selected = filter == ResultFilter.TEXT,
+                    )
+                }
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.os_feature_search_impl_result_count,
+                        matches.size,
+                        matches.size,
+                    ),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                 )
             }
-            Text(
-                text = pluralStringResource(R.plurals.os_feature_search_impl_result_count, matches.size, matches.size),
-                color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
-            )
-        }
-        if (titleMatches.isNotEmpty()) {
-            item(key = "header-titles") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles)) }
-            items(titleMatches, key = { "t" + it.pageId + it.documentId }) { hit ->
-                ResultRow(
-                    hit = hit,
-                    pageInfo = pageInfo,
-                    onOpen = { onOpen(hit) },
-                    onDelete = { onDelete(hit.documentId) },
-                )
+            if (titleMatches.isNotEmpty()) {
+                item(key = "header-titles") {
+                    ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles))
+                }
+                items(titleMatches, key = { "t" + it.pageId + it.documentId }) { hit ->
+                    ResultRow(
+                        hit = hit,
+                        pageInfo = pageInfo,
+                        onOpen = { onOpen(hit) },
+                        onDelete = { onDelete(hit.documentId) },
+                    )
+                }
             }
-        }
-        if (textMatches.isNotEmpty()) {
-            item(key = "header-text") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text)) }
-            items(textMatches, key = { "x" + it.pageId + it.documentId }) { hit ->
-                ResultRow(
-                    hit = hit,
-                    pageInfo = pageInfo,
-                    onOpen = { onOpen(hit) },
-                    onDelete = { onDelete(hit.documentId) },
-                )
+            if (textMatches.isNotEmpty()) {
+                item(key = "header-text") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text)) }
+                items(textMatches, key = { "x" + it.pageId + it.documentId }) { hit ->
+                    ResultRow(
+                        hit = hit,
+                        pageInfo = pageInfo,
+                        onOpen = { onOpen(hit) },
+                        onDelete = { onDelete(hit.documentId) },
+                    )
+                }
             }
         }
     }
@@ -295,8 +311,10 @@ private fun ResultGroupHeader(text: String) {
 }
 
 /**
- * One result as the board draws it: the page's thumbnail, the document's title, "Page 7 · Mon", and the matched text with the
- * match highlighted. The title is highlighted too when that is where the query matched. Moving the document to the trash is
+  * One result as the board draws it: the page's thumbnail, the document's title, "Page 7 · Mon", and the matched text
+  * with the
+  * match highlighted. The title is highlighted too when that is where the query matched. Moving the document to the
+  * trash is
  * a long press, as in the library.
  */
 @Composable
@@ -364,7 +382,8 @@ private fun ResultRow(
                 )
                 if (!hit.matchedInTitle && hit.snippet.isNotBlank()) {
                     Text(
-                        // The page's line breaks are the scanner's, not the reader's: one sentence reads better in three lines.
+                        // The page's line breaks are the scanner's, not the reader's: one sentence reads better in
+                        // three lines.
                         text = highlighted(hit.snippet.replace(Regex("\\s+"), " ").trim(), mark),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
@@ -379,7 +398,8 @@ private fun ResultRow(
 }
 
 /**
- * The title with the query's words bracketed, so a title match is marked the same way a text match is. The index brackets the
+  * The title with the query's words bracketed, so a title match is marked the same way a text match is. The index
+  * brackets the
  * snippet, not the title, so the bracketed words of the snippet are found again in the title.
  */
 private fun SearchHit.snippetFor(title: String): String {
@@ -391,7 +411,8 @@ private fun SearchHit.snippetFor(title: String): String {
 }
 
 /**
- * The snippet with the index's `[match]` brackets turned into the board's highlighter: a soft saffron mark behind the matched
+  * The snippet with the index's `[match]` brackets turned into the board's highlighter: a soft saffron mark behind the
+  * matched
  * words, and no brackets left in the text.
  */
 private fun highlighted(text: String, mark: Color): AnnotatedString = buildAnnotatedString {

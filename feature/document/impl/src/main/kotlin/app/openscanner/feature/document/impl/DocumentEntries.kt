@@ -19,6 +19,7 @@ import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
 import app.openscanner.core.navigation.VerifyRoute
+import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.feature.document.impl.evidence.VerifyScreen
 import app.openscanner.feature.document.impl.table.TableScreen
@@ -59,7 +60,8 @@ class DocumentEntries(
     override val order: Int = 150
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<DocumentRoute> { route ->
+        // The detail pane beside the library on a wide window (FR-UX-008); a full screen on a phone, as before.
+        entry<DocumentRoute>(metadata = detailPaneMetadata()) { route ->
             // Scoped so the library card's cover can land on the first page (idea board 25).
             NavScoped {
                 DocumentScreenHost(
