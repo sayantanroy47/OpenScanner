@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Settings section and the rules list -->
+    <string name="os_feature_rules_impl_section_title">Rules</string>
+    <string name="os_feature_rules_impl_section_subtitle">Rules file a document by what it says. Each one runs when a document finishes, in this order.</string>
+    <string name="os_feature_rules_impl_list_empty_title">No rules yet</string>
+    <string name="os_feature_rules_impl_list_empty_message">A rule can name, file, tag, pin, colour or send a document once it has been read, with no taps.</string>
+    <string name="os_feature_rules_impl_list_move_up">Run this rule earlier</string>
+    <string name="os_feature_rules_impl_list_move_down">Run this rule later</string>
+    <string name="os_feature_rules_impl_list_edit">Edit rule</string>
+    <string name="os_feature_rules_impl_list_delete">Delete rule</string>
+    <string name="os_feature_rules_impl_list_new">New rule</string>
+    <string name="os_feature_rules_impl_list_log">Rule log</string>
+
+    <!-- Rule editor: frame, name and when -->
+    <string name="os_feature_rules_impl_editor_loading">Opening rule…</string>
+    <string name="os_feature_rules_impl_editor_title_new">New rule</string>
+    <string name="os_feature_rules_impl_editor_title_edit">Edit rule</string>
+    <string name="os_feature_rules_impl_editor_back">Back</string>
+    <string name="os_feature_rules_impl_editor_name">Name</string>
+    <string name="os_feature_rules_impl_editor_when">When</string>
+    <string name="os_feature_rules_impl_trigger_finished">Every document</string>
+    <string name="os_feature_rules_impl_trigger_captured">Captured</string>
+    <string name="os_feature_rules_impl_trigger_imported">Imported</string>
+    <string name="os_feature_rules_impl_trigger_scheduled_short">On a schedule</string>
+    <string name="os_feature_rules_impl_trigger_scheduled">Scheduled, %1$s</string>
+    <string name="os_feature_rules_impl_trigger_mode">Captured in</string>
+    <string name="os_feature_rules_impl_trigger_how_often">How often</string>
+    <string name="os_feature_rules_impl_mode_any">Any capture</string>
+    <string name="os_feature_rules_impl_cadence_daily">Daily</string>
+    <string name="os_feature_rules_impl_cadence_weekly">Weekly</string>
+    <string name="os_feature_rules_impl_cadence_monthly">Monthly</string>
+
+    <!-- Rule editor: conditions -->
+    <string name="os_feature_rules_impl_editor_only_when">Only when</string>
+    <string name="os_feature_rules_impl_editor_match_all">All of these</string>
+    <string name="os_feature_rules_impl_editor_match_any">Any of these</string>
+    <string name="os_feature_rules_impl_editor_no_conditions">No conditions: every document matches.</string>
+    <string name="os_feature_rules_impl_editor_add_condition">Add a condition</string>
+    <string name="os_feature_rules_impl_editor_remove_condition">Remove this condition</string>
+    <string name="os_feature_rules_impl_kind_type">Type</string>
+    <string name="os_feature_rules_impl_kind_text">Text</string>
+    <string name="os_feature_rules_impl_kind_field">Extracted field</string>
+    <string name="os_feature_rules_impl_kind_tag">Tag</string>
+    <string name="os_feature_rules_impl_kind_folder">Folder</string>
+    <string name="os_feature_rules_impl_kind_pages">Pages</string>
+    <string name="os_feature_rules_impl_kind_mode">Capture mode</string>
+    <string name="os_feature_rules_impl_group_nested">Group of %1$d conditions, kept as it was saved</string>
+    <string name="os_feature_rules_impl_hint_terms">Words or phrases, separated by commas</string>
+    <string name="os_feature_rules_impl_hint_operand">Value to compare with, such as 2026-10-05 or 1000</string>
+    <string name="os_feature_rules_impl_hint_pages">Number of pages</string>
+    <string name="os_feature_rules_impl_present">Has it</string>
+    <string name="os_feature_rules_impl_absent">Does not have it</string>
+    <string name="os_feature_rules_impl_matcher_any">Any of the words</string>
+    <string name="os_feature_rules_impl_matcher_all">All of the words</string>
+    <string name="os_feature_rules_impl_matcher_phrase">Exact phrase</string>
+    <string name="os_feature_rules_impl_matcher_regex">Pattern (regular expression)</string>
+    <string name="os_feature_rules_impl_matcher_fuzzy">Fuzzy, typos allowed</string>
+    <string name="os_feature_rules_impl_subject_text">Text</string>
+    <string name="os_feature_rules_impl_subject_title">Title</string>
+    <string name="os_feature_rules_impl_subject_issuer">Issuer</string>
+    <string name="os_feature_rules_impl_field_date">Date</string>
+    <string name="os_feature_rules_impl_field_issuer">Issuer</string>
+    <string name="os_feature_rules_impl_field_title">Title</string>
+    <string name="os_feature_rules_impl_field_total">Total</string>
+    <string name="os_feature_rules_impl_op_equals">is</string>
+    <string name="os_feature_rules_impl_op_not_equals">is not</string>
+    <string name="os_feature_rules_impl_op_before">before</string>
+    <string name="os_feature_rules_impl_op_after">after</string>
+    <string name="os_feature_rules_impl_op_contains">contains</string>
+    <string name="os_feature_rules_impl_op_less">less than</string>
+    <string name="os_feature_rules_impl_op_at_most">at most</string>
+    <string name="os_feature_rules_impl_op_greater">more than</string>
+    <string name="os_feature_rules_impl_op_at_least">at least</string>
+
+    <!-- Rule editor: actions -->
+    <string name="os_feature_rules_impl_editor_then">Then</string>
+    <string name="os_feature_rules_impl_editor_no_actions">No actions yet. A rule needs at least one.</string>
+    <string name="os_feature_rules_impl_editor_add_action">Add an action</string>
+    <string name="os_feature_rules_impl_editor_remove_action">Remove this action</string>
+    <string name="os_feature_rules_impl_action_rename">Rename</string>
+    <string name="os_feature_rules_impl_action_move">Move to folder</string>
+    <string name="os_feature_rules_impl_action_add_tag">Add tag</string>
+    <string name="os_feature_rules_impl_action_remove_tag">Remove tag</string>
+    <string name="os_feature_rules_impl_action_color">Colour</string>
+    <string name="os_feature_rules_impl_action_pin">Pin or unpin</string>
+    <string name="os_feature_rules_impl_action_send">Send</string>
+    <string name="os_feature_rules_impl_hint_template">Name template, such as {date:yyyy-MM-dd} {issuer}</string>
+    <string name="os_feature_rules_impl_move_top">Top level</string>
+    <string name="os_feature_rules_impl_pin_on">Pin</string>
+    <string name="os_feature_rules_impl_pin_off">Unpin</string>
+    <string name="os_feature_rules_impl_destination_folder">Folder</string>
+    <string name="os_feature_rules_impl_destination_email">Email</string>
+    <string name="os_feature_rules_impl_destination_drive">Google Drive</string>
+    <string name="os_feature_rules_impl_color_saffron">Saffron</string>
+    <string name="os_feature_rules_impl_color_clay">Clay</string>
+    <string name="os_feature_rules_impl_color_sage">Sage</string>
+    <string name="os_feature_rules_impl_color_slate">Slate</string>
+    <string name="os_feature_rules_impl_color_plum">Plum</string>
+
+    <!-- Document types and capture modes -->
+    <string name="os_feature_rules_impl_type_receipt">Receipt</string>
+    <string name="os_feature_rules_impl_type_document">Document</string>
+    <string name="os_feature_rules_impl_type_id_card">ID card</string>
+    <string name="os_feature_rules_impl_type_passport">Passport</string>
+    <string name="os_feature_rules_impl_type_business_card">Business card</string>
+    <string name="os_feature_rules_impl_type_book">Book</string>
+    <string name="os_feature_rules_impl_type_whiteboard">Whiteboard</string>
+    <string name="os_feature_rules_impl_type_table">Table</string>
+    <string name="os_feature_rules_impl_type_photo">Photo</string>
+    <string name="os_feature_rules_impl_type_barcode">Barcode</string>
+
+    <!-- Rule editor: options, problems, preview and buttons -->
+    <string name="os_feature_rules_impl_editor_options">Options</string>
+    <string name="os_feature_rules_impl_editor_stop">Stop after this rule acts</string>
+    <string name="os_feature_rules_impl_editor_stop_subtitle">Later rules do not see a document this rule has filed.</string>
+    <string name="os_feature_rules_impl_editor_hold">Wait for me when unsure</string>
+    <string name="os_feature_rules_impl_editor_hold_subtitle">A match the app is not sure of waits in the rule log instead of acting.</string>
+    <string name="os_feature_rules_impl_editor_problems">Fix these before saving</string>
+    <string name="os_feature_rules_impl_editor_preview">Preview</string>
+    <string name="os_feature_rules_impl_editor_preview_title">Preview on recent documents</string>
+    <string name="os_feature_rules_impl_editor_preview_hint">A preview changes nothing. It shows what the rule would do if it ran now.</string>
+    <string name="os_feature_rules_impl_editor_preview_none">There are no recent documents to preview on.</string>
+    <string name="os_feature_rules_impl_editor_save">Save rule</string>
+    <string name="os_feature_rules_impl_editor_delete">Delete rule</string>
+    <string name="os_feature_rules_impl_problem_name">Give the rule a name.</string>
+    <string name="os_feature_rules_impl_problem_no_actions">Add at least one action.</string>
+    <string name="os_feature_rules_impl_problem_terms">Type at least one word or phrase.</string>
+    <string name="os_feature_rules_impl_problem_regex">The pattern is not valid.</string>
+    <string name="os_feature_rules_impl_problem_operand">Type a value to compare with.</string>
+    <string name="os_feature_rules_impl_problem_operand_date">Use a date like 2026-10-05.</string>
+    <string name="os_feature_rules_impl_problem_operand_number">Use a number, such as 1000 or 12.50.</string>
+    <string name="os_feature_rules_impl_problem_tag">Choose a tag.</string>
+    <string name="os_feature_rules_impl_problem_folder">Choose a folder.</string>
+    <string name="os_feature_rules_impl_problem_template">The name template has a problem.</string>
+    <string name="os_feature_rules_impl_problem_no_tags">Choose at least one tag.</string>
+    <string name="os_feature_rules_impl_problem_destination">Choose where to send it.</string>
+    <string name="os_feature_rules_impl_outcome_acts">Would act</string>
+    <string name="os_feature_rules_impl_outcome_held">Would wait for you</string>
+    <string name="os_feature_rules_impl_outcome_unsure">Unsure, and not held</string>
+    <string name="os_feature_rules_impl_outcome_no_match">Does not match</string>
+    <string name="os_feature_rules_impl_outcome_missing">Document is gone</string>
+    <string name="os_feature_rules_impl_step_move">Move to the folder</string>
+    <string name="os_feature_rules_impl_step_rename">Rename to %1$s</string>
+    <string name="os_feature_rules_impl_step_add_tags">Add tags</string>
+    <string name="os_feature_rules_impl_step_remove_tags">Remove tags</string>
+    <string name="os_feature_rules_impl_step_color">Change the colour</string>
+    <string name="os_feature_rules_impl_step_send">Send to %1$s</string>
+    <string name="os_feature_rules_impl_step_unchanged">Already as the rule asks</string>
+    <string name="os_feature_rules_impl_step_skipped">Would not run: %1$s</string>
+    <string name="os_feature_rules_impl_skip_title_locked">you set the name</string>
+    <string name="os_feature_rules_impl_skip_name_empty">the name came out empty</string>
+    <string name="os_feature_rules_impl_skip_folder">the folder is gone</string>
+    <string name="os_feature_rules_impl_skip_destination">that destination is off</string>
+
+    <!-- Rule log -->
+    <string name="os_feature_rules_impl_log_title">Rule log</string>
+    <string name="os_feature_rules_impl_log_empty_title">Nothing has run yet</string>
+    <string name="os_feature_rules_impl_log_empty_message">When a rule files or sends a document, it is listed here, where you can take it back.</string>
+    <string name="os_feature_rules_impl_log_status_applied">Done</string>
+    <string name="os_feature_rules_impl_log_status_held">Waiting for you</string>
+    <string name="os_feature_rules_impl_log_status_dismissed">Dismissed</string>
+    <string name="os_feature_rules_impl_log_status_undone">Taken back</string>
+    <string name="os_feature_rules_impl_log_undo">Undo</string>
+    <string name="os_feature_rules_impl_log_apply">Apply</string>
+    <string name="os_feature_rules_impl_log_dismiss">Dismiss</string>
+    <string name="os_feature_rules_impl_change_moved">Moved to a folder</string>
+    <string name="os_feature_rules_impl_change_color">Colour changed</string>
+    <string name="os_feature_rules_impl_change_renamed">Renamed to %1$s</string>
+    <string name="os_feature_rules_impl_change_tagged">Tagged</string>
+    <string name="os_feature_rules_impl_change_untagged">Tag removed</string>
+    <string name="os_feature_rules_impl_change_sent">Sent to %1$s, which cannot be taken back</string>
+    <string name="os_feature_rules_impl_change_skipped">Not done: %1$s</string>
+</resources>

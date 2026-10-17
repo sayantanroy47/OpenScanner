@@ -52,6 +52,10 @@ import kotlinx.coroutines.Dispatchers
         TextChunkEntity::class,
         // The smart folders: saved searches that are run again whenever the library changes (M6 6.4, FR-LIB-010).
         SavedSearchEntity::class,
+        // The automation rules and the log of what they did (M6 6.5, FR-WFL-001, schema 15): one row per rule, one per
+        // rule-and-document event, so a rule acts once per event and every change can be taken back.
+        AutomationRuleEntity::class,
+        RuleLogEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -101,6 +105,10 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun pdfViewStateDao(): PdfViewStateDao
     abstract fun semanticDao(): SemanticDao
 
+    abstract fun automationRuleDao(): AutomationRuleDao
+
+    abstract fun ruleLogDao(): RuleLogDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -119,7 +127,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 14
+        const val VERSION: Int = 15
 
         const val NAME: String = "openscanner.db"
 
@@ -165,7 +173,8 @@ object DatabaseFactory {
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
                         // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
             // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

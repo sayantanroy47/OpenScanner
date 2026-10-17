@@ -74,6 +74,14 @@ data object DesignGalleryRoute : NavKey
 @Serializable
 data object LicensesRoute : NavKey
 
+/** The editor for one automation rule, or for a new rule when [ruleId] is null (M6 6.5, FR-WFL-001). */
+@Serializable
+data class RuleEditRoute(val ruleId: String? = null) : NavKey
+
+/** The rule log: what each rule did to which document and when, with undo and the held matches (M6 6.5, FR-WFL-001). */
+@Serializable
+data object RuleLogRoute : NavKey
+
 /** The trash (FR-LIB-006). */
 @Serializable
 data object TrashRoute : NavKey
