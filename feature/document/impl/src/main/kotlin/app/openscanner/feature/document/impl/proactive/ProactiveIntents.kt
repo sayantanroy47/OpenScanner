@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.document.impl.proactive
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
+import app.openscanner.core.domain.extract.ContactDraft
+import app.openscanner.core.domain.extract.ContactPhone
+import app.openscanner.core.domain.extract.PhoneLabel
+import app.openscanner.core.domain.proactive.EntityAction
+import app.openscanner.feature.document.impl.ContactIntent
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/**
+ * The Android intents the proactive section starts (M6 6.3, FR-OCR-018, FR-AI-011).
+ *
+ * Each one is handed to another app and started only from a tap on its control. None of them grants a permission or changes
+ * anything here: the dialer dials only when the person presses call, the mail app sends only when the person sends, the calendar
+ * adds the event only when the person saves it, and the Contacts app saves only when the person saves. That is why the calendar
+ * and contact intents need no calendar or contacts permission: OpenScanner proposes, and the other app does the saving.
+ */
+internal object ProactiveIntents {
+    /** The intent for a text action from the document's text, or null for a copy (the screen copies that itself). */
+    fun forEntityAction(action: EntityAction, calendarTitle: String): Intent? = when (action) {
+        is EntityAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${action.number}"))
+        is EntityAction.SaveContact -> {
+            val phone = ContactPhone(action.number, PhoneLabel.OTHER)
+            ContactIntent.insert(ContactDraft(phones = listOf(phone)))
+        }
+        is EntityAction.Email -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", action.address, null))
+        is EntityAction.Open -> Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
+        is EntityAction.ShowOnMap -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(action.address)}"))
+        is EntityAction.AddToCalendar -> allDayEvent(calendarTitle, action.date)
+        is EntityAction.Copy -> null
+    }
+
+    /** An all-day calendar event on [date], for the calendar app to save if the person does (FR-AI-011). */
+    fun allDayEvent(title: String, date: LocalDate): Intent {
+        // All-day events are stored from midnight UTC of their date, which is how calendar apps read a date with no time.
+        val start = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        return Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, title)
+            .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + DAY_MILLIS)
+    }
+
+    /**
+     * A plain-text task for whichever task or notes app the person picks from the share sheet. Nothing is created here: the other app
+     * creates the task when the person chooses it and saves it.
+     */
+    fun taskShare(subject: String, text: String, chooserTitle: String): Intent {
+        val share = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+            .putExtra(Intent.EXTRA_TEXT, text)
+        return Intent.createChooser(share, chooserTitle)
+    }
+
+    private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+}

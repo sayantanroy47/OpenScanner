@@ -134,7 +134,7 @@ class NotesViewModel(
     )
 
     init {
-        // A deletion older than the undo window can no longer be taken back, so its recording goes now (schema 15).
+        // A deletion older than the undo window can no longer be taken back, so its recording goes now (schema 21).
         viewModelScope.launch {
             notes.purgeDeletedBefore(Clock.System.now().toEpochMilliseconds() - UNDO_WINDOW_MILLIS)
         }

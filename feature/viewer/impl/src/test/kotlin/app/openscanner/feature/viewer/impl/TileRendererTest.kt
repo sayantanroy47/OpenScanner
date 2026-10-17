@@ -61,7 +61,7 @@ class TileRendererTest {
         sizeOf = { PdfSize(612f, 792f) },
         budgetBytes = 1L shl 30,
         sizeOfImage = { 1L },
-        toImage = { "image" },
+        toImage = { _, _ -> "image" },
         onImagesChanged = {},
         onFinished = finished,
     )
@@ -244,7 +244,7 @@ class TileRendererTest {
         sizeOf = { PdfSize(612f, 792f) },
         budgetBytes = 4L,
         sizeOfImage = { 1L },
-        toImage = { "image" },
+        toImage = { _, _ -> "image" },
         onImagesChanged = {},
         onFinished = finished,
     )
@@ -303,5 +303,48 @@ class TileRendererTest {
 
         assertThat(renderer.held).hasSize(4)
         assertThat(finished).isEqualTo(asked)
+    }
+
+    @Test
+    fun a_reset_drops_every_held_tile_and_stops_the_renders_in_flight_so_none_of_them_lands() = runTest {
+        val document = HeldDocument()
+        val renderer = renderer(document, this)
+        val first = TileKey(0, 5, 0, 0)
+        val second = TileKey(0, 5, 1, 0)
+        renderer.update(listOf(first))
+        advanceUntilIdle()
+        document.gates.values.forEach { it.complete(Unit) }
+        advanceUntilIdle()
+        renderer.update(listOf(second))
+        advanceUntilIdle()
+        assertThat(renderer.held.keys).containsExactly(first)
+
+        renderer.reset()
+        // The render of `second` is still waiting on its gate; completing it now must not put a tile in the cache.
+        document.gates.values.forEach { it.complete(Unit) }
+        advanceUntilIdle()
+
+        assertThat(renderer.held).isEmpty()
+        assertThat(renderer.readyKeys()).isEmpty()
+    }
+
+    @Test
+    fun after_a_reset_the_owner_asks_again_and_the_tiles_are_drawn_again() = runTest {
+        val document = HeldDocument()
+        val renderer = renderer(document, this)
+        val key = TileKey.preview(0, 3)
+        renderer.update(listOf(key))
+        advanceUntilIdle()
+        document.gates.values.forEach { it.complete(Unit) }
+        advanceUntilIdle()
+
+        renderer.reset()
+        renderer.update(listOf(key))
+        advanceUntilIdle()
+        document.gates.values.forEach { it.complete(Unit) }
+        advanceUntilIdle()
+
+        assertThat(renderer.readyKeys()).containsExactly(key)
+        assertThat(document.started).hasSize(2)
     }
 }

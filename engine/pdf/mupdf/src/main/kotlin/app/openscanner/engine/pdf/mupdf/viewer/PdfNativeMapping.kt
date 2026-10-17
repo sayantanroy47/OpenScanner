@@ -59,15 +59,30 @@ internal object PdfNativeMapping {
     }
 
     /**
-     * The characters of a page: two objects, the code points and the boxes. Anything else, including the empty array the JNI
-     * returns when a page cannot be read, is an empty page.
+     * The characters of a page: the code points and the boxes, then (from M3 3.2) the boxes of the pictures on the page. A page
+     * with no pictures may come back with only the first two. Anything else, including the empty array the JNI returns when a page
+     * cannot be read, is an empty page.
      */
     fun pageText(raw: Array<Any?>): PdfPageText {
-        if (raw.size != 2) return PdfPageText.EMPTY
+        if (raw.size != 2 && raw.size != 3) return PdfPageText.EMPTY
         val codes = raw[0] as? IntArray ?: return PdfPageText.EMPTY
         val boxes = raw[1] as? FloatArray ?: return PdfPageText.EMPTY
         if (boxes.size != codes.size * 4) return PdfPageText.EMPTY
-        return PdfPageText(codes, boxes)
+        val images = if (raw.size == 3) images(raw[2] as? FloatArray) else emptyList()
+        return PdfPageText(codes, boxes, images)
+    }
+
+    /** The pictures of a page: four floats each. A damaged or empty array gives none; an empty box is dropped. */
+    fun images(raw: FloatArray?): List<PdfRect> {
+        if (raw == null) return emptyList()
+        val images = ArrayList<PdfRect>(raw.size / IMAGE_STRIDE)
+        var at = 0
+        while (at + IMAGE_STRIDE <= raw.size) {
+            val rect = PdfRect(raw[at], raw[at + 1], raw[at + 2], raw[at + 3])
+            if (!rect.isEmpty) images += rect
+            at += IMAGE_STRIDE
+        }
+        return images
     }
 
     /**
@@ -82,4 +97,5 @@ internal object PdfNativeMapping {
 
     private const val OUTLINE_STRIDE = 4
     private const val LINK_STRIDE = 3
+    private const val IMAGE_STRIDE = 4
 }

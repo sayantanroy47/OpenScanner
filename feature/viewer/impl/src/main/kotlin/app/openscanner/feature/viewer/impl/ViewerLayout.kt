@@ -48,6 +48,9 @@ class ViewerLayout private constructor(
     /** The frame under the content point (x, y), or null when the point is in the margin. */
     fun frameAt(x: Float, y: Float): PageFrame? = frames.firstOrNull { it.contains(x, y) }
 
+    /** The frame of [page], or null when the layout does not place it. */
+    fun frameOf(page: Int): PageFrame? = frames.firstOrNull { it.page == page }
+
     /** The page whose middle is nearest the point (centreX, centreY): the page the person is reading. */
     fun currentPage(centreX: Float, centreY: Float): Int? =
         frames.minByOrNull { frame ->

@@ -93,7 +93,7 @@ interface NoteDao {
     @Update
     suspend fun update(note: NoteEntity)
 
-    /** Hides a note and keeps its row and recording, so the undo can bring it back (schema 15). */
+    /** Hides a note and keeps its row and recording, so the undo can bring it back (schema 21). */
     @Query("UPDATE document_note SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long)
 
@@ -118,7 +118,7 @@ interface LinkDao {
     @Query(
         """
         SELECT d.id AS id, d.title AS title, d.pageCount AS pageCount, d.updatedAt AS updatedAt
-        FROM document_link l
+        FROM linked_document l
         JOIN document d ON d.id = l.linkedId
         WHERE l.documentId = :documentId AND d.trashedAt IS NULL AND d.isDraft = 0
         ORDER BY d.title COLLATE NOCASE ASC, d.id ASC
@@ -128,12 +128,12 @@ interface LinkDao {
 
     /** Adds links; a pair already there is left as it is. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun link(links: List<DocumentLinkEntity>)
+    suspend fun link(links: List<LinkedDocumentEntity>)
 
-    @Query("DELETE FROM document_link WHERE documentId = :documentId AND linkedId = :linkedId")
+    @Query("DELETE FROM linked_document WHERE documentId = :documentId AND linkedId = :linkedId")
     suspend fun unlink(documentId: String, linkedId: String)
 
-    @Query("SELECT COUNT(*) FROM document_link WHERE documentId = :documentId AND linkedId = :linkedId")
+    @Query("SELECT COUNT(*) FROM linked_document WHERE documentId = :documentId AND linkedId = :linkedId")
     suspend fun countOf(documentId: String, linkedId: String): Int
 }
 

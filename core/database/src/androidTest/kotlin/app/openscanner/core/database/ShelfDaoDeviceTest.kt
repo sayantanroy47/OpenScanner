@@ -150,9 +150,9 @@ class ShelfDaoDeviceTest {
         insertDocument("t", "Trashed schedule", trashedAt = 4)
         database.linkDao().link(
             listOf(
-                DocumentLinkEntity("a", "b", createdAt = 1),
-                DocumentLinkEntity("b", "a", createdAt = 1),
-                DocumentLinkEntity("a", "t", createdAt = 1),
+                LinkedDocumentEntity("a", "b", createdAt = 1),
+                LinkedDocumentEntity("b", "a", createdAt = 1),
+                LinkedDocumentEntity("a", "t", createdAt = 1),
             ),
         )
 

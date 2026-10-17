@@ -36,7 +36,7 @@ data class NoteEntity(
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
     /**
      * When the note was deleted, or null while it is kept. A deleted note is hidden at once and can be restored by its undo until
-     * it is purged (schema 15): the recording is removed only by that purge, so an undo never finds its audio gone.
+     * it is purged (schema 21): the recording is removed only by that purge, so an undo never finds its audio gone.
      */
     @ColumnInfo(name = "deletedAt") val deletedAt: Long? = null,
 )
@@ -46,7 +46,7 @@ data class NoteEntity(
  * document lists the other with a single query. A row goes with either document.
  */
 @Entity(
-    tableName = "document_link",
+    tableName = "linked_document",
     primaryKeys = ["documentId", "linkedId"],
     foreignKeys = [
         ForeignKey(
@@ -64,7 +64,7 @@ data class NoteEntity(
     ],
     indices = [Index(value = ["linkedId"])],
 )
-data class DocumentLinkEntity(
+data class LinkedDocumentEntity(
     @ColumnInfo(name = "documentId") val documentId: String,
     @ColumnInfo(name = "linkedId") val linkedId: String,
     @ColumnInfo(name = "createdAt") val createdAt: Long,

@@ -26,7 +26,7 @@ import kotlin.time.Instant
  * to the document's own folder first, and the row is written after the file is whole, so a row never names a file that is not
  * there. A failed insert removes the file it just wrote.
  *
- * **Edits and deletes are undoable (schema 15).** [editText] returns the words it replaced, so the undo can write them back.
+ * **Edits and deletes are undoable (schema 21).** [editText] returns the words it replaced, so the undo can write them back.
  * [delete] hides the note and keeps its row and recording; [restore] shows it again. The recording is removed only by
  * [purgeDeletedBefore], once no undo can reach it, so an undo never finds its audio gone.
  */

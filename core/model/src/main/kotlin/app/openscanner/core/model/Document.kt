@@ -127,7 +127,7 @@ data class Document(
      * passed again, so a card on a shared screen is not read at a glance.
      */
     val sensitive: Boolean = false,
-    /** The `Symbology` name the reader reported for [barcode], or null when it did not say (schema 15, FR-LIB-016). */
+    /** The `Symbology` name the reader reported for [barcode], or null when it did not say (schema 21, FR-LIB-016). */
     val barcodeFormat: String? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null

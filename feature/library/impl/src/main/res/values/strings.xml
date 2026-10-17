@@ -223,4 +223,10 @@
     <string name="os_feature_library_impl_import_pdfs_scan">Make a scan</string>
     <string name="os_feature_library_impl_import_pdfs_document_hint">Kept exactly as it was, and opened in the viewer.</string>
     <string name="os_feature_library_impl_import_pdfs_scan_hint">Each page becomes a scan page you can crop, enhance and read.</string>
+
+    <string name="os_feature_library_impl_outside_title">Opened from other apps</string>
+    <string name="os_feature_library_impl_outside_last_opened">Last opened %1$s</string>
+    <string name="os_feature_library_impl_outside_kept">Still available to open</string>
+    <string name="os_feature_library_impl_outside_not_kept">Open it again from the app that sent it</string>
+    <string name="os_feature_library_impl_outside_remove">Remove from this list</string>
 </resources>

@@ -5,7 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.database.DocumentDao
-import app.openscanner.core.database.DocumentLinkEntity
+import app.openscanner.core.database.LinkedDocumentEntity
 import app.openscanner.core.database.LinkDao
 import app.openscanner.core.database.LinkedDocumentRow
 import app.openscanner.core.model.DocumentId
@@ -51,8 +51,8 @@ class LinkRepository(
             val stamp = now()
             links.link(
                 listOf(
-                    DocumentLinkEntity(documentId = first.value, linkedId = second.value, createdAt = stamp),
-                    DocumentLinkEntity(documentId = second.value, linkedId = first.value, createdAt = stamp),
+                    LinkedDocumentEntity(documentId = first.value, linkedId = second.value, createdAt = stamp),
+                    LinkedDocumentEntity(documentId = second.value, linkedId = first.value, createdAt = stamp),
                 ),
             )
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_save", it)) })

@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The symbology the reader reports travels with its code, from the page to the document's label (FR-LIB-016, schema 15). */
+/** The symbology the reader reports travels with its code, from the page to the document's label (FR-LIB-016, schema 21). */
 class BarcodeFormatCarryTest {
     @Test
     fun aReadCodeKeepsTheSymbologyTheReaderReportedForIt() {

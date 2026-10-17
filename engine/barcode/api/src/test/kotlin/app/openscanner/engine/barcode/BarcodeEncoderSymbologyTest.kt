@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The stored symbology decides the format when this build can draw it and the text fits it (FR-LIB-016, schema 15). */
+/** The stored symbology decides the format when this build can draw it and the text fits it (FR-LIB-016, schema 21). */
 class BarcodeEncoderSymbologyTest {
     @Test
     fun aStoredQrCodeIsRedrawnAsQrEvenWhenItsTextLooksLikeAShortCode() {

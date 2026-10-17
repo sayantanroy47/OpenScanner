@@ -85,6 +85,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.PersonId
@@ -105,7 +106,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.text.DateFormat
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -128,6 +131,7 @@ fun LibraryScreen(
     onScan: () -> Unit,
     onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
+    onOpenOutside: (String) -> Unit,
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
@@ -144,6 +148,7 @@ fun LibraryScreen(
 ) {
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val recentOutside by viewModel.recentOutside.collectAsStateWithLifecycle()
     val shareStarter = rememberShareStarter()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
@@ -308,6 +313,15 @@ fun LibraryScreen(
                         onContinue = { onOpenDocument(document.id) },
                         onAddPages = { onResumeDraft(document.id) },
                         modifier = Modifier.riseIn(index = 1),
+                    )
+                }
+            }
+            if (!state.filtering && recentOutside.isNotEmpty()) {
+                item(key = "outside-recent", span = { GridItemSpan(maxLineSpan) }) {
+                    OutsideRecentSection(
+                        recent = recentOutside,
+                        onOpen = onOpenOutside,
+                        onForget = { viewModel.forgetOutside(it) },
                     )
                 }
             }
@@ -870,6 +884,81 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
             text = label,
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+        )
+    }
+}
+
+/**
+ * The PDFs other apps shared with OpenScanner, under the documents (M3 3.2, FR-VWR-008): a name, when it was last opened, whether
+ * it will open again, and a way to take it off the list. Tapping one opens it in the viewer, in place.
+ */
+@Composable
+private fun OutsideRecentSection(
+    recent: List<ExternalPdf>,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_library_impl_outside_title),
+            style = AppType.pageCounter,
+            color = OsTheme.colors.inkMuted,
+            maxLines = 1,
+        )
+        recent.forEach { file ->
+            OutsideRow(file = file, onOpen = onOpen, onForget = onForget)
+        }
+    }
+}
+
+@Composable
+private fun OutsideRow(
+    file: ExternalPdf,
+    onOpen: (String) -> Unit,
+    onForget: (String) -> Unit,
+) {
+    val opened = remember(file.lastOpened) {
+        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastOpened))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = { onOpen(file.uri) })
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.displayName,
+                style = AppType.pageCounter,
+                color = OsTheme.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_outside_last_opened, opened),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(
+                    if (file.readPersisted) {
+                        R.string.os_feature_library_impl_outside_kept
+                    } else {
+                        R.string.os_feature_library_impl_outside_not_kept
+                    },
+                ),
+                style = AppType.pageCounter,
+                color = OsTheme.colors.inkMuted,
+                maxLines = 1,
+            )
+        }
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(R.string.os_feature_library_impl_outside_remove),
+            onClick = { onForget(file.uri) },
         )
     }
 }

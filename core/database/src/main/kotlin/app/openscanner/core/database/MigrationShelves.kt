@@ -6,14 +6,14 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Schema 14 to 15 (M2 phase 6.6, FR-LIB-013 to 017, FR-UX-013, FR-LIB-016): notes, links, people and their assignments, application
+ * Schema 20 to 21 (M2 phase 6.6, FR-LIB-013 to 017, FR-UX-013, FR-LIB-016): notes, linked documents, people and their assignments, application
  * kits and their checklists, the Home tiles, `document.sensitive`, the soft-delete of a note, and `document.barcodeFormat`.
  *
  * Written by hand, like [MigrationSend], and additive throughout: six new tables and two columns, one with a default, so no existing
  * row changes. Each statement is what Room would generate for the entities in `ShelfEntities.kt` and `Entities.kt`, with the same
  * index names, so Room's validation finds exactly what it expects.
  *
- * The statements are the source of truth the device test (`MigrationShelvesTest`) checks against the exported `15.json`.
+ * The statements are the source of truth the device test (`MigrationShelvesTest`) checks against the exported `21.json`.
  */
 object MigrationShelves {
     val statements: List<String> = listOf(
@@ -35,9 +35,9 @@ object MigrationShelves {
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS `index_document_note_documentId` ON `document_note` (`documentId`)",
 
-        // document_link (FR-LIB-014, linked documents)
+        // linked_document (FR-LIB-014, linked documents)
         """
-        CREATE TABLE IF NOT EXISTS `document_link` (
+        CREATE TABLE IF NOT EXISTS `linked_document` (
             `documentId` TEXT NOT NULL,
             `linkedId` TEXT NOT NULL,
             `createdAt` INTEGER NOT NULL,
@@ -46,7 +46,7 @@ object MigrationShelves {
             FOREIGN KEY(`linkedId`) REFERENCES `document`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
         )
         """.trimIndent(),
-        "CREATE INDEX IF NOT EXISTS `index_document_link_linkedId` ON `document_link` (`linkedId`)",
+        "CREATE INDEX IF NOT EXISTS `index_linked_document_linkedId` ON `linked_document` (`linkedId`)",
 
         // person (FR-LIB-015)
         """
@@ -125,8 +125,8 @@ object MigrationShelves {
     )
 }
 
-/** The migration from schema 14 to 15. Registered in `DatabaseFactory`. */
-object MIGRATION_14_15 : Migration(14, 15) {
+/** The migration from schema 20 to 21. Registered in `DatabaseFactory`, last in the list. */
+object MIGRATION_20_21 : Migration(20, 21) {
     override suspend fun migrate(connection: SQLiteConnection) {
         MigrationShelves.statements.forEach { connection.execSQL(it) }
     }
