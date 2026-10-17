@@ -55,6 +55,14 @@
     <string name="os_feature_viewer_impl_pro_attachments_executable">Program or script: do not open it unless you trust it.</string>
     <string name="os_feature_viewer_impl_pro_attachments_saved">Saved %1$s.</string>
     <string name="os_feature_viewer_impl_pro_attachments_failed">The attachment could not be read.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_editing">Saving the change…</string>
+    <string name="os_feature_viewer_impl_pro_attachments_failed_edit">The change could not be saved. The document is as it was.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_add">Add a file</string>
+    <string name="os_feature_viewer_impl_pro_attachments_remove">Remove</string>
+    <string name="os_feature_viewer_impl_pro_inspector_per_page">Per page</string>
+    <string name="os_feature_viewer_impl_pro_inspector_page_row">Page %1$d: %2$d images</string>
+    <string name="os_feature_viewer_impl_pro_inspector_page_fonts">Fonts: %1$s</string>
+    <string name="os_feature_viewer_impl_pro_trim_switch">Trim margins</string>
 
     <string name="os_feature_viewer_impl_pro_inspector_export">Export as JSON</string>
     <string name="os_feature_viewer_impl_pro_inspector_loading">Reading the file…</string>

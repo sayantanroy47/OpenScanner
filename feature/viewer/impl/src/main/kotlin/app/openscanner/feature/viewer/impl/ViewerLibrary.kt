@@ -26,6 +26,23 @@ interface ViewerLibrary {
     suspend fun viewMode(id: DocumentId): PdfViewMode
 
     suspend fun setViewMode(id: DocumentId, mode: PdfViewMode)
+
+    /** Keeps a copy of the PDF as it is now, as a version, before it is edited (FR-VWR-014). False when it could not be kept. */
+    suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean
+
+    /** A working copy of the PDF to edit, or null when there is none. The original is not touched by editing the copy. */
+    suspend fun editCopy(id: DocumentId): File?
+
+    /** Replaces the PDF with [edited], atomically, and removes [edited] (FR-VWR-014). False when it failed; the original is kept. */
+    suspend fun replacePdf(id: DocumentId, edited: File): Boolean
+
+    /** Removes a working copy that will not be used. */
+    suspend fun discardEditCopy(copy: File)
+
+    /** Trim margins on or off for the document, remembered with its view (FR-VWR-012). */
+    suspend fun trimMargins(id: DocumentId): Boolean
+
+    suspend fun setTrimMargins(id: DocumentId, trim: Boolean)
 }
 
 @Inject
@@ -42,4 +59,18 @@ class DocumentViewerLibrary(
     override suspend fun viewMode(id: DocumentId): PdfViewMode = viewStates.viewMode(id)
 
     override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = viewStates.setViewMode(id, mode)
+
+    override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean =
+        documents.snapshotPdf(id, reason).isSuccess
+
+    override suspend fun editCopy(id: DocumentId): File? = documents.editCopy(id)
+
+    override suspend fun replacePdf(id: DocumentId, edited: File): Boolean =
+        documents.replacePdf(id, edited).isSuccess
+
+    override suspend fun discardEditCopy(copy: File) = documents.discardEditCopy(copy)
+
+    override suspend fun trimMargins(id: DocumentId): Boolean = viewStates.trimMargins(id)
+
+    override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = viewStates.setTrimMargins(id, trim)
 }

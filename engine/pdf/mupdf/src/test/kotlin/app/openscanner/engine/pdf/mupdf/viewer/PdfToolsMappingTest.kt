@@ -151,4 +151,34 @@ class PdfToolsMappingTest {
         assertThat(withWidgets.activeContent.hasForms).isTrue()
         assertThat(withAcroForm.activeContent.hasForms).isTrue()
     }
+
+    @Test
+    fun a_page_usage_is_its_image_count_then_its_fonts() {
+        val raw = arrayOf<Any?>(2, "Helvetica", "Type1", false, "Arial", "TrueType", true)
+
+        val usage = PdfToolsMapping.pageUsage(3, raw)
+
+        assertThat(usage.page).isEqualTo(3)
+        assertThat(usage.images).isEqualTo(2)
+        assertThat(usage.fonts).containsExactly(
+            PdfFont("Helvetica", "Type1", false),
+            PdfFont("Arial", "TrueType", true),
+        ).inOrder()
+    }
+
+    @Test
+    fun a_page_usage_with_no_image_count_has_none_and_keeps_its_fonts() {
+        val usage = PdfToolsMapping.pageUsage(0, arrayOf<Any?>(null, "F", "Type1", true))
+
+        assertThat(usage.images).isEqualTo(0)
+        assertThat(usage.fonts.single().name).isEqualTo("F")
+    }
+
+    @Test
+    fun a_page_usage_with_nothing_in_it_is_empty() {
+        val usage = PdfToolsMapping.pageUsage(0, emptyArray())
+
+        assertThat(usage.images).isEqualTo(0)
+        assertThat(usage.fonts).isEmpty()
+    }
 }

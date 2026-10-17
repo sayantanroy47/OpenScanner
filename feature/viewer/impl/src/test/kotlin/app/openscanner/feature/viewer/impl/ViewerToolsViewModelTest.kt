@@ -71,6 +71,18 @@ class ViewerToolsViewModelTest {
         override suspend fun viewMode(id: DocumentId): PdfViewMode = PdfViewMode.CONTINUOUS
 
         override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = Unit
+
+        override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = true
+
+        override suspend fun editCopy(id: DocumentId): File? = null
+
+        override suspend fun replacePdf(id: DocumentId, edited: File): Boolean = true
+
+        override suspend fun discardEditCopy(copy: File) = Unit
+
+        override suspend fun trimMargins(id: DocumentId): Boolean = false
+
+        override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = Unit
     }
 
     private val id = DocumentId("fixture")
@@ -174,15 +186,6 @@ class ViewerToolsViewModelTest {
         assertThat(model.state.value.table).isNull()
         assertThat(model.state.value.tablePage).isEqualTo(-1)
         assertThat(model.state.value.tableRect).isNull()
-    }
-
-    @Test
-    fun a_page_with_no_content_has_no_trim_box() {
-        val model = viewModel()
-
-        val box = kotlinx.coroutines.runBlocking { model.trimBox(0) }
-
-        assertThat(box).isNull()
     }
 
     @Test

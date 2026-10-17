@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -764,6 +765,60 @@ class DocumentRepository(
     suspend fun versions(documentId: DocumentId) = withContext(dispatchers.io) {
         versions.forDocument(documentId.value)
     }
+
+    /**
+     * Keeps a copy of a PDF document's file as it is now, as a version, before an edit to the file (FR-VWR-014). The copy is
+     * written atomically beside the document's other versions and recorded like a manifest snapshot.
+     */
+    suspend fun snapshotPdf(documentId: DocumentId, reason: String): OsResult<String> = withContext(dispatchers.io) {
+        runCatching {
+            val original = fileStore.pdfOriginal(documentId)
+            check(original.isFile) { "The PDF is not in the library" }
+            val versionId = Ids.version()
+            val target = File(File(fileStore.documentDir(documentId), "versions"), "${versionId.value}.pdf")
+            FileInputStream(original).use { input -> fileStore.writeAtomically(target, input).getOrThrow() }
+            versions.insert(
+                VersionEntity(
+                    id = versionId.value,
+                    documentId = documentId.value,
+                    path = target.absolutePath,
+                    reason = reason,
+                    createdAt = now(),
+                ),
+            )
+            versionId.value
+        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_snapshot", it)) })
+    }
+
+    /**
+     * Replaces a PDF document's file with [edited] (FR-VWR-014). The replacement is atomic: whatever a reader opens afterwards
+     * is the old file or the new one, never a mixture. The caller keeps [edited] only until this returns.
+     */
+    suspend fun replacePdf(documentId: DocumentId, edited: File): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching {
+            FileInputStream(edited).use { input ->
+                fileStore.writeAtomically(fileStore.pdfOriginal(documentId), input).getOrThrow()
+            }
+            edited.delete()
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_replace", it)) })
+    }
+
+    /**
+     * A working copy of a PDF document's file, to be edited and then given to [replacePdf] or [discardEditCopy]. It sits beside
+     * the original, so the replacement stays on one volume. Null when the document has no PDF file.
+     */
+    suspend fun editCopy(documentId: DocumentId): File? = withContext(dispatchers.io) {
+        runCatching {
+            val original = fileStore.pdfOriginal(documentId)
+            check(original.isFile) { "The PDF is not in the library" }
+            val copy = File(original.parentFile, "edit-${Ids.version().value}.pdf")
+            FileInputStream(original).use { input -> fileStore.writeAtomically(copy, input).getOrThrow() }
+            copy
+        }.getOrNull()
+    }
+
+    /** Removes a working copy that will not be used. The original is untouched. */
+    suspend fun discardEditCopy(copy: File) = withContext(dispatchers.io) { copy.delete() }
 
     // ---------------------------------------------------------------- helpers
 

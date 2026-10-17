@@ -1,26 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
-import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,17 +26,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -76,9 +69,9 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.pdf.viewer.PdfActiveContent
 import app.openscanner.engine.pdf.viewer.PdfAttachment
-import app.openscanner.engine.pdf.viewer.PdfInspection
 import app.openscanner.engine.pdf.viewer.PdfInspectionJson
 import app.openscanner.engine.pdf.viewer.PdfLayer
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.reflow.ReflowBlock
 import app.openscanner.engine.pdf.viewer.reflow.ReflowKind
@@ -86,7 +79,6 @@ import app.openscanner.engine.pdf.viewer.tables.PdfTable
 import app.openscanner.engine.pdf.viewer.tables.TableExport
 import app.openscanner.feature.viewer.impl.R as ViewerR
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
@@ -265,10 +257,10 @@ private fun ToolSheet(
                     ViewerTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
                     ViewerTool.TABLES -> TablesTool(ui = ui, tools = tools)
                     ViewerTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
-                    ViewerTool.ATTACHMENTS -> AttachmentsTool(attachments = ui.attachments, tools = tools)
-                    ViewerTool.INSPECTOR -> InspectorTool(inspection = ui.inspection, documentTitle = state.title)
+                    ViewerTool.ATTACHMENTS -> AttachmentsTool(ui = ui, tools = tools)
+                    ViewerTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
                     ViewerTool.SEARCH -> SearchTool(ui = ui, tools = tools)
-                    ViewerTool.TRIM -> TrimTool(pageCount = state.pageCount, tools = tools)
+                    ViewerTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
                 }
             }
         }
@@ -480,7 +472,12 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
-            else -> TableSummary(table = table, page = ui.tablePage, onCsv = { csvSaver.launch(TABLE_CSV) }, onXlsx = { xlsxSaver.launch(TABLE_XLSX) })
+            else -> TableSummary(
+                table = table,
+                page = ui.tablePage,
+                onCsv = { csvSaver.launch(TABLE_CSV) },
+                onXlsx = { xlsxSaver.launch(TABLE_XLSX) },
+            )
         }
         OsTextButton(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_clear),
@@ -541,17 +538,13 @@ private fun LayersTool(layers: List<PdfLayer>, onAction: (PdfViewerAction) -> Un
     }
 }
 
-/** Attachments: each embedded file, with its type and size, saved through the system's file picker (FR-VWR-014). */
+/**
+ * Attachments: each embedded file, with its type and size, saved through the system's file picker (FR-VWR-014). A file can be
+ * added from the picker, or removed. Either edit writes a new version of the document; the list is read again after it.
+ */
 @Composable
-private fun AttachmentsTool(attachments: List<PdfAttachment>, tools: ViewerToolsViewModel) {
-    if (attachments.isEmpty()) {
-        Text(
-            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_empty),
-            style = BODY_STYLE,
-            color = OsTheme.colors.inkMuted,
-        )
-        return
-    }
+private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+    val attachments = ui.attachments
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PdfAttachment?>(null) }
@@ -565,7 +558,44 @@ private fun AttachmentsTool(attachments: List<PdfAttachment>, tools: ViewerTools
             }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null) {
+                    val name = displayName(context.contentResolver, uri)
+                    val type = context.contentResolver.getType(uri) ?: OCTET_STREAM
+                    tools.editAttachments(listOf(NewAttachment(name, type, bytes)), emptySet())
+                }
+            }
+        }
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (ui.editing) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_editing),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        if (ui.editFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_failed_edit),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_add),
+            onClick = { picker.launch(arrayOf("*/*")) },
+        )
+        if (attachments.isEmpty()) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_empty),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
         for (file in attachments) {
             val size = file.size?.let { formatBytes(it) }
                 ?: stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_unknown_size)
@@ -573,13 +603,20 @@ private fun AttachmentsTool(attachments: List<PdfAttachment>, tools: ViewerTools
                 title = file.name,
                 subtitle = "${file.mimeType} · $size",
                 trailing = {
-                    OsTextButton(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_save),
-                        onClick = {
-                            pending = file
-                            saver.launch(file.name)
-                        },
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OsTextButton(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_save),
+                            onClick = {
+                                pending = file
+                                saver.launch(file.name)
+                            },
+                        )
+                        OsTextButton(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_remove),
+                            onClick = { scope.launch { tools.editAttachments(emptyList(), setOf(file.index)) } },
+                            enabled = !ui.editing,
+                        )
+                    }
                 },
             )
             if (file.name.substringAfterLast('.', "").lowercase() in PdfActiveContent.EXECUTABLE_EXTENSIONS) {
@@ -593,9 +630,18 @@ private fun AttachmentsTool(attachments: List<PdfAttachment>, tools: ViewerTools
     }
 }
 
-/** The inspector: the file's facts, one line each, with the report exported as JSON (FR-VWR-017). */
+/** The file's name as the picker shows it, or a plain name when the provider does not give one. */
+private fun displayName(resolver: android.content.ContentResolver, uri: Uri): String {
+    val fromProvider = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+    return fromProvider?.takeIf { it.isNotBlank() } ?: "attachment"
+}
+
+/** The inspector: the file's facts, one line each, what each page uses, and the report exported as JSON (FR-VWR-017). */
 @Composable
-private fun InspectorTool(inspection: PdfInspection?, documentTitle: String) {
+private fun InspectorTool(ui: ViewerToolsUi, documentTitle: String) {
+    val inspection = ui.inspection
     if (inspection == null) {
         Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_loading),
@@ -686,9 +732,24 @@ private fun InspectorTool(inspection: PdfInspection?, documentTitle: String) {
             label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_objects),
             value = inspection.objectCount.toString(),
         )
+        PageUsageList(usage = ui.pageUsage, none = none)
         OsSecondaryButton(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_export),
             onClick = { exporter.launch("${documentTitle.ifBlank { "document" }}-inspection.json") },
+        )
+    }
+}
+
+/** What each page uses: its images and the fonts in its resources, page by page (FR-VWR-017). */
+@Composable
+private fun PageUsageList(usage: List<PdfPageUsage>, none: String) {
+    if (usage.isEmpty()) return
+    OsSectionHeader(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_per_page))
+    for (page in usage) {
+        val fonts = page.fonts.joinToString(", ") { it.name }.ifBlank { none }
+        FactRow(
+            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_row, page.page + 1, page.images),
+            value = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_fonts, fonts),
         )
     }
 }
@@ -739,67 +800,33 @@ private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                 color = OsTheme.colors.inkMuted,
             )
         }
-        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = SEARCH_MAX_HEIGHT)) {
-            items(regex.hits) { hit ->
-                OsListRow(
-                    title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, hit.page + 1),
-                    subtitle = hit.excerpt,
-                )
-            }
+        for (hit in regex.hits) {
+            OsListRow(
+                title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, hit.page + 1),
+                subtitle = hit.excerpt,
+            )
         }
     }
 }
 
-/** Trimmed pages: each page cropped to its content, found from a coarse render. The file is not changed (FR-VWR-012). */
+/**
+ * Trim margins (FR-VWR-012): a switch for the continuous viewer. On, every page is laid out and drawn at its content box; the
+ * file is not changed, and the choice is remembered with the document's view.
+ */
 @Composable
-private fun TrimTool(pageCount: Int, tools: ViewerToolsViewModel) {
-    if (pageCount == 0) return
+private fun TrimTool(trim: Boolean, onAction: (PdfViewerAction) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_trim_hint),
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
-        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = TRIM_MAX_HEIGHT)) {
-            items((0 until pageCount).toList()) { page ->
-                TrimmedPage(page = page, tools = tools)
-            }
-        }
+        OsSwitchRow(
+            title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_trim_switch),
+            checked = trim,
+            onCheckedChange = { onAction(PdfViewerAction.TrimMargins(it)) },
+        )
     }
-}
-
-@Composable
-private fun TrimmedPage(page: Int, tools: ViewerToolsViewModel) {
-    val label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, page + 1)
-    val blank = stringResource(ViewerR.string.os_feature_viewer_impl_pro_trim_blank)
-    val result by produceState<TrimmedResult>(initialValue = TrimmedResult.Loading, page, tools) {
-        val box = tools.trimBox(page)
-        value = if (box == null) {
-            TrimmedResult.Blank
-        } else {
-            tools.trimmedBitmap(page, box)?.let { TrimmedResult.Ready(it) } ?: TrimmedResult.Blank
-        }
-    }
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(text = label, style = AppType.sectionHeader, color = OsTheme.colors.inkFaint)
-        when (val shown = result) {
-            TrimmedResult.Loading -> Spacer(modifier = Modifier.fillMaxWidth().height(TRIM_PLACEHOLDER))
-            TrimmedResult.Blank -> Text(text = blank, style = BODY_STYLE, color = OsTheme.colors.inkMuted)
-            is TrimmedResult.Ready -> Image(
-                bitmap = shown.bitmap.asImageBitmap(),
-                contentDescription = label,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-private sealed interface TrimmedResult {
-    data object Loading : TrimmedResult
-
-    data object Blank : TrimmedResult
-
-    class Ready(val bitmap: Bitmap) : TrimmedResult
 }
 
 /**
@@ -908,8 +935,5 @@ private val BANNER_SHAPE = RoundedCornerShape(24.dp)
 private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SHEET_MAX_HEIGHT: Dp = 520.dp
 private val REFLOW_MAX_HEIGHT: Dp = 260.dp
-private val SEARCH_MAX_HEIGHT: Dp = 220.dp
-private val TRIM_MAX_HEIGHT: Dp = 300.dp
-private val TRIM_PLACEHOLDER: Dp = 120.dp
 private val TITLE_STYLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 private val BODY_STYLE = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Start)

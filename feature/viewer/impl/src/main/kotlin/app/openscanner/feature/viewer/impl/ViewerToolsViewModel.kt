@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
-import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -14,11 +13,10 @@ import app.openscanner.engine.pdf.viewer.PdfInspection
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfRect
-import app.openscanner.engine.pdf.viewer.PdfTrim
 import app.openscanner.engine.pdf.viewer.RegexQuery
 import app.openscanner.engine.pdf.viewer.SearchHit
-import app.openscanner.engine.pdf.viewer.TileRequest
 import app.openscanner.engine.pdf.viewer.reflow.PdfReflow
 import app.openscanner.engine.pdf.viewer.reflow.ReflowBlock
 import app.openscanner.engine.pdf.viewer.reflow.ReflowHeading
@@ -34,7 +32,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,9 +39,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
-import kotlin.math.ceil
 
 /** The regular-expression search panel: what was typed, its options, the hits so far and why a pattern is refused, if it is. */
 data class RegexUi(
@@ -62,6 +56,12 @@ data class ViewerToolsUi(
     val failure: ViewerFailure? = null,
     val inspection: PdfInspection? = null,
     val attachments: List<PdfAttachment> = emptyList(),
+    /** What each page uses: its images and fonts (FR-VWR-017). Empty until read. */
+    val pageUsage: List<PdfPageUsage> = emptyList(),
+    /** True while embedded files are being edited and saved; the list stays as it was until the save is done. */
+    val editing: Boolean = false,
+    /** True when the last edit did not happen; the document is as it was. The screen says so in its own words. */
+    val editFailed: Boolean = false,
     val reflow: List<ReflowBlock> = emptyList(),
     val reflowHeadings: List<ReflowHeading> = emptyList(),
     val reflowReady: Boolean = false,
@@ -76,13 +76,16 @@ data class ViewerToolsUi(
     val tableReading: Boolean = false,
 )
 
+/** A file to add to a document's embedded files: its name, its MIME type and its bytes. */
+class NewAttachment(val name: String, val mimeType: String, val bytes: ByteArray)
+
 /**
- * The tools of the viewer pro phase (M4 4.4), for one PDF document: its inspector facts, embedded files, reflow text, regular
- * expression search, table selection and trimmed pages.
+ * The tools of the viewer pro phase (M4 4.4), for one PDF document: its inspector facts, embedded files, per-page usage, reflow
+ * text, regular expression search and table selection.
  *
- * It opens its own copy of the document through the engine, because every tool here only reads. The viewer's copy is the one that
- * is drawn, and its layers and safe mode are the viewer's to change (see [PdfViewerViewModel]). Each read runs on the document's
- * own actor, so the two copies never share a native call.
+ * It opens its own copy of the document through the engine, because every tool here only reads, except embedded files, which are
+ * edited on a working copy and then replace the file (see [editAttachments]). The viewer's copy is the one that is drawn; its
+ * layers, safe mode and trim margins are the viewer's to change (see [PdfViewerViewModel]).
  */
 @AssistedInject
 class ViewerToolsViewModel(
@@ -112,8 +115,8 @@ class ViewerToolsViewModel(
         const val MIN_LINE_SPACING: Float = 1f
         const val MAX_LINE_SPACING: Float = 2f
 
-        /** The scale a page is drawn at for the trim view: a trimmed page is shown at this many pixels a point, at most. */
-        private const val TRIM_VIEW_SCALE: Float = 1.5f
+        /** The reason a version snapshot of the PDF records before embedded files are edited. */
+        const val SNAPSHOT_REASON_ATTACHMENTS: String = "Embedded files edited"
     }
 
     private val mutable = MutableStateFlow(ViewerToolsUi())
@@ -122,7 +125,6 @@ class ViewerToolsViewModel(
     private var document: PdfDocument? = null
     private var searchJob: Job? = null
     private var tableJob: Job? = null
-    private val trimBoxes = HashMap<Int, PdfRect?>()
 
     init {
         viewModelScope.launch { open() }
@@ -156,18 +158,25 @@ class ViewerToolsViewModel(
         }
         document = opened
         mutable.update { it.copy(loading = false) }
-        val advanced = opened as? PdfAdvancedDocument
-        if (advanced != null) {
-            viewModelScope.launch {
-                val inspection = runCatching { advanced.inspection() }.getOrNull()
-                mutable.update { it.copy(inspection = inspection) }
-            }
-            viewModelScope.launch {
-                val files = runCatching { advanced.attachments() }.getOrDefault(emptyList())
-                mutable.update { it.copy(attachments = files) }
-            }
-        }
+        readFileFacts(opened)
         readReflow(opened)
+    }
+
+    /** The inspector, the embedded files and each page's usage, from the file as it is now. */
+    private suspend fun readFileFacts(opened: PdfDocument) {
+        val advanced = opened as? PdfAdvancedDocument ?: return
+        viewModelScope.launch {
+            val inspection = runCatching { advanced.inspection() }.getOrNull()
+            mutable.update { it.copy(inspection = inspection) }
+        }
+        viewModelScope.launch {
+            val files = runCatching { advanced.attachments() }.getOrDefault(emptyList())
+            mutable.update { it.copy(attachments = files) }
+        }
+        viewModelScope.launch {
+            val usage = (0 until opened.pageCount).mapNotNull { page -> runCatching { advanced.pageUsage(page) }.getOrNull() }
+            mutable.update { it.copy(pageUsage = usage) }
+        }
     }
 
     /** Reads every page's text into reflow blocks, a batch at a time, then the outline the blocks make. */
@@ -246,38 +255,70 @@ class ViewerToolsViewModel(
         return runCatching { advanced.attachmentBytes(index) }.getOrNull()
     }
 
-    /** The content box of [page] (FR-VWR-012), found once and kept. Null when the page is blank. */
-    suspend fun trimBox(page: Int): PdfRect? {
-        if (trimBoxes.containsKey(page)) return trimBoxes[page]
-        val doc = document ?: return null
-        val size = runCatching { doc.pageSize(page) }.getOrNull() ?: return null
-        val scale = PdfTrim.DETECT_SCALE
-        val width = ceil(size.width * scale).toInt().coerceAtLeast(1)
-        val height = ceil(size.height * scale).toInt().coerceAtLeast(1)
-        val tile = runCatching {
-            doc.renderTile(TileRequest(page = page, scale = scale, left = 0, top = 0, width = width, height = height))
-        }.getOrNull()
-        val box = tile?.let { PdfTrim.contentBox(size, it.rgba, it.width, it.height, scale) }
-        trimBoxes[page] = box
-        return box
+    /**
+     * Adds and removes embedded files (FR-VWR-014), all or nothing. The file is first kept as a version; the edits are made to a
+     * working copy and saved as an incremental update; the copy then replaces the original atomically and the document is opened
+     * again. A failure at any step leaves the original as it was. [deletions] are indices in the current list.
+     */
+    suspend fun editAttachments(additions: List<NewAttachment>, deletions: Set<Int>): Boolean {
+        if (additions.isEmpty() && deletions.isEmpty()) return true
+        mutable.update { it.copy(editing = true, editFailed = false) }
+        val removedNames = deletions.mapNotNull { state.value.attachments.getOrNull(it)?.name }
+        val saved = saveEdits(additions, removedNames)
+        mutable.update { it.copy(editing = false, editFailed = !saved) }
+        if (saved) reopen()
+        return saved
     }
 
-    /** [page] drawn inside [box] at the trim view's scale: the margins are not in the bitmap. Null when it cannot be drawn. */
-    suspend fun trimmedBitmap(page: Int, box: PdfRect): Bitmap? {
-        val doc = document ?: return null
-        val scale = TRIM_VIEW_SCALE
-        val left = (box.left * scale).toInt()
-        val top = (box.top * scale).toInt()
-        val width = ceil(box.width * scale).toInt().coerceAtLeast(1)
-        val height = ceil(box.height * scale).toInt().coerceAtLeast(1)
-        val tile = runCatching {
-            doc.renderTile(TileRequest(page = page, scale = scale, left = left, top = top, width = width, height = height))
-        }.getOrNull() ?: return null
-        return withContext(Dispatchers.Default) {
-            Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
-                it.copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
+    private suspend fun saveEdits(additions: List<NewAttachment>, removedNames: List<String>): Boolean {
+        if (!library.snapshotPdf(documentId, SNAPSHOT_REASON_ATTACHMENTS)) return false
+        val copy = library.editCopy(documentId) ?: return false
+        val replaced = try {
+            val editor = engine.open(copy) as? PdfAdvancedDocument
+            if (editor == null) {
+                false
+            } else {
+                try {
+                    applyEdits(editor, additions, removedNames) && editor.saveEditsInPlace()
+                } finally {
+                    editor.close()
+                }
             }
+        } catch (refused: PdfOpenException) {
+            false
         }
+        if (!replaced) {
+            library.discardEditCopy(copy)
+            return false
+        }
+        return library.replacePdf(documentId, copy)
     }
 
+    /** Removes each named file (found again by name, since the order changes as the tree is rewritten), then adds the new ones. */
+    private suspend fun applyEdits(editor: PdfAdvancedDocument, additions: List<NewAttachment>, removedNames: List<String>): Boolean {
+        for (name in removedNames) {
+            val index = editor.attachments().firstOrNull { it.name == name }?.index ?: continue
+            if (!editor.deleteAttachment(index)) return false
+        }
+        for (added in additions) {
+            if (!editor.addAttachment(added.name, added.mimeType, added.bytes)) return false
+        }
+        return true
+    }
+
+    /** Opens the document again from its file, after the file was replaced, and reads its facts again. */
+    private suspend fun reopen() {
+        val old = document
+        document = null
+        if (old != null) old.close()
+        val file = library.pdfFile(documentId) ?: return
+        val opened = try {
+            engine.open(file)
+        } catch (refused: PdfOpenException) {
+            mutable.update { it.copy(failure = ViewerFailure.UNREADABLE) }
+            return
+        }
+        document = opened
+        readFileFacts(opened)
+    }
 }

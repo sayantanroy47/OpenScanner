@@ -97,6 +97,7 @@ class PdfViewerViewModelTest {
     private class FakeLibrary(
         var file: File? = File("contract.pdf"),
         var mode: PdfViewMode = PdfViewMode.CONTINUOUS,
+        var trim: Boolean = false,
     ) : ViewerLibrary {
         val saved = mutableListOf<PdfViewMode>()
 
@@ -109,6 +110,20 @@ class PdfViewerViewModelTest {
         override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) {
             saved += mode
             this.mode = mode
+        }
+
+        override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = true
+
+        override suspend fun editCopy(id: DocumentId): File? = null
+
+        override suspend fun replacePdf(id: DocumentId, edited: File): Boolean = true
+
+        override suspend fun discardEditCopy(copy: File) = Unit
+
+        override suspend fun trimMargins(id: DocumentId): Boolean = trim
+
+        override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) {
+            this.trim = trim
         }
     }
 
