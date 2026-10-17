@@ -73,6 +73,8 @@ data class PendingText(
     val kind: AnnotationKind,
     val text: String,
     val editing: Int? = null,
+    /** True when the text box is a callout: it is written with a leader line from its corner (FR-ANN-007). */
+    val callout: Boolean = false,
 )
 
 /** What annotate mode can be told to do. Every control becomes one of these. */

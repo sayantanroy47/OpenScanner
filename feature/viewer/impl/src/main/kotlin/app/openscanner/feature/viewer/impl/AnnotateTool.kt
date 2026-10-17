@@ -17,6 +17,10 @@ enum class AnnotateTool(
     val lineEnding: PdfLineEnding = PdfLineEnding.NONE,
     /** The opacity a tool starts at when it is chosen: a highlighter lays a translucent colour over the page. The person can change it. */
     val opacity: Float = 1f,
+    /** True when the shape the tool draws has a cloudy border (FR-ANN-007). */
+    val cloudy: Boolean = false,
+    /** True when the text box the tool draws gets a leader line, a callout (FR-ANN-007). */
+    val callout: Boolean = false,
 ) {
     HIGHLIGHT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.HIGHLIGHT, opacity = HIGHLIGHT_OPACITY),
     UNDERLINE(AnnotateGesture.TEXT_MARKUP, AnnotationKind.UNDERLINE),
@@ -25,6 +29,7 @@ enum class AnnotateTool(
     INK(AnnotateGesture.FREEHAND, AnnotationKind.INK),
     HIGHLIGHTER(AnnotateGesture.FREEHAND, AnnotationKind.INK, opacity = HIGHLIGHT_OPACITY),
     RECTANGLE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE),
+    CLOUD(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE, cloudy = true),
     ELLIPSE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.ELLIPSE),
     LINE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINE),
     ARROW(AnnotateGesture.DRAG_SHAPE, AnnotationKind.LINE, lineEnding = PdfLineEnding.OPEN_ARROW),
@@ -32,6 +37,7 @@ enum class AnnotateTool(
     POLYGON(AnnotateGesture.POLY, AnnotationKind.POLYGON),
     NOTE(AnnotateGesture.TAP, AnnotationKind.NOTE),
     TEXT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT),
+    CALLOUT(AnnotateGesture.DRAG_OR_TAP, AnnotationKind.FREE_TEXT, callout = true),
     IMAGE(AnnotateGesture.PLACE_IMAGE, AnnotationKind.STAMP),
     ERASER(AnnotateGesture.ERASE, null),
     SELECT(AnnotateGesture.SELECT, null),

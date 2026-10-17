@@ -476,7 +476,9 @@ internal class AnnotateSession(
                 } else {
                     box
                 }
-                mutable.update { it.copy(pending = PendingText(draft.page, rect, AnnotationKind.FREE_TEXT, "")) }
+                mutable.update {
+                    it.copy(pending = PendingText(draft.page, rect, AnnotationKind.FREE_TEXT, "", callout = tool.callout))
+                }
             }
             AnnotationKind.LINE -> {
                 val length = AnnotateGeometry.distance(draft.from, draft.to)
@@ -513,6 +515,7 @@ internal class AnnotateSession(
                         opacity = mutable.value.opacity,
                         borderWidth = width,
                         fill = mutable.value.fill,
+                        cloudy = tool.cloudy,
                     ),
                 )
                 remember(color = color, width = width)
@@ -642,6 +645,7 @@ internal class AnnotateSession(
                 color = s.color,
                 contents = text,
                 fontSize = fontSizeFor(s.width),
+                callout = if (pending.callout) AnnotateGeometry.defaultCallout(pending.rect) else emptyList(),
             ),
         )
         remember(color = s.color, width = null)

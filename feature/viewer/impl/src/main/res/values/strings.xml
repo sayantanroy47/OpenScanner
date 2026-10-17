@@ -57,6 +57,8 @@
     <string name="os_feature_viewer_impl_annotate_tool_marker">Marker</string>
     <string name="os_feature_viewer_impl_annotate_tool_box">Box</string>
     <string name="os_feature_viewer_impl_annotate_tool_oval">Oval</string>
+    <string name="os_feature_viewer_impl_annotate_tool_cloud">Cloud</string>
+    <string name="os_feature_viewer_impl_annotate_tool_callout">Callout</string>
     <string name="os_feature_viewer_impl_annotate_tool_line">Line</string>
     <string name="os_feature_viewer_impl_annotate_tool_arrow">Arrow</string>
     <string name="os_feature_viewer_impl_annotate_tool_note">Note</string>

@@ -755,6 +755,7 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.INK -> ViewerR.string.os_feature_viewer_impl_annotate_tool_pen
     AnnotateTool.HIGHLIGHTER -> ViewerR.string.os_feature_viewer_impl_annotate_tool_marker
     AnnotateTool.RECTANGLE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_box
+    AnnotateTool.CLOUD -> ViewerR.string.os_feature_viewer_impl_annotate_tool_cloud
     AnnotateTool.ELLIPSE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_oval
     AnnotateTool.LINE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_line
     AnnotateTool.ARROW -> ViewerR.string.os_feature_viewer_impl_annotate_tool_arrow
@@ -762,6 +763,7 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.POLYGON -> ViewerR.string.os_feature_viewer_impl_annotate_tool_polygon
     AnnotateTool.NOTE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_note
     AnnotateTool.TEXT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_text
+    AnnotateTool.CALLOUT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_callout
     AnnotateTool.IMAGE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_picture
     AnnotateTool.ERASER -> ViewerR.string.os_feature_viewer_impl_annotate_tool_eraser
     AnnotateTool.SELECT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_select
