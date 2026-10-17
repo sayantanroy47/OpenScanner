@@ -35,6 +35,9 @@ sealed interface FlowSource {
     /** A FictionBook 2 file. */
     data class Fb2(val file: File) : FlowSource
 
+    /** A DRM-free MOBI, AZW or PRC book, read chapter by chapter (see [MobiBook]). */
+    data class Mobi(val file: File) : FlowSource
+
     /** A web page the person typed the address of. */
     data class Web(val url: String) : FlowSource
 }
@@ -46,7 +49,7 @@ data class FlowConversion(
 )
 
 /**
- * Turns flowed text into a PDF (FR-CNV-011): plain text, Markdown, HTML, EPUB, FB2 and a web page.
+ * Turns flowed text into a PDF (FR-CNV-011): plain text, Markdown, HTML, EPUB, FB2, MOBI and a web page.
  *
  * Each source becomes styled text with its pictures placed, and the text is laid out and written by [FlowPdfWriter] on the page
  * the [FlowLayout] describes. The fonts come from the app's bundled face, which the caller loads, so the PDF uses the same type as the rest
@@ -88,6 +91,7 @@ class FlowToPdf(
                 is FlowSource.Html -> HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures)
                 is FlowSource.Epub -> epubContent(source.file, maxWidth, maxHeight)
                 is FlowSource.Fb2 -> Fb2.toSpans(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight)
+                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight)
                 is FlowSource.Web -> webContent(source.url, maxWidth, maxHeight)
             }
         } catch (failure: ConversionException) {
@@ -107,6 +111,18 @@ class FlowToPdf(
                 out.append(HtmlFlow.toSpans(chapter.html, book.picturesOf(chapter, maxWidth, maxHeight)))
                 out.append("\n\n")
             }
+        }
+        return out
+    }
+
+    /** Every chapter of a MOBI book, in reading order, each with its pictures taken from the book's own records. */
+    private fun mobiContent(file: File, maxWidth: Int, maxHeight: Int): CharSequence {
+        val book = MobiBook.open(readBounded(file))
+        val pictures = PictureLookup { src -> book.pictureBytes(src)?.let { decodePicture(it, maxWidth, maxHeight) } }
+        val out = SpannableStringBuilder()
+        for (chapter in book.chapters) {
+            out.append(HtmlFlow.toSpans(chapter, pictures))
+            out.append("\n\n")
         }
         return out
     }

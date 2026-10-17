@@ -18,4 +18,6 @@ internal fun ConversionFailure.messageRes(): Int = when (this) {
     ConversionFailure.ARCHIVE_TOO_LARGE -> R.string.os_feature_convert_impl_failure_too_large
     ConversionFailure.WEB_UNAVAILABLE -> R.string.os_feature_convert_impl_failure_web_unavailable
     ConversionFailure.WEB_REFUSED -> R.string.os_feature_convert_impl_failure_web_refused
+    ConversionFailure.ENCRYPTED_FILE -> R.string.os_feature_convert_impl_failure_encrypted
+    ConversionFailure.UNSUPPORTED_COMPRESSION -> R.string.os_feature_convert_impl_failure_unsupported_compression
 }

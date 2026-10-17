@@ -95,6 +95,12 @@ enum class ConversionFailure {
 
     /** The web page could not be fetched because the person's approval did not reach the request. */
     WEB_REFUSED,
+
+    /** A Kindle book is encrypted (DRM or a password). It is refused, never decrypted. */
+    ENCRYPTED_FILE,
+
+    /** A Kindle book is packed with a compression the reader does not do (the Huffman and CDIC form). */
+    UNSUPPORTED_COMPRESSION,
 }
 
 /** A conversion that could not finish. */
