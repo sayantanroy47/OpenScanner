@@ -76,9 +76,9 @@ class OfficeExportTest {
         val docx = files(OfficeFormat.DOCX).single().bytes
         val pptx = files(OfficeFormat.PPTX).single().bytes
         val epub = files(OfficeFormat.EPUB).single().bytes
-        assertThat(docx.take(2)).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
-        assertThat(pptx.take(2)).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
-        assertThat(epub.take(2)).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
+        assertThat(docx.take(2).toList()).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
+        assertThat(pptx.take(2).toList()).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
+        assertThat(epub.take(2).toList()).containsExactly(0x50.toByte(), 0x4B.toByte()).inOrder()
         assertThat(String(epub, 30, "mimetype".length + 1 + "application/epub+zip".length, Charsets.UTF_8))
             .contains("application/epub+zip")
     }
