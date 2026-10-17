@@ -6,6 +6,8 @@ What is here is the subset the app builds (engine/pdf/mupdf/src/main/cpp/CMakeLi
   include/               the public headers
   source/fitz, source/pdf   the core, the PDF parser/writer/renderer (with the generated CMap and ICC headers)
   source/cbz/muimg.c     the image-file document handler
+  source/xps             the XPS document handler (added 2026-10-18 from the same tarball, sha256
+                         98a5c10cda20c3992cdf76ff6b2a1149c32bd79cc796d3f703230b1185b7e934, for FR-CNV-011)
   generated/resources/fonts/urw   the Base 14 fonts as C arrays
   scripts/freetype, scripts/libjpeg   the configuration MuPDF builds those libraries with
   thirdparty/freetype    FreeType (FTL / GPLv2), the modules named in scripts/freetype/slimftmodules.h
@@ -13,5 +15,5 @@ What is here is the subset the app builds (engine/pdf/mupdf/src/main/cpp/CMakeLi
   thirdparty/jbig2dec    jbig2dec (AGPL-3.0-or-later)
 The licences are beside their code (COPYING, thirdparty/*/LICENSE or README, thirdparty/freetype/docs).
 
-Not built: HTML/EPUB/XPS/SVG/CBZ, JavaScript (mujs), ICC colour management (lcms2), JPEG 2000 (openjpeg),
+Not built: HTML/EPUB/SVG/CBZ (MOBI goes through the app's own HTML path instead), JavaScript (mujs), ICC colour management (lcms2), JPEG 2000 (openjpeg),
 Brotli, OCR (tesseract, leptonica), barcodes (zxing-cpp, zint), harfbuzz, and the Noto, CJK and SIL font sets (TOFU).

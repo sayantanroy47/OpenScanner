@@ -5,7 +5,7 @@
 #
 # What is built is what the app uses and nothing more: the core (fitz), the PDF parser, writer and renderer, the image
 # loaders (JPEG through the bundled libjpeg, PNG and TIFF through fitz itself, JBIG2 through jbig2dec), the CCITT fax
-# encoder and decoder, and FreeType for fonts. No HTML/EPUB/XPS/SVG/CBZ, no JavaScript, no OCR, no barcodes, no colour
+# encoder and decoder, FreeType for fonts, and the XPS document handler (FR-CNV-011). No HTML/EPUB/SVG/CBZ, no JavaScript, no OCR, no barcodes, no colour
 # management (ICC), no JPEG 2000, no Brotli. The Base 14 fonts are built in; the Noto, CJK and SIL sets are not (TOFU),
 # which is why a PDF that uses a font it does not embed may render those glyphs as boxes (docs/DEFERRALS.md).
 
@@ -44,18 +44,19 @@ target_compile_options(os_jbig2 PRIVATE -w -O2)
 # --- MuPDF itself ---
 file(GLOB MU_FITZ "${MU}/source/fitz/*.c")
 file(GLOB MU_PDF "${MU}/source/pdf/*.c")
+file(GLOB MU_XPS "${MU}/source/xps/*.c")
 file(GLOB MU_URW "${MU}/generated/resources/fonts/urw/*.c")
 # `muimg.c` is the image-file document handler (a JPEG or PNG opened as a one-page document).
-add_library(os_mupdf STATIC ${MU_FITZ} ${MU_PDF} ${MU_URW} "${MU}/source/cbz/muimg.c")
+add_library(os_mupdf STATIC ${MU_FITZ} ${MU_PDF} ${MU_XPS} ${MU_URW} "${MU}/source/cbz/muimg.c")
 target_include_directories(os_mupdf PUBLIC "${MU}/include")
 target_include_directories(os_mupdf PRIVATE
-    "${MU}/source/fitz" "${MU}/source/pdf"
+    "${MU}/source/fitz" "${MU}/source/pdf" "${MU}/source/xps"
     "${MU}/thirdparty/freetype/include" "${MU}/scripts/freetype"
     "${MU}/thirdparty/libjpeg" "${MU}/scripts/libjpeg"
     "${MU}/thirdparty/jbig2dec")
 target_compile_definitions(os_mupdf PRIVATE
     FT_CONFIG_MODULES_H="slimftmodules.h" FT_CONFIG_OPTIONS_H="slimftoptions.h" FT2_BUILD_LIBRARY
-    FZ_ENABLE_PDF=1 FZ_ENABLE_XPS=0 FZ_ENABLE_SVG=0 FZ_ENABLE_CBZ=0 FZ_ENABLE_IMG=1 FZ_ENABLE_HTML=0 FZ_ENABLE_EPUB=0
+    FZ_ENABLE_PDF=1 FZ_ENABLE_XPS=1 FZ_ENABLE_SVG=0 FZ_ENABLE_CBZ=0 FZ_ENABLE_IMG=1 FZ_ENABLE_HTML=0 FZ_ENABLE_EPUB=0
     FZ_ENABLE_FB2=0 FZ_ENABLE_MOBI=0 FZ_ENABLE_TXT=0 FZ_ENABLE_OFFICE=0 FZ_ENABLE_MD=0 FZ_ENABLE_OCR_OUTPUT=0
     FZ_ENABLE_ODT_OUTPUT=0 FZ_ENABLE_DOCX_OUTPUT=0 FZ_ENABLE_JPX=0 FZ_ENABLE_BROTLI=0 FZ_ENABLE_JS=0 FZ_ENABLE_ICC=0
     FZ_ENABLE_BARCODE=0 FZ_ENABLE_HYPHEN=0 FZ_ENABLE_HYPHEN_ALL=0
