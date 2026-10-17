@@ -533,6 +533,7 @@ private fun reasonText(reason: Reason): String = when (reason.code) {
     Reason.LETTERHEAD_CORRESPONDENT -> stringResource(R.string.os_feature_inbox_impl_why_letterhead, reason.detail)
     Reason.REPEATED_ISSUER -> stringResource(R.string.os_feature_inbox_impl_why_repeated_issuer, reason.detail)
     Reason.LEARNED_LABEL -> stringResource(R.string.os_feature_inbox_impl_why_learned)
+    Reason.LOGO_MATCH -> stringResource(R.string.os_feature_inbox_impl_why_logo, reason.detail)
     Reason.CUSTOM_LABELLED -> stringResource(R.string.os_feature_inbox_impl_why_custom_labelled, reason.detail)
     Reason.CUSTOM_FROM_DATE -> stringResource(R.string.os_feature_inbox_impl_why_custom_from_date, reason.detail)
     else -> stringResource(R.string.os_feature_inbox_impl_why_generic)

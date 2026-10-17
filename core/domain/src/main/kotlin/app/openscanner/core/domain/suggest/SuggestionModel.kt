@@ -60,6 +60,7 @@ data class Reason(val code: String, val detail: String = "") {
         const val IDENTIFIER_IBAN = "IDENTIFIER_IBAN"
         const val IDENTIFIER_TAX_ID = "IDENTIFIER_TAX_ID"
         const val LETTERHEAD_CORRESPONDENT = "LETTERHEAD_CORRESPONDENT"
+        const val LOGO_MATCH = "LOGO_MATCH"
         const val REPEATED_ISSUER = "REPEATED_ISSUER"
         const val LEARNED_LABEL = "LEARNED_LABEL"
         const val CUSTOM_LABELLED = "CUSTOM_LABELLED"

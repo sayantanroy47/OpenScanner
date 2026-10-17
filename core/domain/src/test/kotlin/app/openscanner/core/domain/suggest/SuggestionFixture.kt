@@ -80,7 +80,10 @@ internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
         text = text,
     )
 
-    fun stage(sources: List<SuggestionSource>): SuggestionStage = SuggestionStage(
+    fun stage(
+        sources: List<SuggestionSource>,
+        letterhead: suspend (DocumentId) -> Long? = { null },
+    ): SuggestionStage = SuggestionStage(
         documents = documents,
         text = text,
         extracted = extracted,
@@ -89,6 +92,7 @@ internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
         correspondents = correspondents,
         tags = tags,
         sources = sources,
+        letterhead = letterhead,
     )
 
     fun naming(policy: NamingPolicy = NamingPolicy()): DocumentNamingStage = DocumentNamingStage(

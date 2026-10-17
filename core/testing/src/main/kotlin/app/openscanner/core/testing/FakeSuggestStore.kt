@@ -13,6 +13,7 @@ import app.openscanner.core.database.CustomFieldDefEntity
 import app.openscanner.core.database.CustomFieldValueEntity
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.IssuerValueRow
+import app.openscanner.core.database.LogoRow
 import app.openscanner.core.database.SuggestionDao
 import app.openscanner.core.database.SuggestionEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -180,6 +181,15 @@ class FakeSuggestStore(
         }
 
         override suspend fun correspondentOf(documentId: String): String? = documentCorrespondent[documentId]
+
+        override suspend fun withLogos(): List<LogoRow> =
+            correspondentRows.values.mapNotNull { row -> row.logoHash?.let { LogoRow(row.id, row.name, it) } }
+
+        override suspend fun setLogo(id: String, logoHash: Long) {
+            val row = correspondentRows[id] ?: return
+            correspondentRows[id] = row.copy(logoHash = logoHash)
+            changed()
+        }
 
         override suspend fun issuerValues(): List<IssuerValueRow> = issuers()
     }

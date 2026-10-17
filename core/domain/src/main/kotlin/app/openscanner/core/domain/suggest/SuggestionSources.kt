@@ -4,6 +4,7 @@ package app.openscanner.core.domain.suggest
 import app.openscanner.core.domain.correspondent.CorrespondentKey
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.correspondent.Iban
+import app.openscanner.core.domain.correspondent.LogoHash
 import app.openscanner.core.domain.correspondent.TaxIds
 import app.openscanner.core.domain.extract.ExtractedField
 import app.openscanner.core.domain.extract.ExtractionPage
@@ -32,6 +33,8 @@ class DocumentFacts(
     val tokens: List<String>,
     val assigned: Set<String>,
     val customValues: Set<String>,
+    /** The letterhead hash of the first page, when the page could be read as an image (M6 6.1-04). */
+    val letterheadHash: Long? = null,
 )
 
 /**
@@ -104,6 +107,21 @@ class CorrespondentSuggestions(
                 validated = true,
             )
         }
+        // A letterhead that looks like one already held for a correspondent: a reason to propose it, never a reason to file on its own.
+        facts.letterheadHash?.let { hash ->
+            for ((ref, known) in correspondents.withLogos()) {
+                val distance = LogoHash.distance(hash, known)
+                if (distance <= LogoHash.MAX_DISTANCE) {
+                    proposals += Proposal(
+                        kind = SuggestionKinds.CORRESPONDENT,
+                        value = ref.name,
+                        confidence = LOGO_CONFIDENCE,
+                        reason = Reason(Reason.LOGO_MATCH, distance.toString()),
+                        targetId = ref.id,
+                    )
+                }
+            }
+        }
         val issuer = facts.fields[MetadataField.ISSUER]
         if (issuer != null && CorrespondentKey.of(issuer.value).isNotEmpty()) {
             // The same name on other documents is the stronger reason, so it is the one the proposal gives when it holds.
@@ -128,6 +146,7 @@ class CorrespondentSuggestions(
     private companion object {
         const val IDENTIFIER_CONFIDENCE = 0.9f
         const val REPEATED_CONFIDENCE = 0.7f
+        const val LOGO_CONFIDENCE = 0.75f
         const val REPEATED_MIN = 2
     }
 }

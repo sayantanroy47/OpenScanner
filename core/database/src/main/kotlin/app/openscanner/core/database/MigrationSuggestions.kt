@@ -76,6 +76,7 @@ object MigrationSuggestions {
             `name` TEXT NOT NULL,
             `taxId` TEXT,
             `iban` TEXT,
+            `logoHash` INTEGER,
             `createdAt` INTEGER NOT NULL,
             PRIMARY KEY(`id`)
         )

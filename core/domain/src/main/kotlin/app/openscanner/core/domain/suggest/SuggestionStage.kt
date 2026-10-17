@@ -29,6 +29,8 @@ class SuggestionStage(
     private val correspondents: CorrespondentRepository,
     private val tags: TagRepository,
     private val sources: List<SuggestionSource>,
+    /** The letterhead hash of a document's first page, or null when there is no page image to read (M6 6.1-04). */
+    private val letterhead: suspend (DocumentId) -> Long? = { null },
 ) {
     /** Reads the suggestions for [documentId] and stores them. Returns how many are waiting in the inbox. */
     suspend fun run(documentId: DocumentId): Int {
@@ -46,6 +48,7 @@ class SuggestionStage(
             if (document.docType != DocumentType.UNKNOWN) add(SuggestionKinds.TYPE)
             if (correspondentId != null) add(SuggestionKinds.CORRESPONDENT)
         }
+        val letterheadHash = letterhead(documentId)
         val facts = DocumentFacts(
             documentId = documentId,
             docType = document.docType.id,
@@ -55,6 +58,7 @@ class SuggestionStage(
             tokens = text.tokens(pages, issuerKey),
             assigned = assigned,
             customValues = actions.customValueIds(documentId),
+            letterheadHash = letterheadHash,
         )
         val proposals = sources.flatMap { it.propose(facts) }
             .distinctBy { it.kind to (it.targetId ?: it.value) }
@@ -76,6 +80,8 @@ class SuggestionStage(
             val iban = Iban.find(pageText).firstOrNull()?.value
             val taxId = TaxIds.find(pageText).firstOrNull()?.value
             if (iban != null || taxId != null) correspondents.attachIdentifiers(correspondentId, taxId = taxId, iban = iban)
+            // The same for the letterhead: a correspondent that has none learns this one, so the next letterhead like it is recognised.
+            if (letterheadHash != null) correspondents.attachLogo(correspondentId, letterheadHash)
         }
 
         store.replacePendingExcept(documentId, SuggestionKinds.NAME, waiting.map { store.pendingFrom(documentId, it) })

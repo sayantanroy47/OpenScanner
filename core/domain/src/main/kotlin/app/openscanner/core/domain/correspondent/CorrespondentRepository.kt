@@ -106,6 +106,17 @@ class CorrespondentRepository(
         dao.setForDocument(documentId.value, correspondentId)
     }
 
+    /** The correspondents that have a letterhead hash, with the hash, for matching a new letterhead against them. */
+    suspend fun withLogos(): List<Pair<CorrespondentRef, Long>> = withContext(dispatchers.io) {
+        dao.withLogos().map { CorrespondentRef(it.id, it.name) to it.logoHash }
+    }
+
+    /** Keeps [logoHash] as the letterhead of [correspondentId] when the correspondent has none yet. */
+    suspend fun attachLogo(correspondentId: String, logoHash: Long) = withContext(dispatchers.io) {
+        val current = dao.byId(correspondentId) ?: return@withContext
+        if (current.logoHash == null) dao.setLogo(correspondentId, logoHash)
+    }
+
     /** Keeps the identifiers a document showed for its correspondent, where the correspondent has none yet. */
     suspend fun attachIdentifiers(correspondentId: String, taxId: String?, iban: String?) = withContext(dispatchers.io) {
         val current = dao.byId(correspondentId) ?: return@withContext

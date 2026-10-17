@@ -80,6 +80,8 @@ import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.domain.correspondent.LogoHash
 import app.openscanner.feature.inbox.impl.InboxDependencies
 import app.openscanner.feature.inbox.impl.PageImage
 import kotlinx.coroutines.flow.first
@@ -306,6 +308,16 @@ class AppContainer(
     }
 
     /**
+     * The letterhead hash of a document's first page, read from its original picture (M6 6.1-04, FR-AI-006). The page is decoded and
+     * scaled by the imaging engine. Null when the document has no pages or the picture cannot be read.
+     */
+    private suspend fun letterheadHashOf(documentId: DocumentId): Long? {
+        val first = documentRepository.pages(documentId).minByOrNull { it.index } ?: return null
+        val jpeg = runCatching { java.io.File(first.originalPath).readBytes() }.getOrNull() ?: return null
+        return LogoHash.ofFirstPage(jpeg, imageOps, NativePixelCodec)
+    }
+
+    /**
      * Every suggestion source this build has (M6 6.1-01, ADR-0014). A new kind of suggestion is a new source in this list.
      */
     val suggestionStage: SuggestionStage by lazy {
@@ -323,6 +335,7 @@ class AppContainer(
                 LearnedSuggestions(classifier = classifierRepository, nameOf = ::learnedLabelName),
                 CustomFieldSuggestions(fields = customFieldRepository),
             ),
+            letterhead = ::letterheadHashOf,
         )
     }
 

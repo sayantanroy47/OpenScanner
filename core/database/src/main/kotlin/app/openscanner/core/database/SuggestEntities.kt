@@ -128,6 +128,11 @@ data class CorrespondentEntity(
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "taxId") val taxId: String?,
     @ColumnInfo(name = "iban") val iban: String?,
+    /**
+     * The perceptual hash of the letterhead of the correspondent's documents, a 64-bit difference hash (M6 6.1-04, FR-AI-006). Null
+     * until a document from the correspondent has been read with a page image. Compared by Hamming distance, never by equality.
+     */
+    @ColumnInfo(name = "logoHash") val logoHash: Long? = null,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
 )
 

@@ -17,6 +17,13 @@ class CorrespondentRow(
     val documentCount: Int,
 )
 
+/** A correspondent that has a letterhead hash, with the hash, for matching a new letterhead against it. */
+class LogoRow(
+    val id: String,
+    val name: String,
+    val logoHash: Long,
+)
+
 /** The issuer read from one document's text, for finding the issuers that repeat across documents. */
 class IssuerValueRow(
     val documentId: String,
@@ -138,6 +145,13 @@ interface CorrespondentDao {
 
     @Query("UPDATE correspondent SET taxId = :taxId, iban = :iban WHERE id = :id")
     suspend fun setIdentifiers(id: String, taxId: String?, iban: String?)
+
+    /** Every correspondent that has a letterhead hash, for matching a letterhead against them. */
+    @Query("SELECT id AS id, name AS name, logoHash AS logoHash FROM correspondent WHERE logoHash IS NOT NULL")
+    suspend fun withLogos(): List<LogoRow>
+
+    @Query("UPDATE correspondent SET logoHash = :logoHash WHERE id = :id")
+    suspend fun setLogo(id: String, logoHash: Long)
 
     /** The correspondent holding this IBAN or tax ID, if one does: an exact match on a stored identifier. */
     @Query("SELECT * FROM correspondent WHERE (:iban IS NOT NULL AND iban = :iban) OR (:taxId IS NOT NULL AND taxId = :taxId) LIMIT 1")
