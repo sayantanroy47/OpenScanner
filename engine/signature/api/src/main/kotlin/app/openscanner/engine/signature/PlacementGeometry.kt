@@ -7,13 +7,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The kind of a signature asset (FR-SIG-002). A stamp kind arrives with its own phase. */
+/** The kind of a library entry (FR-SIG-002). */
 enum class SignatureKind {
     /** A full signature: the person's name as they sign it. */
     SIGNATURE,
 
     /** Initials: the short mark that goes on each page (FR-FRM-005 applies them to every page later). */
     INITIALS,
+
+    /** A stamp: a word or phrase in a frame, such as RECEIVED or APPROVED. */
+    STAMP,
     ;
 
     companion object {
@@ -40,14 +43,26 @@ data class SignaturePlacement(
     val widthPt: Float,
     val heightPt: Float,
     val rotationDegrees: Float,
-    val assetId: String,
+    /** The library entry this places, or null for a stamp (a line of text, such as a date). */
+    val assetId: String?,
+    /** The ink colour (0xRRGGBB) the picture is drawn in, or null to keep the colour the picture was made in (FR-SIG-003). */
+    val colourRgb: Int? = null,
+    /** The text of a stamp, or null for a picture placement. */
+    val stampText: String? = null,
 ) {
     init {
         require(pageIndex >= 0) { "A placement is on a page" }
         require(widthPt > 0f && heightPt > 0f) { "A placement has a size" }
         require(rotationDegrees.isFinite()) { "A rotation is a finite number of degrees" }
-        require(id.isNotEmpty() && assetId.isNotEmpty()) { "A placement has an id and an asset" }
+        require(id.isNotEmpty()) { "A placement has an id" }
+        require((assetId == null) != (stampText == null)) { "A placement is either a picture from the library or a stamp" }
+        require(assetId == null || assetId.isNotEmpty()) { "A picture placement names its library entry" }
+        require(stampText == null || stampText.isNotEmpty()) { "A stamp has text" }
+        require(colourRgb == null || colourRgb in 0..SignatureBitmap.RGB_MASK) { "A colour is 0xRRGGBB" }
     }
+
+    /** True for a stamp (a line of text), false for a picture. */
+    val isStamp: Boolean get() = stampText != null
 
     /** The unrotated rectangle's left edge. */
     val leftPt: Float get() = centreXPt - widthPt / 2f
@@ -104,6 +119,37 @@ object PlacementGeometry {
             heightPt = height,
             rotationDegrees = 0f,
             assetId = assetId,
+        )
+        return keepOnPage(placement, pageWidthPt, pageHeightPt)
+    }
+
+    /**
+     * A new stamp (a line of [text], such as a date) in the lower part of the page, [widthPt] wide and [heightPt] high, in [colourRgb]
+     * or the colour the text is set in when that is null. A stamp is not rotated when it is made.
+     */
+    fun newStampPlacement(
+        id: String,
+        pageIndex: Int,
+        text: String,
+        widthPt: Float,
+        heightPt: Float,
+        pageWidthPt: Float,
+        pageHeightPt: Float,
+        colourRgb: Int?,
+    ): SignaturePlacement {
+        val width = widthPt.coerceAtLeast(MIN_SIZE_PT)
+        val height = heightPt.coerceAtLeast(MIN_SIZE_PT)
+        val placement = SignaturePlacement(
+            id = id,
+            pageIndex = pageIndex,
+            centreXPt = pageWidthPt / 2f,
+            centreYPt = pageHeightPt * START_CENTRE_FRACTION,
+            widthPt = width,
+            heightPt = height,
+            rotationDegrees = 0f,
+            assetId = null,
+            colourRgb = colourRgb,
+            stampText = text,
         )
         return keepOnPage(placement, pageWidthPt, pageHeightPt)
     }

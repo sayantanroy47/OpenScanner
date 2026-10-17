@@ -219,6 +219,130 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEditor_add
     return result;
 }
 
+// Draws the ASCII text `text` on page `pageIndex` in Helvetica (a standard font, so nothing is embedded). The rectangle
+// (x0, y0, width, height) in points from the page's top-left corner is the text's box: the text starts at its left edge, its
+// size is 70 % of the box's height, and its baseline sits 20 % of the height above the bottom. `degrees` turns the box about its
+// centre, as addImage does. `rgb` is 0xRRGGBB. Returns 0, or a negative number with the message in lastError().
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEditor_addText(
+    JNIEnv *env, jclass clazz, jlong handle, jint pageIndex, jstring text, jfloat x0, jfloat y0, jfloat width,
+    jfloat height, jfloat degrees, jint rgb) {
+    (void)clazz;
+    PdfEditor *e = (PdfEditor *)(intptr_t)handle;
+    if (e == NULL || e->doc == NULL) return -1;
+    fz_context *ctx = e->ctx;
+    pdf_document *doc = e->doc;
+    const char *chars = (*env)->GetStringUTFChars(env, text, NULL);
+    if (chars == NULL) {
+        editor_fail(e, "the text cannot be read");
+        return -1;
+    }
+    int result = 0;
+    pdf_obj *page = NULL;
+    pdf_obj *font = NULL;
+    pdf_obj *stream = NULL;
+    fz_buffer *content_buffer = NULL;
+    fz_var(page);
+    fz_var(font);
+    fz_var(stream);
+    fz_var(content_buffer);
+    fz_try(ctx) {
+        int count = pdf_count_pages(ctx, doc);
+        if (pageIndex < 0 || pageIndex >= count) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no such page %d", (int)pageIndex);
+        if (!(width > 0.0f) || !(height > 0.0f)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "the text box has no size");
+
+        page = pdf_resolve_indirect(ctx, pdf_lookup_page_obj(ctx, doc, pageIndex));
+        if (page == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the page cannot be read");
+
+        fz_rect box;
+        fz_matrix page_ctm;
+        pdf_page_obj_transform(ctx, page, &box, &page_ctm);
+
+        // Helvetica with WinAnsi encoding: a standard font the PDF readers all have.
+        font = pdf_add_new_dict(ctx, doc, 4);
+        pdf_dict_put(ctx, font, PDF_NAME(Type), PDF_NAME(Font));
+        pdf_dict_put(ctx, font, PDF_NAME(Subtype), PDF_NAME(Type1));
+        pdf_dict_puts_drop(ctx, font, "BaseFont", pdf_new_name(ctx, "Helvetica"));
+        pdf_dict_puts_drop(ctx, font, "Encoding", pdf_new_name(ctx, "WinAnsiEncoding"));
+        pdf_obj *font_ref = pdf_add_object_drop(ctx, doc, font);
+        font = NULL;
+
+        pdf_obj *resources = pdf_dict_get(ctx, page, PDF_NAME(Resources));
+        if (resources == NULL) {
+            pdf_obj *inherited = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
+            if (inherited != NULL) {
+                pdf_dict_put_drop(ctx, page, PDF_NAME(Resources), pdf_copy_dict(ctx, inherited));
+            } else {
+                pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 4);
+            }
+            resources = pdf_dict_get(ctx, page, PDF_NAME(Resources));
+        }
+        if (resources == NULL) {
+            pdf_drop_obj(ctx, font_ref);
+            fz_throw(ctx, FZ_ERROR_FORMAT, "the page has no resources");
+        }
+        pdf_obj *fonts = pdf_dict_get(ctx, resources, PDF_NAME(Font));
+        if (fonts == NULL) fonts = pdf_dict_put_dict(ctx, resources, PDF_NAME(Font), 4);
+
+        char name[32];
+        int n = 0;
+        do {
+            snprintf(name, sizeof(name), "OsFont%d", n);
+            n++;
+        } while (pdf_dict_gets(ctx, fonts, name) != NULL);
+        pdf_dict_puts(ctx, fonts, name, font_ref);
+        pdf_drop_obj(ctx, font_ref);
+
+        // Text space: points, origin at the box's bottom-left, y up. Dividing by the box size gives the unit square that
+        // display_matrix maps onto the box, so the text is laid out in the box and turned with it.
+        fz_matrix to_unit = fz_scale(1.0f / width, 1.0f / height);
+        fz_matrix display = display_matrix(x0, y0, width, height, degrees);
+        fz_matrix user = fz_concat(to_unit, fz_concat(display, fz_invert_matrix(page_ctm)));
+
+        float size = height * 0.7f;
+        float baseline = height * 0.2f;
+        char escaped[1024];
+        size_t out = 0;
+        for (const char *p = chars; *p != '\0' && out + 3 < sizeof(escaped); p++) {
+            if (*p == '\\' || *p == '(' || *p == ')') escaped[out++] = '\\';
+            escaped[out++] = *p;
+        }
+        escaped[out] = '\0';
+        int red = (rgb >> 16) & 0xFF;
+        int green = (rgb >> 8) & 0xFF;
+        int blue = rgb & 0xFF;
+        char content[2048];
+        snprintf(content, sizeof(content),
+                 "q %.6f %.6f %.6f %.6f %.6f %.6f cm %.4f %.4f %.4f rg BT /%s %.4f Tf 0 %.4f Td (%s) Tj ET Q\n",
+                 user.a, user.b, user.c, user.d, user.e, user.f,
+                 red / 255.0, green / 255.0, blue / 255.0, name, size, baseline, escaped);
+        content_buffer = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)content, strlen(content));
+        stream = pdf_add_stream(ctx, doc, content_buffer, NULL, 0);
+
+        pdf_obj *contents = pdf_dict_get(ctx, page, PDF_NAME(Contents));
+        if (contents == NULL) {
+            pdf_dict_put(ctx, page, PDF_NAME(Contents), stream);
+        } else if (pdf_is_array(ctx, contents)) {
+            pdf_array_push(ctx, contents, stream);
+        } else {
+            pdf_obj *array = pdf_new_array(ctx, doc, 2);
+            pdf_array_push(ctx, array, contents);
+            pdf_array_push(ctx, array, stream);
+            pdf_dict_put_drop(ctx, page, PDF_NAME(Contents), array);
+        }
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, stream);
+        pdf_drop_obj(ctx, font);
+        fz_drop_buffer(ctx, content_buffer);
+    }
+    fz_catch(ctx) {
+        editor_remember(e);
+        result = -1;
+    }
+    (*env)->ReleaseStringUTFChars(env, text, chars);
+    return result;
+}
+
 // Writes the document to `destination`. An incremental save appends the changes to the file the editor was opened from, so
 // `destination` must be that same path. A full save writes a new file. Returns 0, or a negative number.
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEditor_save(

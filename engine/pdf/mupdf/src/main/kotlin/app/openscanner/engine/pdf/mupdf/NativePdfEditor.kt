@@ -37,6 +37,22 @@ internal object NativePdfEditor {
     ): Int
 
     /**
+     * Draws the printable-ASCII line [text] in Helvetica inside the box ([x0], [y0], [width], [height]), turned by [degrees] about its
+     * centre, in the colour [rgb] (0xRRGGBB). The text is sized to the box's height, as `mupdf_edit_jni.c` describes.
+     */
+    @JvmStatic external fun addText(
+        handle: Long,
+        pageIndex: Int,
+        text: String,
+        x0: Float,
+        y0: Float,
+        width: Float,
+        height: Float,
+        degrees: Float,
+        rgb: Int,
+    ): Int
+
+    /**
      * Writes the document to [destination]. [incremental] appends the changes to the file the editor was opened from, so
      * [destination] must be that same path; otherwise a complete new file is written.
      */

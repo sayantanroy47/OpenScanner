@@ -7,7 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.engine.pdf.PdfImageOverlay
+import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.PdfWriteException
+import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -115,6 +117,33 @@ class MuPdfOverlayWriterDeviceTest {
             }
         }
         assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun a_date_stamp_is_written_as_text_and_the_earlier_bytes_are_kept() = runBlocking {
+        val file = copyFixture("two-pages.pdf")
+        val original = file.readBytes()
+        MuPdfOverlayWriter(dispatchers).apply(
+            file,
+            listOf(PdfTextOverlay(pageIndex = 1, text = "17 Oct 2026", rect = PdfRect(10f, 10f, 130f, 28f), rgb = 0xB3261E)),
+        )
+        val written = file.readBytes()
+        assertTrue("the text went in", written.size > original.size)
+        assertArrayEquals(original, written.copyOfRange(0, original.size))
+        val document = MuPdfEngine(dispatchers).open(file)
+        try {
+            // The page still reads, and its text layer now carries the stamp.
+            val text = document.pageText(1)
+            val read = buildString {
+                for (index in 0 until text.size) {
+                    val code = text.codePoints[index]
+                    if (code != PdfPageText.NEWLINE) appendCodePoint(code)
+                }
+            }
+            assertTrue("the stamp reads back as text", read.contains("17 Oct 2026"))
+        } finally {
+            document.close()
+        }
     }
 
     @Test

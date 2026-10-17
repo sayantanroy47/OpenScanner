@@ -15,7 +15,40 @@ interface PdfOverlayWriter {
      * Draws each of [overlays] on its page of [source], saved as an incremental update so the document's earlier content and
      * history stay in the file. Throws [PdfWriteException] when the document cannot be written; [source] is then unchanged.
      */
-    suspend fun apply(source: File, overlays: List<PdfImageOverlay>)
+    suspend fun apply(source: File, overlays: List<PdfOverlay>)
+}
+
+/** Something drawn on one page of a PDF: a picture ([PdfImageOverlay]) or a line of text ([PdfTextOverlay]). */
+sealed interface PdfOverlay {
+    val pageIndex: Int
+    val rect: PdfRect
+    val rotationDegrees: Float
+}
+
+/**
+ * One line of text drawn on a page, in Helvetica (one of the PDF's standard fonts, so no font is embedded). [text] must be printable
+ * ASCII, which is what the date stamps are made of. The text is laid out in [rect] (in points from the page's top-left corner): it
+ * starts at the rectangle's left edge, sits on a baseline near its bottom, and is sized to the rectangle's height. [rgb] is the
+ * colour, 0xRRGGBB.
+ */
+class PdfTextOverlay(
+    override val pageIndex: Int,
+    val text: String,
+    override val rect: PdfRect,
+    override val rotationDegrees: Float = 0f,
+    val rgb: Int = 0,
+) : PdfOverlay {
+    init {
+        require(pageIndex >= 0) { "A page index is never negative, got $pageIndex" }
+        require(text.isNotEmpty() && text.all { it in ' '..'~' }) { "A text overlay is printable ASCII, got \"$text\"" }
+        require(!rect.isEmpty) { "A text overlay needs a rectangle with area" }
+        require(rotationDegrees.isFinite()) { "A rotation is a finite number of degrees" }
+        require(rgb in 0..RGB_MASK) { "A colour is 0xRRGGBB" }
+    }
+
+    private companion object {
+        const val RGB_MASK = 0xFFFFFF
+    }
 }
 
 /**
@@ -26,11 +59,11 @@ interface PdfOverlayWriter {
  * clockwise as the screen shows it.
  */
 class PdfImageOverlay(
-    val pageIndex: Int,
+    override val pageIndex: Int,
     val png: ByteArray,
-    val rect: PdfRect,
-    val rotationDegrees: Float = 0f,
-) {
+    override val rect: PdfRect,
+    override val rotationDegrees: Float = 0f,
+) : PdfOverlay {
     init {
         require(pageIndex >= 0) { "A page index is never negative, got $pageIndex" }
         require(png.isNotEmpty()) { "An overlay needs picture bytes" }

@@ -61,6 +61,19 @@ class SignatureBitmap(
         return SignatureBitmap(cropWidth, cropHeight, pixels)
     }
 
+    /**
+     * The same picture with every inked pixel set to [rgb] (0xRRGGBB). The alpha of each pixel is kept, so the ink's softness and
+     * the transparent paper are unchanged; only the colour of the ink moves (FR-SIG-003: colour recolours the ink).
+     */
+    fun recoloured(rgb: Int): SignatureBitmap {
+        require(rgb in 0..RGB_MASK) { "A colour is 0xRRGGBB" }
+        val out = IntArray(argb.size) { i ->
+            val alpha = argb[i] ushr ALPHA_SHIFT
+            if (alpha == 0) 0 else (alpha shl ALPHA_SHIFT) or rgb
+        }
+        return SignatureBitmap(width, height, out)
+    }
+
     /** The aspect ratio, width over height. */
     val aspect: Float get() = width.toFloat() / height.toFloat()
 

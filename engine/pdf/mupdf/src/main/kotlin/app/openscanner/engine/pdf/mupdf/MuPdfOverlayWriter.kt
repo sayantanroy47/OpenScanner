@@ -3,7 +3,9 @@ package app.openscanner.engine.pdf.mupdf
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.PdfImageOverlay
+import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.PdfWriteException
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,7 +23,7 @@ import java.nio.file.StandardCopyOption
 class MuPdfOverlayWriter(
     private val dispatchers: AppDispatchers,
 ) : PdfOverlayWriter {
-    override suspend fun apply(source: File, overlays: List<PdfImageOverlay>) {
+    override suspend fun apply(source: File, overlays: List<PdfOverlay>) {
         if (overlays.isEmpty()) return
         withContext(dispatchers.io) {
             if (!source.isFile) throw PdfWriteException("The document is not on disk: ${source.name}")
@@ -51,7 +53,7 @@ class MuPdfOverlayWriter(
     private fun stage(
         source: File,
         work: File,
-        overlays: List<PdfImageOverlay>,
+        overlays: List<PdfOverlay>,
         destination: File,
         incremental: Boolean,
     ): String? {
@@ -62,16 +64,29 @@ class MuPdfOverlayWriter(
             if (NativePdfEditor.pageCount(handle) < 0) return NativePdfEditor.lastError(handle)
             for (overlay in overlays) {
                 val rect = overlay.rect
-                val code = NativePdfEditor.addImage(
-                    handle = handle,
-                    pageIndex = overlay.pageIndex,
-                    png = overlay.png,
-                    x0 = rect.left,
-                    y0 = rect.top,
-                    width = rect.width,
-                    height = rect.height,
-                    degrees = overlay.rotationDegrees,
-                )
+                val code = when (overlay) {
+                    is PdfImageOverlay -> NativePdfEditor.addImage(
+                        handle = handle,
+                        pageIndex = overlay.pageIndex,
+                        png = overlay.png,
+                        x0 = rect.left,
+                        y0 = rect.top,
+                        width = rect.width,
+                        height = rect.height,
+                        degrees = overlay.rotationDegrees,
+                    )
+                    is PdfTextOverlay -> NativePdfEditor.addText(
+                        handle = handle,
+                        pageIndex = overlay.pageIndex,
+                        text = overlay.text,
+                        x0 = rect.left,
+                        y0 = rect.top,
+                        width = rect.width,
+                        height = rect.height,
+                        degrees = overlay.rotationDegrees,
+                        rgb = overlay.rgb,
+                    )
+                }
                 if (code != 0) return NativePdfEditor.lastError(handle)
             }
             if (NativePdfEditor.save(handle, destination.path, incremental) != 0) {
