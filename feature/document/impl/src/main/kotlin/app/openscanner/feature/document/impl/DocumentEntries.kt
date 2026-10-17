@@ -8,8 +8,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -64,6 +66,7 @@ import dev.zacsweers.metro.SingleIn
 class DocumentEntries(
     private val navigator: AppNavigator,
     private val documents: DocumentRepository,
+    private val storage: StorageRepository,
 ) : EntryInstaller {
     override val order: Int = 150
 
@@ -93,6 +96,7 @@ class DocumentEntries(
                         onVerify = { navigator.goTo(VerifyRoute(route.documentId)) },
                         onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
                         onOpenNotes = { id -> navigator.goTo(NotesRoute(id.value)) },
+                        breakdownOf = { id -> storage.breakdownOf(id) },
                     )
                 }
             }
@@ -158,6 +162,7 @@ private fun DocumentScreenHost(
     onVerify: () -> Unit,
     onAddPages: () -> Unit,
     onOpenNotes: (DocumentId) -> Unit,
+    breakdownOf: suspend (DocumentId) -> StorageBreakdown,
 ) {
     DocumentScreen(
         documentId = documentId,
@@ -171,6 +176,7 @@ private fun DocumentScreenHost(
         onVerify = onVerify,
         onAddPages = onAddPages,
         onOpenNotes = onOpenNotes,
+        breakdownOf = breakdownOf,
         undoHost = LocalUndoHost.current,
     )
 }

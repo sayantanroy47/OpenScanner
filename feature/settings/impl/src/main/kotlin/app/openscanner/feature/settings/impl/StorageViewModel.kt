@@ -3,6 +3,7 @@ package app.openscanner.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.data.storage.DocumentUsage
 import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.model.StorageBreakdown
 import dev.zacsweers.metro.AppScope
@@ -22,6 +23,8 @@ import kotlinx.coroutines.launch
 data class StorageUiState(
     val loaded: Boolean = false,
     val usage: StorageBreakdown = StorageBreakdown.Empty,
+    /** The documents that take the most space, largest first (FR-LIB-013). */
+    val largest: List<DocumentUsage> = emptyList(),
     val working: Boolean = false,
     val freed: Long? = null,
     val failed: Boolean = false,
@@ -69,7 +72,9 @@ class StorageViewModel(
 
     private fun refresh() {
         viewModelScope.launch {
-            state.value = state.value.copy(loaded = true, usage = storage.usage())
+            val usage = storage.usage()
+            val largest = storage.largestDocuments()
+            state.value = state.value.copy(loaded = true, usage = usage, largest = largest)
         }
     }
 
@@ -82,7 +87,7 @@ class StorageViewModel(
                 freed = result.getOrNull(),
                 failed = !result.isSuccess,
             )
-            state.value = state.value.copy(usage = storage.usage())
+            refresh()
         }
     }
 }

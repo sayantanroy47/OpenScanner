@@ -299,7 +299,7 @@ class AppContainer(
 
     /** The storage manager's numbers and clean-up (M2 6.6, FR-LIB-013). */
     val storageRepository: StorageRepository by lazy {
-        StorageRepository(fileStore = fileStore, dispatchers = dispatchers)
+        StorageRepository(fileStore = fileStore, documents = documentRepository, dispatchers = dispatchers)
     }
 
     /** An application kit exported as one ZIP of fitted PDFs (M2 6.6, FR-LIB-017). */

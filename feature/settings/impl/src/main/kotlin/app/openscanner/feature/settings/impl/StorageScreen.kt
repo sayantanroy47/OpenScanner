@@ -24,6 +24,7 @@ import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -85,6 +86,29 @@ fun StorageScreen(
             UsageRow(R.string.os_feature_settings_impl_storage_other, usage.otherBytes, context)
             OsDivider()
             UsageRow(R.string.os_feature_settings_impl_storage_total, usage.totalBytes, context)
+
+            OsSectionHeader(text = stringResource(R.string.os_feature_settings_impl_storage_largest))
+            if (state.loaded && state.largest.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_storage_largest_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(horizontal = 22.dp),
+                )
+            }
+            state.largest.forEach { document ->
+                OsListRow(
+                    title = document.title,
+                    trailing = {
+                        Text(
+                            text = Formatter.formatShortFileSize(context, document.total),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OsTheme.colors.inkMuted,
+                        )
+                    },
+                )
+                OsDivider()
+            }
 
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {

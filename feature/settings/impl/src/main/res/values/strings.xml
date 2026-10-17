@@ -69,6 +69,8 @@
     <string name="os_feature_settings_impl_storage_exports">Export files</string>
     <string name="os_feature_settings_impl_storage_other">Other</string>
     <string name="os_feature_settings_impl_storage_total">Total</string>
+    <string name="os_feature_settings_impl_storage_largest">Largest documents</string>
+    <string name="os_feature_settings_impl_storage_largest_empty">No document takes space on this phone yet.</string>
     <string name="os_feature_settings_impl_storage_clear_renders">Clear renders</string>
     <string name="os_feature_settings_impl_storage_clear_exports">Clear export files</string>
     <string name="os_feature_settings_impl_storage_clear_renders_title">Clear renders?</string>
