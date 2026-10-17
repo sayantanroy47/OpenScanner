@@ -16,6 +16,8 @@ minSdk = "26"
 composeBom = "2026.09.00"
 material3 = "1.4.0"
 graphicsShapes = "1.1.0"
+# Front-buffered ink (FR-ANN-002): 1.0.4 is the newest stable release, published 2025-12-03 (Apache-2.0). The 1.1.0 line is beta.
+graphicsCore = "1.0.4"
 navigation3 = "1.2.0"
 lifecycle = "2.11.0"
 activity = "1.13.0"
@@ -103,6 +105,7 @@ compose-material3 = { module = "androidx.compose.material3:material3", version.r
 compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
 compose-material3-window-size = { module = "androidx.compose.material3:material3-window-size-class", version.ref = "material3" }
 graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
+graphics-core = { module = "androidx.graphics:graphics-core", version.ref = "graphicsCore" }
 
 # --- Navigation 3 ---
 navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }

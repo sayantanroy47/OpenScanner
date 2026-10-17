@@ -18,6 +18,10 @@ dependencies {
     // The reader's contract: documents, pages, tiles, search. The engine's implementation is provided by `app`.
     implementation(project(":engine:pdf:api"))
     implementation(platform(libs.compose.bom))
+    // Front-buffered ink (FR-ANN-002): the wet stroke is drawn on the display's front buffer; the Compose overlay is the fallback.
+    implementation(libs.graphics.core)
+    // The photo picker's launcher for the annotation image tool (FR-ANN-004).
+    implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
