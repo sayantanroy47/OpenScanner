@@ -115,6 +115,8 @@ data class Document(
     val asn: Long? = null,
     /** The first other code read on the document's pages, for `{barcode}` in a file name (M1 1.16-03). */
     val barcode: String? = null,
+    /** The folder the document sits in, or null for the top level (FR-LIB-002). */
+    val folder: FolderId? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

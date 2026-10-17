@@ -35,6 +35,20 @@ value class VersionId(val value: String) {
     override fun toString(): String = value
 }
 
+/** A folder in the library's tree (FR-LIB-002). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class FolderId(val value: String) {
+    override fun toString(): String = value
+}
+
+/** A tag a document can carry (FR-LIB-002). */
+@JvmInline
+@kotlinx.serialization.Serializable
+value class TagId(val value: String) {
+    override fun toString(): String = value
+}
+
 /**
  * Identifier generation. Ids are time-ordered so a lexicographic sort is a creation sort, which
  * keeps the library query simple and index-friendly.
@@ -46,6 +60,8 @@ object Ids {
 
     fun document(): DocumentId = DocumentId(next("d"))
     fun page(): PageId = PageId(next("p"))
+    fun folder(): FolderId = FolderId(next("f"))
+    fun tag(): TagId = TagId(next("t"))
 
     /** The id of a history entry for something the barcode mode read. */
     fun barcodeScan(): String = next("b")
