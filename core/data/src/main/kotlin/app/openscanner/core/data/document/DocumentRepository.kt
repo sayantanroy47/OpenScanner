@@ -243,6 +243,22 @@ class DocumentRepository(
         fileStore.pdfOriginal(id).takeIf { it.isFile }
     }
 
+    /**
+     * Brings a PDF document's cover and size up to date after its pages were written over (M3 3.4, FR-SIG-004). [cover] is the JPEG of
+     * its first page, or null to keep the cover it has. The page count does not change. Does nothing for a document that is not a PDF.
+     */
+    suspend fun refreshPdfCover(id: DocumentId, cover: ByteArray?) {
+        withContext(dispatchers.io) {
+            val current = document(id) ?: return@withContext
+            if (current.kind != DocumentKind.PDF) return@withContext
+            val coverFile = fileStore.pdfCover(id)
+            if (cover != null) fileStore.writeAtomically(coverFile, cover)
+            val coverPath = coverFile.absolutePath.takeIf { coverFile.isFile }
+            val size = fileStore.pdfOriginal(id).length() + (if (coverPath != null) coverFile.length() else 0L)
+            documents.setPdfDetails(id.value, current.pageCount, size, coverPath, now())
+        }
+    }
+
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.rename(id.value, title.trim(), now())

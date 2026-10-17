@@ -85,6 +85,9 @@ import kotlinx.coroutines.Dispatchers
         DocumentLinkEntity::class,
         // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 17.
         DocumentActionEntity::class,
+        // The signature library and the placements that wait for finalising (M3 3.4, schema 22): see Signatures.kt.
+        SignatureAssetEntity::class,
+        SignaturePlacementEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -166,6 +169,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun customFieldDao(): CustomFieldDao
 
+    abstract fun signatureDao(): SignatureDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -184,7 +189,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 21
+        /** Schema 22 (M3 3.4): the signature library and its pending placements, by MIGRATION_21_22 (the owner's numbering). */
+        const val VERSION: Int = 22
 
         const val NAME: String = "openscanner.db"
 
@@ -237,6 +243,7 @@ object DatabaseFactory {
             // 17 -> 18 (M6 6.1), 18 -> 19 (M4 4.4), 19 -> 20 (M6 6.2): registered by their phases, before the 6.6 line below.
             // 20 -> 21 (M2 6.6): notes, links, people, kits, Home tiles, `document.sensitive`, the barcode symbology and
             // the note soft delete. See MigrationShelves.kt.
+            // 21 -> 22 (M3 3.4): the signature library and pending placements. See MigrationSignatures.kt. Last, by the owner's numbering.
             .addMigrations(
                 MIGRATION_9_10,
                 MIGRATION_10_11,
@@ -248,6 +255,7 @@ object DatabaseFactory {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_20_21,
+                MIGRATION_21_22,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

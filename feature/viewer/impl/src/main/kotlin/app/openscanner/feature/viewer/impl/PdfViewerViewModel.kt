@@ -135,6 +135,10 @@ class PdfViewerViewModel(
 
     init {
         viewModelScope.launch { open() }
+        // A signature finalised over this library document replaces its file: the pages are read again from the new one (M3 3.4).
+        (source as? ViewerSource.Library)?.documentId?.let { id ->
+            viewModelScope.launch { library.fileChanges(id).collect { reopen() } }
+        }
     }
 
     fun onAction(action: PdfViewerAction) {
@@ -238,6 +242,9 @@ class PdfViewerViewModel(
      * Opens the source with [password] (null for none). Null on success, with the document held and its renderer made; otherwise the
      * reason it did not open. Nothing about the screen changes here.
      */
+    /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
+    private var openedWith: String? = null
+
     private suspend fun attempt(password: String?): PdfOpenFailure? {
         val opened = try {
             when (val s = source) {
@@ -259,6 +266,7 @@ class PdfViewerViewModel(
             return refused.reason
         }
         adopt(opened)
+        openedWith = password
         return null
     }
 
@@ -316,6 +324,28 @@ class PdfViewerViewModel(
             mutable.update { it.copy(outline = outline) }
         }
         labelChanged(mutable.value.currentPage)
+    }
+
+    /**
+     * Closes the document it has open and reads the file again, for when the file was replaced under it (M3 3.4). The person's place
+     * and zoom stay where they were; the pages, their sizes and the tiles drawn from the old file are dropped. The file is opened with
+     * the password it already opened with, so a protected PDF does not ask again; only if that no longer works does the normal open
+     * (which asks) run.
+     */
+    private suspend fun reopen() {
+        val closing = document
+        document = null
+        renderer?.close()
+        renderer = null
+        withContext(NonCancellable) { closing?.close() }
+        mutableImages.value = emptyMap()
+        links.clear()
+        labels.clear()
+        thumbnails = null
+        mutable.update {
+            it.copy(loading = true, failure = null, passwordPrompt = null, sizes = emptyMap(), layout = null, outline = null, pageCount = 0)
+        }
+        if (attempt(openedWith) == null) ready() else open()
     }
 
     private fun askForPassword(refused: Boolean) {

@@ -37,7 +37,10 @@ import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.people.PersonRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
+import app.openscanner.core.data.document.DocumentFileChanges
+import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.data.storage.StorageRepository
+import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DatabaseFactory
 import app.openscanner.core.database.OpenScannerDatabase
@@ -175,7 +178,6 @@ import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
@@ -224,13 +226,18 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
+import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
 import app.openscanner.engine.pdf.mupdf.MuPdfEditor
+import app.openscanner.engine.pdf.mupdf.MuPdfOverlayWriter
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
+import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.BiometricAppLockConfirmation
 import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.engine.pdf.viewer.PdfEngine
@@ -880,6 +887,33 @@ class AppContainer(
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {
         PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
+
+    /** The signature library and the placements waiting for finalising (M3 3.4, FR-SIG-002 and FR-SIG-004). */
+    val signatureRepository: SignatureRepository by lazy {
+        SignatureRepository(database.signatureDao(), secretStore, dispatchers)
+    }
+
+    /** Writes placed signatures into a PDF (M3 3.4, FR-SIG-004): an incremental save on a copy, replacing the original last. */
+    val pdfOverlayWriter: PdfOverlayWriter by lazy { MuPdfOverlayWriter(dispatchers) }
+
+    /** The signature library's switches: the optional confirmation before use, and the date-stamp format (FR-SIG-002, FR-SIG-003). */
+    val signatureSettings: TypedSettingsStore<SignatureSettings> by lazy {
+        settingsStoreFactory.create(SignatureSettings.STORE, SignatureSettings.serializer(), SignatureSettings.Default)
+    }
+
+    /** Tells the open viewers that a document's file was written over (M3 3.4, FR-SIG-004). */
+    val documentFileChanges: DocumentFileChanges by lazy { DocumentFileChanges() }
+
+    /**
+     * The app lock's confirmation, asked with the lock's own biometric prompt before a signature is used (M3 3.4, FR-SIG-002). Available
+     * only while the lock is set and a strong biometric is usable.
+     */
+    val appLockConfirmation: AppLockConfirmation by lazy {
+        BiometricAppLockConfirmation(
+            lockEnabled = { appLockController.securitySettings.value.lockEnabled },
+            biometricAvailable = { BiometricPrompting.canUse(application) },
+        )
     }
 
     /** Where each PDF was read, its colours and its keep-awake switch (M3 3.2, FR-VWR-006). */
