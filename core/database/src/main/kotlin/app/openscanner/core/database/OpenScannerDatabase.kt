@@ -278,6 +278,8 @@ object DatabaseFactory {
                 MIGRATION_19_20,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
+                // 22 -> 23 (M5 5.1): no table change; the slot the workbench was given.
+                MIGRATION_22_23,
                 // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
                 MIGRATION_23_24,
             )
