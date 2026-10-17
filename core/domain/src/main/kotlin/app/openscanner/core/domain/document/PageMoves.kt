@@ -66,6 +66,8 @@ class PageMoves(
             sourceMode = source.sourceMode,
             docType = source.docType,
             isDraft = false,
+            // The title is worked out from the source (a part's number, a merged name): automatic naming must not replace it.
+            lockTitle = true,
         )
         val result = moveInternal(pageIds, created.id, createdFor = created)
         if (!result.isSuccess) repository.purge(created.id)

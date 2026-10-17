@@ -8,6 +8,8 @@ import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.DocumentFieldsDao
 import app.openscanner.core.database.DocumentFieldsEntity
 import app.openscanner.core.database.EgressEntryDao
+import app.openscanner.core.database.ExtractedFieldDao
+import app.openscanner.core.database.ExtractedFieldEntity
 import app.openscanner.core.database.EgressEntryEntity
 import app.openscanner.core.database.ExportPresetDao
 import app.openscanner.core.database.ExportPresetEntity
@@ -120,6 +122,12 @@ class FakeDocumentStore {
 
     /** The `document_fields` table. */
     val documentFields: DocumentFieldsDao = FakeDocumentFieldsDao()
+
+    /** The `extracted_field` table (M1 2.3-02). */
+    val extractedFields: ExtractedFieldDao = FakeExtractedFieldDao()
+
+    private val extractedRows = mutableMapOf<String, MutableList<ExtractedFieldEntity>>()
+    private val extractedFlow = MutableStateFlow<Map<String, List<ExtractedFieldEntity>>>(emptyMap())
 
     /** The `egress_entry` table. */
     val egressEntries: EgressEntryDao = FakeEgressEntryDao()
@@ -249,9 +257,19 @@ class FakeDocumentStore {
         }
 
         override suspend fun rename(id: String, title: String, updatedAt: Long) {
-            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt) }
+            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt, titleLocked = true) }
             publish()
         }
+
+        override suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int {
+            val current = documentRows[id]?.takeIf { !it.titleLocked } ?: return 0
+            documentRows[id] = current.copy(title = title, updatedAt = updatedAt)
+            publish()
+            return 1
+        }
+
+        override suspend fun liveTitlesExcept(id: String): List<String> =
+            documentRows.values.filter { it.id != id && it.trashedAt == null }.map { it.title }
 
         override suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long) {
             documentRows[id]?.let { documentRows[id] = it.copy(trashedAt = trashedAt, updatedAt = updatedAt) }
@@ -460,6 +478,28 @@ class FakeDocumentStore {
         override suspend fun delete(documentId: String) {
             fieldRows.remove(documentId)
             fieldsFlow.value = fieldRows.toMap()
+        }
+    }
+
+    private inner class FakeExtractedFieldDao : ExtractedFieldDao {
+        override fun observe(documentId: String): Flow<List<ExtractedFieldEntity>> =
+            extractedFlow.map { it[documentId].orEmpty().sortedBy { row -> row.field } }
+
+        override suspend fun get(documentId: String): List<ExtractedFieldEntity> =
+            extractedRows[documentId].orEmpty().sortedBy { it.field }
+
+        override suspend fun deleteFor(documentId: String) {
+            extractedRows.remove(documentId)
+            extractedFlow.value = extractedRows.toMap()
+        }
+
+        override suspend fun insertAll(rows: List<ExtractedFieldEntity>) {
+            rows.forEach { row ->
+                val list = extractedRows.getOrPut(row.documentId) { mutableListOf() }
+                require(list.none { it.field == row.field }) { "document ${row.documentId} already has ${row.field}" }
+                list.add(row)
+            }
+            extractedFlow.value = extractedRows.toMap()
         }
     }
 

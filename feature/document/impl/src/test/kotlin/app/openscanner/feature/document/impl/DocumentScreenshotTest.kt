@@ -88,8 +88,8 @@ class DocumentScreenshotTest(
             val factory = TestViewModelFactory(
                 DocumentViewModel::class to {
                     DocumentViewModel(
-                        documentId, repository, actions, noOcr(), noFields(repository), PageMoves(repository),
-                        noSeparators(),
+                        documentId, repository, actions, noOcr(), noFields(repository), noExtracted(),
+                        PageMoves(repository), noSeparators(),
                     )
                 },
             )

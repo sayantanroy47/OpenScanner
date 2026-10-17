@@ -174,6 +174,8 @@ class DocumentRepository(
         docType: DocumentType = DocumentType.UNKNOWN,
         isDraft: Boolean = false,
         id: DocumentId = Ids.document(),
+        /** True when [title] was chosen by the person or taken from a file name: automatic naming then leaves it alone. */
+        lockTitle: Boolean = false,
     ): Document = withContext(dispatchers.io) {
         val now = now()
         val entity = DocumentEntity(
@@ -192,6 +194,7 @@ class DocumentRepository(
             updatedAt = now,
             trashedAt = null,
             isDraft = isDraft,
+            titleLocked = lockTitle,
         )
         documents.insert(entity)
         fileStore.documentDir(id).mkdirs()
@@ -204,6 +207,23 @@ class DocumentRepository(
             search?.retitle(id.value, title.trim())
         }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_rename", it)) })
+    }
+
+    /**
+     * Gives a document the name automatic naming chose (FR-AI-003). It writes only while the title is unlocked, and returns
+     * false when it did not: the document was renamed by the person, or it is gone.
+     */
+    suspend fun nameAutomatically(id: DocumentId, title: String): Boolean = withContext(dispatchers.io) {
+        runCatching {
+            val changed = documents.renameAutomatically(id.value, title.trim(), now()) > 0
+            if (changed) search?.retitle(id.value, title.trim())
+            changed
+        }.getOrDefault(false)
+    }
+
+    /** The titles of the live documents other than [id], for the `{counter}` token to step past (FR-AI-003). */
+    suspend fun liveTitlesExcept(id: DocumentId): List<String> = withContext(dispatchers.io) {
+        documents.liveTitlesExcept(id.value)
     }
 
     suspend fun setPinned(id: DocumentId, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
@@ -628,6 +648,7 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     coverThumbPath = coverThumb,
     asn = asn,
     barcode = barcode,
+    titleLocked = titleLocked,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(

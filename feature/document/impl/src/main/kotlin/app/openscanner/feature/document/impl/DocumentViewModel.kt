@@ -10,6 +10,8 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExtractedField
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.stack.SeparatorSplitter
@@ -82,6 +84,8 @@ data class DocumentUiState(
     val fields: DocumentFields? = null,
     val fieldsVisible: Boolean = false,
     val fieldsReading: Boolean = false,
+    /** The date, issuer and title read from the text, each with the page and box it came from (M1 2.3-02, FR-AI-004). */
+    val extractedFields: List<ExtractedField> = emptyList(),
     /** What the page-move sheet is for, or null while it is closed (M1 1.18-03). */
     val moveSheet: MoveSheet? = null,
     /** The documents the pages can go to: every live document but this one. */
@@ -177,6 +181,7 @@ class DocumentViewModel(
     private val actions: DocumentActions,
     private val ocr: OcrJob,
     private val fieldsStage: DocumentFieldsStage,
+    private val extracted: ExtractedFieldRepository,
     private val moves: PageMoves,
     private val separators: SeparatorSplitter,
 ) : ViewModel() {
@@ -232,15 +237,17 @@ class DocumentViewModel(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-        fieldsStage.observe(documentId),
-        retake,
-    ) { document, pages, local, fields, retakeIds ->
+        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId)) { fields, retakeIds, values ->
+            Triple(fields, retakeIds, values)
+        },
+    ) { document, pages, local, (fields, retakeIds, values) ->
         local.copy(
             retake = retakeIds,
             loading = false,
             document = document,
             pages = pages,
             fields = fields,
+            extractedFields = values.sortedBy { it.field.ordinal },
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
         )

@@ -28,6 +28,7 @@ import app.openscanner.feature.camera.impl.settings.ScanningSection
 import app.openscanner.feature.document.impl.settings.RecognitionSection
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
+import app.openscanner.feature.settings.impl.NamingSection
 import app.openscanner.feature.settings.impl.PerformanceSection
 import app.openscanner.feature.settings.impl.PrivacySection
 
@@ -122,6 +123,7 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     AppearanceSection(),
     ScanningSection(),
     RecognitionSection(),
+    NamingSection(),
     PrivacySection(),
     PerformanceSection(),
     AboutSection(
