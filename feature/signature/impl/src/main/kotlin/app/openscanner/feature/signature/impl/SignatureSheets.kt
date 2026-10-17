@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -264,7 +263,7 @@ private fun DrawPad(
     val density = LocalDensity.current
     val unit = density.density
     val strokes = remember { mutableStateListOf<List<StrokePoint>>() }
-    val ink = Color(StrokeStyle.DEFAULT_INK or OPAQUE_ALPHA)
+    val ink = OsTheme.colors.ink
     val padDescription = stringResource(SignatureR.string.os_feature_signature_impl_draw_pad_description)
     Canvas(
         modifier = Modifier
@@ -485,6 +484,5 @@ private val THUMB_HEIGHT = 48.dp
 private val PEN_WIDTH = 2.5.dp
 private const val TYPED_SIZE_PX = 72f
 private const val MEDIUM_PRESSURE = 0.5f
-private const val OPAQUE_ALPHA = 0xFF000000.toInt()
 private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
 private const val CAPTURE_FOLDER = "export/signatures"
