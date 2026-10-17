@@ -3,6 +3,7 @@ package app.openscanner.feature.money.impl
 
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -117,6 +118,64 @@ class MoneyScreenshotTest(
             WarrantiesScreen(viewModel = viewModel, onAdd = {}, onOpen = {})
         }
         screenshot.capture("money_warranties_list")
+    }
+
+    @Test
+    fun reportWithTotalsAndTheReceiptsSwitch() {
+        val fixture = LedgerFixture(today)
+        runBlocking { fixture.add(LocalDate.of(2026, 10, 2), 1250, vendor = "Rail") }
+        val viewModel = ReportViewModel(fixture.expenses, FakeMoneyUseCases(), today = { today })
+        screenshot.setContent { ReportScreen(viewModel = viewModel) }
+        screenshot.capture("money_report_totals")
+    }
+
+    @Test
+    fun receiptReadFlaggedWithItsGstSignatureNotice() {
+        val fake = FakeMoneyUseCases().apply {
+            documentRead = app.openscanner.core.model.FinancialRead(
+                source = app.openscanner.core.model.FinancialSource.GST_QR,
+                profile = "GST e-invoice",
+                number = app.openscanner.core.model.ReadText("INV-1", 1f),
+                total = app.openscanner.core.model.ReadAmount(118050, 1f),
+                signatureNotChecked = true,
+                checks = listOf(
+                    app.openscanner.core.model.ReadCheck(app.openscanner.core.model.CheckRule.REQUIRED_FIELD, false, "date"),
+                ),
+            )
+        }
+        val fixture = LedgerFixture(today)
+        val viewModel = FinancialReadViewModel(
+            documentId = "doc-1",
+            filePath = null,
+            actions = fake,
+            expenses = fixture.expenses,
+            documentList = flowOf(emptyList()),
+            defaultCurrency = "INR",
+            today = { today },
+        )
+        screenshot.setContent {
+            FinancialReadScreen(viewModel = viewModel, onBack = {}, onOpenLedger = {}, onEditFirst = {})
+        }
+        screenshot.capture("money_receipt_read_gst")
+    }
+
+    @Test
+    fun warrantyEditorForANewProduct() {
+        val fixture = LedgerFixture(today)
+        val viewModel = WarrantyEditorViewModel(
+            warrantyId = null,
+            warranties = app.openscanner.core.data.money.WarrantyRepository(
+                warranties = fixture.store.warranties,
+                dispatchers = app.openscanner.core.testing.TestDispatchers(eager = true),
+                now = { 1L },
+                today = { today },
+            ),
+            documentList = flowOf(emptyList()),
+            actions = FakeMoneyUseCases(),
+            today = { today },
+        )
+        screenshot.setContent { WarrantyEditorScreen(viewModel = viewModel, onDone = {}) }
+        screenshot.capture("money_warranty_new")
     }
 
     companion object {
