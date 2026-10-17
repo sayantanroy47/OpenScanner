@@ -2,6 +2,8 @@
 package app.openscanner.feature.convert.impl
 
 import app.openscanner.core.navigation.ArchivalImagesRoute
+import app.openscanner.core.navigation.FlowKind
+import app.openscanner.core.navigation.FlowToPdfRoute
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
 import app.openscanner.core.navigation.ToolGroup
@@ -37,6 +39,31 @@ class ConvertToolsTest {
     @Test
     fun `the two tools have different ids, because the recent list stores ids`() {
         assertThat(ImagesToPdfTool().id).isNotEqualTo(PdfToImagesTool().id)
+    }
+
+    @Test
+    fun `each flowed text tool opens the flow screen for its own kind`() {
+        assertThat(TextToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.PLAIN_TEXT))
+        assertThat(MarkdownToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.MARKDOWN))
+        assertThat(HtmlToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.HTML))
+        assertThat(EpubToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.EPUB))
+        assertThat(Fb2ToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.FB2))
+        assertThat(WebToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.WEB))
+        assertThat(ComicToPdfTool().routeFor(null)).isEqualTo(FlowToPdfRoute(FlowKind.COMIC))
+    }
+
+    @Test
+    fun `the flowed text tools are under Convert, need no document and have distinct ids and orders`() {
+        val tools = listOf(
+            TextToPdfTool(), MarkdownToPdfTool(), HtmlToPdfTool(), EpubToPdfTool(),
+            Fb2ToPdfTool(), WebToPdfTool(), ComicToPdfTool(),
+        )
+
+        assertThat(tools.map { it.group }.distinct()).containsExactly(ToolGroup.CONVERT)
+        assertThat(tools.any { it.needsDocument }).isFalse()
+        assertThat(tools.map { it.id }.distinct()).hasSize(tools.size)
+        assertThat(tools.map { it.order }.distinct()).hasSize(tools.size)
+        assertThat(tools.map { it.id }).doesNotContain(ArchivalImagesTool().id)
     }
 
     @Test

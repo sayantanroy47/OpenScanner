@@ -6,6 +6,7 @@ import app.openscanner.core.domain.convert.ArchivalOptions
 import app.openscanner.core.domain.convert.ConversionFailure
 import app.openscanner.core.domain.convert.ImageSource
 import app.openscanner.core.domain.convert.ImagesToPdfOptions
+import app.openscanner.core.navigation.FlowKind
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
@@ -122,6 +123,26 @@ class ConvertScreenshotTest(
             )
         }
         screenshot.capture("archival_images_tiff_source")
+    }
+
+    @Test
+    fun flowToPdfChooseFile() {
+        screenshot.setContent {
+            FlowToPdfContent(state = FlowToPdfUiState(kind = FlowKind.EPUB), onAction = {}, onBack = {})
+        }
+        screenshot.capture("flow_to_pdf_choose")
+    }
+
+    @Test
+    fun flowToPdfWebAddress() {
+        screenshot.setContent {
+            FlowToPdfContent(
+                state = FlowToPdfUiState(kind = FlowKind.WEB, url = "https://example.org/article"),
+                onAction = {},
+                onBack = {},
+            )
+        }
+        screenshot.capture("flow_to_pdf_web")
     }
 
     companion object {

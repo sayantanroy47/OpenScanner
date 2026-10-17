@@ -109,4 +109,36 @@
         <item quantity="one">Saved a TIFF of %d page.</item>
         <item quantity="other">Saved a TIFF of %d pages.</item>
     </plurals>
+
+    <!-- Flowed text, books and web pages to PDF (FR-CNV-011). The tools' names are the descriptors' titles in the Tools hub. -->
+    <string name="os_feature_convert_impl_tool_text_title">Text to PDF</string>
+    <string name="os_feature_convert_impl_tool_text_subtitle">Plain text, in whatever encoding it was saved</string>
+    <string name="os_feature_convert_impl_tool_markdown_title">Markdown to PDF</string>
+    <string name="os_feature_convert_impl_tool_markdown_subtitle">Headings, lists, code and links, set as a document</string>
+    <string name="os_feature_convert_impl_tool_html_title">HTML to PDF</string>
+    <string name="os_feature_convert_impl_tool_html_subtitle">A saved web page or HTML file, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_epub_title">EPUB to PDF</string>
+    <string name="os_feature_convert_impl_tool_epub_subtitle">An e-book, chapter by chapter, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_fb2_title">FB2 to PDF</string>
+    <string name="os_feature_convert_impl_tool_fb2_subtitle">A FictionBook e-book, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_web_title">Web page to PDF</string>
+    <string name="os_feature_convert_impl_tool_web_subtitle">Fetch one https page you name, and make it a PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_title">Comic to PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_subtitle">A CBZ comic, one page per picture</string>
+
+    <string name="os_feature_convert_impl_flow_choose_text">Choose a text file</string>
+    <string name="os_feature_convert_impl_flow_choose_markdown">Choose a Markdown file</string>
+    <string name="os_feature_convert_impl_flow_choose_html">Choose an HTML file</string>
+    <string name="os_feature_convert_impl_flow_choose_epub">Choose an EPUB</string>
+    <string name="os_feature_convert_impl_flow_choose_fb2">Choose an FB2 book</string>
+    <string name="os_feature_convert_impl_flow_choose_comic">Choose a CBZ comic</string>
+    <string name="os_feature_convert_impl_flow_address_label">Web address</string>
+    <string name="os_feature_convert_impl_flow_address_hint">Must start with https://. The page and its pictures are fetched when you make the PDF.</string>
+    <string name="os_feature_convert_impl_flow_section_paper">Paper</string>
+    <string name="os_feature_convert_impl_flow_section_margin">Margins</string>
+    <string name="os_feature_convert_impl_flow_section_text_size">Text size</string>
+    <string name="os_feature_convert_impl_flow_margin_narrow">Narrow</string>
+    <string name="os_feature_convert_impl_flow_margin_normal">Normal</string>
+    <string name="os_feature_convert_impl_flow_margin_wide">Wide</string>
+    <string name="os_feature_convert_impl_flow_size_value">%1$d pt</string>
 </resources>

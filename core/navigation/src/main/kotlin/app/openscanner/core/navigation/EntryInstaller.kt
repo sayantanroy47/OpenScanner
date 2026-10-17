@@ -96,6 +96,7 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(ImagesToPdfRoute::class)
         subclass(PdfToImagesRoute::class)
         subclass(ArchivalImagesRoute::class)
+        subclass(FlowToPdfRoute::class)
     }
 }
 
