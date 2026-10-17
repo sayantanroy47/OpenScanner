@@ -255,6 +255,10 @@ data class PdfProtectRoute(val documentId: String) : NavKey
 @Serializable
 data class PdfUnlockRoute(val documentId: String) : NavKey
 
+/** Filling and signing one PDF document: its viewer, opened in Fill & Sign mode (M4 4.1, FR-FRM-001 to 005, FR-SIG-005). */
+@Serializable
+data class PdfFillSignRoute(val documentId: String) : NavKey
+
 /** The Tools hub: every tool in one searchable place (FR-LIB-009). Opened from the library's Tools action. */
 @Serializable
 data object ToolsRoute : NavKey
