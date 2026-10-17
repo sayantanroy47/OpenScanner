@@ -1,0 +1,886 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The JNI side of the annotation layer (M3 3.3, FR-ANN-001 to FR-ANN-006): standard PDF annotations written through MuPDF's
+// own annotation API, and saved incrementally, so the bytes the file had before the save are still the file's first bytes.
+//
+// Geometry crosses this boundary in points from the page's top-left corner, as the reader's does. A write states the whole
+// annotation at once (rectangle, colour, opacity, geometry, text), and only the properties its subtype can carry are applied,
+// so a write never trips MuPDF's subtype checks. Annotations are addressed by the number of their PDF object, which a save
+// does not change. Every function is called from the document's actor, one at a time, like the reader's.
+
+#include <jni.h>
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mupdf/fitz.h"
+#include "mupdf/pdf.h"
+
+#include "mupdf_reader.h"
+
+// The values of one annotation in the array `annotations` returns, in this order. The Kotlin side reads the same indices.
+enum {
+    ANNOT_ID = 0,      // Integer: the object number of the annotation
+    ANNOT_TYPE,        // Integer: the pdf_annot_type of the annotation
+    ANNOT_RECT,        // float[4]: left, top, right, bottom
+    ANNOT_COLOR,       // float[n]: the stroke colour (the text colour of a free text), n = 0 for none
+    ANNOT_OPACITY,     // Float
+    ANNOT_CONTENTS,    // byte[]: the text, UTF-8
+    ANNOT_QUADS,       // float[8 * k]: each quad as upper-left, upper-right, lower-left, lower-right
+    ANNOT_POINTS,      // float[2 * m]: the ink points, the polygon vertices, or the two ends of a line
+    ANNOT_STROKES,     // int[]: the number of points in each ink stroke
+    ANNOT_BORDER,      // Float: the border width
+    ANNOT_INTERIOR,    // float[n]: the fill colour of a shape, n = 0 for none
+    ANNOT_LINE_END,    // Integer: the line ending style at the end of a line
+    ANNOT_FONT_SIZE,   // Float: the font size of a free text annotation
+    ANNOT_STRIDE       // the number of values per annotation
+};
+
+// The page an annotation call works on, with the origin its geometry is measured from.
+typedef struct {
+    pdf_document *doc;
+    fz_page *page;
+    pdf_page *pdf;
+    fz_point origin;
+} AnnotPage;
+
+// What one annotation reads as. Built inside a try block, turned into Java values after it.
+typedef struct {
+    int id;
+    int type;
+    int ncolor;
+    int ninterior;
+    int nquads;
+    int npoints;
+    int nstrokes;
+    int line_end;
+    float rect[4];
+    float color[4];
+    float interior[4];
+    float opacity;
+    float border;
+    float font_size;
+    char *contents;
+    float *quads;
+    float *points;
+    int *strokes;
+} AnnotValues;
+
+// What one write states. The arrays are copies owned by the write; annot_write_free releases them.
+typedef struct {
+    int type;
+    float rect[4];
+    int ncolor;
+    float color[4];
+    float opacity;
+    float border;
+    int ninterior;
+    float interior[4];
+    char *contents;
+    int nquads;
+    float *quads;
+    int npoints;
+    float *points;
+    int nstrokes;
+    int *strokes;
+    int line_end;
+    float font_size;
+} AnnotWrite;
+
+static void annot_remember_error(PdfReader *r) {
+    const char *message = fz_caught_message(r->ctx);
+    strncpy(r->error, message ? message : "unknown error", sizeof(r->error) - 1);
+    r->error[sizeof(r->error) - 1] = '\0';
+}
+
+// Loads page `index` for annotation work. Throws when the document is not a PDF or the page does not exist.
+static void annot_page_open(fz_context *ctx, PdfReader *r, int index, AnnotPage *p) {
+    fz_rect bounds;
+    p->doc = pdf_document_from_fz_document(ctx, r->doc);
+    if (p->doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+    p->page = fz_load_page(ctx, r->doc, index);
+    p->pdf = pdf_page_from_fz_page(ctx, p->page);
+    bounds = fz_bound_page(ctx, p->page);
+    p->origin.x = bounds.x0;
+    p->origin.y = bounds.y0;
+}
+
+static void annot_page_close(fz_context *ctx, AnnotPage *p) {
+    fz_drop_page(ctx, p->page);
+    p->page = NULL;
+    p->pdf = NULL;
+    p->doc = NULL;
+}
+
+static float local_x(const AnnotPage *p, float x) { return x - p->origin.x; }
+static float local_y(const AnnotPage *p, float y) { return y - p->origin.y; }
+
+static void rect_to_local(const AnnotPage *p, fz_rect r, float out[4]) {
+    out[0] = local_x(p, r.x0);
+    out[1] = local_y(p, r.y0);
+    out[2] = local_x(p, r.x1);
+    out[3] = local_y(p, r.y1);
+}
+
+static fz_rect rect_to_page(const AnnotPage *p, const float box[4]) {
+    fz_rect r;
+    r.x0 = box[0] + p->origin.x;
+    r.y0 = box[1] + p->origin.y;
+    r.x1 = box[2] + p->origin.x;
+    r.y1 = box[3] + p->origin.y;
+    return r;
+}
+
+static fz_point point_to_page(const AnnotPage *p, float x, float y) {
+    fz_point q;
+    q.x = x + p->origin.x;
+    q.y = y + p->origin.y;
+    return q;
+}
+
+static fz_point point_to_local(const AnnotPage *p, fz_point q) {
+    fz_point l;
+    l.x = q.x - p->origin.x;
+    l.y = q.y - p->origin.y;
+    return l;
+}
+
+// The annotation with object number `id` on the page, or NULL when the page has none.
+static pdf_annot *annot_find(fz_context *ctx, AnnotPage *p, int id) {
+    pdf_annot *annot;
+    for (annot = pdf_first_annot(ctx, p->pdf); annot != NULL; annot = pdf_next_annot(ctx, annot)) {
+        if (pdf_to_num(ctx, pdf_annot_obj(ctx, annot)) == id) return annot;
+    }
+    return NULL;
+}
+
+static int annot_count(fz_context *ctx, AnnotPage *p) {
+    int count = 0;
+    pdf_annot *annot;
+    for (annot = pdf_first_annot(ctx, p->pdf); annot != NULL; annot = pdf_next_annot(ctx, annot)) count++;
+    return count;
+}
+
+static int is_markup_quad(enum pdf_annot_type type) {
+    return type == PDF_ANNOT_HIGHLIGHT || type == PDF_ANNOT_UNDERLINE || type == PDF_ANNOT_SQUIGGLY ||
+        type == PDF_ANNOT_STRIKE_OUT;
+}
+
+// The types that have a border and a fill colour: the shapes, and the ink (which has a border but no fill).
+static int is_shape(enum pdf_annot_type type) {
+    return type == PDF_ANNOT_SQUARE || type == PDF_ANNOT_CIRCLE || type == PDF_ANNOT_LINE ||
+        type == PDF_ANNOT_POLYGON || type == PDF_ANNOT_POLY_LINE;
+}
+
+static int has_fill(enum pdf_annot_type type) {
+    return is_shape(type);
+}
+
+static int has_border(enum pdf_annot_type type) {
+    return is_shape(type) || type == PDF_ANNOT_INK;
+}
+
+// The types the app creates. Anything else is refused, so the app never writes a subtype it cannot describe.
+static int is_creatable(int type) {
+    switch (type) {
+    case PDF_ANNOT_TEXT:
+    case PDF_ANNOT_FREE_TEXT:
+    case PDF_ANNOT_LINE:
+    case PDF_ANNOT_SQUARE:
+    case PDF_ANNOT_CIRCLE:
+    case PDF_ANNOT_POLYGON:
+    case PDF_ANNOT_POLY_LINE:
+    case PDF_ANNOT_HIGHLIGHT:
+    case PDF_ANNOT_UNDERLINE:
+    case PDF_ANNOT_SQUIGGLY:
+    case PDF_ANNOT_STRIKE_OUT:
+    case PDF_ANNOT_INK:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+// The annotation's rectangle in page space. MuPDF's own getter answers only for the subtypes whose rectangle the user sets
+// (rect_subtypes in MuPDF); for ink, lines, markups and polygons it throws, because their /Rect is computed from other
+// geometry. Those are read straight from the /Rect entry, through the page's transform.
+static fz_rect annot_rect_of(fz_context *ctx, AnnotPage *p, pdf_annot *annot) {
+    fz_matrix ctm;
+    fz_rect box;
+    pdf_obj *stored;
+    if (pdf_annot_has_rect(ctx, annot)) return pdf_annot_rect(ctx, annot);
+    box.x0 = box.y0 = box.x1 = box.y1 = 0;
+    stored = pdf_dict_gets(ctx, pdf_annot_obj(ctx, annot), "Rect");
+    if (stored != NULL && pdf_is_array(ctx, stored)) box = pdf_to_rect(ctx, stored);
+    pdf_page_transform(ctx, p->pdf, NULL, &ctm);
+    return fz_transform_rect(box, ctm);
+}
+
+// Stores the rectangle in /Rect for the subtypes whose rectangle MuPDF does not let the caller set (see annot_rect_of), and
+// through MuPDF's own setter for the rest. The page transform is undone, because /Rect is in default user space.
+static void annot_rect_set(fz_context *ctx, AnnotPage *p, pdf_annot *annot, fz_rect rect) {
+    fz_matrix ctm, inverse;
+    fz_rect user;
+    if (pdf_annot_has_rect(ctx, annot)) {
+        pdf_set_annot_rect(ctx, annot, rect);
+        return;
+    }
+    pdf_page_transform(ctx, p->pdf, NULL, &ctm);
+    inverse = fz_invert_matrix(ctm);
+    user = fz_transform_rect(rect, inverse);
+    pdf_dict_puts_drop(ctx, pdf_annot_obj(ctx, annot), "Rect", pdf_new_rect(ctx, p->doc, user));
+    pdf_dirty_annot(ctx, annot);
+}
+
+// Reads every property the annotation's subtype carries into `v`, in page-local points. Throws if MuPDF cannot read it.
+static void annot_read(fz_context *ctx, AnnotPage *p, pdf_annot *annot, AnnotValues *v) {
+    enum pdf_annot_type type = pdf_annot_type(ctx, annot);
+    const char *text;
+    int n = 0, i;
+    float color[4] = {0, 0, 0, 0};
+
+    memset(v, 0, sizeof(*v));
+    v->id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
+    v->type = (int)type;
+    rect_to_local(p, annot_rect_of(ctx, p, annot), v->rect);
+    v->opacity = pdf_annot_opacity(ctx, annot);
+
+    if (type == PDF_ANNOT_FREE_TEXT) {
+        const char *font = NULL;
+        pdf_annot_default_appearance(ctx, annot, &font, &v->font_size, &n, color);
+    } else {
+        pdf_annot_color(ctx, annot, &n, color);
+    }
+    if (n < 0 || n > 4) n = 0;
+    v->ncolor = n;
+    memcpy(v->color, color, sizeof(color));
+
+    text = pdf_annot_contents(ctx, annot);
+    v->contents = strdup(text ? text : "");
+    if (v->contents == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+
+    if (has_border(type)) v->border = pdf_annot_border_width(ctx, annot);
+    if (has_fill(type)) {
+        n = 0;
+        pdf_annot_interior_color(ctx, annot, &n, color);
+        if (n < 0 || n > 4) n = 0;
+        v->ninterior = n;
+        memcpy(v->interior, color, sizeof(color));
+    }
+
+    if (is_markup_quad(type)) {
+        int count = pdf_annot_quad_point_count(ctx, annot);
+        v->quads = (float *)malloc(sizeof(float) * 8 * (size_t)(count > 0 ? count : 1));
+        if (v->quads == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (i = 0; i < count; i++) {
+            fz_quad q = pdf_annot_quad_point(ctx, annot, i);
+            fz_point corners[4] = {q.ul, q.ur, q.ll, q.lr};
+            int c;
+            for (c = 0; c < 4; c++) {
+                fz_point l = point_to_local(p, corners[c]);
+                v->quads[8 * i + 2 * c] = l.x;
+                v->quads[8 * i + 2 * c + 1] = l.y;
+            }
+        }
+        v->nquads = count;
+    }
+
+    if (type == PDF_ANNOT_INK) {
+        int strokes = pdf_annot_ink_list_count(ctx, annot);
+        int total = 0, k, s, at = 0;
+        for (s = 0; s < strokes; s++) total += pdf_annot_ink_list_stroke_count(ctx, annot, s);
+        v->points = (float *)malloc(sizeof(float) * 2 * (size_t)(total > 0 ? total : 1));
+        v->strokes = (int *)malloc(sizeof(int) * (size_t)(strokes > 0 ? strokes : 1));
+        if (v->points == NULL || v->strokes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (s = 0; s < strokes; s++) {
+            int count = pdf_annot_ink_list_stroke_count(ctx, annot, s);
+            v->strokes[s] = count;
+            for (k = 0; k < count; k++) {
+                fz_point q = point_to_local(p, pdf_annot_ink_list_stroke_vertex(ctx, annot, s, k));
+                v->points[2 * at] = q.x;
+                v->points[2 * at + 1] = q.y;
+                at++;
+            }
+        }
+        v->npoints = total;
+        v->nstrokes = strokes;
+    } else if (type == PDF_ANNOT_POLYGON || type == PDF_ANNOT_POLY_LINE) {
+        int count = pdf_annot_vertex_count(ctx, annot);
+        v->points = (float *)malloc(sizeof(float) * 2 * (size_t)(count > 0 ? count : 1));
+        if (v->points == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (i = 0; i < count; i++) {
+            fz_point q = point_to_local(p, pdf_annot_vertex(ctx, annot, i));
+            v->points[2 * i] = q.x;
+            v->points[2 * i + 1] = q.y;
+        }
+        v->npoints = count;
+    } else if (type == PDF_ANNOT_LINE) {
+        fz_point a, b;
+        pdf_annot_line(ctx, annot, &a, &b);
+        v->points = (float *)malloc(sizeof(float) * 4);
+        if (v->points == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        a = point_to_local(p, a);
+        b = point_to_local(p, b);
+        v->points[0] = a.x;
+        v->points[1] = a.y;
+        v->points[2] = b.x;
+        v->points[3] = b.y;
+        v->npoints = 2;
+        v->line_end = (int)pdf_annot_line_end_style(ctx, annot);
+    }
+}
+
+static void annot_values_free(AnnotValues *v) {
+    free(v->contents);
+    free(v->quads);
+    free(v->points);
+    free(v->strokes);
+    memset(v, 0, sizeof(*v));
+}
+
+// Copies a Java float array into a new buffer; `count` is its length. Null when the array is null or memory ran out.
+static float *floats_of(JNIEnv *env, jfloatArray array, int *count) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    float *buffer = (float *)malloc(sizeof(float) * (size_t)(n > 0 ? n : 1));
+    *count = (int)n;
+    if (buffer != NULL && n > 0) (*env)->GetFloatArrayRegion(env, array, 0, n, buffer);
+    return buffer;
+}
+
+static int *ints_of(JNIEnv *env, jintArray array, int *count) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    int *buffer = (int *)malloc(sizeof(int) * (size_t)(n > 0 ? n : 1));
+    *count = (int)n;
+    if (buffer != NULL && n > 0) (*env)->GetIntArrayRegion(env, array, 0, n, buffer);
+    return buffer;
+}
+
+// The UTF-8 bytes of a Java byte array as a NUL-terminated string; null for an empty or missing array.
+static char *text_of(JNIEnv *env, jbyteArray array) {
+    jsize n = array == NULL ? 0 : (*env)->GetArrayLength(env, array);
+    char *text = (char *)malloc((size_t)n + 1);
+    if (text == NULL) return NULL;
+    if (n > 0) (*env)->GetByteArrayRegion(env, array, 0, n, (jbyte *)text);
+    text[n] = '\0';
+    return text;
+}
+
+static void annot_write_free(AnnotWrite *w) {
+    free(w->contents);
+    free(w->quads);
+    free(w->points);
+    free(w->strokes);
+    memset(w, 0, sizeof(*w));
+}
+
+// Applies the write to `annot`. Only the properties of the annotation's subtype are set; the rectangle comes last, so an ink
+// or polygon sets its geometry first and the rectangle is the one the app computed for it.
+static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const AnnotWrite *w) {
+    enum pdf_annot_type type = pdf_annot_type(ctx, annot);
+    if ((int)type != w->type) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the write");
+
+    pdf_set_annot_contents(ctx, annot, w->contents ? w->contents : "");
+    pdf_set_annot_opacity(ctx, annot, w->opacity);
+    if (type != PDF_ANNOT_FREE_TEXT && w->ncolor > 0) pdf_set_annot_color(ctx, annot, w->ncolor, w->color);
+
+    if (has_border(type)) pdf_set_annot_border_width(ctx, annot, w->border);
+    if (has_fill(type)) pdf_set_annot_interior_color(ctx, annot, w->ninterior, w->interior);
+
+    if (is_markup_quad(type)) {
+        fz_quad *quads = (fz_quad *)fz_malloc(ctx, sizeof(fz_quad) * (size_t)(w->nquads > 0 ? w->nquads : 1));
+        int i;
+        fz_try(ctx) {
+            for (i = 0; i < w->nquads; i++) {
+                fz_point corners[4];
+                int c;
+                for (c = 0; c < 4; c++) {
+                    corners[c] = point_to_page(p, w->quads[8 * i + 2 * c], w->quads[8 * i + 2 * c + 1]);
+                }
+                quads[i].ul = corners[0];
+                quads[i].ur = corners[1];
+                quads[i].ll = corners[2];
+                quads[i].lr = corners[3];
+            }
+            pdf_set_annot_quad_points(ctx, annot, w->nquads, quads);
+        }
+        fz_always(ctx) {
+            fz_free(ctx, quads);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+    }
+
+    if (type == PDF_ANNOT_INK) {
+        fz_point *points = (fz_point *)fz_malloc(ctx, sizeof(fz_point) * (size_t)(w->npoints > 0 ? w->npoints : 1));
+        int i, total = 0;
+        fz_try(ctx) {
+            for (i = 0; i < w->nstrokes; i++) total += w->strokes[i];
+            if (total != w->npoints) fz_throw(ctx, FZ_ERROR_ARGUMENT, "ink strokes do not add up to its points");
+            for (i = 0; i < w->npoints; i++) points[i] = point_to_page(p, w->points[2 * i], w->points[2 * i + 1]);
+            pdf_set_annot_ink_list(ctx, annot, w->nstrokes, w->strokes, points);
+        }
+        fz_always(ctx) {
+            fz_free(ctx, points);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+    } else if (type == PDF_ANNOT_POLYGON || type == PDF_ANNOT_POLY_LINE) {
+        fz_point *vertices = (fz_point *)fz_malloc(ctx, sizeof(fz_point) * (size_t)(w->npoints > 0 ? w->npoints : 1));
+        int i;
+        fz_try(ctx) {
+            for (i = 0; i < w->npoints; i++) vertices[i] = point_to_page(p, w->points[2 * i], w->points[2 * i + 1]);
+            pdf_set_annot_vertices(ctx, annot, w->npoints, vertices);
+        }
+        fz_always(ctx) {
+            fz_free(ctx, vertices);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+    } else if (type == PDF_ANNOT_LINE) {
+        if (w->npoints != 2) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a line has two ends");
+        pdf_set_annot_line(ctx, annot,
+            point_to_page(p, w->points[0], w->points[1]),
+            point_to_page(p, w->points[2], w->points[3]));
+        pdf_set_annot_line_start_style(ctx, annot, PDF_ANNOT_LE_NONE);
+        pdf_set_annot_line_end_style(ctx, annot, (enum pdf_line_ending)w->line_end);
+    }
+
+    if (type == PDF_ANNOT_FREE_TEXT) {
+        pdf_set_annot_default_appearance(ctx, annot, "Helv", w->font_size, w->ncolor, w->color);
+    }
+    if (type == PDF_ANNOT_TEXT) pdf_set_annot_icon_name(ctx, annot, "Note");
+
+    annot_rect_set(ctx, p, annot, rect_to_page(p, w->rect));
+}
+
+// Builds the Java values of one annotation into `out` from `base`. Boxed values and arrays are released as they are stored.
+static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int base) {
+    jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
+    jclass float_class = (*env)->FindClass(env, "java/lang/Float");
+    jmethodID int_of = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
+    jmethodID float_of = (*env)->GetStaticMethodID(env, float_class, "valueOf", "(F)Ljava/lang/Float;");
+    jobject value;
+    jfloatArray floats;
+    jintArray ints;
+    jbyteArray bytes;
+    size_t length;
+
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->id);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_ID, value);
+    (*env)->DeleteLocalRef(env, value);
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->type);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_TYPE, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    floats = (*env)->NewFloatArray(env, 4);
+    (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_RECT, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    floats = (*env)->NewFloatArray(env, v->ncolor);
+    if (v->ncolor > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ncolor, v->color);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_COLOR, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    value = (*env)->CallStaticObjectMethod(env, float_class, float_of, (jfloat)v->opacity);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_OPACITY, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    length = strlen(v->contents);
+    bytes = (*env)->NewByteArray(env, (jsize)length);
+    if (length > 0) (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)v->contents);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_CONTENTS, bytes);
+    (*env)->DeleteLocalRef(env, bytes);
+
+    floats = (*env)->NewFloatArray(env, 8 * v->nquads);
+    if (v->nquads > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 8 * v->nquads, v->quads);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_QUADS, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    floats = (*env)->NewFloatArray(env, 2 * v->npoints);
+    if (v->npoints > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 2 * v->npoints, v->points);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_POINTS, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    ints = (*env)->NewIntArray(env, v->nstrokes);
+    if (v->nstrokes > 0) (*env)->SetIntArrayRegion(env, ints, 0, v->nstrokes, v->strokes);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_STROKES, ints);
+    (*env)->DeleteLocalRef(env, ints);
+
+    value = (*env)->CallStaticObjectMethod(env, float_class, float_of, (jfloat)v->border);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_BORDER, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    floats = (*env)->NewFloatArray(env, v->ninterior);
+    if (v->ninterior > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ninterior, v->interior);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_INTERIOR, floats);
+    (*env)->DeleteLocalRef(env, floats);
+
+    value = (*env)->CallStaticObjectMethod(env, integer_class, int_of, (jint)v->line_end);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_LINE_END, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    value = (*env)->CallStaticObjectMethod(env, float_class, float_of, (jfloat)v->font_size);
+    (*env)->SetObjectArrayElement(env, out, base + ANNOT_FONT_SIZE, value);
+    (*env)->DeleteLocalRef(env, value);
+
+    (*env)->DeleteLocalRef(env, integer_class);
+    (*env)->DeleteLocalRef(env, float_class);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Every annotation on page `index`, ANNOT_STRIDE objects each, in the order the page lists them. An annotation that MuPDF
+// cannot read leaves its slots null, and the Kotlin side skips it; it is never written, so it is not lost.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_annotations(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    AnnotValues *values = NULL;
+    int count = 0;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jobjectArray result;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(values);
+    fz_var(count);
+    fz_try(ctx) {
+        int i = 0;
+        pdf_annot *annot;
+        annot_page_open(ctx, r, index, &p);
+        count = annot_count(ctx, &p);
+        values = (AnnotValues *)calloc((size_t)(count > 0 ? count : 1), sizeof(AnnotValues));
+        if (values == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (annot = pdf_first_annot(ctx, p.pdf); annot != NULL && i < count; annot = pdf_next_annot(ctx, annot)) {
+            fz_try(ctx) {
+                annot_read(ctx, &p, annot, &values[i]);
+            }
+            fz_catch(ctx) {
+                annot_values_free(&values[i]);
+                values[i].id = 0;
+            }
+            i++;
+        }
+    }
+    fz_always(ctx) {
+        annot_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        // Keep what was read: the entries not reached are zeroed by calloc and skipped below.
+        annot_remember_error(r);
+    }
+
+    result = (*env)->NewObjectArray(env, count * ANNOT_STRIDE, object_class, NULL);
+    {
+        int i;
+        for (i = 0; i < count && values != NULL; i++) {
+            if (values[i].id != 0) annot_store(env, &values[i], result, i * ANNOT_STRIDE);
+            annot_values_free(&values[i]);
+        }
+    }
+    free(values);
+    return result;
+}
+
+// A new annotation of `type` on page `index`, with no properties yet: the app states them with `apply`. Returns its object
+// number, or 0 when MuPDF refuses the type or the page.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_create(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint type) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    int id = 0;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(id);
+    fz_try(ctx) {
+        pdf_annot *annot;
+        if (!is_creatable(type)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "this annotation type is not created by the app");
+        annot_page_open(ctx, r, index, &p);
+        annot = pdf_create_annot(ctx, p.pdf, (enum pdf_annot_type)type);
+        id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
+    }
+    fz_always(ctx) {
+        annot_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        id = 0;
+    }
+    return (jint)id;
+}
+
+// States the whole of annotation `id` on page `index`, then synthesises its appearance. `contents` is UTF-8. The arrays are
+// the subtype's geometry in page-local points: quads (8 floats a quad), points (2 floats a point, the strokes' points in
+// order), strokes (points per ink stroke). Returns false when MuPDF refuses the write; the document is then unchanged for
+// the properties that were not yet applied, and the app reads the page again.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_apply(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jint type, jfloatArray rect, jfloatArray color,
+    jfloat opacity, jfloat border, jfloatArray interior, jbyteArray contents, jfloatArray quads, jfloatArray points,
+    jintArray strokes, jint lineEnd, jfloat fontSize) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    AnnotWrite w;
+    float *rect_copy, *color_copy, *interior_copy, *quads_copy, *points_copy;
+    int nrect = 0, ncolor = 0, ninterior = 0, nquads = 0, npoints = 0, nstrokes = 0;
+    int *strokes_copy;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    memset(&w, 0, sizeof(w));
+    rect_copy = floats_of(env, rect, &nrect);
+    color_copy = floats_of(env, color, &ncolor);
+    interior_copy = floats_of(env, interior, &ninterior);
+    quads_copy = floats_of(env, quads, &nquads);
+    points_copy = floats_of(env, points, &npoints);
+    strokes_copy = ints_of(env, strokes, &nstrokes);
+    w.contents = text_of(env, contents);
+
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *annot;
+        int i;
+        if (rect_copy == NULL || color_copy == NULL || interior_copy == NULL || quads_copy == NULL ||
+            points_copy == NULL || strokes_copy == NULL || w.contents == NULL) {
+            fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        }
+        if (nrect != 4) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a rectangle has four values");
+        w.type = type;
+        for (i = 0; i < 4; i++) w.rect[i] = rect_copy[i];
+        w.ncolor = ncolor > 4 ? 4 : ncolor;
+        for (i = 0; i < w.ncolor; i++) w.color[i] = color_copy[i];
+        w.opacity = opacity;
+        w.border = border;
+        w.ninterior = ninterior > 4 ? 4 : ninterior;
+        for (i = 0; i < w.ninterior; i++) w.interior[i] = interior_copy[i];
+        w.nquads = nquads / 8;
+        w.quads = quads_copy;
+        w.npoints = npoints / 2;
+        w.points = points_copy;
+        w.nstrokes = nstrokes;
+        w.strokes = strokes_copy;
+        w.line_end = lineEnd;
+        w.font_size = fontSize;
+
+        annot_page_open(ctx, r, index, &p);
+        annot = annot_find(ctx, &p, id);
+        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+        annot_apply(ctx, &p, annot, &w);
+        pdf_update_page(ctx, p.pdf);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        annot_page_close(ctx, &p);
+        annot_write_free(&w);
+        free(rect_copy);
+        free(color_copy);
+        free(interior_copy);
+        free(quads_copy);
+        free(points_copy);
+        free(strokes_copy);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Removes annotation `id` from page `index`. False when the page has no such annotation or MuPDF refuses.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_remove(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *annot;
+        annot_page_open(ctx, r, index, &p);
+        annot = annot_find(ctx, &p, id);
+        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+        pdf_delete_annot(ctx, p.pdf, annot);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        annot_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Writes the document's changes into the file it was opened from, appended after the bytes it already has. MuPDF's incremental
+// save checks those bytes first, so the original stays a prefix of the file. False when there was nothing to write or MuPDF
+// refused; the error is then in lastError.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_saveIncremental(
+    JNIEnv *env, jclass clazz, jlong handle, jstring path) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    jboolean ok = JNI_FALSE;
+
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
+        pdf_write_options opts = pdf_default_write_options;
+        if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
+        if (file == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        if (!pdf_has_unsaved_changes(ctx, doc)) {
+            ok = JNI_FALSE;
+        } else {
+            opts.do_incremental = 1;
+            pdf_save_document(ctx, doc, file, &opts);
+            ok = JNI_TRUE;
+        }
+    }
+    fz_always(ctx) {
+        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_hasUnsavedChanges(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    jboolean dirty = JNI_FALSE;
+
+    fz_var(dirty);
+    fz_try(ctx) {
+        pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
+        if (doc != NULL) dirty = pdf_has_unsaved_changes(ctx, doc) ? JNI_TRUE : JNI_FALSE;
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        dirty = JNI_FALSE;
+    }
+    return dirty;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The characters of a page with their structured-text quads (not just their boxes), so a text markup follows the text on a
+// rotated or skewed line. Two objects: the code points (int[]) and the quads (float[8] a character). A line ends with the code
+// point 10 and an empty quad. Empty when the page cannot be read.
+
+typedef struct {
+    int *codes;
+    float *quads;
+    int count;
+    int capacity;
+} CharBuffer;
+
+static int char_buffer_push(CharBuffer *b, int code, const float quad[8]) {
+    if (b->count == b->capacity) {
+        int next = b->capacity > 0 ? b->capacity * 2 : 512;
+        int *grown_codes = (int *)realloc(b->codes, sizeof(int) * (size_t)next);
+        float *grown_quads;
+        if (grown_codes == NULL) return 0;
+        b->codes = grown_codes;
+        grown_quads = (float *)realloc(b->quads, sizeof(float) * 8 * (size_t)next);
+        if (grown_quads == NULL) return 0;
+        b->quads = grown_quads;
+        b->capacity = next;
+    }
+    b->codes[b->count] = code;
+    memcpy(b->quads + 8 * b->count, quad, sizeof(float) * 8);
+    b->count++;
+    return 1;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_textQuads(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_page *page = NULL;
+    fz_stext_page *text = NULL;
+    fz_point origin;
+    CharBuffer buffer;
+    float empty[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jobjectArray result;
+
+    memset(&buffer, 0, sizeof(buffer));
+    memset(&origin, 0, sizeof(origin));
+    fz_var(page);
+    fz_var(text);
+    fz_try(ctx) {
+        fz_rect bounds;
+        fz_stext_options options;
+        page = fz_load_page(ctx, r->doc, index);
+        bounds = fz_bound_page(ctx, page);
+        origin.x = bounds.x0;
+        origin.y = bounds.y0;
+        memset(&options, 0, sizeof(options));
+        text = fz_new_stext_page_from_page(ctx, page, &options);
+        {
+            fz_stext_block *block;
+            for (block = text->first_block; block; block = block->next) {
+                fz_stext_line *line;
+                if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
+                for (line = block->u.t.first_line; line; line = line->next) {
+                    fz_stext_char *ch;
+                    for (ch = line->first_char; ch; ch = ch->next) {
+                        float q[8];
+                        fz_point corners[4] = {ch->quad.ul, ch->quad.ur, ch->quad.ll, ch->quad.lr};
+                        int c;
+                        for (c = 0; c < 4; c++) {
+                            q[2 * c] = corners[c].x - origin.x;
+                            q[2 * c + 1] = corners[c].y - origin.y;
+                        }
+                        if (!char_buffer_push(&buffer, ch->c, q)) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                    }
+                    if (!char_buffer_push(&buffer, 10, empty)) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                }
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_stext_page(ctx, text);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        buffer.count = 0;
+    }
+    result = (*env)->NewObjectArray(env, 2, object_class, NULL);
+    {
+        jintArray codes = (*env)->NewIntArray(env, buffer.count);
+        jfloatArray quads = (*env)->NewFloatArray(env, 8 * buffer.count);
+        if (buffer.count > 0) {
+            (*env)->SetIntArrayRegion(env, codes, 0, buffer.count, buffer.codes);
+            (*env)->SetFloatArrayRegion(env, quads, 0, 8 * buffer.count, buffer.quads);
+        }
+        (*env)->SetObjectArrayElement(env, result, 0, codes);
+        (*env)->SetObjectArrayElement(env, result, 1, quads);
+        (*env)->DeleteLocalRef(env, codes);
+        (*env)->DeleteLocalRef(env, quads);
+    }
+    free(buffer.codes);
+    free(buffer.quads);
+    return result;
+}
