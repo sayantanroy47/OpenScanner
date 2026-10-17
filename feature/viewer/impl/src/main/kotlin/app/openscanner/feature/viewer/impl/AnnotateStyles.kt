@@ -26,7 +26,12 @@ internal data class RecentStyles(
     val widths: List<Float> = DEFAULT_WIDTHS,
     /** The favourite pens and presets the person saved, most recently saved first. */
     val favourites: List<PenPreset> = emptyList(),
+    /** The reviewer's name, written as the author of the comments and stamps the person makes (FR-ANN-009). Empty when none is set. */
+    val reviewer: String = "",
 ) {
+    /** The same styles with the reviewer's name set to [name], trimmed and kept to [MAX_REVIEWER_LENGTH] characters. */
+    fun withReviewer(name: String): RecentStyles = copy(reviewer = name.trim().take(MAX_REVIEWER_LENGTH))
+
     /** The same styles with [color] used most recently. */
     fun withColor(color: PdfColor): RecentStyles =
         copy(colors = (listOf(color) + colors.filterNot { it == color }).take(MAX_COLORS))
@@ -52,6 +57,9 @@ internal data class RecentStyles(
 
         /** How many favourite pens and presets are kept. */
         const val MAX_FAVOURITES: Int = 8
+
+        /** The longest reviewer name kept. A longer one is cut, so it fits the comment list. */
+        const val MAX_REVIEWER_LENGTH: Int = 60
 
         /** The widths a pen starts at, in points: a fine line, a regular one and a bold one. */
         val DEFAULT_WIDTHS: List<Float> = listOf(1.5f, 3f, 6f)

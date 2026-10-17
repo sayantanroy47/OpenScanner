@@ -11,8 +11,11 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.FdfCodec
+import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.form.PdfFormDocument
+import app.openscanner.engine.pdf.annot.XfdfCodec
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -662,6 +665,42 @@ class PdfViewerViewModel(
         }.orEmpty()
         r.update((main + thumbs).distinct())
     }
+
+    /**
+     * Writes every annotation of the document to [onBytes] as an XFDF or FDF file (FR-ANN-012). The annotations are read on the annotate
+     * queue, and encoded off the main thread.
+     */
+    fun exportAnnotations(xfdf: Boolean, onBytes: (ByteArray) -> Unit) {
+        val session = annotations ?: return
+        session.onAction(
+            AnnotateAction.Export { read ->
+                viewModelScope.launch(Dispatchers.Default) {
+                    onBytes(encodeExchange(read, xfdf))
+                }
+            },
+        )
+    }
+
+    /**
+     * Reads the annotations of an XFDF or FDF file and writes them into the document as one undoable step (FR-ANN-012). A file that
+     * cannot be read adds nothing, and the person is told that no annotations were found.
+     */
+    fun importAnnotations(xfdf: Boolean, bytes: ByteArray) {
+        val session = annotations ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val read = try {
+                if (xfdf) XfdfCodec.read(bytes.toString(Charsets.UTF_8), ::heightOf) else FdfCodec.read(bytes, ::heightOf)
+            } catch (unreadable: Exception) {
+                emptyList<PdfAnnotation>()
+            }
+            session.onAction(AnnotateAction.Import(read))
+        }
+    }
+
+    private fun heightOf(page: Int): Float = sizeOf(page).height
+
+    private fun encodeExchange(list: List<PdfAnnotation>, xfdf: Boolean): ByteArray =
+        if (xfdf) XfdfCodec.write(list, ::heightOf).toByteArray(Charsets.UTF_8) else FdfCodec.write(list, ::heightOf)
 
     private fun sizeOf(page: Int): PdfSize = mutable.value.let { s -> s.layoutSize(page) ?: s.layoutSize(0) ?: FALLBACK_SIZE }
 

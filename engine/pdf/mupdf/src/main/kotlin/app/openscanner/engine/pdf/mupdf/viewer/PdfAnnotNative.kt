@@ -21,6 +21,9 @@ internal interface PdfAnnotNative {
 
     fun remove(handle: Long, index: Int, id: Int): Boolean
 
+    /** Flattens every annotation of the document into its pages: how many were flattened, or -1 when MuPDF refused. */
+    fun flatten(handle: Long): Int
+
     fun saveIncremental(handle: Long, path: String): Boolean
 
     fun hasUnsavedChanges(handle: Long): Boolean
@@ -34,26 +37,55 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
 
     override fun create(handle: Long, index: Int, type: Int): Int = NativePdfAnnotator.create(handle, index, type)
 
-    override fun apply(handle: Long, index: Int, write: NativeAnnotationWrite): Boolean = NativePdfAnnotator.apply(
-        handle = handle,
-        index = index,
-        id = write.id,
-        type = write.type,
-        rect = write.rect,
-        color = write.color,
-        opacity = write.opacity,
-        border = write.border,
-        interior = write.interior,
-        contents = write.contents,
-        quads = write.quads,
-        points = write.points,
-        strokes = write.strokes,
-        lineEnding = write.lineEnding,
-        fontSize = write.fontSize,
-        image = write.image,
-    )
+    /**
+     * States the write, then its review part (FR-ANN-007 to FR-ANN-013). A write is one step for the document: it is refused when
+     * either part is refused, and the document then reads the page again.
+     */
+    override fun apply(handle: Long, index: Int, write: NativeAnnotationWrite): Boolean {
+        val stated = NativePdfAnnotator.apply(
+            handle = handle,
+            index = index,
+            id = write.id,
+            type = write.type,
+            rect = write.rect,
+            color = write.color,
+            opacity = write.opacity,
+            border = write.border,
+            interior = write.interior,
+            contents = write.contents,
+            quads = write.quads,
+            points = write.points,
+            strokes = write.strokes,
+            lineEnding = write.lineEnding,
+            fontSize = write.fontSize,
+            image = write.image,
+        )
+        if (!stated) return false
+        val review = write.review
+        return NativePdfAnnotator.applyReview(
+            handle = handle,
+            index = index,
+            id = write.id,
+            type = write.type,
+            lineStart = review.lineStart,
+            cloudy = review.cloudy,
+            dashed = review.dashed,
+            callout = review.callout,
+            author = review.author,
+            inReplyTo = review.inReplyTo,
+            state = review.state,
+            linkUri = review.linkUri,
+            linkPage = review.linkPage,
+            stampName = review.stampName,
+            attachmentName = review.attachmentName,
+            attachmentType = review.attachmentType,
+            attachmentBytes = review.attachmentBytes,
+        )
+    }
 
     override fun remove(handle: Long, index: Int, id: Int): Boolean = NativePdfAnnotator.remove(handle, index, id)
+
+    override fun flatten(handle: Long): Int = NativePdfAnnotator.flatten(handle)
 
     override fun saveIncremental(handle: Long, path: String): Boolean = NativePdfAnnotator.saveIncremental(handle, path)
 

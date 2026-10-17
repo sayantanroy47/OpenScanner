@@ -31,6 +31,9 @@ internal object AnnotateGeometry {
     /** The smallest a resized shape or text box may become, in points. */
     const val MIN_SIZE: Float = 12f
 
+    /** How far a new callout's pointer sits from its knee, in points. */
+    const val CALLOUT_REACH: Float = 36f
+
     /** The rectangle with the two points at its corners, whichever way round they are. */
     fun normalized(a: PdfPoint, b: PdfPoint): PdfRect = PdfRect(
         left = min(a.x, b.x),
@@ -73,6 +76,16 @@ internal object AnnotateGeometry {
         )
     }
 
+    /**
+     * The leader line a new callout gets: from the knee at the box's lower-left corner to a pointer [CALLOUT_REACH] points below and
+     * to the left of it, kept on the page. The person can move the box; the leader follows the knee when the box is written again.
+     */
+    fun defaultCallout(rect: PdfRect): List<PdfPoint> {
+        val knee = PdfPoint(rect.left, rect.bottom)
+        val pointer = PdfPoint(max(0f, rect.left - CALLOUT_REACH), rect.bottom + CALLOUT_REACH)
+        return listOf(knee, pointer)
+    }
+
     /** True when [point] touches [annotation], within [slop] points of its drawn outline or of its box. */
     fun touches(annotation: PdfAnnotation, point: PdfPoint, slop: Float = TOUCH_SLOP): Boolean {
         val stroke = annotation.borderWidth / 2f + slop
@@ -84,7 +97,8 @@ internal object AnnotateGeometry {
             AnnotationKind.ELLIPSE -> withinEllipse(padded(annotation.rect, slop), point)
             AnnotationKind.HIGHLIGHT, AnnotationKind.UNDERLINE, AnnotationKind.SQUIGGLY, AnnotationKind.STRIKE_OUT ->
                 annotation.quads.any { contains(padded(it.bounds(), slop), point) }
-            AnnotationKind.NOTE, AnnotationKind.FREE_TEXT, AnnotationKind.RECTANGLE, AnnotationKind.STAMP ->
+            AnnotationKind.NOTE, AnnotationKind.FREE_TEXT, AnnotationKind.RECTANGLE, AnnotationKind.STAMP,
+            AnnotationKind.LINK, AnnotationKind.FILE_ATTACHMENT ->
                 contains(padded(annotation.rect, slop), point)
         }
     }

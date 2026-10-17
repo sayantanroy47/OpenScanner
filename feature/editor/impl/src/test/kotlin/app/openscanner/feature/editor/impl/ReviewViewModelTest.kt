@@ -12,6 +12,8 @@ import app.openscanner.core.domain.imaging.RenderPipeline
 import app.openscanner.core.domain.imaging.StepInput
 import app.openscanner.core.domain.imaging.StepOutput
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.ops.BlurMode
+import app.openscanner.core.domain.ops.BlurOp
 import app.openscanner.core.domain.ops.BrushPaths
 import app.openscanner.core.domain.ops.BrushStroke
 import app.openscanner.core.domain.ops.InpaintOp
@@ -319,6 +321,201 @@ class ReviewViewModelTest {
 
         vm.onAction(ReviewAction.SetOpParameters(RecipeOpIds.COLOR_DROPOUT, null))
         assertThat(vm.uiState.value.ops).doesNotContainKey(RecipeOpIds.COLOR_DROPOUT)
+    }
+
+    // ---- the blur brush (FR-EDT-018)
+
+    /** A stroke of sixty points: a few dozen of them fill a recipe entry's text. */
+    private fun longStroke(seed: Int) =
+        BrushStroke(25, (0 until 60).map { (seed * 7 + it * 11) % 1000 to (it * 13 + seed) % 1000 })
+
+    @Test
+    fun blur_strokes_are_collected_and_joined_to_the_pages_blur_when_applied() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.EnterBlur)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.BLUR)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100, 200 to 200))))
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(300 to 300))))
+        vm.onAction(ReviewAction.UndoBlurStroke)
+        assertThat(vm.uiState.value.blurStrokes).hasSize(1)
+
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(vm.uiState.value.blurStrokes).isEmpty()
+        val kept = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.BLUR }
+        assertThat(BrushPaths.decode(kept.parameters.getValue(BlurOp.PATHS))).hasSize(1)
+        assertThat(kept.parameters).containsEntry(BlurOp.MODE, BlurMode.PIXELATE.id)
+        assertThat(kept.parameters).containsEntry(BlurOp.STRENGTH, "0.5")
+    }
+
+    @Test
+    fun a_second_visit_adds_to_the_pages_blur_and_changes_its_mode_and_strength_for_all_of_it() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        vm.onAction(ReviewAction.EnterBlur)
+        // The page's own settings are where the second visit starts.
+        assertThat(vm.uiState.value.blurMode).isEqualTo(BlurMode.PIXELATE)
+        vm.onAction(ReviewAction.SetBlurMode(BlurMode.BLUR))
+        vm.onAction(ReviewAction.SetBlurStrength(BLUR_STRONG))
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(10, listOf(500 to 500))))
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        val joined = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.BLUR }
+        assertThat(BrushPaths.decode(joined.parameters.getValue(BlurOp.PATHS))).hasSize(2)
+        assertThat(joined.parameters).containsEntry(BlurOp.MODE, BlurMode.BLUR.id)
+        assertThat(joined.parameters).containsEntry(BlurOp.STRENGTH, "1.0")
+    }
+
+    @Test
+    fun entering_the_blur_reads_the_mode_and_strength_the_page_already_has() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.SetBlurMode(BlurMode.BLUR))
+        vm.onAction(ReviewAction.SetBlurStrength(BLUR_LIGHT))
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        vm.onAction(ReviewAction.CancelBlur)
+        vm.onAction(ReviewAction.EnterBlur)
+
+        assertThat(vm.uiState.value.blurMode).isEqualTo(BlurMode.BLUR)
+        assertThat(vm.uiState.value.blurStrength).isEqualTo(BLUR_LIGHT)
+    }
+
+    @Test
+    fun cancelling_the_blur_keeps_nothing() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100))))
+
+        vm.onAction(ReviewAction.CancelBlur)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(vm.uiState.value.blurStrokes).isEmpty()
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+    }
+
+    @Test
+    fun applying_the_blur_with_no_strokes_only_leaves_the_brush_and_offers_no_undo() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        assertThat(vm.uiState.value.undo).isNull()
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+    }
+
+    @Test
+    fun undoing_the_blur_takes_the_page_back_to_how_it_was() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.ApplyBlur)
+        assertThat(repository.page(pages[0])!!.recipe.ops).hasSize(1)
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+    }
+
+    @Test
+    fun the_blur_and_the_eraser_keep_their_own_strokes_on_the_same_page() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterErase)
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.ApplyErase)
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(500 to 500))))
+
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        val ops = repository.page(pages[0])!!.recipe.ops
+        assertThat(ops.map { it.op }).containsExactly(RecipeOpIds.INPAINT, RecipeOpIds.BLUR).inOrder()
+        assertThat(BrushPaths.decode(ops[0].parameters.getValue(InpaintOp.PATHS))).hasSize(1)
+        assertThat(BrushPaths.decode(ops[1].parameters.getValue(BlurOp.PATHS))).hasSize(1)
+    }
+
+    @Test
+    fun the_blur_strength_is_kept_between_none_and_full() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+
+        vm.onAction(ReviewAction.SetBlurStrength(5f))
+        assertThat(vm.uiState.value.blurStrength).isEqualTo(1f)
+
+        vm.onAction(ReviewAction.SetBlurStrength(-1f))
+        assertThat(vm.uiState.value.blurStrength).isEqualTo(0f)
+    }
+
+    @Test
+    fun clearing_the_blur_strokes_leaves_the_blur_on_screen_empty() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.AddBlurStroke(BrushStroke(25, listOf(200 to 200))))
+
+        vm.onAction(ReviewAction.ClearBlurStrokes)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.BLUR)
+        assertThat(vm.uiState.value.blurStrokes).isEmpty()
+    }
+
+    @Test
+    fun a_blur_with_too_many_strokes_for_the_recipe_stays_on_screen_and_says_so() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterBlur)
+        repeat(60) { vm.onAction(ReviewAction.AddBlurStroke(longStroke(it))) }
+
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        assertThat(vm.uiState.value.messageKey).isEqualTo(ERROR_BRUSH_FULL)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.BLUR)
+        assertThat(vm.uiState.value.blurStrokes).hasSize(60)
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+
+        repeat(20) { vm.onAction(ReviewAction.UndoBlurStroke) }
+        vm.onAction(ReviewAction.ApplyBlur)
+
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
+        val kept = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.BLUR }
+        assertThat(BrushPaths.decode(kept.parameters.getValue(BlurOp.PATHS))).hasSize(40)
+    }
+
+    @Test
+    fun an_eraser_with_too_many_strokes_keeps_the_earlier_ones_and_the_new_ones_on_screen() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterErase)
+        vm.onAction(ReviewAction.AddStroke(BrushStroke(25, listOf(100 to 100))))
+        vm.onAction(ReviewAction.ApplyErase)
+        vm.onAction(ReviewAction.EnterErase)
+        repeat(60) { vm.onAction(ReviewAction.AddStroke(longStroke(it))) }
+
+        vm.onAction(ReviewAction.ApplyErase)
+
+        assertThat(vm.uiState.value.messageKey).isEqualTo(ERROR_BRUSH_FULL)
+        assertThat(vm.uiState.value.mode).isEqualTo(ReviewMode.ERASE)
+        assertThat(vm.uiState.value.eraserStrokes).hasSize(60)
+        // The earlier stroke is still on the page: an overflow must not write over it with nothing.
+        val kept = repository.page(pages[0])!!.recipe.ops.single { it.op == RecipeOpIds.INPAINT }
+        assertThat(BrushPaths.decode(kept.parameters.getValue(InpaintOp.PATHS))).hasSize(1)
     }
 
     // ---- the grade of the text (M1 1.21-01)

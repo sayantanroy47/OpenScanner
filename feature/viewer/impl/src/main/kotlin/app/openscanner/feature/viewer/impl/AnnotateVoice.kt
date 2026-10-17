@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import android.content.Context
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * Records a voice comment with the microphone (FR-ANN-010). The recording goes to the app's cache as AAC in an MP4 container; when it
+ * stops, the bytes are read back and the file is removed, so the cache keeps nothing. The approach follows the voice note recorder of
+ * the shelves feature, which this module does not depend on.
+ *
+ * Nothing is recorded until [start] is called, which the panel does only after the person has granted the microphone permission.
+ */
+internal class VoiceCommentRecorder(private val context: Context) {
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+
+    /** Starts recording. False when the microphone could not be opened, in which case nothing is left behind. */
+    fun start(): Boolean {
+        if (recorder != null) return true
+        val target = File(folder(), "${UUID.randomUUID()}.m4a")
+        val candidate = newRecorder()
+        return try {
+            candidate.setAudioSource(MediaRecorder.AudioSource.MIC)
+            candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            candidate.setAudioEncodingBitRate(BIT_RATE)
+            candidate.setAudioSamplingRate(SAMPLING_RATE)
+            candidate.setOutputFile(target.absolutePath)
+            candidate.prepare()
+            candidate.start()
+            recorder = candidate
+            file = target
+            true
+        } catch (refused: IOException) {
+            candidate.release()
+            target.delete()
+            false
+        } catch (refused: RuntimeException) {
+            candidate.release()
+            target.delete()
+            false
+        }
+    }
+
+    /**
+     * Stops the recording and returns its bytes, and removes the file. Empty when nothing was running, or when the recorder refused to
+     * finish (a recording stopped within a moment of starting often is refused).
+     */
+    fun stop(): ByteArray {
+        val running = recorder ?: return ByteArray(0)
+        val target = file
+        recorder = null
+        file = null
+        val bytes = runCatching {
+            running.stop()
+            target?.readBytes()
+        }.getOrNull() ?: ByteArray(0)
+        running.release()
+        target?.delete()
+        return bytes
+    }
+
+    /** Stops and throws the recording away: the panel calls it when it leaves the screen, or when the person cancels. */
+    fun cancel() {
+        val running = recorder ?: return
+        recorder = null
+        runCatching { running.stop() }
+        running.release()
+        file?.delete()
+        file = null
+    }
+
+    private fun folder(): File = File(context.cacheDir, FOLDER).apply { mkdirs() }
+
+    private fun newRecorder(): MediaRecorder =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(context)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+}
+
+/**
+ * Plays a voice comment (FR-ANN-010) from a temporary copy of its bytes, which is removed when playback ends, stops, or the player is
+ * released. One comment plays at a time.
+ */
+internal class VoiceCommentPlayer(private val context: Context) {
+    private var player: MediaPlayer? = null
+    private var file: File? = null
+
+    /** Starts [audio]. [onFinished] runs when it ends or cannot be played. False when it could not start. */
+    fun play(audio: ByteArray, onFinished: () -> Unit): Boolean {
+        stop()
+        val folder = File(context.cacheDir, FOLDER).apply { mkdirs() }
+        val target = File(folder, "${UUID.randomUUID()}.m4a")
+        val next = MediaPlayer()
+        return try {
+            target.writeBytes(audio)
+            file = target
+            next.setDataSource(target.absolutePath)
+            next.setOnCompletionListener {
+                stop()
+                onFinished()
+            }
+            next.setOnErrorListener { _, _, _ ->
+                stop()
+                onFinished()
+                true
+            }
+            next.prepare()
+            next.start()
+            player = next
+            true
+        } catch (refused: IOException) {
+            abandon(next, target)
+            false
+        } catch (refused: RuntimeException) {
+            abandon(next, target)
+            false
+        }
+    }
+
+    /** Stops whatever is playing, and removes its copy. */
+    fun stop() {
+        val current = player
+        player = null
+        if (current != null) {
+            runCatching { current.stop() }
+            current.release()
+        }
+        file?.delete()
+        file = null
+    }
+
+    private fun abandon(next: MediaPlayer, target: File) {
+        next.release()
+        target.delete()
+        file = null
+    }
+}
+
+/** The elapsed time of a recording as a clock reads it: minutes, a colon, and two digits of seconds. */
+internal fun formatElapsed(seconds: Int): String {
+    val clamped = seconds.coerceAtLeast(0)
+    return "${clamped / SECONDS_PER_MINUTE}:${(clamped % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
+}
+
+private const val FOLDER = "annotate-voice"
+private const val BIT_RATE = 64_000
+private const val SAMPLING_RATE = 44_100
+private const val SECONDS_PER_MINUTE = 60

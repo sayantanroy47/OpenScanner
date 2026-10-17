@@ -29,10 +29,23 @@ enum class AnnotationKind(val pdfType: Int) {
 
     /** A picture placed on the page: a stamp whose appearance is [PdfAnnotation.image]. */
     STAMP(13),
+
+    /** A hyperlink: a rectangle on the page that opens [PdfAnnotation.linkUri] or jumps to [PdfAnnotation.linkPage] (FR-ANN-013). */
+    LINK(1),
+
+    /** A file attached to the page; a voice comment is one, with its audio in [PdfAnnotation.attachment] (FR-ANN-010). */
+    FILE_ATTACHMENT(17),
     ;
 
     /** True for the kinds that mark up text: their geometry is quads, not a shape. */
     val isTextMarkup: Boolean get() = this == HIGHLIGHT || this == UNDERLINE || this == SQUIGGLY || this == STRIKE_OUT
+
+    /**
+     * True for the kinds drawn with a border line: the shapes, lines and ink. Only these carry [PdfAnnotation.borderWidth] and
+     * [PdfAnnotation.dashed] into the file (FR-ANN-007).
+     */
+    val hasBorder: Boolean
+        get() = this == RECTANGLE || this == ELLIPSE || this == POLYGON || this == POLYLINE || this == LINE || this == INK
 
     companion object {
         /** The kind for a MuPDF subtype number, or null for a subtype the app does not write (links, stamps, widgets...). */
@@ -40,15 +53,46 @@ enum class AnnotationKind(val pdfType: Int) {
     }
 }
 
-/** How the end of a line is drawn. The pdf values are the ones the PDF specification names. */
+/** How the end of a line is drawn. The pdf values are the ones the PDF specification names (FR-ANN-007). */
 enum class PdfLineEnding(val pdfValue: Int) {
     NONE(0),
+    SQUARE(1),
+    CIRCLE(2),
+    DIAMOND(3),
     OPEN_ARROW(4),
     CLOSED_ARROW(5),
+    BUTT(6),
+    SLASH(9),
     ;
 
     companion object {
         fun fromPdfValue(value: Int): PdfLineEnding = entries.firstOrNull { it.pdfValue == value } ?: NONE
+    }
+}
+
+/**
+ * The review state of a comment, as the PDF specification's Review state model names it (FR-ANN-009). [NONE] is the state of an
+ * ordinary annotation that nobody has reviewed.
+ */
+enum class ReviewStatus(val pdfState: String) {
+    NONE("None"),
+    ACCEPTED("Accepted"),
+    REJECTED("Rejected"),
+    CANCELLED("Cancelled"),
+    COMPLETED("Completed"),
+    ;
+
+    companion object {
+        /** The status for a /State name, or [NONE] for a name the review model does not use. */
+        fun fromPdfState(state: String): ReviewStatus = entries.firstOrNull { it.pdfState == state } ?: NONE
+    }
+}
+
+/** A file carried by a [AnnotationKind.FILE_ATTACHMENT]: its name, its media type and its bytes. */
+class PdfAttachment(val name: String, val mimeType: String, val bytes: ByteArray) {
+    init {
+        require(name.isNotBlank()) { "An attachment has a name" }
+        require(bytes.isNotEmpty()) { "An attachment has bytes" }
     }
 }
 
@@ -84,8 +128,8 @@ data class PdfQuad(
  * One annotation, as the app edits it. Geometry is in points from the top-left corner of [page].
  *
  * Which fields matter depends on [kind]: text markups use [quads]; ink uses [strokes]; polygons and polylines use [vertices]; a
- * line uses exactly two [vertices], its ends; shapes and ink use [borderWidth]; shapes may use [fill]; a free text uses
- * [fontSize]. The others are ignored when written and read back as their defaults.
+ * line uses exactly two [vertices], its ends; shapes, lines and ink use [borderWidth] and [dashed]; shapes may use [fill]; a
+ * free text uses [fontSize]. The others are ignored when written and read back as their defaults.
  *
  * [id] is the number of the annotation's PDF object. It is 0 for an annotation that has not been written yet, and it does not
  * change when the file is saved.
@@ -110,13 +154,44 @@ data class PdfAnnotation(
      * placed in an earlier session keeps its picture in the file but not in memory.
      */
     val image: PdfImage? = null,
+    /** The end where a line starts; [lineEnding] is the end where it finishes (FR-ANN-007). */
+    val lineStart: PdfLineEnding = PdfLineEnding.NONE,
+    /** True for a cloud: the rectangle, ellipse or polygon border is drawn as scalloped arcs (the /BE cloudy effect). */
+    val cloudy: Boolean = false,
+    /** The points of a callout's leader line, from the knee to the pointer; empty for a text box that is not a callout. */
+    val callout: List<PdfPoint> = emptyList(),
+    /** The name of the person who made the annotation (/T), shown in the list and coloured per reviewer (FR-ANN-009). */
+    val author: String = "",
+    /** The object number of the annotation this one replies to (/IRT), or 0 for a top-level comment. */
+    val inReplyTo: Int = 0,
+    /** The review status of the comment (/State in the Review model). */
+    val status: ReviewStatus = ReviewStatus.NONE,
+    /** The URI a [AnnotationKind.LINK] opens, or empty. */
+    val linkUri: String = "",
+    /** The zero-based page a [AnnotationKind.LINK] jumps to when it has no URI, or -1. */
+    val linkPage: Int = -1,
+    /** The name of a standard stamp (for example "Approved", the PDF specification's /Name set), or empty for a custom stamp. */
+    val stampName: String = "",
+    /** The file a [AnnotationKind.FILE_ATTACHMENT] carries, or null when the bytes are not loaded. */
+    val attachment: PdfAttachment? = null,
+    /**
+     * True for a dashed border: the line of a shape, line or ink is drawn in dashes (a /BS border style of /D with the dash array
+     * `[3 2]`). Only the kinds whose [AnnotationKind.hasBorder] is true carry it; for the others it is ignored (FR-ANN-007).
+     */
+    val dashed: Boolean = false,
 ) {
     init {
         require(page >= 0) { "A page is not negative" }
         require(opacity in 0f..1f) { "An opacity is between 0 and 1" }
         require(borderWidth >= 0f) { "A border is not negative" }
         require(fontSize >= 0f) { "A font size is not negative" }
+        require(inReplyTo >= 0) { "A reply names an annotation object" }
+        require(linkPage >= -1) { "A link page is -1 for none or a page index" }
+        require(callout.isEmpty() || callout.size in 2..3) { "A callout leader has two or three points" }
     }
+
+    /** True when this annotation is a reply to another comment rather than a comment of its own. */
+    val isReply: Boolean get() = inReplyTo > 0
 
     /** The same annotation with another object number, as it is after it has been written again. */
     fun withId(newId: Int): PdfAnnotation = copy(id = newId)
@@ -127,6 +202,7 @@ data class PdfAnnotation(
         quads = quads.map { q -> q.translated(dx, dy) },
         strokes = strokes.map { stroke -> stroke.map { it.translated(dx, dy) } },
         vertices = vertices.map { it.translated(dx, dy) },
+        callout = callout.map { it.translated(dx, dy) },
     )
 
     companion object {

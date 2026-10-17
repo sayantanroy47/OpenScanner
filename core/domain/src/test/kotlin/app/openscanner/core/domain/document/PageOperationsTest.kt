@@ -2,6 +2,10 @@
 package app.openscanner.core.domain.document
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.ops.BlurMode
+import app.openscanner.core.domain.ops.BlurOp
+import app.openscanner.core.domain.ops.BrushPaths
+import app.openscanner.core.domain.ops.BrushStroke
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
@@ -12,6 +16,8 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RecipeOp
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -189,6 +195,47 @@ class PageOperationsTest {
 
         assertThat(repository.page(pages[0])!!.recipe.ops).containsExactly(dewarp)
         assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(dewarp, strokes)
+    }
+
+    @Test
+    fun turning_the_page_turns_its_blur_strokes_with_it_and_the_undo_turns_them_back() = runTest {
+        val (_, pages) = document(1)
+        val stroke = BrushStroke(40, listOf(100 to 200, 300 to 200))
+        val blur = BlurOp.SCHEMA.op(
+            mapOf(BlurOp.PATHS to BrushPaths.encode(listOf(stroke)), BlurOp.MODE to BlurMode.BLUR.id),
+        )
+        operations.setOp(pages[0], RecipeOpIds.BLUR, blur)
+
+        val token = operations.rotate(pages[0], 90).getOrNull()!!
+
+        // A quarter turn clockwise maps (x, y) to (1000 - y, x); the page is 10 wide and 20 high, so the radius halves.
+        val turned = turnedBlur(pages[0])
+        assertThat(turned.points).containsExactly(800 to 100, 800 to 300).inOrder()
+        assertThat(turned.radius).isEqualTo(20)
+
+        token.undo()
+
+        val back = turnedBlur(pages[0])
+        assertThat(back.points).containsExactly(100 to 200, 300 to 200).inOrder()
+        assertThat(back.radius).isEqualTo(40)
+    }
+
+    private suspend fun turnedBlur(pageId: PageId): BrushStroke {
+        val op = repository.page(pageId)!!.recipe.ops.single { it.op == RecipeOpIds.BLUR }
+        return BrushPaths.decode(op.parameters.getValue(BlurOp.PATHS)).single()
+    }
+
+    @Test
+    fun apply_to_all_keeps_each_pages_own_blur_strokes_as_it_keeps_its_eraser_strokes() = runTest {
+        val (_, pages) = document(2)
+        val blur = BlurOp.SCHEMA.op(mapOf(BlurOp.PATHS to "10:500,500", BlurOp.MODE to BlurMode.PIXELATE.id))
+        repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(ops = listOf(blur)))
+        val dewarp = RecipeOp(RecipeOpIds.DEWARP, 1, mapOf("mode" to "auto"))
+
+        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments(), ops = listOf(dewarp))
+
+        assertThat(repository.page(pages[0])!!.recipe.ops).containsExactly(dewarp)
+        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(dewarp, blur).inOrder()
     }
 
     @Test

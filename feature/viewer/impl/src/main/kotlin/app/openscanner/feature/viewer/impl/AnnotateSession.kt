@@ -5,11 +5,14 @@ import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
+import app.openscanner.engine.pdf.annot.PdfAttachment
 import app.openscanner.engine.pdf.annot.PdfColor
 import app.openscanner.engine.pdf.annot.PdfImage
+import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 import kotlin.math.max
 
 /**
@@ -40,6 +44,8 @@ internal class AnnotateSession(
     private val onPageWritten: (Int) -> Unit,
     /** Keeps a version of the file before the annotations are written into it (FR-LIB-012). False stops the save. */
     private val snapshot: suspend () -> Boolean,
+    /** The moment a dynamic stamp is placed at; the viewer passes the clock, a test passes a fixed time. */
+    private val now: () -> LocalDateTime = { LocalDateTime.now() },
 ) {
     private val mutable = MutableStateFlow(
         AnnotateUi(
@@ -122,6 +128,23 @@ internal class AnnotateSession(
             AnnotateAction.Redo -> send { redo() }
             AnnotateAction.Save -> send { save(quietWhenClean = false) }
             AnnotateAction.DismissMessage -> mutable.update { it.copy(message = null) }
+            is AnnotateAction.SetLineEnds -> send { setLineEnds(action.start, action.end) }
+            is AnnotateAction.SetDashed -> send { setDashed(action.on) }
+            is AnnotateAction.ChooseStamp -> mutable.update { it.copy(stamp = action.stamp) }
+            is AnnotateAction.VoiceRecorded -> send { voiceRecorded(action.audio) }
+            AnnotateAction.CancelVoice -> mutable.update { it.copy(voice = null) }
+            is AnnotateAction.SetReviewer -> send { setReviewer(action.name) }
+            AnnotateAction.ReplyToSelection -> send { replyToSelection() }
+            is AnnotateAction.SetStatus -> send { setStatus(action.page, action.id, action.status) }
+            is AnnotateAction.SetCommentFilter -> mutable.update {
+                it.copy(commentStatuses = action.statuses, commentAuthor = action.author)
+            }
+            is AnnotateAction.SetCommentSort -> mutable.update { it.copy(commentSort = action.sort) }
+            is AnnotateAction.AutoLink -> send { autoLink(action.page) }
+            AnnotateAction.RemoveAll -> send { removeAll() }
+            AnnotateAction.FlattenAll -> send { flattenAll() }
+            is AnnotateAction.Import -> send { importAll(action.annotations) }
+            is AnnotateAction.Export -> send { action.onReady(allAnnotations()) }
         }
     }
 
@@ -171,6 +194,9 @@ internal class AnnotateSession(
                 settling = null,
                 selection = if (tool == AnnotateTool.SELECT) it.selection else null,
                 picture = if (tool == AnnotateTool.IMAGE) it.picture else null,
+                voice = null,
+                // The arrow tool draws its line with an arrow at the finish; the other tools keep the ends the person chose.
+                lineEnd = if (tool.lineEnding != PdfLineEnding.NONE) tool.lineEnding else it.lineEnd,
             )
         }
         stroke = null
@@ -202,7 +228,7 @@ internal class AnnotateSession(
     /** Saves the style in use as a favourite, most recently saved first. A tool that writes nothing has no style to save. */
     private fun saveFavourite() {
         val s = mutable.value
-        if (s.tool.kind == null || s.tool.kind == AnnotationKind.STAMP) return
+        if (s.tool.kind == null || s.tool.kind == AnnotationKind.STAMP || s.tool == AnnotateTool.VOICE) return
         val next = s.recent.withFavourite(PenPreset(s.tool, s.color, s.width, s.opacity, s.fill))
         mutable.update { it.copy(recent = next) }
         onStylesChanged(next)
@@ -282,6 +308,7 @@ internal class AnnotateSession(
             AnnotateGesture.ERASE -> eraseAt(action.page, action.point)
             AnnotateGesture.SELECT -> pressSelect(action)
             AnnotateGesture.TAP, AnnotateGesture.POLY, AnnotateGesture.PLACE_IMAGE -> Unit
+            AnnotateGesture.PLACE_STAMP, AnnotateGesture.PLACE_VOICE -> Unit
         }
     }
 
@@ -320,6 +347,8 @@ internal class AnnotateSession(
         when (s.tool.gesture) {
             AnnotateGesture.POLY -> return tapVertex(action)
             AnnotateGesture.PLACE_IMAGE -> return placePicture(action)
+            AnnotateGesture.PLACE_STAMP -> return placeStamp(action)
+            AnnotateGesture.PLACE_VOICE -> return placeVoice(action)
             else -> Unit
         }
         val draft = s.draft
@@ -418,6 +447,82 @@ internal class AnnotateSession(
         )
     }
 
+    /**
+     * A tap with the stamp tool: a standard stamp is placed by its name, and a custom stamp is written as a text box with its tokens
+     * filled in from the moment and place it is placed (FR-ANN-011). A stamp name that is not standard places nothing.
+     */
+    private suspend fun placeStamp(action: AnnotateAction.Release) {
+        val s = mutable.value
+        val choice = s.stamp ?: return
+        if (action.page !in 0 until pageCount) return
+        when (choice) {
+            is StampChoice.Standard -> {
+                if (!StampCatalogue.isStandard(choice.name)) return
+                addAnnotation(
+                    PdfAnnotation(
+                        id = 0,
+                        page = action.page,
+                        kind = AnnotationKind.STAMP,
+                        rect = AnnotateGeometry.boxAt(action.point, STAMP_WIDTH, STAMP_HEIGHT),
+                        color = s.color,
+                        opacity = s.opacity,
+                        stampName = choice.name,
+                        author = s.recent.reviewer,
+                    ),
+                )
+            }
+            is StampChoice.Text -> {
+                val moment = now()
+                val text = DynamicStamp.expand(
+                    choice.template,
+                    StampContext(date = moment.toLocalDate(), time = moment.toLocalTime(), author = s.recent.reviewer, page = action.page),
+                ).trim()
+                if (text.isEmpty()) return
+                addAnnotation(
+                    PdfAnnotation(
+                        id = 0,
+                        page = action.page,
+                        kind = AnnotationKind.FREE_TEXT,
+                        rect = AnnotateGeometry.boxAt(action.point, STAMP_WIDTH, STAMP_HEIGHT),
+                        color = s.color,
+                        opacity = s.opacity,
+                        contents = text,
+                        fontSize = fontSizeFor(s.width),
+                        author = s.recent.reviewer,
+                    ),
+                )
+            }
+        }
+        remember(color = s.color, width = null)
+    }
+
+    /** A tap with the voice tool: the tap is where the voice comment will be pinned, once it is recorded (FR-ANN-010). */
+    private fun placeVoice(action: AnnotateAction.Release) {
+        if (action.page !in 0 until pageCount) return
+        mutable.update { it.copy(voice = VoicePlacement(action.page, action.point), settling = null) }
+    }
+
+    /** The recording for the placement waiting for it: written as a file attachment pinned there (FR-ANN-010). */
+    private suspend fun voiceRecorded(audio: ByteArray) {
+        val placed = mutable.value.voice ?: return
+        mutable.update { it.copy(voice = null) }
+        if (audio.isEmpty()) {
+            mutable.update { it.copy(message = AnnotateMessage.VOICE_EMPTY) }
+            return
+        }
+        addAnnotation(
+            PdfAnnotation(
+                id = 0,
+                page = placed.page,
+                kind = AnnotationKind.FILE_ATTACHMENT,
+                rect = AnnotateGeometry.boxAt(placed.point, VOICE_SIZE, VOICE_SIZE),
+                color = reviewerColor(mutable.value),
+                author = mutable.value.recent.reviewer,
+                attachment = PdfAttachment(name = VOICE_FILE_NAME, mimeType = VOICE_MIME_TYPE, bytes = audio),
+            ),
+        )
+    }
+
     /** A press on the page with the select tool: a resize handle of the selection, an annotation to move, or nothing. */
     private suspend fun pressSelect(action: AnnotateAction.Press) {
         val selected = mutable.value.selection
@@ -452,7 +557,7 @@ internal class AnnotateSession(
         val chosen = if (tool == AnnotateTool.HIGHLIGHTER) max(draft.width, AnnotateTool.HIGHLIGHTER_MIN_WIDTH) else draft.width
         val width = penWidth(chosen, meanPressure, stylus)
         val color = mutable.value.color
-        addAnnotation(
+        val written = addAnnotation(
             PdfAnnotation(
                 id = 0,
                 page = draft.page,
@@ -465,6 +570,67 @@ internal class AnnotateSession(
             ),
         )
         remember(color = color, width = width)
+        if (tool == AnnotateTool.SMART_INK && written != null) {
+            val rawEdit = history.peekUndo() ?: return
+            convertToShape(written, rawEdit, points, draft.opacity, width)
+        }
+    }
+
+    /**
+     * Replaces the rough ink [raw] with the clean shape the smart pen finds in [points] (FR-ANN-008), as one undoable step. A stroke
+     * that fits no shape stays as ink. Undoing the step writes the rough stroke back, so an undo returns the ink the person drew.
+     */
+    private suspend fun convertToShape(
+        raw: PdfAnnotation,
+        rawEdit: AnnotateEdit,
+        points: List<PdfPoint>,
+        opacity: Float,
+        width: Float,
+    ) {
+        val recognised = SmartPen.recognise(points) ?: return
+        val shape = SmartPen.annotationFor(recognised, raw.page, raw.color, opacity, width) ?: return
+        if (rawEdit.liveId == 0 || !document.remove(raw.page, rawEdit.liveId)) {
+            refuse()
+            return
+        }
+        rawEdit.liveId = 0
+        val added = try {
+            document.add(shape)
+        } catch (refused: PdfAnnotationException) {
+            // The shape was refused: the rough stroke goes back, so the page is as it was.
+            val restored = try {
+                document.add(raw)
+            } catch (again: PdfAnnotationException) {
+                null
+            }
+            rawEdit.liveId = restored?.id ?: 0
+            refuse()
+            return
+        }
+        history.record(AnnotateEdit(raw.page, before = raw, after = added, liveId = added.id, rawEdit = rawEdit))
+        afterWrite(raw.page, selection = null)
+    }
+
+    /** Undoes a smart-pen conversion: the clean shape is removed and the rough stroke written back under its new object number. */
+    private suspend fun undoConversion(edit: AnnotateEdit, rawEdit: AnnotateEdit): Boolean {
+        val before = edit.before ?: return false
+        if (edit.liveId != 0) {
+            if (!document.remove(edit.page, edit.liveId)) return false
+            edit.liveId = 0
+        }
+        rawEdit.liveId = document.add(before).id
+        return true
+    }
+
+    /** Redoes a smart-pen conversion: the rough stroke is removed again and the clean shape written under a new object number. */
+    private suspend fun redoConversion(edit: AnnotateEdit, rawEdit: AnnotateEdit): Boolean {
+        val after = edit.after ?: return false
+        if (rawEdit.liveId != 0) {
+            if (!document.remove(rawEdit.page, rawEdit.liveId)) return false
+            rawEdit.liveId = 0
+        }
+        edit.liveId = document.add(after).id
+        return true
     }
 
     private suspend fun commitShape(draft: AnnotateDraft.Shape) {
@@ -478,7 +644,9 @@ internal class AnnotateSession(
                 } else {
                     box
                 }
-                mutable.update { it.copy(pending = PendingText(draft.page, rect, AnnotationKind.FREE_TEXT, "")) }
+                mutable.update {
+                    it.copy(pending = PendingText(draft.page, rect, AnnotationKind.FREE_TEXT, "", callout = tool.callout))
+                }
             }
             AnnotationKind.LINE -> {
                 val length = AnnotateGeometry.distance(draft.from, draft.to)
@@ -496,7 +664,9 @@ internal class AnnotateSession(
                         opacity = mutable.value.opacity,
                         borderWidth = width,
                         vertices = ends,
-                        lineEnding = tool.lineEnding,
+                        lineEnding = mutable.value.lineEnd,
+                        lineStart = mutable.value.lineStart,
+                        dashed = mutable.value.dashed,
                     ),
                 )
                 remember(color = color, width = width)
@@ -515,9 +685,16 @@ internal class AnnotateSession(
                         opacity = mutable.value.opacity,
                         borderWidth = width,
                         fill = mutable.value.fill,
+                        cloudy = tool.cloudy,
+                        dashed = mutable.value.dashed,
                     ),
                 )
                 remember(color = color, width = width)
+            }
+            AnnotationKind.LINK -> {
+                // A link needs its address before it can be written, so the box is drawn first and the address typed into it.
+                if (tiny) return
+                mutable.update { it.copy(pending = PendingText(draft.page, box, AnnotationKind.LINK, "")) }
             }
             else -> Unit
         }
@@ -557,6 +734,14 @@ internal class AnnotateSession(
 
     /** Writes a new annotation and records it, so it can be undone. Null when MuPDF refused it. */
     private suspend fun addAnnotation(annotation: PdfAnnotation): PdfAnnotation? {
+        val written = writeNew(annotation) ?: return null
+        history.record(AnnotateEdit(annotation.page, before = null, after = written, liveId = written.id))
+        afterWrite(annotation.page, selection = null, keepSettling = true)
+        return written
+    }
+
+    /** Writes a new annotation without recording it: the caller records it, as one step with others. Null when MuPDF refused it. */
+    private suspend fun writeNew(annotation: PdfAnnotation): PdfAnnotation? {
         val written = try {
             document.add(annotation)
         } catch (refused: PdfAnnotationException) {
@@ -564,10 +749,12 @@ internal class AnnotateSession(
             return null
         }
         written.image?.let { pictures[written.id] = it }
-        history.record(AnnotateEdit(annotation.page, before = null, after = written, liveId = written.id))
-        afterWrite(annotation.page, selection = null, keepSettling = true)
         return written
     }
+
+    /** The pages a step changed, each once, in the order they were changed. */
+    private fun pagesOf(edit: AnnotateEdit): List<Int> =
+        if (edit.members.isEmpty()) listOf(edit.page) else edit.members.map { it.page }.distinct()
 
     /** Replaces the stored state of an annotation, and records the change so it can be undone. */
     private suspend fun replace(before: PdfAnnotation, after: PdfAnnotation) {
@@ -607,10 +794,17 @@ internal class AnnotateSession(
 
     /** Whether [annotation] may be removed: a picture whose bytes are not in memory could not be put back by an undo. */
     private fun removable(annotation: PdfAnnotation): Boolean {
-        if (annotation.kind != AnnotationKind.STAMP || annotation.image != null) return true
+        if (isRemovable(annotation)) return true
         mutable.update { it.copy(message = AnnotateMessage.STAMP_NOT_REMOVABLE) }
         return false
     }
+
+    /**
+     * Whether an undo could put [annotation] back. A picture stamp needs its picture in memory; a standard stamp is put back from its
+     * name, which the file keeps, so it needs nothing else.
+     */
+    private fun isRemovable(annotation: PdfAnnotation): Boolean =
+        annotation.kind != AnnotationKind.STAMP || annotation.image != null || annotation.stampName.isNotEmpty()
 
     private suspend fun deleteSelection() {
         val selected = mutable.value.selection ?: return
@@ -629,31 +823,98 @@ internal class AnnotateSession(
         val text = pending.text.trim()
         if (text.isEmpty()) return
         val editing = pending.editing
+        if (pending.kind == AnnotationKind.LINK) {
+            val address = LinkAddress.normalise(text)
+            if (address == null) {
+                mutable.update { it.copy(message = AnnotateMessage.LINK_ADDRESS_INVALID) }
+                return
+            }
+            if (editing != null) {
+                val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
+                replace(before = before, after = before.copy(linkUri = address))
+            } else {
+                addAnnotation(PdfAnnotation(id = 0, page = pending.page, kind = AnnotationKind.LINK, rect = pending.rect, linkUri = address))
+            }
+            return
+        }
         if (editing != null) {
             val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
             replace(before = before, after = before.copy(contents = text))
             return
         }
         val s = mutable.value
+        val isNote = pending.kind == AnnotationKind.NOTE
         addAnnotation(
             PdfAnnotation(
                 id = 0,
                 page = pending.page,
                 kind = pending.kind,
                 rect = pending.rect,
-                color = s.color,
+                // A comment takes its reviewer's colour and name, so each reviewer's comments can be told apart (FR-ANN-009).
+                color = if (isNote) reviewerColor(s) else s.color,
                 contents = text,
                 fontSize = fontSizeFor(s.width),
+                callout = if (pending.callout) AnnotateGeometry.defaultCallout(pending.rect) else emptyList(),
+                author = if (isNote) s.recent.reviewer else "",
+                inReplyTo = pending.replyTo ?: 0,
             ),
         )
         remember(color = s.color, width = null)
     }
 
+    /** The colour a reviewer's comments are drawn in, or the colour the person chose when no reviewer name is set (FR-ANN-009). */
+    private fun reviewerColor(s: AnnotateUi): PdfColor =
+        if (s.recent.reviewer.isBlank()) s.color else CommentThreads.colorOf(s.recent.reviewer)
+
+    /** A reply to the selected annotation: a note placed beside it, whose text is written in the text entry (FR-ANN-009). */
+    private fun replyToSelection() {
+        val selected = mutable.value.selection ?: return
+        val rect = AnnotateGeometry.boxAt(
+            PdfPoint(selected.rect.right + REPLY_OFFSET, selected.rect.top),
+            AnnotateGeometry.NOTE_SIZE,
+            AnnotateGeometry.NOTE_SIZE,
+        )
+        mutable.update {
+            it.copy(pending = PendingText(selected.page, rect, AnnotationKind.NOTE, "", replyTo = selected.id))
+        }
+    }
+
+    /** Sets the review status of the annotation [id] on [page]: it is one change, and it can be undone (FR-ANN-009). */
+    private suspend fun setStatus(page: Int, id: Int, status: ReviewStatus) {
+        val before = annotationsOf(page).firstOrNull { it.id == id } ?: return
+        if (before.status == status) return
+        replace(before = before, after = before.copy(status = status))
+    }
+
+    /** Sets the reviewer's name, kept with the styles so it is there the next time the viewer opens (FR-ANN-009). */
+    private fun setReviewer(name: String) {
+        val next = mutable.value.recent.withReviewer(name)
+        mutable.update { it.copy(recent = next) }
+        onStylesChanged(next)
+    }
+
+    private suspend fun setLineEnds(start: PdfLineEnding, end: PdfLineEnding) {
+        mutable.update { it.copy(lineStart = start, lineEnd = end) }
+        if (mutable.value.selection != null) {
+            restyle { if (it.kind == AnnotationKind.LINE) it.copy(lineStart = start, lineEnding = end) else it }
+        }
+    }
+
+    private suspend fun setDashed(on: Boolean) {
+        mutable.update { it.copy(dashed = on) }
+        if (mutable.value.selection != null) {
+            restyle { if (it.kind in BORDERED_KINDS) it.copy(dashed = on) else it }
+        }
+    }
+
     private fun editSelection() {
         val selected = mutable.value.selection ?: return
-        if (selected.kind != AnnotationKind.NOTE && selected.kind != AnnotationKind.FREE_TEXT) return
+        if (selected.kind != AnnotationKind.NOTE && selected.kind != AnnotationKind.FREE_TEXT && selected.kind != AnnotationKind.LINK) {
+            return
+        }
+        val text = if (selected.kind == AnnotationKind.LINK) selected.linkUri else selected.contents
         mutable.update {
-            it.copy(pending = PendingText(selected.page, selected.rect, selected.kind, selected.contents, editing = selected.id))
+            it.copy(pending = PendingText(selected.page, selected.rect, selected.kind, text, editing = selected.id))
         }
     }
 
@@ -681,10 +942,140 @@ internal class AnnotateSession(
         mutable.update { it.copy(listed = all) }
     }
 
+    /**
+     * Links the plain web addresses written on [page] (FR-ANN-013): each one becomes a link over its text, as one undoable step. An
+     * address that a link on the page already opens is not linked again.
+     */
+    private suspend fun autoLink(page: Int) {
+        if (page !in 0 until pageCount) return
+        val text = charactersOf(page)
+        val linked = annotationsOf(page).filter { it.kind == AnnotationKind.LINK }.map { it.linkUri }.toSet()
+        val members = ArrayList<AnnotateEdit>()
+        for (url in LinkAddress.findUrlsOnPage(text)) {
+            if (url.address in linked) continue
+            val quads = AnnotateTextSelection.quadsBetween(text, url.first, url.last)
+            if (quads.isEmpty()) continue
+            val written = writeNew(
+                PdfAnnotation(
+                    id = 0,
+                    page = page,
+                    kind = AnnotationKind.LINK,
+                    rect = AnnotateGeometry.boundsOfPoints(quads.flatMap { cornersOf(it) }),
+                    linkUri = url.address,
+                ),
+            ) ?: break
+            members += AnnotateEdit(page, before = null, after = written, liveId = written.id)
+        }
+        if (members.isEmpty()) {
+            mutable.update { it.copy(message = AnnotateMessage.NO_LINKS_FOUND) }
+            return
+        }
+        recordBatch(members)
+    }
+
+    /**
+     * Removes every annotation in the document as one undoable step (FR-ANN-012). A picture stamp whose picture is not in memory stays,
+     * since an undo could not put it back; the person is told when some were kept.
+     */
+    private suspend fun removeAll() {
+        val members = ArrayList<AnnotateEdit>()
+        var kept = false
+        var refused = false
+        try {
+            pages@ for (page in 0 until pageCount) {
+                for (annotation in annotationsOf(page)) {
+                    if (!isRemovable(annotation)) {
+                        kept = true
+                        continue
+                    }
+                    if (!document.remove(page, annotation.id)) {
+                        refused = true
+                        break@pages
+                    }
+                    members += AnnotateEdit(page, before = annotation, after = null, liveId = 0)
+                }
+            }
+        } catch (refusedWrite: PdfAnnotationException) {
+            refused = true
+        }
+        recordBatch(members)
+        mutable.update {
+            it.copy(
+                message = when {
+                    refused -> AnnotateMessage.WRITE_REFUSED
+                    kept -> AnnotateMessage.SOME_KEPT
+                    members.isEmpty() -> AnnotateMessage.NOTHING_TO_REMOVE
+                    else -> null
+                },
+            )
+        }
+    }
+
+    /**
+     * Bakes every annotation into its page, so they stop being annotations and are drawn as part of the page (FR-ANN-012). A flatten
+     * cannot be undone, so the history is cleared: its steps name annotations that are no longer there.
+     */
+    private suspend fun flattenAll() {
+        var refused = false
+        val flattened = try {
+            document.flatten()
+        } catch (refusedWrite: PdfAnnotationException) {
+            // MuPDF may have flattened some pages before it refused, so the pages are read again whatever happened.
+            refused = true
+            true
+        }
+        if (!flattened) {
+            mutable.update { it.copy(message = AnnotateMessage.NOTHING_TO_REMOVE) }
+            return
+        }
+        history.clear()
+        pages.clear()
+        pictures.clear()
+        characters.clear()
+        for (page in 0 until pageCount) onPageWritten(page)
+        mutable.update {
+            it.copy(
+                selection = null,
+                draft = null,
+                settling = null,
+                pending = null,
+                canUndo = false,
+                canRedo = false,
+                unsaved = true,
+                listed = emptyList(),
+                message = if (refused) AnnotateMessage.FLATTEN_REFUSED else AnnotateMessage.FLATTENED,
+            )
+        }
+        if (mutable.value.listOpen) refreshList()
+    }
+
+    /**
+     * Writes the annotations read from an XFDF or FDF file as one undoable step (FR-ANN-012). An annotation on a page the document does
+     * not have is skipped, and so is one MuPDF refuses. A reply keeps no link to a comment of the other file, since its number means
+     * nothing here, so an imported comment starts a thread of its own.
+     */
+    private suspend fun importAll(imported: List<PdfAnnotation>) {
+        val members = ArrayList<AnnotateEdit>()
+        for (annotation in imported) {
+            if (annotation.page !in 0 until pageCount) continue
+            val written = writeNew(annotation.copy(id = 0, inReplyTo = 0)) ?: continue
+            members += AnnotateEdit(written.page, before = null, after = written, liveId = written.id)
+        }
+        if (members.isEmpty()) {
+            mutable.update { it.copy(message = AnnotateMessage.IMPORT_EMPTY) }
+            return
+        }
+        recordBatch(members)
+        mutable.update { it.copy(message = AnnotateMessage.IMPORTED) }
+    }
+
+    /** Every annotation of the document, read on the queue, since only the queue reads the document (FR-ANN-012). */
+    private suspend fun allAnnotations(): List<PdfAnnotation> = (0 until pageCount).flatMap { annotationsOf(it) }
+
     private suspend fun undo() {
         val edit = history.peekUndo() ?: return
         val done = try {
-            write(edit, edit.before)
+            undoStep(edit)
         } catch (refused: PdfAnnotationException) {
             false
         }
@@ -694,13 +1085,13 @@ internal class AnnotateSession(
         }
         history.undone()
         mutable.update { it.copy(settling = null) }
-        afterWrite(edit.page, selection = null)
+        for (page in pagesOf(edit)) afterWrite(page, selection = null)
     }
 
     private suspend fun redo() {
         val edit = history.peekRedo() ?: return
         val done = try {
-            write(edit, edit.after)
+            redoStep(edit)
         } catch (refused: PdfAnnotationException) {
             false
         }
@@ -710,7 +1101,38 @@ internal class AnnotateSession(
         }
         history.redone()
         mutable.update { it.copy(settling = null) }
-        afterWrite(edit.page, selection = null)
+        for (page in pagesOf(edit)) afterWrite(page, selection = null)
+    }
+
+    /** Undoes one step: a batch undoes its changes last first; a single change is written back. False when the document refused one. */
+    private suspend fun undoStep(edit: AnnotateEdit): Boolean {
+        if (edit.members.isNotEmpty()) {
+            for (member in edit.members.asReversed()) {
+                if (!undoStep(member)) return false
+            }
+            return true
+        }
+        val rawEdit = edit.rawEdit
+        return if (rawEdit != null) undoConversion(edit, rawEdit) else write(edit, edit.before)
+    }
+
+    /** Redoes one step: a batch redoes its changes in the order they were made. False when the document refused one. */
+    private suspend fun redoStep(edit: AnnotateEdit): Boolean {
+        if (edit.members.isNotEmpty()) {
+            for (member in edit.members) {
+                if (!redoStep(member)) return false
+            }
+            return true
+        }
+        val rawEdit = edit.rawEdit
+        return if (rawEdit != null) redoConversion(edit, rawEdit) else write(edit, edit.after)
+    }
+
+    /** Records a batch of changes already made, as one undoable step; nothing is recorded for an empty batch. */
+    private suspend fun recordBatch(members: List<AnnotateEdit>) {
+        if (members.isEmpty()) return
+        history.record(AnnotateEdit(members.first().page, before = null, after = null, liveId = 0, members = members))
+        for (page in members.map { it.page }.distinct()) afterWrite(page, selection = null)
     }
 
     /**
@@ -802,6 +1224,20 @@ internal class AnnotateSession(
     companion object {
         /** The width the viewer starts at: the middle of the three presets. */
         private const val DEFAULT_WIDTH_INDEX = 1
+
+        /** The size of a stamp placed with a tap, in points: a standard stamp's icon box, or a custom stamp's text box. */
+        private const val STAMP_WIDTH = 150f
+        private const val STAMP_HEIGHT = 50f
+
+        /** The size of the icon a voice comment is pinned with, in points. */
+        private const val VOICE_SIZE = 24f
+
+        /** How far to the right of the comment it answers a reply's note sits, in points. */
+        private const val REPLY_OFFSET = 6f
+
+        /** The name and media type a voice comment's recording is written with. */
+        private const val VOICE_FILE_NAME = "voice-comment.m4a"
+        private const val VOICE_MIME_TYPE = "audio/mp4"
 
         /** The offset that turns a tap with the pen into a two-point dot. */
         private const val DOT_OFFSET = 0.5f

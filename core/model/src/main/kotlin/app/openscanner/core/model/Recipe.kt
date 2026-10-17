@@ -250,6 +250,9 @@ object RecipeOpIds {
     /** Paints out what the eraser brush rubbed over, from the paper around it. */
     const val INPAINT = "inpaint"
 
+    /** Pixelates or blurs what the blur brush rubbed over, so a name or a figure cannot be read (FR-EDT-018). */
+    const val BLUR = "blur"
+
     /** Writes the time (and place) an evidence page was taken into its corner. */
     const val STAMP = "stamp"
 }

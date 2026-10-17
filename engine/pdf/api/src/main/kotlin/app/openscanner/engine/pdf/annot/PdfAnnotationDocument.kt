@@ -2,7 +2,7 @@
 package app.openscanner.engine.pdf.annot
 
 /**
- * An open PDF that can be annotated (M3 3.3, FR-ANN-001 to FR-ANN-006).
+ * An open PDF that can be annotated (M3 3.3, FR-ANN-001 to FR-ANN-006, FR-ANN-012).
  *
  * Annotations are standard PDF annotations: they are written into the file through MuPDF and saved incrementally, so the bytes
  * the file had before are still its first bytes. An open document is used from one place at a time, like the viewer's
@@ -27,6 +27,16 @@ interface PdfAnnotationDocument {
 
     /** Removes annotation [id] from [page]. False when the page has no such annotation. */
     suspend fun remove(page: Int, id: Int): Boolean
+
+    /**
+     * Flattens every annotation of the document into its pages (FR-ANN-012, "flatten annotations only"): each one's drawing
+     * becomes part of the page content, and the annotation itself is removed, so it can no longer be selected, edited or
+     * exported. Links and form fields are not annotations to flatten and stay as they are. The change is in memory until
+     * [save], like any other. Returns true when something was flattened, false when the document had nothing to flatten.
+     * Throws [PdfAnnotationException] when MuPDF refuses; the document may then be flattened in part, and the caller reads the
+     * pages again.
+     */
+    suspend fun flatten(): Boolean
 
     /** The characters of a page with their quads, for choosing text to mark up. */
     suspend fun textQuads(page: Int): PdfTextQuads

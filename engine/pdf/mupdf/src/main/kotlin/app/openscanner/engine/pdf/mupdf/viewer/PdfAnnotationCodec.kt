@@ -3,11 +3,13 @@ package app.openscanner.engine.pdf.mupdf.viewer
 
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfAttachment
 import app.openscanner.engine.pdf.annot.PdfColor
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 
 /**
@@ -29,7 +31,49 @@ internal class NativeAnnotationWrite(
     val fontSize: Float,
     /** The picture of an image stamp as JPEG bytes, or empty when the write carries no picture. */
     val image: ByteArray = ByteArray(0),
+    /** The review part of the write, applied by the native `applyReview` after `apply`. */
+    val review: NativeReviewWrite = NativeReviewWrite.NONE,
 )
+
+/**
+ * The review part of one write (FR-ANN-007 to FR-ANN-013), in the layout the native `applyReview` reads. Text is UTF-8 with no
+ * terminator. [state] is the index of the review status; [linkPage] is -1 for none.
+ */
+internal class NativeReviewWrite(
+    val lineStart: Int,
+    val cloudy: Boolean,
+    /** True for a dashed border; always false for a kind without a border line (FR-ANN-007). */
+    val dashed: Boolean,
+    val callout: FloatArray,
+    val author: ByteArray,
+    val inReplyTo: Int,
+    val state: Int,
+    val linkUri: ByteArray,
+    val linkPage: Int,
+    val stampName: ByteArray,
+    val attachmentName: ByteArray,
+    val attachmentType: ByteArray,
+    val attachmentBytes: ByteArray,
+) {
+    companion object {
+        /** The review part of a write for an annotation with no review properties. */
+        val NONE: NativeReviewWrite = NativeReviewWrite(
+            lineStart = 0,
+            cloudy = false,
+            dashed = false,
+            callout = FloatArray(0),
+            author = ByteArray(0),
+            inReplyTo = 0,
+            state = 0,
+            linkUri = ByteArray(0),
+            linkPage = -1,
+            stampName = ByteArray(0),
+            attachmentName = ByteArray(0),
+            attachmentType = ByteArray(0),
+            attachmentBytes = ByteArray(0),
+        )
+    }
+}
 
 /**
  * Turns annotations into the native arrays and the native arrays back into annotations (M3 3.3, FR-ANN-006).
@@ -41,7 +85,7 @@ internal class NativeAnnotationWrite(
  */
 internal object PdfAnnotationCodec {
     /** The values per annotation in the array `annotations` returns. Must match `ANNOT_STRIDE` in `mupdf_annot_jni.c`. */
-    const val STRIDE = 13
+    const val STRIDE = 26
 
     private const val ID = 0
     private const val TYPE = 1
@@ -56,6 +100,19 @@ internal object PdfAnnotationCodec {
     private const val INTERIOR = 10
     private const val LINE_END = 11
     private const val FONT_SIZE = 12
+    private const val LINE_START = 13
+    private const val CLOUDY = 14
+    private const val CALLOUT = 15
+    private const val AUTHOR = 16
+    private const val IN_REPLY_TO = 17
+    private const val STATE = 18
+    private const val LINK_URI = 19
+    private const val LINK_PAGE = 20
+    private const val STAMP_NAME = 21
+    private const val ATTACHMENT_NAME = 22
+    private const val ATTACHMENT_TYPE = 23
+    private const val ATTACHMENT_BYTES = 24
+    private const val DASHED = 25
 
     /** The write that states [annotation] completely. */
     fun encode(annotation: PdfAnnotation): NativeAnnotationWrite {
@@ -94,6 +151,32 @@ internal object PdfAnnotationCodec {
             lineEnding = annotation.lineEnding.pdfValue,
             fontSize = annotation.fontSize,
             image = annotation.image?.jpeg ?: ByteArray(0),
+            review = reviewOf(annotation),
+        )
+    }
+
+    /** The review part of [annotation]: its line start, cloud, dashes, callout, author, reply, status, link, stamp and file. */
+    private fun reviewOf(annotation: PdfAnnotation): NativeReviewWrite {
+        val attachment = annotation.attachment
+        val callout = FloatArray(2 * annotation.callout.size)
+        annotation.callout.forEachIndexed { index, point ->
+            callout[2 * index] = point.x
+            callout[2 * index + 1] = point.y
+        }
+        return NativeReviewWrite(
+            lineStart = annotation.lineStart.pdfValue,
+            cloudy = annotation.cloudy,
+            dashed = annotation.dashed && annotation.kind.hasBorder,
+            callout = callout,
+            author = annotation.author.toByteArray(Charsets.UTF_8),
+            inReplyTo = annotation.inReplyTo,
+            state = annotation.status.ordinal,
+            linkUri = annotation.linkUri.toByteArray(Charsets.UTF_8),
+            linkPage = annotation.linkPage,
+            stampName = annotation.stampName.toByteArray(Charsets.UTF_8),
+            attachmentName = attachment?.name?.toByteArray(Charsets.UTF_8) ?: ByteArray(0),
+            attachmentType = attachment?.mimeType?.toByteArray(Charsets.UTF_8) ?: ByteArray(0),
+            attachmentBytes = attachment?.bytes ?: ByteArray(0),
         )
     }
 
@@ -143,7 +226,41 @@ internal object PdfAnnotationCodec {
             vertices = if (isInk) emptyList() else pointsOf(points),
             lineEnding = PdfLineEnding.fromPdfValue(raw[at + LINE_END] as? Int ?: 0),
             fontSize = (raw[at + FONT_SIZE] as? Float ?: PdfAnnotation.DEFAULT_FONT_SIZE).coerceAtLeast(0f),
+            lineStart = PdfLineEnding.fromPdfValue(raw[at + LINE_START] as? Int ?: 0),
+            cloudy = raw[at + CLOUDY] as? Int == 1,
+            callout = calloutOf(raw[at + CALLOUT] as? FloatArray),
+            author = utf8(raw[at + AUTHOR] as? ByteArray),
+            inReplyTo = (raw[at + IN_REPLY_TO] as? Int ?: 0).coerceAtLeast(0),
+            status = ReviewStatus.entries.getOrElse(raw[at + STATE] as? Int ?: 0) { ReviewStatus.NONE },
+            linkUri = utf8(raw[at + LINK_URI] as? ByteArray),
+            linkPage = (raw[at + LINK_PAGE] as? Int ?: -1).coerceAtLeast(-1),
+            stampName = utf8(raw[at + STAMP_NAME] as? ByteArray),
+            attachment = attachmentOf(
+                name = utf8(raw[at + ATTACHMENT_NAME] as? ByteArray),
+                type = utf8(raw[at + ATTACHMENT_TYPE] as? ByteArray),
+                bytes = raw[at + ATTACHMENT_BYTES] as? ByteArray,
+            ),
+            dashed = kind.hasBorder && raw[at + DASHED] as? Int == 1,
         )
+    }
+
+    /** The callout's leader points from native floats, two a point; a callout that is not two or three points is none. */
+    private fun calloutOf(values: FloatArray?): List<PdfPoint> {
+        if (values == null) return emptyList()
+        val points = pointsOf(values)
+        return if (points.size in 2..3) points else emptyList()
+    }
+
+    /** UTF-8 text from native bytes; a missing array is the empty text. */
+    private fun utf8(bytes: ByteArray?): String = bytes?.toString(Charsets.UTF_8).orEmpty()
+
+    /**
+     * The file a file attachment carries, when it has a name and bytes. A comment whose audio the native side did not read keeps its
+     * place and text, and has no attachment.
+     */
+    private fun attachmentOf(name: String, type: String, bytes: ByteArray?): PdfAttachment? {
+        if (bytes == null || bytes.isEmpty() || name.isBlank()) return null
+        return PdfAttachment(name = name, mimeType = type, bytes = bytes)
     }
 
     /** A colour from the native components: none, gray (1), RGB (3) or CMYK (4). Null when there is no usable colour. */

@@ -3,12 +3,14 @@ package app.openscanner.engine.pdf.mupdf.viewer
 
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfAttachment
 import app.openscanner.engine.pdf.annot.PdfColor
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -66,7 +68,178 @@ class PdfAnnotationCodecTest {
         raw[10] = write.interior
         raw[11] = write.lineEnding
         raw[12] = write.fontSize
+        val review = write.review
+        raw[13] = review.lineStart
+        raw[14] = if (review.cloudy) 1 else 0
+        raw[15] = review.callout
+        raw[16] = review.author
+        raw[17] = review.inReplyTo
+        raw[18] = review.state
+        raw[19] = review.linkUri
+        raw[20] = review.linkPage
+        raw[21] = review.stampName
+        raw[22] = review.attachmentName
+        raw[23] = review.attachmentType
+        raw[24] = review.attachmentBytes
+        raw[25] = if (review.dashed) 1 else 0
         return raw
+    }
+
+    @Test
+    fun the_layout_has_the_review_values_after_the_font_size_and_the_dashes_last() {
+        assertThat(PdfAnnotationCodec.STRIDE).isEqualTo(26)
+    }
+
+    @Test
+    fun a_dashed_border_of_every_kind_with_a_border_line_comes_back_from_the_layout() {
+        val bordered = listOf(
+            annotation(AnnotationKind.RECTANGLE, fill = PdfColor(0.9f, 0.9f, 0.1f)),
+            annotation(AnnotationKind.ELLIPSE),
+            annotation(AnnotationKind.POLYGON, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(9f, 0f), PdfPoint(4f, 9f))),
+            annotation(AnnotationKind.POLYLINE, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(4f, 9f), PdfPoint(9f, 2f))),
+            annotation(AnnotationKind.LINE, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(9f, 9f))),
+            annotation(AnnotationKind.INK, strokes = listOf(listOf(PdfPoint(0f, 0f), PdfPoint(3f, 3f)))),
+        ).map { it.copy(dashed = true) }
+        for (original in bordered) {
+            assertThat(PdfAnnotationCodec.encode(original).review.dashed).isTrue()
+            val back = PdfAnnotationCodec.decode(rawOf(original), page = 3).single()
+            assertThat(back).isEqualTo(original.copy(page = 3))
+        }
+    }
+
+    @Test
+    fun an_annotation_is_solid_unless_it_says_it_is_dashed() {
+        val plain = annotation(AnnotationKind.RECTANGLE)
+        assertThat(plain.dashed).isFalse()
+        assertThat(PdfAnnotationCodec.encode(plain).review.dashed).isFalse()
+        assertThat(NativeReviewWrite.NONE.dashed).isFalse()
+    }
+
+    @Test
+    fun a_solid_shape_reads_back_solid() {
+        val solid = annotation(AnnotationKind.ELLIPSE, border = 3f)
+        val back = PdfAnnotationCodec.decode(rawOf(solid), page = 3).single()
+        assertThat(back.dashed).isFalse()
+        assertThat(back.borderWidth).isEqualTo(3f)
+    }
+
+    @Test
+    fun a_cloud_and_dashes_are_carried_side_by_side() {
+        val both = annotation(AnnotationKind.RECTANGLE).copy(cloudy = true, dashed = true)
+        val back = PdfAnnotationCodec.decode(rawOf(both), page = 3).single()
+        assertThat(back.cloudy).isTrue()
+        assertThat(back.dashed).isTrue()
+    }
+
+    @Test
+    fun dashes_are_not_written_for_a_kind_without_a_border_line() {
+        val kinds = listOf(
+            AnnotationKind.NOTE,
+            AnnotationKind.FREE_TEXT,
+            AnnotationKind.HIGHLIGHT,
+            AnnotationKind.STAMP,
+            AnnotationKind.LINK,
+            AnnotationKind.FILE_ATTACHMENT,
+        )
+        for (kind in kinds) {
+            val write = PdfAnnotationCodec.encode(annotation(kind).copy(dashed = true))
+            assertThat(write.review.dashed).isFalse()
+        }
+    }
+
+    @Test
+    fun a_dashed_value_on_a_kind_without_a_border_line_in_the_layout_is_ignored() {
+        val raw = rawOf(annotation(AnnotationKind.NOTE)).also { it[25] = 1 }
+        assertThat(PdfAnnotationCodec.decode(raw, page = 3).single().dashed).isFalse()
+    }
+
+    @Test
+    fun a_missing_or_odd_dashed_value_reads_as_solid() {
+        val missing = rawOf(annotation(AnnotationKind.RECTANGLE).copy(dashed = true)).also { it[25] = null }
+        assertThat(PdfAnnotationCodec.decode(missing, page = 3).single().dashed).isFalse()
+        val odd = rawOf(annotation(AnnotationKind.RECTANGLE)).also { it[25] = 7 }
+        assertThat(PdfAnnotationCodec.decode(odd, page = 3).single().dashed).isFalse()
+    }
+
+    @Test
+    fun a_reply_keeps_its_parent_reviewer_status_and_author_through_the_layout() {
+        val reply = annotation(AnnotationKind.NOTE, id = 9).copy(
+            inReplyTo = 4,
+            author = "Ben Ö",
+            contents = "agreed",
+            status = ReviewStatus.ACCEPTED,
+        )
+        val decoded = PdfAnnotationCodec.decode(rawOf(reply), page = 3).single()
+        assertThat(decoded).isEqualTo(reply.copy(page = 3))
+    }
+
+    @Test
+    fun a_cloud_and_a_callout_and_the_line_start_come_back_from_the_layout() {
+        val callout = annotation(AnnotationKind.FREE_TEXT).copy(
+            cloudy = true,
+            callout = listOf(PdfPoint(1f, 2f), PdfPoint(3f, 4f), PdfPoint(5f, 6f)),
+        )
+        val line = annotation(AnnotationKind.LINE, vertices = listOf(PdfPoint(0f, 0f), PdfPoint(5f, 6f))).copy(
+            lineStart = PdfLineEnding.SQUARE,
+            lineEnding = PdfLineEnding.SLASH,
+        )
+        val decoded = PdfAnnotationCodec.decode(rawOf(callout) + rawOf(line), page = 3)
+        assertThat(decoded).containsExactly(callout.copy(page = 3), line.copy(page = 3)).inOrder()
+    }
+
+    @Test
+    fun a_link_keeps_its_uri_or_its_page() {
+        val uri = annotation(AnnotationKind.LINK).copy(linkUri = "https://example.com/x")
+        val page = annotation(AnnotationKind.LINK, id = 8).copy(linkPage = 2)
+        assertThat(PdfAnnotationCodec.decode(rawOf(uri), page = 3).single().linkUri).isEqualTo("https://example.com/x")
+        assertThat(PdfAnnotationCodec.decode(rawOf(page), page = 3).single().linkPage).isEqualTo(2)
+    }
+
+    @Test
+    fun a_link_with_no_review_values_in_the_layout_has_no_page_and_no_uri() {
+        val raw = arrayOfNulls<Any?>(PdfAnnotationCodec.STRIDE)
+        raw[0] = 5
+        raw[1] = AnnotationKind.LINK.pdfType
+        raw[2] = floatArrayOf(0f, 0f, 9f, 9f)
+        val decoded = PdfAnnotationCodec.decode(raw, page = 0).single()
+        assertThat(decoded.linkPage).isEqualTo(-1)
+        assertThat(decoded.linkUri).isEmpty()
+        assertThat(decoded.status).isEqualTo(ReviewStatus.NONE)
+    }
+
+    @Test
+    fun a_review_state_index_the_enum_does_not_have_is_none() {
+        val raw = rawOf(annotation(AnnotationKind.NOTE)).also { it[18] = 99 }
+        assertThat(PdfAnnotationCodec.decode(raw, page = 3).single().status).isEqualTo(ReviewStatus.NONE)
+    }
+
+    @Test
+    fun a_voice_comment_keeps_its_name_type_and_bytes_and_one_without_bytes_has_no_file() {
+        val voice = annotation(AnnotationKind.FILE_ATTACHMENT).copy(
+            attachment = PdfAttachment("note.m4a", "audio/mp4", byteArrayOf(1, 2, 3)),
+        )
+        val kept = PdfAnnotationCodec.decode(rawOf(voice), page = 3).single().attachment
+        assertThat(kept?.name).isEqualTo("note.m4a")
+        assertThat(kept?.mimeType).isEqualTo("audio/mp4")
+        assertThat(kept?.bytes?.toList()).containsExactly(1.toByte(), 2.toByte(), 3.toByte()).inOrder()
+
+        val raw = rawOf(annotation(AnnotationKind.FILE_ATTACHMENT))
+        assertThat(PdfAnnotationCodec.decode(raw, page = 3).single().attachment).isNull()
+    }
+
+    @Test
+    fun a_stamp_keeps_its_standard_name() {
+        val stamp = annotation(AnnotationKind.STAMP).copy(stampName = "Approved")
+        assertThat(PdfAnnotationCodec.decode(rawOf(stamp), page = 3).single().stampName).isEqualTo("Approved")
+    }
+
+    @Test
+    fun a_write_states_its_review_part_with_the_status_index_and_the_reply_number() {
+        val reply = annotation(AnnotationKind.NOTE).copy(inReplyTo = 4, status = ReviewStatus.COMPLETED)
+        val review = PdfAnnotationCodec.encode(reply).review
+        assertThat(review.inReplyTo).isEqualTo(4)
+        assertThat(review.state).isEqualTo(ReviewStatus.COMPLETED.ordinal)
+        assertThat(review.linkPage).isEqualTo(-1)
     }
 
     @Test
@@ -173,7 +346,7 @@ class PdfAnnotationCodecTest {
     @Test
     fun an_entry_of_a_kind_the_app_does_not_write_is_left_out() {
         val raw = rawOf(annotation(AnnotationKind.NOTE))
-        raw[1] = 1 // a link
+        raw[1] = 14 // a caret, which the app does not write
         assertThat(PdfAnnotationCodec.decode(raw, page = 0)).isEmpty()
     }
 

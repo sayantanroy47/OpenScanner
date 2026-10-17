@@ -20,7 +20,8 @@ class PdfAnnotationModelTest {
 
     @Test
     fun a_subtype_the_app_does_not_write_is_no_kind() {
-        assertThat(AnnotationKind.fromPdfType(1)).isNull()
+        assertThat(AnnotationKind.fromPdfType(1)).isEqualTo(AnnotationKind.LINK)
+        assertThat(AnnotationKind.fromPdfType(17)).isEqualTo(AnnotationKind.FILE_ATTACHMENT)
         assertThat(AnnotationKind.fromPdfType(14)).isNull()
         assertThat(AnnotationKind.fromPdfType(-1)).isNull()
     }
@@ -55,6 +56,29 @@ class PdfAnnotationModelTest {
             AnnotationKind.SQUIGGLY,
             AnnotationKind.STRIKE_OUT,
         )
+    }
+
+    @Test
+    fun the_kinds_with_a_border_line_are_the_shapes_the_lines_and_ink() {
+        val bordered = AnnotationKind.entries.filter { it.hasBorder }
+        assertThat(bordered).containsExactly(
+            AnnotationKind.LINE,
+            AnnotationKind.RECTANGLE,
+            AnnotationKind.ELLIPSE,
+            AnnotationKind.POLYGON,
+            AnnotationKind.POLYLINE,
+            AnnotationKind.INK,
+        )
+    }
+
+    @Test
+    fun a_new_annotation_has_a_solid_border_and_a_copy_can_make_it_dashed() {
+        val shape = PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(0f, 0f, 9f, 9f))
+        assertThat(shape.dashed).isFalse()
+        val dashed = shape.copy(dashed = true)
+        assertThat(dashed.dashed).isTrue()
+        assertThat(dashed).isNotEqualTo(shape)
+        assertThat(dashed.movedBy(2f, 3f).dashed).isTrue()
     }
 
     @Test

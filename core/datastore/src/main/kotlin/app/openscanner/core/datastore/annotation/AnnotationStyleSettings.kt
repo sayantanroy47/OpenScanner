@@ -18,6 +18,8 @@ data class AnnotationStyleSettings(
     val widths: List<Float> = DEFAULT_WIDTHS,
     /** The favourite pens and presets, most recently saved first, at most eight. */
     val favourites: List<PenPresetSettings> = emptyList(),
+    /** The reviewer's name for comments and stamps; empty when none is set. Read as empty by a build that predates it. */
+    val reviewer: String = "",
 ) {
     companion object {
         val DEFAULT_COLORS: List<String> = listOf("1C1A17", "FFD633", "D93029", "2168D3", "2E9A4F", "8C8C8C")
