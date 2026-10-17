@@ -25,6 +25,7 @@ import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.naming.NamingSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.recognition.RecognitionSettings
+import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
@@ -113,6 +114,12 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
 import app.openscanner.core.security.PackSideloader
 import app.openscanner.core.security.PackStore
+import app.openscanner.core.security.secrets.KeystoreSecretAead
+import app.openscanner.core.security.secrets.LegacySecretSources
+import app.openscanner.core.security.secrets.PinHasher
+import app.openscanner.core.security.secrets.PlaintextMigration
+import app.openscanner.core.security.secrets.SealedText
+import app.openscanner.core.security.secrets.SecretStore
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.zxing.ZxingBarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
@@ -139,6 +146,9 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
 import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
+import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.BiometricPrompting
+import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.feature.camera.contract.CameraLauncher
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
@@ -577,7 +587,7 @@ class AppContainer(
     val barcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers) }
 
     /** The log of what the barcode mode read (M1 1.7-09). */
-    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers) }
+    val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers, SealedText(secretAead)) }
 
     val sheetComposer: SheetComposer by lazy {
         SheetComposer(pageRenderer, imageOps, documentRepository, fileStore, dispatchers)
@@ -652,6 +662,38 @@ class AppContainer(
 
     /** Whether a pack may be downloaded over mobile data (Settings, Languages). */
     val privacySettings: TypedSettingsStore<PrivacySettings> get() = privacyStore
+
+    /**
+     * Every secret the app holds, sealed under the Keystore-wrapped Tink key (FR-SEC-005, ADR-0007).
+     *
+     * The file is in `noBackupFilesDir`, so cloud backup and device transfer leave it out. The AEAD is made on first use,
+     * not here, so the cold start does not open the Keystore for a lock it does not yet need.
+     */
+    val secretStore: SecretStore by lazy {
+        SecretStore(secretAead, File(application.noBackupFilesDir, "secrets.json"))
+    }
+
+    /**
+     * The one AEAD every sealed value uses: the secret store, and the text of the barcode history (FR-SEC-005). Made on first
+     * use, so the Keystore is opened by the first secret read or write and not by the cold start.
+     */
+    private val secretAead by lazy { KeystoreSecretAead.deferred(application) }
+
+    private val securityStore by lazy {
+        settingsStoreFactory.create(SecuritySettings.STORE, SecuritySettings.serializer(), SecuritySettings.Default)
+    }
+
+    /** The app lock: the PIN, the biometric, the timeout and the wrong-PIN wait (FR-SEC-004). */
+    val appLockController: AppLockController by lazy {
+        AppLockController(
+            settings = securityStore,
+            secrets = secretStore,
+            hasher = PinHasher(),
+            clock = SystemLockClock,
+            biometricAvailable = { BiometricPrompting.canUse(application) },
+            scope = applicationScope,
+        )
+    }
 
     /** Where installed packs live: `files/models/<pack id>/`. */
     val packStore: PackStore by lazy { PackStore(File(application.filesDir, "models")) }
@@ -780,6 +822,16 @@ class AppContainer(
     fun prime() {
         // The stored consent is read first: until it is, the answer to every request is "no".
         startPrivacy()
+        // The app lock reads its setting and decides the first state, which is locked when a lock is set up (FR-SEC-004).
+        appLockController.start()
+        // Plain-text secrets from earlier builds move into the sealed store once (FR-SEC-005). A failed run leaves its marker
+        // unset, so the next start tries again.
+        applicationScope.launch {
+            runCatching { PlaintextMigration(secretStore, LegacySecretSources.all).runOnce() }
+        }
+        // Barcode text written before it was sealed is sealed now. Each launch finds only the rows still plain, so after the
+        // first run this does nothing (FR-SEC-005). A failed run leaves the plain rows for the next launch.
+        applicationScope.launch { runCatching { barcodeHistory.sealPlainRows() } }
         applicationScope.launch { (flagStore as? DataStoreFlagStore)?.prime() }
         applicationScope.launch {
             // Scheduling is the app's first genuine need for background work, and it is what initialises

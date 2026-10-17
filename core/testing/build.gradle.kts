@@ -28,6 +28,8 @@ dependencies {
     // `DocumentRepository` can name every method and both entity types without repeating this
     // dependency (1.1-24).
     api(project(":core:database"))
+    // `testSealedText` makes the Tink primitive the barcode history seals its text with, so a test can name `SealedText`.
+    api(project(":core:security"))
     // `FakeImageOps` implements `ImageOps`, so a consumer that builds a `FilterStep` or `FilterSwatches` can name it.
     api(project(":engine:imaging:api"))
     // `FakeCaptureContext` implements the capture contract, so a capture module can test its mode without a camera.

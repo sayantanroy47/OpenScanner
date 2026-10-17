@@ -85,6 +85,7 @@ import app.openscanner.core.ui.LocalSnackbarHostState
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.core.ui.ScanIconControl
+import app.openscanner.feature.applock.impl.AppLockGate
 /**
  * The app shell: the navigation host, the floating dock and the Scan orb.
  *
@@ -157,48 +158,50 @@ fun OpenScannerShell(
                 LocalSnackbarHostState provides snackbarHostState,
                 LocalScanIconControl provides scanIcon,
             ) {
-                Scaffold(
-                    modifier = modifier.fillMaxSize(),
-                    containerColor = OsTheme.colors.background,
-                    contentColor = OsTheme.colors.ink,
-                    // Above the dock where there is one, so an undo is never drawn over the orb and the tabs.
-                    snackbarHost = {
-                        OsSnackbarHost(
-                            snackbarHostState,
-                            modifier = if (dockVisible) Modifier.padding(bottom = DOCK_CLEARANCE) else Modifier,
-                        )
-                    },
-                    // Edge to edge: every screen draws behind the system bars and pads its own controls clear of them.
-                    // The scaffold's default insets lifted every screen above the navigation bar and left a strip of bare
-                    // paper under the camera's sheet and the dock's fade.
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                ) { padding ->
-                    // **The paper, and it is the app's bottom layer (1.2-02).** The design puts everything
-                    // except the dock, the orb, the resume card and the camera controls flat on this texture,
-                    // so it wraps the whole nav host rather than living in each screen: the first screen that
-                    // forgot would be a different colour from its neighbour.
-                    //
-                    // Behind the `Scaffold`'s own `containerColor` rather than instead of it, because the
-                    // scaffold paints the window background and the grain sits on top of that. The camera
-                    // paints opaque black over its whole surface, which is how PRD §12's "the viewfinder is
-                    // never paper" is satisfied without this having to know about the camera.
-                    PaperSurface {
-                        // One shared-transition host around the screens and the dock, so the Scan orb can travel from the
-                        // dock into the camera as its shutter (idea board 18) and a cover can grow out of its library card
-                        // (idea board 25).
-                        SharedTransitionLayout(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(bottom = padding.calculateBottomPadding()),
-                        ) {
-                            CompositionLocalProvider(LocalOsSharedTransitionScope provides this) {
-                                ShellBody(
-                                    backStack = backStack,
-                                    installers = installers,
-                                    glassState = glassState,
-                                    dockVisible = dockVisible,
-                                    active = active,
-                                )
+                AppLockGate(lock = container.appLockController, modifier = modifier) {
+                    Scaffold(
+                        modifier = modifier.fillMaxSize(),
+                        containerColor = OsTheme.colors.background,
+                        contentColor = OsTheme.colors.ink,
+                        // Above the dock where there is one, so an undo is never drawn over the orb and the tabs.
+                        snackbarHost = {
+                            OsSnackbarHost(
+                                snackbarHostState,
+                                modifier = if (dockVisible) Modifier.padding(bottom = DOCK_CLEARANCE) else Modifier,
+                            )
+                        },
+                        // Edge to edge: every screen draws behind the system bars and pads its own controls clear of them.
+                        // The scaffold's default insets lifted every screen above the navigation bar and left a strip of bare
+                        // paper under the camera's sheet and the dock's fade.
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    ) { padding ->
+                        // **The paper, and it is the app's bottom layer (1.2-02).** The design puts everything
+                        // except the dock, the orb, the resume card and the camera controls flat on this texture,
+                        // so it wraps the whole nav host rather than living in each screen: the first screen that
+                        // forgot would be a different colour from its neighbour.
+                        //
+                        // Behind the `Scaffold`'s own `containerColor` rather than instead of it, because the
+                        // scaffold paints the window background and the grain sits on top of that. The camera
+                        // paints opaque black over its whole surface, which is how PRD §12's "the viewfinder is
+                        // never paper" is satisfied without this having to know about the camera.
+                        PaperSurface {
+                            // One shared-transition host around the screens and the dock, so the Scan orb can travel from the
+                            // dock into the camera as its shutter (idea board 18) and a cover can grow out of its library card
+                            // (idea board 25).
+                            SharedTransitionLayout(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = padding.calculateBottomPadding()),
+                            ) {
+                                CompositionLocalProvider(LocalOsSharedTransitionScope provides this) {
+                                    ShellBody(
+                                        backStack = backStack,
+                                        installers = installers,
+                                        glassState = glassState,
+                                        dockVisible = dockVisible,
+                                        active = active,
+                                    )
+                                }
                             }
                         }
                     }

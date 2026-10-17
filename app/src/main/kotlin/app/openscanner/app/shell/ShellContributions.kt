@@ -22,6 +22,7 @@ import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.feature.applock.impl.AppLockSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.settings.ScanningSection
@@ -112,7 +113,7 @@ fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureMode
 /** The settings sections the Settings screen renders, in the order each one asks for. */
 fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     // Ordered by each section's own `order`: Appearance 10, Scanning 100, Text recognition 150, Privacy 210,
-    // About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
+    // Privacy and security 220 (the app lock, FR-SEC-004), About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
     // for, and what lets a feature module contribute a section without `app` knowing where it goes.
     //
     // **Two are contributed by feature modules** (1.2-07), each because it owns the behaviour those rows
@@ -125,6 +126,7 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     RecognitionSection(),
     NamingSection(),
     PrivacySection(),
+    AppLockSection(),
     PerformanceSection(),
     AboutSection(
         onOpenLicenses = { container.navigator.goTo(LicensesRoute) },

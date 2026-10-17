@@ -296,6 +296,10 @@ interface BarcodeScanDao {
     @Query("SELECT * FROM barcode_scan ORDER BY scannedAt DESC LIMIT 1")
     suspend fun latest(): BarcodeScanEntity?
 
+    /** Every row, for the one-time pass that seals the text of rows written before sealing (FR-SEC-005). */
+    @Query("SELECT * FROM barcode_scan")
+    suspend fun all(): List<BarcodeScanEntity>
+
     @Upsert
     suspend fun upsert(scan: BarcodeScanEntity)
 

@@ -17,6 +17,7 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.testSealedText
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.BarcodeValue
 import app.openscanner.engine.barcode.Symbology
@@ -421,7 +422,7 @@ class CameraViewModelTest {
 
     @Test
     fun a_code_seen_in_two_frames_opens_the_sheet_and_goes_in_the_history() = runTest {
-        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true), now = { 1_000L })
+        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true), sealer = testSealedText(), now = { 1_000L })
         val rig = barcodeRig(history)
         inView = listOf(code("https://example.org"))
 

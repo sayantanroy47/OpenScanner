@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.flags.BuildFlags
+import app.openscanner.feature.applock.impl.observeProcessLifecycle
 
 /**
  * The application object.
@@ -90,6 +91,8 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         container
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
         container.prime()
+        // The app lock follows the whole process going to the background and coming back (FR-SEC-004).
+        container.appLockController.observeProcessLifecycle()
     }
 
     private fun installCrashReporter() {

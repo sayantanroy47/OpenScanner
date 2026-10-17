@@ -47,6 +47,9 @@ import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.feature.applock.impl.AppLockController
+import app.openscanner.feature.applock.impl.LockClock
+import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
@@ -348,6 +351,20 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun egressAuditLog(container: AppContainer): EgressAuditLog = container.egressAuditLog
+
+    /**
+     * The app lock (FR-SEC-004): the lock screen's ViewModel and the settings section both ask the graph for it.
+     *
+     * `@SingleIn` for the reason every block above gives: a second controller would hold a second copy of the lock state, and
+     * one screen could show the app open while another showed it locked.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun appLockController(container: AppContainer): AppLockController = container.appLockController
+
+    /** The clock the lock reads. A value with no state, so it is the device's own clock every time. */
+    @Provides
+    fun lockClock(): LockClock = SystemLockClock
 
     /**
      * The consent sink `PrivacyViewModel` calls, as a qualified function type.
