@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,6 +24,8 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
@@ -117,11 +117,11 @@ class DestinationsSection : SettingsSection {
                     text = stringResource(R.string.os_feature_sendto_impl_format_label),
                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                     color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = OsSpacing.xs),
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
                 ) {
                     state.formats.forEach { format ->
                         OsChip(
@@ -186,7 +186,7 @@ class DestinationsSection : SettingsSection {
                     text = stringResource(R.string.os_feature_sendto_impl_email_tokens),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = OsSpacing.xxs),
                 )
             }
 
@@ -232,11 +232,11 @@ private fun connectionLabel(connection: DestinationConnection?): Int = when (con
 
 @Composable
 private fun FieldRow(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
+    OsTextField(
         value = value,
         onValueChange = onChange,
+        label = label,
         singleLine = true,
-        label = { Text(label) },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.padding(vertical = OsSpacing.xxs),
     )
 }
