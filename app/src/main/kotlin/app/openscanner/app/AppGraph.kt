@@ -23,6 +23,9 @@ import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -52,6 +55,7 @@ import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.LanguagePackManager
@@ -65,6 +69,10 @@ import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -121,6 +129,15 @@ interface AppGraph : ViewModelGraph {
      */
     @Multibinds(allowEmpty = true)
     val entryInstallers: Set<EntryInstaller>
+
+    /**
+     * Every tool the Tools hub lists (FR-LIB-009, ADR-0014).
+     *
+     * The same shape as [entryInstallers]: a feature contributes a `ToolDescriptor` with `@ContributesIntoSet` and the hub
+     * receives it here, with no list to edit. `allowEmpty` for the same reason: a build with no tools still has a hub.
+     */
+    @Multibinds(allowEmpty = true)
+    val toolDescriptors: Set<ToolDescriptor>
 
     /**
      * The app's navigator (ADR 5.2 rule 1).
@@ -220,6 +237,39 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun importScheduler(container: AppContainer): ImportScheduler = container.importScheduler
+
+    /**
+     * The conversion tools' seams and engines (FR-CNV-001, FR-CNV-002). Each is the container's own instance, so the
+     * stager and the scheduler the import screen uses are the same ones these tools use.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pickedFiles(container: AppContainer): PickedFiles = container.pickedFiles
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun importQueue(container: AppContainer): ImportQueue = container.importQueue
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun imagesToPdf(container: AppContainer): ImagesToPdf = container.imagesToPdf
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfToImages(container: AppContainer): PdfToImages = container.pdfToImages
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun conversionWorkspace(container: AppContainer): ConversionWorkspace = container.conversionWorkspace
+
+    /** The Tools hub's recent list and its library, for the hub's ViewModel (FR-LIB-009). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun recentTools(container: AppContainer): RecentTools = container.recentTools
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun toolDocuments(container: AppContainer): ToolDocuments = container.toolDocuments
 
     /** Where saved exports go and what they are called (M1 1.11-10). */
     @Provides

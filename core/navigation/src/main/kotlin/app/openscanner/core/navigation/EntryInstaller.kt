@@ -92,6 +92,9 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(IdPhotoRoute::class)
         subclass(TableRoute::class)
         subclass(VerifyRoute::class)
+        subclass(ToolsRoute::class)
+        subclass(ImagesToPdfRoute::class)
+        subclass(PdfToImagesRoute::class)
     }
 }
 

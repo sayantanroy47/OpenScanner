@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.convert.impl
+
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.navigation.ImagesToPdfRoute
+import app.openscanner.core.navigation.PdfToImagesRoute
+import app.openscanner.core.navigation.ToolDescriptor
+import app.openscanner.core.navigation.ToolGroup
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+
+/** Images to PDF, listed under Convert in the Tools hub (FR-CNV-001). It opens its screen directly. */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class ImagesToPdfTool : ToolDescriptor {
+    override val id: String = "convert.images-to-pdf"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_images_to_pdf_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_images_to_pdf_subtitle
+    override val icon: ImageVector = OsIcons.Pages
+    override val order: Int = 10
+    override val recommended: Boolean = true
+
+    override fun routeFor(documentId: String?): NavKey = ImagesToPdfRoute
+}
+
+/** PDF to pictures, listed under Convert in the Tools hub (FR-CNV-002). It opens its screen directly. */
+@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
+@SingleIn(AppScope::class)
+@Inject
+class PdfToImagesTool : ToolDescriptor {
+    override val id: String = "convert.pdf-to-images"
+    override val group: ToolGroup = ToolGroup.CONVERT
+    override val titleRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_images_title
+    override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_images_subtitle
+    override val icon: ImageVector = OsIcons.Page
+    override val order: Int = 20
+    override val recommended: Boolean = true
+
+    override fun routeFor(documentId: String?): NavKey = PdfToImagesRoute
+}

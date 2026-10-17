@@ -63,6 +63,9 @@ import app.openscanner.core.domain.imaging.RotateStep
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillDetector
 import app.openscanner.core.domain.imaging.WarpStep
+import app.openscanner.core.domain.convert.ConversionWorkspace
+import app.openscanner.core.domain.convert.ImagesToPdf
+import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
@@ -168,6 +171,15 @@ import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.CameraLauncherImpl
 import app.openscanner.feature.camera.impl.facade.CameraXFacade
+import app.openscanner.feature.convert.impl.ImportQueue
+import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.convert.impl.SchedulerImportQueue
+import app.openscanner.feature.convert.impl.StagerPickedFiles
+import app.openscanner.feature.tools.impl.RecentTools
+import app.openscanner.feature.tools.impl.RepositoryToolDocuments
+import app.openscanner.feature.tools.impl.SettingsRecentTools
+import app.openscanner.feature.tools.impl.ToolDocuments
+import app.openscanner.feature.tools.impl.ToolUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -552,6 +564,31 @@ class AppContainer(
     }
 
     val importScheduler: ImportScheduler by lazy { ImportScheduler(application) }
+
+    /** Copies the pictures or PDF a conversion tool was given into the app, as the import does (FR-CNV-001, FR-CNV-002). */
+    val pickedFiles: PickedFiles by lazy { StagerPickedFiles(importStager) }
+
+    /** Queues the import that adds a converted PDF to the library (FR-CNV-001). */
+    val importQueue: ImportQueue by lazy { SchedulerImportQueue(importScheduler) }
+
+    /** Pictures to a PDF (FR-CNV-001). */
+    val imagesToPdf: ImagesToPdf by lazy { ImagesToPdf(imageImporter, pdfExporter, dispatchers) }
+
+    /** A PDF's pages to pictures (FR-CNV-002). */
+    val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, dispatchers) }
+
+    /** Where a conversion writes the PDF it hands to the library. App storage, because the import reads it later. */
+    val conversionWorkspace: ConversionWorkspace by lazy {
+        ConversionWorkspace(File(application.filesDir, "conversions"))
+    }
+
+    /** The Tools hub's Recent row, kept in its own settings file (FR-LIB-009). */
+    val recentTools: RecentTools by lazy {
+        SettingsRecentTools(settingsStoreFactory.create("tools", ToolUsage.serializer(), ToolUsage()))
+    }
+
+    /** The library's documents, for a tool that works on one (FR-LIB-009). */
+    val toolDocuments: ToolDocuments by lazy { RepositoryToolDocuments(documentRepository) }
 
     val importJob: ImportJob by lazy {
         ImportJob(
