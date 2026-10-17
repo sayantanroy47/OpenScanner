@@ -1432,6 +1432,7 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
                     row[7] = sqrtf(m.c * m.c + m.d * m.d);
                 }
             }
+            fz_drop_image(ctx, image);
         }
         jsize n = (jsize)(count * OS_IMAGE_FIELDS);
         result = (*env)->NewFloatArray(env, n);
@@ -1485,6 +1486,9 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEd
     }
     return result;
 }
+
+// Defined with the content editing below; declared here because the per-image recompression uses it.
+static pdf_obj *page_subdict(fz_context *ctx, pdf_document *doc, pdf_obj *page, pdf_obj *key);
 
 // Recompresses one image XObject of a page (FR-PDF-020, per-image DPI and quality). The image is scaled down, never up, so that
 // its pixels are no more than [maxDpi] at the size the page displays it ([displayWidth] by [displayHeight] points; a zero size
