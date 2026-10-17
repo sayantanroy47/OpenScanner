@@ -4,6 +4,8 @@ package app.openscanner.core.domain.search
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.PageEntity
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSemanticDao
+import app.openscanner.core.testing.MatchingSearchDao
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest

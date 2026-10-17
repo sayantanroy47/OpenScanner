@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.search
 
+import app.openscanner.core.testing.FakeSemanticDao
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first

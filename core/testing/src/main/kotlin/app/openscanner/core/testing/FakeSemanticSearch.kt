@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.core.domain.search
+package app.openscanner.core.testing
 
 import app.openscanner.core.database.ChunkRow
 import app.openscanner.core.database.DocumentTextRow
@@ -17,12 +17,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * An in-memory [SemanticDao] for tests of the semantic index and the orchestration above it. Nothing here is product code;
- * the real DAO is exercised by the device lane.
+ * An in-memory [SemanticDao] for tests of the semantic index and the search above it. Nothing here ships: the real DAO is
+ * exercised by the device lane.
  *
- * [pageText] is what the word index holds for each page, and [pagePositions] is the page table's row for it.
+ * [pageText] is what the word index holds for each page, as document id and text, and [pagePositionRows] is the page
+ * table's row for it. [addPage] writes both, the way the app's writers do.
  */
-internal class FakeSemanticDao : SemanticDao {
+class FakeSemanticDao : SemanticDao {
     val chunkRows = mutableListOf<TextChunkEntity>()
     val pageText = linkedMapOf<String, Pair<String, String>>()
     val pagePositionRows = mutableListOf<PagePositionRow>()
@@ -30,7 +31,7 @@ internal class FakeSemanticDao : SemanticDao {
     private val savedFlow = MutableStateFlow<List<SavedSearchEntity>>(emptyList())
     private var nextId = 1L
 
-    /** Records a page as indexed and placed in its document, the way the app's writers would. */
+    /** Records a page as indexed and placed in its document. */
     fun addPage(pageId: String, documentId: String, text: String, pageIndex: Int = 0) {
         pageText[pageId] = documentId to text
         pagePositionRows += PagePositionRow(pageId, documentId, pageIndex)
@@ -68,9 +69,9 @@ internal class FakeSemanticDao : SemanticDao {
     override suspend fun textOfPages(pageIds: List<String>): List<PageTextRow> =
         pageIds.mapNotNull { id -> pageText[id]?.let { PageTextRow(id, it.second) } }
 
-    override suspend fun textOfDocuments(documentIds: List<String>): List<DocumentTextRow> = pageText
-        .filter { (_, value) -> value.first in documentIds }
-        .map { (pageId, value) -> DocumentTextRow(value.first, value.second) }
+    override suspend fun textOfDocuments(documentIds: List<String>): List<DocumentTextRow> = pageText.values
+        .filter { it.first in documentIds }
+        .map { DocumentTextRow(it.first, it.second) }
 
     override suspend fun pagePositions(pageIds: List<String>): List<PagePositionRow> =
         pagePositionRows.filter { it.pageId in pageIds }
@@ -96,12 +97,12 @@ internal class FakeSemanticDao : SemanticDao {
 }
 
 /**
- * An in-memory [SearchDao] that ranks by plain containment, so [SearchProvider] can run in a host test. The device lane
+ * An in-memory [SearchDao] that ranks by plain containment, so the search provider can run in a host test. The device lane
  * tests the real `bm25` ranking; this one only has to find the words.
  *
  * [failing] makes every word query throw, for the path where the index is broken.
  */
-internal class MatchingSearchDao : SearchDao {
+class MatchingSearchDao : SearchDao {
     val rows = mutableListOf<IndexedPage>()
     var failing: Boolean = false
 
@@ -124,7 +125,7 @@ internal class MatchingSearchDao : SearchDao {
                     title = row.title,
                     snippet = row.text.take(SNIPPET),
                     score = 1.0,
-                    titleMatched = row.title.lowercase().contains(terms.first()),
+                    titleMatched = terms.isNotEmpty() && row.title.lowercase().contains(terms.first()),
                     updatedAt = 0L,
                 )
             }
