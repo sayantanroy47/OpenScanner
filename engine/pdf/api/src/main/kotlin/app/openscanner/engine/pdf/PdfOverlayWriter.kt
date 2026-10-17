@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf
+
+import app.openscanner.engine.pdf.viewer.PdfRect
+import java.io.File
+
+/**
+ * Writes pictures onto the pages of an existing PDF (M3 3.4, FR-SIG-004: finalising placed signatures).
+ *
+ * The writer never edits the file in place. It works on a copy, and replaces the original with the copy only when every
+ * picture went in and the save succeeded. A failure at any step leaves the original exactly as it was.
+ */
+interface PdfOverlayWriter {
+    /**
+     * Draws each of [overlays] on its page of [source], saved as an incremental update so the document's earlier content and
+     * history stay in the file. Throws [PdfWriteException] when the document cannot be written; [source] is then unchanged.
+     */
+    suspend fun apply(source: File, overlays: List<PdfImageOverlay>)
+}
+
+/**
+ * One picture to draw on one page.
+ *
+ * [png] is the picture with its alpha, so a transparent background stays transparent on the page. [rect] is where it goes, in
+ * points from the top-left corner of the page's visible box, and [rotationDegrees] turns it about the rectangle's centre,
+ * clockwise as the screen shows it.
+ */
+class PdfImageOverlay(
+    val pageIndex: Int,
+    val png: ByteArray,
+    val rect: PdfRect,
+    val rotationDegrees: Float = 0f,
+) {
+    init {
+        require(pageIndex >= 0) { "A page index is never negative, got $pageIndex" }
+        require(png.isNotEmpty()) { "An overlay needs picture bytes" }
+        require(!rect.isEmpty) { "An overlay needs a rectangle with area" }
+        require(rotationDegrees.isFinite()) { "A rotation is a finite number of degrees" }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PdfImageOverlay) return false
+        return pageIndex == other.pageIndex &&
+            png.contentEquals(other.png) &&
+            rect == other.rect &&
+            rotationDegrees == other.rotationDegrees
+    }
+
+    override fun hashCode(): Int {
+        var result = pageIndex
+        result = 31 * result + png.contentHashCode()
+        result = 31 * result + rect.hashCode()
+        result = 31 * result + rotationDegrees.hashCode()
+        return result
+    }
+}
+
+/** Why the document could not be written. The message is for the developer's log, not for the screen. */
+class PdfWriteException(message: String) : Exception(message)
