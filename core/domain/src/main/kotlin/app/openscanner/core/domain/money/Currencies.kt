@@ -43,6 +43,7 @@ object Currencies {
         "HK$" to "HKD",
         "S$" to "SGD",
         "Fr." to "CHF",
+        "Rs." to "INR",
     )
 
     /** The ISO codes this table recognises as written, upper case. */

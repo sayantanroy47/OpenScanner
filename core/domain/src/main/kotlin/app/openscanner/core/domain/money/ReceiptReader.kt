@@ -282,11 +282,11 @@ object ReceiptReader {
     )
 
     private val SUBTOTAL_LABEL = Regex(
-        """(?i)(sub\s?-?\s?total|zwischensumme|sous[\s-]?total|nettobetrag|\bnetto\b|net\s+(?:amount|total)|total\s+net|excl\.?\s*(?:vat|tax|mwst)|ohne\s+mwst|hors\s+taxes?|ex\s+vat)""",
+        """(?i)(sub\s?-?\s?total|zwischensumme|sous[\s-]?total|nettobetrag|\bnetto\b|net\s+(?:amount|total)|total\s+net|excl\.?\s*(?:vat|tax|mwst)|ohne\s+mwst|hors\s+taxes?|ex\s+vat|subtotaal|taxable\s+value|base\s+imponible|imponibile)""",
     )
 
     private val TAX_LABEL = Regex(
-        """(?i)(\bvat\b|\btax\b|\bgst\b|\bigst\b|\bcgst\b|\bsgst\b|\bmwst\b|mehrwertsteuer|\bust\b|umsatzsteuer|\biva\b|\btva\b|\bmoms\b|sales\s+tax|\btaxes\b)""",
+        """(?i)(\bvat\b|\btax\b|\bgst\b|\bigst\b|\bcgst\b|\bsgst\b|\bmwst\b|mehrwertsteuer|\bust\b|umsatzsteuer|\biva\b|\btva\b|\bmoms\b|sales\s+tax|\btaxes\b|\bbtw\b|\bimposta\b|\bimposto\b|\bimpuesto\b)""",
     )
 
     private val TAX_NUMBER_LABEL = Regex(
@@ -298,16 +298,16 @@ object ReceiptReader {
     private val TAX_TOTAL_LABEL = Regex("""(?i)(total\s+(?:vat|tax|mwst)|(?:vat|tax|mwst|mehrwertsteuer)\s+total)""")
 
     private val STRONG_TOTAL_LABEL = Regex(
-        """(?i)(grand\s+total|total\s+due|amount\s+due|balance\s+due|amount\s+payable|total\s+payable|to\s+pay|zu\s+zahlen|gesamtbetrag|endbetrag|total\s+ttc|montant\s+(?:total|à\s+payer)|total\s+a\s+pagar|importo\s+totale|totale\s+da\s+pagare|total\s+(?:eur|chf|usd|gbp|inr|jpy))""",
+        """(?i)(grand\s+total|total\s+due|amount\s+due|balance\s+due|amount\s+payable|total\s+payable|to\s+pay|zu\s+zahlen|gesamtbetrag|endbetrag|total\s+ttc|montant\s+(?:total|à\s+payer)|total\s+a\s+pagar|importo\s+totale|totale\s+da\s+pagare|total\s+(?:eur|chf|usd|gbp|inr|jpy)|total\s+amount|te\s+betalen|valor\s+total|importe\s+a\s+pagar)""",
     )
 
-    private val TOTAL_LABEL = Regex("""(?i)(\btotal\b|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b)""")
+    private val TOTAL_LABEL = Regex("""(?i)(\btotal\b|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
 
     private val ITEM_COUNT_LABEL = Regex("""(?i)(items?\b|articles?\b|artikel|pieces|\bqty\b|quantity|anzahl|st[üu]ck|\bcount\b)""")
 
     /** Lines that are never items: payments, change, totals, taxes, the receipt's own words, and rounding. */
     private val ITEM_EXCLUDED = Regex(
-        """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback)""",
+        """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
     )
 
     /** A quantity written before a description: `2 x Coffee`, `2× Coffee`. Group 1 is the quantity, group 2 the rest. */
