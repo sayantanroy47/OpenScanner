@@ -54,6 +54,7 @@ import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.FormDesignActions
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -227,6 +228,7 @@ import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.form.PdfFormDesignEngine
 import app.openscanner.engine.pdf.isolated.IsolatedDocumentRasterizer
 import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
 import app.openscanner.engine.pdf.isolated.MessengerPdfWorkerLinkFactory
@@ -614,6 +616,14 @@ class AppContainer(
      */
     val pdfToolActions: PdfToolActions by lazy {
         PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"))
+    }
+
+    /** The engine the form designer opens documents with (M4 4.2): MuPDF, as the viewer reads them. */
+    val pdfFormDesignEngine: PdfFormDesignEngine by lazy { MuPdfEngine(dispatchers) }
+
+    /** The form designer's document operations (M4 4.2). Saves go through the library's snapshot, as the page tools' do. */
+    val formDesignActions: FormDesignActions by lazy {
+        FormDesignActions(documentRepository, pdfFormDesignEngine, dispatchers)
     }
 
     /** Page operations that each return their own undo (M1 1.5-12). */

@@ -45,6 +45,7 @@ import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.pdf.FormDesignApi
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
@@ -221,6 +222,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfToolApi(container: AppContainer): PdfToolApi = container.pdfToolActions
+
+    /** The form designer's document operations (M4 4.2), which its screen opens and saves through. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun formDesignApi(container: AppContainer): FormDesignApi = container.formDesignActions
 
     @Provides
     @SingleIn(AppScope::class)
