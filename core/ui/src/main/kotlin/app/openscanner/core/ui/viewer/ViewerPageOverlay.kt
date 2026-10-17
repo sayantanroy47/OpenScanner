@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.model.DocumentId
 
 /**
@@ -35,6 +36,8 @@ class ViewerOverlayContext(
     val pageCount: Int,
     val currentPage: Int,
     val pixelsPerPoint: Float,
+    /** The glass the viewer's pages are drawn into, so a layer's own glass surfaces blur the same pages as the viewer's bars. */
+    val glass: GlassState,
     private val origins: (Int) -> Offset?,
     private val sizes: (Int) -> ViewerPageSize?,
 ) {

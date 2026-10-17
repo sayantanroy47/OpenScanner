@@ -81,6 +81,25 @@ class SignatureBitmap(
         /** A transparent picture of the given size. */
         fun transparent(width: Int, height: Int): SignatureBitmap = SignatureBitmap(width, height, IntArray(width * height))
 
+        /**
+         * A picture from RGBA bytes, four a pixel with straight alpha, rows from the top: the layout the PDF engine's tiles use.
+         * [rgba] must hold exactly `width * height * 4` bytes.
+         */
+        fun fromRgba(width: Int, height: Int, rgba: ByteArray): SignatureBitmap {
+            require(rgba.size == width * height * 4) { "An RGBA picture of ${width}x$height needs ${width * height * 4} bytes" }
+            val pixels = IntArray(width * height)
+            for (i in pixels.indices) {
+                val at = i * 4
+                pixels[i] = argb(
+                    alpha = rgba[at + 3].toInt() and 0xFF,
+                    red = rgba[at].toInt() and 0xFF,
+                    green = rgba[at + 1].toInt() and 0xFF,
+                    blue = rgba[at + 2].toInt() and 0xFF,
+                )
+            }
+            return SignatureBitmap(width, height, pixels)
+        }
+
         /** The ARGB int for one pixel, from its parts. Alpha and each channel are clamped to 0..255. */
         fun argb(alpha: Int, red: Int, green: Int, blue: Int): Int =
             (alpha.coerceIn(0, 255) shl ALPHA_SHIFT) or

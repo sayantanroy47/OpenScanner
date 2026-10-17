@@ -128,7 +128,7 @@ fun PdfViewerContent(
                 modifier = Modifier.fillMaxSize(),
             )
             if (documentId != null && overlays.isNotEmpty()) {
-                PageOverlays(documentId = documentId, state = state, overlays = overlays)
+                PageOverlays(documentId = documentId, state = state, overlays = overlays, glass = glass)
             }
             ChromeTop(
                 state = state,
@@ -265,16 +265,18 @@ private fun PageOverlays(
     documentId: DocumentId,
     state: PdfViewerState,
     overlays: List<ViewerPageOverlay>,
+    glass: GlassState,
 ) {
     val layout = state.layout ?: return
     val scroll = state.scroll
     val sizes = state.sizes
-    val context = remember(documentId, layout, scroll, sizes, state.pageCount, state.currentPage) {
+    val context = remember(documentId, layout, scroll, sizes, state.pageCount, state.currentPage, glass) {
         ViewerOverlayContext(
             documentId = documentId,
             pageCount = state.pageCount,
             currentPage = state.currentPage,
             pixelsPerPoint = layout.pixelsPerPoint,
+            glass = glass,
             origins = { page ->
                 layout.frames.getOrNull(page)?.let { Offset(it.left - scroll.x, it.top - scroll.y) }
             },
