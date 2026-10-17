@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import android.graphics.Bitmap
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.form.FillProfileRepository
@@ -8,17 +10,28 @@ import app.openscanner.core.data.signature.SignatureAssetRecord
 import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
+import app.openscanner.core.domain.extract.ScanTextExtractor
+import app.openscanner.core.domain.extract.ScanTextFields
+import app.openscanner.core.domain.proactive.ProactiveStore
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.PdfWriteException
+import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.TileRequest
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import kotlin.math.ceil
+import kotlin.math.max
 
 /**
  * What Fill & Sign needs from the rest of the app (M4 4.1): the encrypted "My Profile" and the recent entries, the signature library the
@@ -38,8 +51,9 @@ interface FillSignLibrary {
     suspend fun saveRecentEntries(fieldName: String, entries: List<String>)
 
     /**
-     * The values read off the library's scanned cards and passports (the document fields the scan stage keeps), by profile-field name,
-     * the first document that has each value winning. Empty when no scan has been read.
+     * The values read off the library's scans, by profile-field name, the first document that has each value winning: first the fields
+     * of its cards and passports the scan stage kept, then the values its recognised text gives by rules (FR-FRM-005). Empty when no scan
+     * has been read.
      */
     suspend fun scannedValues(): Map<String, String>
 
@@ -68,7 +82,10 @@ class DocumentFillSignLibrary(
     private val writer: PdfOverlayWriter,
     private val documents: DocumentRepository,
     private val fieldsOfScans: DocumentFieldsRepository,
+    private val proactive: ProactiveStore,
     private val changes: DocumentFileChanges,
+    private val engine: PdfEngine,
+    private val dispatchers: AppDispatchers,
 ) : FillSignLibrary {
     override suspend fun profile(): Map<String, String> = profiles.profile()
 
@@ -85,7 +102,9 @@ class DocumentFillSignLibrary(
             val text = value?.trim().orEmpty()
             if (text.isNotEmpty()) found.putIfAbsent(field.name, text)
         }
-        for (id in documents.allDocumentIds()) {
+        val ids = documents.allDocumentIds().take(SCANNED_DOCUMENTS)
+        // The fields the scan stage kept come first: they were read off a card or a passport, so they are the surer values.
+        for (id in ids) {
             when (val scan = fieldsOfScans.get(id)) {
                 is DocumentFields.Passport -> {
                     val mrz = scan.mrz
@@ -104,6 +123,12 @@ class DocumentFillSignLibrary(
                 null -> Unit
             }
         }
+        // The recognised text of each scan gives what those fields did not hold.
+        for (id in ids) {
+            val text = proactive.pageTextOf(id)
+            if (text.isBlank()) continue
+            for ((field, value) in ScanTextExtractor.extract(text).profileEntries()) offer(field, value)
+        }
         return found
     }
 
@@ -120,10 +145,47 @@ class DocumentFillSignLibrary(
         if (documents.snapshot(id, FILL_REASON).getOrNull() == null) return false
         return try {
             writer.apply(file, overlays)
+            refreshCover(id, file)
             changes.publish(id)
             true
         } catch (refused: PdfWriteException) {
             false
+        }
+    }
+
+    /**
+     * Brings the library's cover and size of [id] up to date with the file it was written over, as the signature finalise does (M3 3.4,
+     * FR-SIG-004). A cover that cannot be drawn keeps the one the document has: it does not undo the write.
+     */
+    private suspend fun refreshCover(id: DocumentId, file: File) {
+        val cover = runCatching { coverOf(file) }.getOrNull()
+        documents.refreshPdfCover(id, cover)
+    }
+
+    /** The first page of [file] as a JPEG, the size a library thumbnail is drawn at. Null when the page cannot be drawn. */
+    private suspend fun coverOf(file: File): ByteArray? = withContext(dispatchers.default) {
+        val document = engine.open(PdfSource.FilePath(file))
+        try {
+            val page = document.pageSize(0)
+            if (page.width <= 0f || page.height <= 0f) return@withContext null
+            val scale = COVER_EDGE_PX / max(page.width, page.height)
+            val width = ceil(page.width * scale).toInt().coerceAtLeast(1)
+            val height = ceil(page.height * scale).toInt().coerceAtLeast(1)
+            val tile = document.renderTile(
+                TileRequest(page = 0, scale = scale, left = 0, top = 0, width = width, height = height),
+            ) ?: return@withContext null
+            val bitmap = Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
+                it.copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
+            }
+            try {
+                val output = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, COVER_QUALITY, output)
+                output.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            document.close()
         }
     }
 
@@ -133,6 +195,7 @@ class DocumentFillSignLibrary(
         return try {
             copy.copyTo(file, overwrite = true)
             copy.delete()
+            refreshCover(id, file)
             changes.publish(id)
             true
         } catch (failure: IOException) {
@@ -143,5 +206,27 @@ class DocumentFillSignLibrary(
     private companion object {
         /** The reason a version is recorded under, as the version history shows it. */
         const val FILL_REASON = "fill-sign"
+
+        /** How many of the library's documents are read for values: the most recent first, so a long library stays quick to open. */
+        const val SCANNED_DOCUMENTS = 200
+
+        /** The cover's longest side in pixels: a library thumbnail, not a page to read. */
+        const val COVER_EDGE_PX = 480f
+        const val COVER_QUALITY = 85
     }
 }
+
+/**
+ * The "My Profile" entries a scan's text gives, in the order the profile lists them (FR-FRM-005). A value the text does not hold is left out.
+ */
+internal fun ScanTextFields.profileEntries(): List<Pair<ProfileField, String>> = listOfNotNull(
+    fullName?.let { ProfileField.FULL_NAME to it },
+    firstName?.let { ProfileField.FIRST_NAME to it },
+    lastName?.let { ProfileField.LAST_NAME to it },
+    address?.let { ProfileField.ADDRESS to it },
+    email?.let { ProfileField.EMAIL to it },
+    phone?.let { ProfileField.PHONE to it },
+    dateOfBirth?.let { ProfileField.DATE_OF_BIRTH to it },
+    postcode?.let { ProfileField.POSTCODE to it },
+    iban?.let { ProfileField.IBAN to it },
+)
