@@ -20,8 +20,8 @@ class OfficeExportTest {
         assertThat(OfficeFormat.PPTX.mimeType).isEqualTo("application/vnd.openxmlformats-officedocument.presentationml.presentation")
         assertThat(OfficeFormat.HTML.extension).isEqualTo("html")
         assertThat(OfficeFormat.HTML.mimeType).isEqualTo("text/html")
-        assertThat(OfficeFormat.MARKDOWN.extension).isEqualTo("md")
-        assertThat(OfficeFormat.MARKDOWN.mimeType).isEqualTo("text/markdown")
+        assertThat(OfficeFormat.MARKDOWN.extension).isEqualTo("zip")
+        assertThat(OfficeFormat.MARKDOWN.mimeType).isEqualTo("application/zip")
         assertThat(OfficeFormat.JSON.extension).isEqualTo("json")
         assertThat(OfficeFormat.JSON.mimeType).isEqualTo("application/json")
         assertThat(OfficeFormat.EPUB.extension).isEqualTo("epub")
@@ -29,8 +29,34 @@ class OfficeExportTest {
     }
 
     @Test
-    fun only_markdown_is_a_folder_of_files_and_the_rest_are_single_files() {
-        assertThat(OfficeFormat.entries.filter { it.isFolder }).containsExactly(OfficeFormat.MARKDOWN)
+    fun only_markdown_is_a_bundle_of_several_files_and_the_rest_are_single_documents() {
+        assertThat(OfficeFormat.entries.filter { it.isBundle }).containsExactly(OfficeFormat.MARKDOWN)
+    }
+
+    @Test
+    fun the_deliverable_of_a_single_file_format_is_that_file() {
+        listOf(OfficeFormat.DOCX, OfficeFormat.PPTX, OfficeFormat.HTML, OfficeFormat.JSON, OfficeFormat.EPUB).forEach { format ->
+            assertThat(OfficeExport.deliverable(format, document, Fixtures.TITLE)).isEqualTo(files(format).single())
+        }
+    }
+
+    @Test
+    fun the_deliverable_of_markdown_is_a_zip_holding_the_note_and_its_pictures() {
+        val zip = OfficeExport.deliverable(OfficeFormat.MARKDOWN, document, Fixtures.TITLE)
+        assertThat(zip.name).isEqualTo("Quarterly review.zip")
+        assertThat(zip.mimeType).isEqualTo("application/zip")
+        val members = Fixtures.unzip(zip.bytes)
+        assertThat(members.keys).containsExactly("Quarterly review.md", "Quarterly-review-figure-p1-12.png")
+        assertThat(String(members.getValue("Quarterly review.md"), Charsets.UTF_8)).startsWith("---\n")
+        assertThat(members.getValue("Quarterly-review-figure-p1-12.png").contentEquals(files(OfficeFormat.MARKDOWN)[1].bytes))
+            .isTrue()
+    }
+
+    @Test
+    fun the_deliverable_is_the_same_bytes_every_time() {
+        assertThat(OfficeExport.deliverable(OfficeFormat.MARKDOWN, document, "x")).isEqualTo(
+            OfficeExport.deliverable(OfficeFormat.MARKDOWN, document, "x"),
+        )
     }
 
     // ---- The files a format makes ----------------------------------------------------------------------------------
