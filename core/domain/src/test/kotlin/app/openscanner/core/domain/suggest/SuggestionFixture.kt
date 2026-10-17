@@ -3,6 +3,7 @@ package app.openscanner.core.domain.suggest
 
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.IssuerValueRow
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
@@ -62,6 +63,7 @@ internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
     val correspondents = CorrespondentRepository(suggestStore.correspondents, dispatchers, now = { 4_000L }, newId = { nextId() })
     val fields = CustomFieldRepository(suggestStore.customFields, dispatchers, now = { 5_000L }, newId = { nextId() })
     val tags = TagRepository(tags = store.tags, dispatchers = dispatchers)
+    val folders = FolderRepository(folders = store.folders, documents = store.documents, dispatchers = dispatchers)
 
     /** Reads recorded text only: it has no recogniser of its own, as in the naming stage's tests. */
     val ocr = OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers)
@@ -70,6 +72,7 @@ internal class SuggestionFixture(private val temp: TemporaryFileStoreRule) {
         store = suggestions,
         documents = documents,
         tags = tags,
+        folders = folders,
         correspondents = correspondents,
         fields = fields,
         classifier = classifier,

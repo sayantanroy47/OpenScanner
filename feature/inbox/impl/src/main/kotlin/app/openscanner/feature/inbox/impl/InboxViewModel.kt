@@ -10,9 +10,11 @@ import app.openscanner.core.domain.fields.CustomFieldDef
 import app.openscanner.core.domain.fields.CustomFieldRepository
 import app.openscanner.core.domain.fields.FieldKind
 import app.openscanner.core.domain.suggest.AiChange
+import app.openscanner.core.domain.suggest.Choice
 import app.openscanner.core.domain.suggest.Suggestion
 import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.DocumentType
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,11 @@ data class InboxState(
     val fieldDefs: List<CustomFieldDef> = emptyList(),
     val editing: Suggestion? = null,
     val notice: InboxNotice? = null,
+    /** The top learned alternatives for each folder, tag or type suggestion, keyed by the suggestion's id. */
+    val alternatives: Map<String, List<Choice>> = emptyMap(),
+    /** The suggestion whose full list ("choose another") is open, and the list. */
+    val pickerFor: String? = null,
+    val pickerOptions: List<Choice> = emptyList(),
 )
 
 /** What the person did on the inbox. */
@@ -53,6 +61,11 @@ sealed interface InboxAction {
     data class SelectTab(val tab: InboxTab) : InboxAction
     data class Accept(val suggestionId: String) : InboxAction
     data class AcceptEdited(val suggestionId: String, val value: String) : InboxAction
+    /** Files a folder, tag or type suggestion under [choice] instead of the one proposed. */
+    data class AcceptChoice(val suggestionId: String, val choice: Choice) : InboxAction
+    /** Opens "choose another" for a folder, tag or type suggestion of [kind]. */
+    data class OpenPicker(val suggestionId: String, val kind: String) : InboxAction
+    data object ClosePicker : InboxAction
     data class Reject(val suggestionId: String) : InboxAction
     /** Opens the editor for [suggestionId], or closes it for null. */
     data class StartEdit(val suggestionId: String?) : InboxAction
@@ -122,7 +135,19 @@ class InboxViewModel(
         Ui(t, n, e, o, d)
     }
 
-    val state: StateFlow<InboxState> = combine(lists, ui) { list, u ->
+    /** The learned alternatives of every pickable pending suggestion, recomputed when the pending list changes. */
+    private val alternatives: Flow<Map<String, List<Choice>>> = suggestions.observePending().mapLatest { pending ->
+        pending.filter { it.kind in SuggestionPicker.KINDS }.associate { it.id to actions.alternatives(it.id) }
+    }
+
+    private val picker = MutableStateFlow<String?>(null)
+    private val pickerOptions = MutableStateFlow<List<Choice>>(emptyList())
+
+    private val pickerState = combine(alternatives, picker, pickerOptions) { alt, open, options ->
+        Picker(alt, open, options)
+    }
+
+    val state: StateFlow<InboxState> = combine(lists, ui, pickerState) { list, u, p ->
         InboxState(
             tab = u.tab,
             pending = list.pending,
@@ -134,6 +159,9 @@ class InboxViewModel(
             fieldDefs = list.defs,
             editing = u.editing?.let { id -> list.pending.firstOrNull { it.id == id } },
             notice = u.notice,
+            alternatives = p.alternatives,
+            pickerFor = p.open,
+            pickerOptions = p.options,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), InboxState())
 
@@ -141,6 +169,25 @@ class InboxViewModel(
         when (action) {
             is InboxAction.SelectTab -> tab.value = action.tab
             is InboxAction.StartEdit -> editing.value = action.suggestionId
+            is InboxAction.OpenPicker -> viewModelScope.launch {
+                picker.value = action.suggestionId
+                pickerOptions.value = actions.choices(action.kind)
+            }
+            is InboxAction.ClosePicker -> picker.value = null
+            is InboxAction.AcceptChoice -> viewModelScope.launch {
+                // Accepting an alternative files the document under it, and that is what teaches the learner.
+                notice.value = if (actions.accept(
+                        action.suggestionId,
+                        editedValue = action.choice.label,
+                        editedTarget = action.choice.targetId,
+                    ).isSuccess
+                ) {
+                    InboxNotice.ACCEPTED
+                } else {
+                    InboxNotice.REFUSED
+                }
+                picker.value = null
+            }
             is InboxAction.OpenCorrespondent -> openCorrespondent.value =
                 if (openCorrespondent.value == action.correspondentId) null else action.correspondentId
             is InboxAction.SelectDocType -> docType.value = action.docType
@@ -183,6 +230,12 @@ class InboxViewModel(
         val people: List<Correspondent>,
         val defs: List<CustomFieldDef>,
         val documents: List<CorrespondentDocument>,
+    )
+
+    private data class Picker(
+        val alternatives: Map<String, List<Choice>>,
+        val open: String?,
+        val options: List<Choice>,
     )
 
     private data class Ui(

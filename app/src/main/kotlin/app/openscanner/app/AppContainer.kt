@@ -285,6 +285,7 @@ class AppContainer(
             store = suggestionRepository,
             documents = documentRepository,
             tags = tagRepository,
+            folders = folderRepository,
             correspondents = correspondentRepository,
             fields = customFieldRepository,
             classifier = classifierRepository,

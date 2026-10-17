@@ -42,14 +42,22 @@ class NaiveBayes private constructor(
      * The most probable label for [tokens], with its probability among the labels the model knows. Null when the model has no label
      * at all, which is the case until the person has filed [MIN_EXAMPLES] documents under some label.
      */
-    fun predict(tokens: List<String>): Prediction? {
-        if (documentsPerLabel.isEmpty()) return null
+    fun predict(tokens: List<String>): Prediction? = rank(tokens, limit = 1).firstOrNull()
+
+    /**
+     * The [limit] most probable labels for [tokens], most probable first, with their probabilities among the labels the model knows. The
+     * probabilities of all the labels sum to one, so the second and third are alternatives the person can weigh against the first.
+     */
+    fun rank(tokens: List<String>, limit: Int): List<Prediction> {
+        if (documentsPerLabel.isEmpty() || limit <= 0) return emptyList()
         val scores = documentsPerLabel.keys.associateWith { logScore(it, tokens) }
         val highest = scores.values.max()
         val weights = scores.mapValues { exp(it.value - highest) }
         val total = weights.values.sum()
-        val best = weights.maxBy { it.value }
-        return Prediction(best.key, (best.value / total).toFloat())
+        return weights.entries
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { Prediction(it.key, (it.value / total).toFloat()) }
     }
 
     /** The log of P(label) times the probability of every token given the label, up to a constant that is the same for all labels. */

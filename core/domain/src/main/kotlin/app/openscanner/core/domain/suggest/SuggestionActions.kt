@@ -4,6 +4,7 @@ package app.openscanner.core.domain.suggest
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.domain.correspondent.CorrespondentKey
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
@@ -19,6 +20,15 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.TagId
 import kotlinx.coroutines.flow.first
 
+/** A label the person can file a document under: a folder, a tag or a type, with the name the inbox shows it by. */
+data class Choice(val targetId: String, val label: String)
+
+/** The kinds the person can pick an alternative for, and how many alternatives the picker offers first. */
+object SuggestionPicker {
+    const val ALTERNATIVES: Int = 3
+    val KINDS: Set<String> = setOf(SuggestionKinds.FOLDER, SuggestionKinds.TAG, SuggestionKinds.TYPE)
+}
+
 /**
  * What the inbox and the pipeline do with suggestions: apply an accepted one, record it in the history, take a change back, and
  * teach the classifier what the person chose (M6 6.1-01, 6.1-02, 6.1-03).
@@ -30,6 +40,7 @@ class SuggestionActions(
     private val store: SuggestionRepository,
     private val documents: DocumentRepository,
     private val tags: TagRepository,
+    private val folders: FolderRepository,
     private val correspondents: CorrespondentRepository,
     private val fields: CustomFieldRepository,
     private val classifier: ClassifierRepository,
@@ -38,6 +49,36 @@ class SuggestionActions(
 ) {
     /** The custom fields of [documentId] that already hold a value. */
     suspend fun customValueIds(documentId: DocumentId): Set<String> = fields.valuesOf(documentId).keys
+
+    /**
+     * The learned alternatives to a folder, tag or type suggestion: the [limit] labels the classifier ranks next after the one it
+     * proposed, most probable first (M6 6.1-03). Empty for any other kind, and when the document has no words to rank on.
+     */
+    suspend fun alternatives(suggestionId: String, limit: Int = SuggestionPicker.ALTERNATIVES): List<Choice> {
+        val suggestion = store.get(suggestionId) ?: return emptyList()
+        if (suggestion.kind !in SuggestionPicker.KINDS) return emptyList()
+        val pages = text.pages(suggestion.documentId)
+        val tokens = text.tokens(pages, issuerKeyOf(suggestion.documentId))
+        val proposed = suggestion.targetId ?: suggestion.value
+        return classifier.model(suggestion.kind).rank(tokens, limit + 1)
+            .filter { it.label != proposed }
+            .take(limit)
+            .map { Choice(targetId = it.label, label = nameOf(suggestion.kind, it.label) ?: it.label) }
+    }
+
+    /** Every folder, tag or type the person could file under instead: the full list behind "choose another". */
+    suspend fun choices(kind: String): List<Choice> = when (kind) {
+        SuggestionKinds.FOLDER -> folders.observeAll().first().map { Choice(it.id.value, it.name) }
+        SuggestionKinds.TAG -> tags.observeAll().first().map { Choice(it.id.value, it.name) }
+        SuggestionKinds.TYPE -> DocumentType.entries.filter { it != DocumentType.UNKNOWN }.map { Choice(it.id, it.id) }
+        else -> emptyList()
+    }
+
+    private suspend fun nameOf(kind: String, label: String): String? = when (kind) {
+        SuggestionKinds.FOLDER -> folders.folder(FolderId(label))?.name
+        SuggestionKinds.TAG -> tags.observeAll().first().firstOrNull { it.id.value == label }?.name
+        else -> label
+    }
 
     /**
      * Applies a proposal the policy said applies on its own: a correspondent a validated identifier named, or a custom field the text

@@ -47,7 +47,9 @@ import app.openscanner.core.domain.fields.FieldKind
 import app.openscanner.core.domain.suggest.AiChange
 import app.openscanner.core.domain.suggest.ChangeSource
 import app.openscanner.core.domain.suggest.Evidence
+import app.openscanner.core.domain.suggest.Choice
 import app.openscanner.core.domain.suggest.Reason
+import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.domain.suggest.Suggestion
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.model.DocumentType
@@ -156,6 +158,9 @@ private fun ReviewList(
             SuggestionCard(
                 suggestion = suggestion,
                 editing = state.editing?.id == suggestion.id,
+                alternatives = state.alternatives[suggestion.id].orEmpty(),
+                pickerOpen = state.pickerFor == suggestion.id,
+                pickerOptions = state.pickerOptions,
                 onAction = onAction,
                 pageImage = pageImage,
             )
@@ -168,6 +173,9 @@ private fun ReviewList(
 private fun SuggestionCard(
     suggestion: Suggestion,
     editing: Boolean,
+    alternatives: List<Choice>,
+    pickerOpen: Boolean,
+    pickerOptions: List<Choice>,
     onAction: (InboxAction) -> Unit,
     pageImage: suspend (String) -> PageImage?,
 ) {
@@ -231,8 +239,55 @@ private fun SuggestionCard(
                     onClick = { onAction(InboxAction.Reject(suggestion.id)) },
                 )
             }
+            if (suggestion.kind in SuggestionPicker.KINDS) {
+                PickerRow(suggestion, alternatives, pickerOpen, pickerOptions, onAction)
+            }
         }
         OsDivider()
+    }
+}
+
+/**
+ * The learned alternatives to a folder, tag or type suggestion, each a chip that files the document under it, and "choose another",
+ * which lists every folder, tag or type in the library.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickerRow(
+    suggestion: Suggestion,
+    alternatives: List<Choice>,
+    pickerOpen: Boolean,
+    pickerOptions: List<Choice>,
+    onAction: (InboxAction) -> Unit,
+) {
+    if (!pickerOpen) {
+        if (alternatives.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.os_feature_inbox_impl_alternatives),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                alternatives.forEach { choice ->
+                    OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+                }
+            }
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_inbox_impl_choose_another),
+            onClick = { onAction(InboxAction.OpenPicker(suggestion.id, suggestion.kind)) },
+        )
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pickerOptions.forEach { choice ->
+                OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+            }
+        }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_inbox_impl_action_cancel),
+            onClick = { onAction(InboxAction.ClosePicker) },
+        )
     }
 }
 

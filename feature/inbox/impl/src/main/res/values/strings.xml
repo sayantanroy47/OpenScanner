@@ -50,6 +50,8 @@
     <string name="os_feature_inbox_impl_notice_rejected">Rejected. It will not come back for this document.</string>
     <string name="os_feature_inbox_impl_notice_undone">Undone.</string>
     <string name="os_feature_inbox_impl_notice_dismiss">Dismiss</string>
+    <string name="os_feature_inbox_impl_alternatives">Or file it under</string>
+    <string name="os_feature_inbox_impl_choose_another">Choose another</string>
     <string name="os_feature_inbox_impl_notice_refused">That could not be applied. It may already be done, or the value is not valid.</string>
 
     <string name="os_feature_inbox_impl_history_empty_title">No AI changes yet</string>
