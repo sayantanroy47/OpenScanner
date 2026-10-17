@@ -37,6 +37,8 @@ class ViewerEntries(
                 source = ViewerSource.Library(DocumentId(route.documentId)),
                 onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
                 overlays = overlays.toList(),
+                toolMenu = toolMenu,
+                onOpenTool = { destination -> navigator.goTo(destination) },
             )
         }
         entry<ExternalViewerRoute> { route ->
