@@ -37,6 +37,9 @@ import kotlinx.coroutines.Dispatchers
         EgressEntryEntity::class,
         // What was read off a business card or a passport (M1 1.14-03): one JSON row per document.
         DocumentFieldsEntity::class,
+        // The upload queue (phase 2.4, FR-SND-007): one row per document and destination, so a send survives a reboot and
+        // a retry never sends the same content twice (NFR-REL-003).
+        UploadJobEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -57,6 +60,8 @@ import kotlinx.coroutines.Dispatchers
         AutoMigration(from = 7, to = 8),
         // 8 -> 9 (M1 1.16-03): `document.asn` and `document.barcode`, both nullable.
         AutoMigration(from = 8, to = 9),
+        // 9 -> 10 (phase 2.4): the `upload_job` table, new (MigrationSend.kt).
+        AutoMigration(from = 9, to = 10, spec = MigrationSend9To10::class),
     ],
 )
 abstract class OpenScannerDatabase : RoomDatabase() {
@@ -78,6 +83,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun documentFieldsDao(): DocumentFieldsDao
 
+    abstract fun uploadJobDao(): UploadJobDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -96,7 +103,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 9
+        const val VERSION: Int = 10
 
         const val NAME: String = "openscanner.db"
 
