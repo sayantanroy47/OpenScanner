@@ -115,6 +115,32 @@ class TaxIdChecksTest {
     }
 
     @Test
+    fun `a UK number that passes the 9755 test, where 55 is taken off the total, is valid`() {
+        // The total is 315 + 31 = 346; 346 - 55 = 291 = 3 x 97. The standard test fails on it (346 mod 97 = 55).
+        assertThat(TaxIdChecks.ukVat9755("999999931")).isTrue()
+        assertThat(TaxIdChecks.ukVatStandard("999999931")).isFalse()
+        assertThat(TaxIdChecks.ukVat("999999931")).isTrue()
+    }
+
+    @Test
+    fun `a UK number that fails both the standard test and the 9755 test is invalid`() {
+        // 315 + 74 - 55 = 334, and 334 mod 97 = 43.
+        assertThat(TaxIdChecks.ukVat9755("999999974")).isFalse()
+        assertThat(TaxIdChecks.ukVat("999999974")).isFalse()
+    }
+
+    @Test
+    fun `the 9755 test works on the same digits and rejects a number of the wrong length`() {
+        assertThat(TaxIdChecks.ukVat9755("99999993")).isFalse()
+        assertThat(TaxIdChecks.ukVat9755("9999999310")).isFalse()
+    }
+
+    @Test
+    fun `the UK check is applied through the country prefix, to the 9755 number as well`() {
+        assertThat(TaxIdChecks.vat("GB999999931")).isEqualTo(TaxIdChecks.Kind.GB_VAT)
+    }
+
+    @Test
     fun `the UK check is applied through the country prefix`() {
         assertThat(TaxIdChecks.vat("GB999999973")).isEqualTo(TaxIdChecks.Kind.GB_VAT)
         assertThat(TaxIdChecks.vat("GB999999974")).isNull()
