@@ -34,6 +34,7 @@ import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
 import android.content.Context
 import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.form.FillProfileRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
@@ -336,6 +337,11 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun externalPdfRepository(container: AppContainer): ExternalPdfRepository = container.externalPdfRepository
+
+    /** The encrypted "My Profile" and the recent form entries (M4 4.1, FR-FRM-005). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun fillProfileRepository(container: AppContainer): FillProfileRepository = container.fillProfileRepository
 
     /** The passwords remembered for protected PDFs (M3 3.2, FR-VWR-007). */
     @Provides

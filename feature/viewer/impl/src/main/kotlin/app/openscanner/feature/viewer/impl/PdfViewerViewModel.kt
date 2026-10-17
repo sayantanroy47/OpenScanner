@@ -12,6 +12,7 @@ import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
+import app.openscanner.engine.pdf.form.PdfFormDocument
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -70,6 +71,7 @@ class PdfViewerViewModel(
     private val externals: ExternalPdfs,
     private val engine: PdfEngine,
     private val fallback: GarbledPageFallback,
+    private val fills: FillSignLibrary,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(PdfViewerViewModel::class)
@@ -133,6 +135,9 @@ class PdfViewerViewModel(
 
     /** Annotate mode for this document, or null when the document cannot be annotated (M3 3.3). */
     private var annotations: AnnotateSession? = null
+
+    /** Fill & Sign for this document, or null when the document has no form or cannot be written back (M4 4.1). */
+    private var fillSession: FillSignSession? = null
     private val history = JumpHistory<ViewerPosition>()
     private val links = HashMap<Int, List<PdfLink>>()
     private val labels = HashMap<Int, String>()
@@ -191,6 +196,7 @@ class PdfViewerViewModel(
             PdfViewerAction.DocumentChanged -> viewModelScope.launch { reopen() }
             is PdfViewerAction.Annotate -> annotate(action.action)
             is PdfViewerAction.OpenProTool -> openProTool(action.tool)
+            is PdfViewerAction.FillSign -> fillSession?.onAction(action.action)
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
             is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
             PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
@@ -270,12 +276,15 @@ class PdfViewerViewModel(
         val closing = document
         val session = annotations
         annotations = null
+        val fill = fillSession
+        fillSession = null
         document = null
         // The place is saved, unsaved annotations are written, and the document released after the scope is cancelled, so all of
         // them run in a non-cancellable coroutine.
         val place = placeNow()
         viewModelScope.launch(NonCancellable) {
             session?.finish()
+            fill?.finish()
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
@@ -410,6 +419,28 @@ class PdfViewerViewModel(
             annotations = session
             annotateJob?.cancel()
             annotateJob = viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(annotate = ui) } } }
+        }
+        // Fill & Sign is offered for a library document with a form or annotations that can be written back into its own file (M4 4.1).
+        val fillDocument = (source as? ViewerSource.Library)?.documentId
+        if (opened is PdfFormDocument && opened is PdfAnnotationDocument && fillDocument != null) {
+            // A session that replaces the one before it after a write keeps the mode it was in.
+            val wasActive = fillSession?.state?.value?.active == true
+            val session = FillSignSession(
+                documentId = fillDocument,
+                forms = opened,
+                annotations = opened,
+                pages = opened,
+                library = fills,
+                scope = viewModelScope,
+                active = wasActive,
+                onPageWritten = { page ->
+                    renderer?.forgetPage(page)
+                    refreshTiles()
+                },
+            )
+            fillSession = session
+            session.start()
+            viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(fill = ui) } } }
         }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.

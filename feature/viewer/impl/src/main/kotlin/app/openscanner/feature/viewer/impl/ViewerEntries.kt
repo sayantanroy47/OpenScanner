@@ -8,6 +8,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.PdfFillSignRoute
 import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.ui.viewer.ViewerPageOverlay
 import dev.zacsweers.metro.AppScope
@@ -45,6 +46,16 @@ class ViewerEntries(
                 overlays = overlays.toList(),
                 toolMenu = toolMenu,
                 onOpenTool = { destination -> navigator.goTo(destination) },
+            )
+        }
+        entry<PdfFillSignRoute> { route ->
+            PdfViewerScreen(
+                source = ViewerSource.Library(DocumentId(route.documentId)),
+                onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                overlays = overlays.toList(),
+                toolMenu = toolMenu,
+                onOpenTool = { destination -> navigator.goTo(destination) },
+                startFillSign = true,
             )
         }
         entry<ExternalViewerRoute> { route ->
