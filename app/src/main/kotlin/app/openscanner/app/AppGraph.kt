@@ -16,6 +16,9 @@ import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
 import android.content.Context
+import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.pdf.PdfPasswordRepository
+import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -219,6 +222,21 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfViewStateRepository(container: AppContainer): PdfViewStateRepository = container.pdfViewStateRepository
+
+    /** Where each PDF was read, its colours and keep-awake switch (M3 3.2, FR-VWR-006). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfReadingRepository(container: AppContainer): PdfReadingRepository = container.pdfReadingRepository
+
+    /** The PDFs other apps shared with OpenScanner (M3 3.2, FR-VWR-008). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun externalPdfRepository(container: AppContainer): ExternalPdfRepository = container.externalPdfRepository
+
+    /** The passwords remembered for protected PDFs (M3 3.2, FR-VWR-007). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pdfPasswordRepository(container: AppContainer): PdfPasswordRepository = container.pdfPasswordRepository
 
     @Provides
     @SingleIn(AppScope::class)

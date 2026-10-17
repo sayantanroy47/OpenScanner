@@ -15,6 +15,7 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
@@ -92,6 +93,7 @@ class LibraryEntries
                                 navigator.goTo(CameraRoute(documentId = documentId.value))
                             },
                             onSearch = { navigator.goTo(SearchRoute) },
+                            onOpenOutside = { uri -> navigator.goTo(ExternalViewerRoute(uri)) },
                             onImport = { navigator.goTo(ImportRoute()) },
                             onTools = { navigator.goTo(ToolsRoute) },
                             undoHost = LocalUndoHost.current,

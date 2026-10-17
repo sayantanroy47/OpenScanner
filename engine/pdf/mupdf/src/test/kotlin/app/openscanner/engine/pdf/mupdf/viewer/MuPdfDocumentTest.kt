@@ -5,6 +5,7 @@ import app.openscanner.core.common.EngineMemory
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,7 @@ class MuPdfDocumentTest {
         val passwordLocked: Boolean = false,
         val openable: Boolean = true,
         val listsAvailable: Boolean = true,
+        val acceptedPassword: String = "secret",
     ) : PdfNative {
         val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
         val inNative = AtomicInteger(0)
@@ -74,6 +76,22 @@ class MuPdfDocumentTest {
 
         // MuPDF hands back a handle even for a file it cannot parse; the caller asks `isOpen` and then `lastError`.
         override fun open(path: String): Long = call { 1L }
+
+        /** The descriptors opened, so a test can see which source the engine read. */
+        val descriptorsOpened = mutableListOf<Int>()
+
+        override fun openDescriptor(fd: Int): Long = call {
+            descriptorsOpened += fd
+            1L
+        }
+
+        /** Passwords tried, in order. The document opens with [acceptedPassword] only. */
+        val passwordsTried = mutableListOf<String>()
+
+        override fun authenticate(handle: Long, password: String): Boolean = call {
+            passwordsTried += password
+            password == acceptedPassword
+        }
 
         override fun isOpen(handle: Long): Boolean = call { openable }
 
@@ -156,7 +174,8 @@ class MuPdfDocumentTest {
         actor.shutdownNow()
     }
 
-    private suspend fun open(native: FakeNative): MuPdfDocument = MuPdfDocument.open(native, file, dispatcher)
+    private suspend fun open(native: FakeNative, password: String? = null): MuPdfDocument =
+        MuPdfDocument.open(native, PdfSource.FilePath(file), password, dispatcher)
 
     private fun request(page: Int, width: Int = 4, height: Int = 4) =
         TileRequest(page = page, scale = 1f, left = 0, top = 0, width = width, height = height)
@@ -182,6 +201,55 @@ class MuPdfDocumentTest {
         val failure = runCatching { open(native) }.exceptionOrNull() as PdfOpenException
         assertThat(failure.reason).isEqualTo(PdfOpenFailure.PASSWORD_REQUIRED)
         assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun a_locked_document_opens_with_the_password_it_accepts() = runBlocking {
+        val native = FakeNative(passwordLocked = true, acceptedPassword = "letmein")
+        val document = open(native, password = "letmein")
+        assertThat(document.pageCount).isEqualTo(3)
+        assertThat(native.passwordsTried).containsExactly("letmein")
+        assertThat(native.closed).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun a_locked_document_refuses_a_wrong_password_and_is_closed() = runBlocking {
+        val native = FakeNative(passwordLocked = true, acceptedPassword = "letmein")
+        val failure = runCatching { open(native, password = "guess") }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.WRONG_PASSWORD)
+        assertThat(native.passwordsTried).containsExactly("guess")
+        assertThat(native.closed).hasSize(1)
+    }
+
+    @Test
+    fun an_empty_password_is_no_password_at_all() = runBlocking {
+        val native = FakeNative(passwordLocked = true)
+        val failure = runCatching { open(native, password = "") }.exceptionOrNull() as PdfOpenException
+        assertThat(failure.reason).isEqualTo(PdfOpenFailure.PASSWORD_REQUIRED)
+        assertThat(native.passwordsTried).isEmpty()
+    }
+
+    @Test
+    fun a_password_is_not_tried_on_a_document_that_needs_none() = runBlocking {
+        val native = FakeNative(passwordLocked = false)
+        val document = open(native, password = "anything")
+        assertThat(native.passwordsTried).isEmpty()
+        document.close()
+    }
+
+    @Test
+    fun a_descriptor_is_read_in_place_and_reports_its_reason_when_refused() = runBlocking {
+        val native = FakeNative(openable = true)
+        val document = MuPdfDocument.open(native, PdfSource.Descriptor(fd = 42), null, dispatcher)
+        assertThat(native.descriptorsOpened).containsExactly(42)
+        assertThat(document.pageCount).isEqualTo(3)
+        document.close()
+
+        val damaged = runCatching {
+            MuPdfDocument.open(FakeNative(openable = false), PdfSource.Descriptor(fd = 7), null, dispatcher)
+        }.exceptionOrNull() as PdfOpenException
+        assertThat(damaged.reason).isEqualTo(PdfOpenFailure.UNREADABLE)
     }
 
     @Test

@@ -9,14 +9,19 @@
 #include <jni.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "mupdf/fitz.h"
+#include "mupdf/pdf.h"
 
 typedef struct {
     fz_context *ctx;
     fz_document *doc;
+    /* Set when the document was opened from a descriptor: the duplicate MuPDF reads through, closed after the document. */
+    FILE *file;
     char error[256];
 } PdfReader;
 
@@ -49,6 +54,110 @@ JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_op
     return (jlong)(intptr_t)r;
 }
 
+// Opens a PDF through a descriptor the caller holds (a content URI another app grants). The descriptor is duplicated, so the
+// caller may close its own copy at once; the duplicate is read through a FILE for as long as the document is open. A
+// descriptor that cannot be duplicated gives a handle with no document and the reason, as a path that cannot be read does.
+JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_openDescriptor(
+    JNIEnv *env, jclass clazz, jint fd) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)calloc(1, sizeof(PdfReader));
+    if (r == NULL) return 0;
+    r->ctx = fz_new_context(NULL, NULL, 64 << 20);
+    if (r->ctx == NULL) {
+        free(r);
+        return 0;
+    }
+    int copy = dup(fd);
+    if (copy < 0) {
+        strncpy(r->error, "The file could not be read through its descriptor", sizeof(r->error) - 1);
+        return (jlong)(intptr_t)r;
+    }
+    r->file = fdopen(copy, "rb");
+    if (r->file == NULL) {
+        close(copy);
+        strncpy(r->error, "The file could not be read through its descriptor", sizeof(r->error) - 1);
+        return (jlong)(intptr_t)r;
+    }
+    fz_stream *stream = NULL;
+    fz_var(stream);
+    fz_try(r->ctx) {
+        fz_register_document_handlers(r->ctx);
+        stream = fz_open_file_ptr_no_close(r->ctx, r->file);
+        r->doc = fz_open_document_with_stream(r->ctx, ".pdf", stream);
+    }
+    fz_always(r->ctx) {
+        // The document keeps its own reference to the stream, so this one is released here either way.
+        if (stream != NULL) fz_drop_stream(r->ctx, stream);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+    }
+    return (jlong)(intptr_t)r;
+}
+
+// Tries [password] on an encrypted document. True when the document opens with it (or needs none); false when it refuses it.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_authenticate(
+    JNIEnv *env, jclass clazz, jlong handle, jstring password) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return JNI_FALSE;
+    const char *text = (*env)->GetStringUTFChars(env, password, NULL);
+    if (text == NULL) return JNI_FALSE;
+    int accepted = 0;
+    fz_try(r->ctx) {
+        accepted = fz_authenticate_password(r->ctx, r->doc, text);
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        accepted = 0;
+    }
+    (*env)->ReleaseStringUTFChars(env, password, text);
+    return accepted ? JNI_TRUE : JNI_FALSE;
+}
+
+// Writes the open PDF to [path], encrypted with AES-256 under an owner password and a user password. A file written this way
+// needs [user] to open, and [owner] (or [user]) to open with full rights. Used by the device tests, which make their protected
+// fixture at run time; false when the document is not a PDF or the write fails.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_saveEncrypted(
+    JNIEnv *env, jclass clazz, jlong handle, jstring path, jstring owner, jstring user) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return JNI_FALSE;
+    pdf_document *pdf = pdf_specifics(r->ctx, r->doc);
+    if (pdf == NULL) return JNI_FALSE;
+    const char *destination = (*env)->GetStringUTFChars(env, path, NULL);
+    const char *owner_text = (*env)->GetStringUTFChars(env, owner, NULL);
+    const char *user_text = (*env)->GetStringUTFChars(env, user, NULL);
+    if (destination == NULL || owner_text == NULL || user_text == NULL) {
+        if (destination != NULL) (*env)->ReleaseStringUTFChars(env, path, destination);
+        if (owner_text != NULL) (*env)->ReleaseStringUTFChars(env, owner, owner_text);
+        if (user_text != NULL) (*env)->ReleaseStringUTFChars(env, user, user_text);
+        return JNI_FALSE;
+    }
+    pdf_write_options opts = pdf_default_write_options;
+    opts.do_encrypt = PDF_ENCRYPT_AES_256;
+    // The option buffers are 128 bytes and zeroed in the defaults, so a copy that stops one byte short stays terminated.
+    strncpy(opts.opwd_utf8, owner_text, sizeof(opts.opwd_utf8) - 1);
+    opts.opwd_utf8[sizeof(opts.opwd_utf8) - 1] = '\0';
+    strncpy(opts.upwd_utf8, user_text, sizeof(opts.upwd_utf8) - 1);
+    opts.upwd_utf8[sizeof(opts.upwd_utf8) - 1] = '\0';
+    int written = 0;
+    fz_var(written);
+    fz_try(r->ctx) {
+        pdf_save_document(r->ctx, pdf, destination, &opts);
+        written = 1;
+    }
+    fz_catch(r->ctx) {
+        remember_error(r);
+        written = 0;
+    }
+    (*env)->ReleaseStringUTFChars(env, path, destination);
+    (*env)->ReleaseStringUTFChars(env, owner, owner_text);
+    (*env)->ReleaseStringUTFChars(env, user, user_text);
+    return written ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_isOpen(
     JNIEnv *env, jclass clazz, jlong handle) {
     (void)env;
@@ -71,6 +180,8 @@ JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_clo
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     if (r == NULL) return;
     if (r->doc != NULL) fz_drop_document(r->ctx, r->doc);
+    // The document's stream read through this FILE, so the FILE is closed only once the document has let go of it.
+    if (r->file != NULL) fclose(r->file);
     fz_drop_context(r->ctx);
     free(r);
 }
@@ -557,6 +668,23 @@ JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRead
     return result;
 }
 
+// One picture's box, in points from the top-left, grown as needed. Returns 0 when memory runs out.
+static int push_box(float **boxes, int *count, int *capacity, fz_rect box, fz_rect origin) {
+    if (*count == *capacity) {
+        int next = *capacity * 2;
+        float *grown = (float *)realloc(*boxes, sizeof(float) * 4 * next);
+        if (grown == NULL) return 0;
+        *boxes = grown;
+        *capacity = next;
+    }
+    (*boxes)[4 * (*count) + 0] = box.x0 - origin.x0;
+    (*boxes)[4 * (*count) + 1] = box.y0 - origin.y0;
+    (*boxes)[4 * (*count) + 2] = box.x1 - origin.x0;
+    (*boxes)[4 * (*count) + 3] = box.y1 - origin.y0;
+    (*count)++;
+    return 1;
+}
+
 static int push_char(int **codes, float **boxes, int *count, int *capacity, int code, fz_rect box, fz_rect origin) {
     if (*count == *capacity) {
         int next = *capacity * 2;
@@ -595,10 +723,17 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     float *boxes = (float *)malloc(sizeof(float) * 4 * capacity);
     fz_var(codes);
     fz_var(boxes);
+    // The pictures on the page, four floats each, in the same points as the characters.
+    int image_capacity = 16, image_count = 0;
+    fz_var(image_capacity);
+    fz_var(image_count);
+    float *images = (float *)malloc(sizeof(float) * 4 * image_capacity);
+    fz_var(images);
     jclass object_class = (*env)->FindClass(env, "java/lang/Object");
-    if (codes == NULL || boxes == NULL) {
+    if (codes == NULL || boxes == NULL || images == NULL) {
         free(codes);
         free(boxes);
+        free(images);
         return (*env)->NewObjectArray(env, 0, object_class, NULL);
     }
     fz_rect origin = {0, 0, 0, 0};
@@ -608,8 +743,15 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         origin = fz_bound_page(ctx, page);
         fz_stext_options options;
         memset(&options, 0, sizeof(options));
+        // Asks for the picture blocks too; they carry no characters, so the text read is the same without them.
+        options.flags = FZ_STEXT_PRESERVE_IMAGES;
         text = fz_new_stext_page_from_page(ctx, page, &options);
         for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type == FZ_STEXT_BLOCK_IMAGE) {
+                if (!push_box(&images, &image_count, &image_capacity, block->bbox, origin))
+                    fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                continue;
+            }
             if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
             for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
                 for (fz_stext_char *ch = line->first_char; ch; ch = ch->next) {
@@ -629,17 +771,24 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     fz_catch(ctx) {
         remember_error(r);
         count = 0;
+        image_count = 0;
     }
-    jobjectArray result = (*env)->NewObjectArray(env, 2, object_class, NULL);
+    jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
     jintArray code_array = (*env)->NewIntArray(env, count);
     jfloatArray box_array = (*env)->NewFloatArray(env, 4 * count);
+    jfloatArray image_array = (*env)->NewFloatArray(env, 4 * image_count);
     if (count > 0) {
         (*env)->SetIntArrayRegion(env, code_array, 0, count, codes);
         (*env)->SetFloatArrayRegion(env, box_array, 0, 4 * count, boxes);
     }
+    if (image_count > 0) {
+        (*env)->SetFloatArrayRegion(env, image_array, 0, 4 * image_count, images);
+    }
     (*env)->SetObjectArrayElement(env, result, 0, code_array);
     (*env)->SetObjectArrayElement(env, result, 1, box_array);
+    (*env)->SetObjectArrayElement(env, result, 2, image_array);
     free(codes);
     free(boxes);
+    free(images);
     return result;
 }

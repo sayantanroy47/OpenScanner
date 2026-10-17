@@ -56,6 +56,10 @@ import kotlinx.coroutines.Dispatchers
         // rule-and-document event, so a rule acts once per event and every change can be taken back.
         AutomationRuleEntity::class,
         RuleLogEntity::class,
+        // Where each PDF was read, its theme and keep-awake switch (M3 3.2, schema 16): one row per PDF document.
+        PdfReadingStateEntity::class,
+        // The PDFs opened from outside the library, most recent first (M3 3.2, schema 16).
+        ExternalPdfEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -109,6 +113,10 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun ruleLogDao(): RuleLogDao
 
+    abstract fun pdfReadingStateDao(): PdfReadingStateDao
+
+    abstract fun externalPdfDao(): ExternalPdfDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -127,7 +135,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 15
+        const val VERSION: Int = 16
 
         const val NAME: String = "openscanner.db"
 
@@ -171,10 +179,19 @@ object DatabaseFactory {
             // 9 -> 10 (M2 2.3): the title lock and the extracted fields. Hand-written, see MigrationAutoNaming.kt.
             // 10 -> 11 (M2 2.1): folders, tags, and `document.folderId`. Hand-written, see MigrationOrganize.kt.
             // 11 -> 12 (M2 2.4): the upload queue's `upload_job` table. Hand-written, see MigrationSend.kt.
-                        // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
+            // 12 -> 13 (M3 3.1): the PDF viewer's `pdf_view_state` table. See MigrationPdfDocuments.kt.
             // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
             // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+            // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
+            .addMigrations(
+                MIGRATION_9_10,
+                MIGRATION_10_11,
+                MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
+                MIGRATION_14_15,
+                MIGRATION_15_16,
+            )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
                 // those it can map. A dev install's database is being thrown away either way, so the

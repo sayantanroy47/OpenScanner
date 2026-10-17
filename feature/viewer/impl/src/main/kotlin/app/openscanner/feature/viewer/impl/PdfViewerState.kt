@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfTextRange
 import app.openscanner.engine.pdf.viewer.SearchHit
 
 /** Why a PDF document cannot be shown. The screen says so in words and offers nothing to draw. */
@@ -39,7 +42,30 @@ enum class ViewerPanel {
     OUTLINE,
     THUMBNAILS,
     GO_TO,
+    READING,
+    /** The apps the selected text can be sent to: define, translate and the rest (M3 3.2, FR-VWR-005). */
+    TEXT_ACTIONS,
 }
+
+/**
+ * The text the person selected, on one page (M3 3.2, FR-VWR-005): where it is in the page's text, what it says, and the boxes it
+ * covers in points, one per line. The handles sit at the first and last boxes.
+ */
+data class TextSelectionUi(
+    val page: Int,
+    val range: PdfTextRange,
+    val text: String,
+    val rects: List<PdfRect>,
+)
+
+/** Which end of a selection a handle moves. */
+enum class SelectionHandle {
+    START,
+    END,
+}
+
+/** The question for a protected PDF. [refused] is true when the password just given was not accepted. */
+data class PasswordPrompt(val refused: Boolean = false)
 
 /**
  * What the viewer shows (M3 3.1, FR-VWR-001 to FR-VWR-004).
@@ -78,6 +104,20 @@ data class PdfViewerState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val search: SearchUi = SearchUi(),
+    /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
+    val external: Boolean = false,
+    /** True once an outside file has been copied into the library by the import queue. */
+    val addedToLibrary: Boolean = false,
+    /** The colours the pages are drawn in (M3 3.2, FR-VWR-006). */
+    val theme: PdfReadingTheme = PdfReadingTheme.DEFAULT,
+    /** True while the screen is kept on (M3 3.2, FR-VWR-006). */
+    val keepAwake: Boolean = false,
+    /** The text selected on a page, or null when nothing is selected. */
+    val selection: TextSelectionUi? = null,
+    /** The password question, while a protected PDF is waiting for one; [failure] is [ViewerFailure.PASSWORD] then. */
+    val passwordPrompt: PasswordPrompt? = null,
+    /** True while a password is remembered for this file, so the reading panel can offer to forget it. */
+    val passwordRemembered: Boolean = false,
 )
 
 /** What the screen asks of the viewer. Every gesture and button becomes one of these. */
@@ -131,4 +171,28 @@ sealed interface PdfViewerAction {
 
     /** The question about an outside link is closed, whether or not the link was opened by the screen. */
     data object ExternalLinkClosed : PdfViewerAction
+
+    /** A long press at ([x], [y]) on screen: selects the word under it. */
+    data class SelectAt(val x: Float, val y: Float) : PdfViewerAction
+
+    /** A selection handle dragged to ([x], [y]) on screen; it snaps to whole words. */
+    data class DragSelection(val handle: SelectionHandle, val x: Float, val y: Float) : PdfViewerAction
+
+    /** Selects the whole line the selection starts on. */
+    data object SelectLine : PdfViewerAction
+
+    data object ClearSelection : PdfViewerAction
+
+    data class Theme(val theme: PdfReadingTheme) : PdfViewerAction
+
+    data class KeepAwake(val on: Boolean) : PdfViewerAction
+
+    /** The password typed for a protected PDF; [remember] keeps it, sealed, for the next time. */
+    data class SubmitPassword(val password: String, val remember: Boolean) : PdfViewerAction
+
+    /** Copies an outside file into the library through the import queue. */
+    data object AddToLibrary : PdfViewerAction
+
+    /** Forgets the password remembered for this file: the next visit asks for it again. */
+    data object ForgetPassword : PdfViewerAction
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
@@ -17,6 +18,7 @@ import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.PdfTextRange
 import app.openscanner.engine.pdf.viewer.SearchHit
 import org.junit.Rule
 import org.junit.Test
@@ -214,6 +216,68 @@ class PdfViewerScreenshotTest(
             )
         }
         screenshot.capture("viewer_failure_unreadable")
+    }
+
+    @Test
+    fun a_protected_pdf_asks_for_its_password() {
+        screenshot.setContent {
+            PdfViewerContent(
+                state = PdfViewerState(
+                    loading = false,
+                    title = "Lease",
+                    failure = ViewerFailure.PASSWORD,
+                    passwordPrompt = PasswordPrompt(refused = false),
+                ),
+                images = emptyMap(),
+                onAction = {},
+                onBack = {},
+                onOpenExternal = {},
+            )
+        }
+        screenshot.capture("viewer_password")
+    }
+
+    @Test
+    fun a_password_that_was_refused_says_so() {
+        screenshot.setContent {
+            PdfViewerContent(
+                state = PdfViewerState(
+                    loading = false,
+                    title = "Lease",
+                    failure = ViewerFailure.PASSWORD,
+                    passwordPrompt = PasswordPrompt(refused = true),
+                ),
+                images = emptyMap(),
+                onAction = {},
+                onBack = {},
+                onOpenExternal = {},
+            )
+        }
+        screenshot.capture("viewer_password_refused")
+    }
+
+    @Test
+    fun the_reading_panel_with_night_and_the_screen_kept_on() {
+        content(state(panel = ViewerPanel.READING).copy(theme = PdfReadingTheme.NIGHT, keepAwake = true))
+        screenshot.capture("viewer_reading")
+    }
+
+    @Test
+    fun a_text_selection_with_its_bar() {
+        val selection = TextSelectionUi(
+            page = 0,
+            range = PdfTextRange(0, 6),
+            text = "report",
+            rects = listOf(PdfRect(60f, 80f, 130f, 92f)),
+        )
+        content(state().copy(selection = selection))
+        screenshot.capture("viewer_selection")
+    }
+
+    @Test
+    fun a_pdf_shared_from_another_app_offers_to_add_it_to_the_library() {
+        content(state().copy(external = true, title = "Lease.pdf"))
+        screenshot.capture("viewer_external")
     }
 
     companion object {

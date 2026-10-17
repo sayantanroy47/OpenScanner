@@ -81,6 +81,7 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(TrashRoute::class)
         subclass(DocumentRoute::class)
         subclass(ViewerRoute::class)
+        subclass(ExternalViewerRoute::class)
         subclass(EditorRoute::class)
         subclass(ShareRoute::class)
         subclass(SendingRoute::class)

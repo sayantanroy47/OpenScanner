@@ -6,7 +6,7 @@ import app.openscanner.engine.pdf.mupdf.viewer.JniPdfNative
 import app.openscanner.engine.pdf.mupdf.viewer.MuPdfDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
-import java.io.File
+import app.openscanner.engine.pdf.viewer.PdfSource
 
 /**
  * The reader: opens PDFs with MuPDF for the viewer (M3 3.1, ADR-0002).
@@ -17,8 +17,8 @@ import java.io.File
 class MuPdfEngine(
     private val dispatchers: AppDispatchers,
 ) : PdfEngine {
-    override suspend fun open(file: File): PdfDocument =
-        MuPdfDocument.open(JniPdfNative, file, dispatchers.limited(ACTOR_NAME, parallelism = 1))
+    override suspend fun open(source: PdfSource, password: String?): PdfDocument =
+        MuPdfDocument.open(JniPdfNative, source, password, dispatchers.limited(ACTOR_NAME, parallelism = 1))
 
     private companion object {
         const val ACTOR_NAME = "pdf-document"

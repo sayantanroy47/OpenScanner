@@ -18,6 +18,9 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.ocr.OcrStore
+import app.openscanner.core.data.pdf.ExternalPdfRepository
+import app.openscanner.core.data.pdf.PdfPasswordRepository
+import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
 import app.openscanner.core.data.privacy.RoomEgressAuditLog
 import app.openscanner.core.data.tag.TagRepository
@@ -578,6 +581,21 @@ class AppContainer(
     /** The view mode each PDF document was last shown in (M3 3.1, FR-VWR-002). */
     val pdfViewStateRepository: PdfViewStateRepository by lazy {
         PdfViewStateRepository(database.pdfViewStateDao(), dispatchers)
+    }
+
+    /** Where each PDF was read, its colours and its keep-awake switch (M3 3.2, FR-VWR-006). */
+    val pdfReadingRepository: PdfReadingRepository by lazy {
+        PdfReadingRepository(database.pdfReadingStateDao(), dispatchers)
+    }
+
+    /** The PDFs other apps shared with OpenScanner, most recent first (M3 3.2, FR-VWR-008). */
+    val externalPdfRepository: ExternalPdfRepository by lazy {
+        ExternalPdfRepository(database.externalPdfDao(), dispatchers)
+    }
+
+    /** The passwords the person chose to remember for protected PDFs, sealed in the secret store (M3 3.2, FR-VWR-007). */
+    val pdfPasswordRepository: PdfPasswordRepository by lazy {
+        PdfPasswordRepository(secretStore)
     }
 
     /** The request the scan-for-result activity is serving, for the screens it shows (M1 1.13-05). */
