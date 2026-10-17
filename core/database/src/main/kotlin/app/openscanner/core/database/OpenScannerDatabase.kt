@@ -44,7 +44,7 @@ import kotlinx.coroutines.Dispatchers
         TagEntity::class,
         DocumentTagEntity::class,
         // The expense ledger's categories and entries (M2 6.2, FR-AI-012), warranties (FR-AI-013) and what was read from financial
-        // paper (FR-AI-008, FR-AI-009). Schema 18, by MIGRATION_17_18, see MigrationMoney.kt.
+        // paper (FR-AI-008, FR-AI-009). Schema 20, by MIGRATION_19_20, see MigrationMoney.kt.
         ExpenseCategoryEntity::class,
         ExpenseEntryEntity::class,
         WarrantyEntity::class,
@@ -157,7 +157,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 18
+        const val VERSION: Int = 20
 
         const val NAME: String = "openscanner.db"
 
@@ -206,17 +206,21 @@ object DatabaseFactory {
             // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
             // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
             // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
-            // 17 -> 18 (M2 6.2): the expense ledger, warranties and financial reads. Hand-written, see MigrationMoney.kt.
+            // 19 -> 20 (M2 6.2): the expense ledger, warranties and financial reads. Hand-written, see MigrationMoney.kt.
+            // 17 -> 18 (6.1) and 18 -> 19 (4.4) are registered by their own branches; they are not in this base yet, and
+            // the chain is checked at merge. This branch's migration is last.
             .addMigrations(
                 MIGRATION_9_10,
                 MIGRATION_10_11,
-                MIGRATION_17_18,
+                MIGRATION_11_12,
                 MIGRATION_12_13,
                 MIGRATION_13_14,
                 MIGRATION_14_15,
                 MIGRATION_15_16,
                 MIGRATION_16_17,
                 MIGRATION_17_18,
+                MIGRATION_18_19,
+                MIGRATION_19_20,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

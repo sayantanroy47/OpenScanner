@@ -6,13 +6,13 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Schema 17 to 18 (M2 phase 6.2): the expense ledger's categories and entries, warranties, and what was read from financial paper.
+ * Schema 19 to 20 (M2 phase 6.2): the expense ledger's categories and entries, warranties, and what was read from financial paper.
  *
  * Written by hand, as the 10-to-11 migration is, because each statement is what Room generates for the entities in `MoneyEntities.kt`:
  * the same index names, the same defaults and the same foreign keys, so Room's validation finds exactly what it expects. Everything is
  * additive: four new tables and their indexes, and no existing row changes.
  *
- * The statements are the source of truth the device test (`MigrationMoneyTest`) validates against the exported `18.json`.
+ * The statements are the source of truth the device test (`MigrationMoneyTest`) validates against the exported `20.json`.
  */
 object MigrationMoney {
     val statements: List<String> = listOf(
@@ -81,8 +81,8 @@ object MigrationMoney {
     )
 }
 
-/** The migration from schema 17 to 18. Registered in `DatabaseFactory`. */
-object MIGRATION_17_18 : Migration(17, 18) {
+/** The migration from schema 19 to 20. Registered in `DatabaseFactory`. */
+object MIGRATION_19_20 : Migration(19, 20) {
     override suspend fun migrate(connection: SQLiteConnection) {
         MigrationMoney.statements.forEach { connection.execSQL(it) }
     }
