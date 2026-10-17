@@ -39,6 +39,9 @@ import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
+import app.openscanner.core.domain.proactive.ProactiveInsights
+import app.openscanner.core.domain.proactive.ProactiveStore
+import app.openscanner.core.domain.proactive.ReminderScheduler
 import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
@@ -253,6 +256,21 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun extractedFieldRepository(container: AppContainer): ExtractedFieldRepository = container.extractedFieldRepository
+
+    /** The due dates, links and page checks kept per document, read by the document screen (M6 6.3). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun proactiveStore(container: AppContainer): ProactiveStore = container.proactiveStore
+
+    /** The duplicates, "See also" documents and link chains of a document (M6 6.3, FR-AI-015, 016). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun proactiveInsights(container: AppContainer): ProactiveInsights = container.proactiveInsights
+
+    /** Sets and takes back due-date reminders, each on the person's tap (M6 6.3, NFR-AI-003). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun reminderScheduler(container: AppContainer): ReminderScheduler = container.reminderScheduler
 
     @Provides
     @SingleIn(AppScope::class)

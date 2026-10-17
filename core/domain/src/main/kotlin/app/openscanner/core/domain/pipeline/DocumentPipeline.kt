@@ -51,6 +51,8 @@ class DocumentPipeline(
     private val evidence: EvidenceService? = null,
     /** How many pages are rendered and read at the same time; the device tier decides (M1 1.8-14). */
     private val pagesAtOnce: Int = 1,
+    /** Reads due dates, page fingerprints and reference numbers once the text and the name are settled (M6 6.3); null without it. */
+    private val proactive: ProactiveStage? = null,
 ) {
     /** Renders every page of [documentId] and makes its thumbnails; returns how many pages needed work. */
     suspend fun process(documentId: DocumentId): OsResult<Int> {
@@ -73,6 +75,11 @@ class DocumentPipeline(
         fields?.run(documentId)
         // After the text and the fields: the name is taken from what was read, and a document the person has named is left alone.
         naming?.run(documentId)
+        // The proactive reads come after the name, because the issuer they match on is the one naming has just kept (M6 6.3).
+        // A failure here must not mark a document whose pages are fine as failed, so it is logged and left.
+        proactive?.let { stage ->
+            runCatching { stage.run(documentId) }.onFailure { OsLog.w("Pipeline", "proactive reads not kept") }
+        }
         tables?.run(documentId)
         evidence?.sealIfNeeded(documentId)
         repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)

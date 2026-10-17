@@ -110,4 +110,11 @@
     <string name="pack_download_progress">%1$d%%</string>
     <string name="pack_download_starting">Starting</string>
     <string name="pack_download_cancel">Cancel</string>
+    <string name="due_reminder_channel">Due date reminders</string>
+    <string name="due_reminder_title">%1$s on %2$s</string>
+    <string name="due_reminder_text">Read from the document: %1$s</string>
+    <string name="due_reminder_kind_due">Due</string>
+    <string name="due_reminder_kind_expiry">Expires</string>
+    <string name="due_reminder_kind_appointment">Appointment</string>
+    <string name="due_reminder_kind_renewal">Renewal</string>
 </resources>

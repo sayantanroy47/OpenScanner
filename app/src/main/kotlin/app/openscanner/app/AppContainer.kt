@@ -92,6 +92,13 @@ import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
+import app.openscanner.core.domain.proactive.DueReminderWorker
+import app.openscanner.core.domain.proactive.ProactiveInsights
+import app.openscanner.core.domain.proactive.ProactiveStage
+import app.openscanner.core.domain.proactive.ProactiveStore
+import app.openscanner.core.domain.proactive.ReminderScheduler
+import app.openscanner.core.domain.proactive.RoomProactiveStore
+import app.openscanner.core.domain.proactive.WorkManagerReminderQueue
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SearchReindexScheduler
@@ -108,6 +115,7 @@ import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.AppNavigatorImpl
 import app.openscanner.core.security.EgressAuditLog
@@ -162,6 +170,7 @@ import app.openscanner.feature.camera.impl.facade.CameraXFacade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -374,7 +383,46 @@ class AppContainer(
             tables = documentTablesStage,
             evidence = evidenceService,
             pagesAtOnce = tierPolicy.pagesAtOnce,
+            proactive = proactiveStage,
         )
+    }
+
+    /** The due dates, page fingerprints, reference numbers and links kept per document (M6 6.3, FR-AI-011, 015, 016). */
+    val proactiveStore: ProactiveStore by lazy { RoomProactiveStore(database.proactiveDao(), dispatchers) }
+
+    /**
+     * The read side of the proactive features: the duplicates, the documents that are "See also", and the link chains. "See also"
+     * by similar words asks the full-text index, so it costs a search and not a scan of the library.
+     */
+    val proactiveInsights: ProactiveInsights by lazy {
+        ProactiveInsights(proactiveStore) { words ->
+            // Fifty hits is enough to rank a "See also" list of five; the search is asked for the words, not for the library.
+            val hits = searchProvider.search(words, limit = 50).getOrNull().orEmpty()
+            hits.mapTo(HashSet()) { DocumentId(it.documentId) }
+        }
+    }
+
+    /**
+     * Reads the due dates, fingerprints and reference numbers of a document at the end of its pipeline (M6 6.3). Each page is
+     * looked at through its thumbnail, which is small enough to decode for a hash and a blank check.
+     */
+    val proactiveStage: ProactiveStage by lazy {
+        ProactiveStage(
+            pagesOf = { documentRepository.pages(it) },
+            textOf = { ocrJob.readRecorded(it) },
+            imageOf = { page ->
+                val path = page.thumbPath ?: page.renderPath ?: page.originalPath
+                withContext(dispatchers.io) {
+                    runCatching { NativePixelCodec.decode(File(path).readBytes()) }.getOrNull()
+                }
+            },
+            store = proactiveStore,
+        )
+    }
+
+    /** Sets and takes back due-date reminders; the only place a reminder is ever queued (M6 6.3, NFR-AI-003). */
+    val reminderScheduler: ReminderScheduler by lazy {
+        ReminderScheduler(proactiveStore, WorkManagerReminderQueue(application))
     }
 
     /** What the diagnostics screen reports (M1 1.25-02). */
@@ -822,6 +870,10 @@ class AppContainer(
                 manager = { app?.graphOrNull()?.languagePacksAccessor },
                 notifier = { app?.let { PackNotifications(it) } },
             ),
+        )
+        Workers.register(
+            DueReminderWorker::class.java,
+            DueReminderWorker.resolver { app?.let { DueReminderNotifications(it) } },
         )
         Workers.drain()
     }
