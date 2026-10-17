@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.proactive
+
+import android.content.Context
+import androidx.work.Data
+import androidx.work.ListenableWorker
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.TestListenableWorkerBuilder
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The reminder worker (FR-AI-011): when its time comes it shows exactly the reminder that was queued, and a job with no reminder in
+ * it fails rather than showing an empty one.
+ *
+ * [DueReminderWorker] takes a notifier, so it is not built by the builder's default constructor path. The builder is given the
+ * factory that builds it, which is how the app's registry builds it too.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [android.os.Build.VERSION_CODES.O])
+class DueReminderWorkerTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val shown = mutableListOf<ReminderData>()
+
+    private fun run(input: Data): ListenableWorker.Result {
+        val notifier = DueReminderNotifier { shown += it }
+        val factory = object : WorkerFactory() {
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters,
+            ): ListenableWorker = DueReminderWorker(appContext, workerParameters, notifier)
+        }
+        val worker = TestListenableWorkerBuilder.from(context, DueReminderWorker::class.java)
+            .setInputData(input)
+            .setWorkerFactory(factory)
+            .build()
+        return worker.startWork().get()
+    }
+
+    private fun input(id: Long = 7L, source: String? = null, kind: String = "DUE", date: String = "2026-11-01", literal: String = "1 Nov") =
+        Data.Builder()
+            .putLong(DueReminderWorker.KEY_ID, id)
+            .putString(DueReminderWorker.KEY_KIND, kind)
+            .putString(DueReminderWorker.KEY_DATE, date)
+            .putString(DueReminderWorker.KEY_LITERAL, literal)
+            .apply { if (source != null) putString(DueReminderWorker.KEY_SOURCE, source) }
+            .build()
+
+    @Test
+    fun a_queued_date_reminder_succeeds_and_shows_exactly_what_was_queued() {
+        val result = run(input())
+
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(shown).containsExactly(
+            ReminderData(id = 7L, kind = "DUE", date = "2026-11-01", literal = "1 Nov", source = ReminderSource.DUE),
+        )
+    }
+
+    @Test
+    fun a_queued_request_reminder_is_shown_as_a_request() {
+        run(input(source = "ACTION", kind = "", date = "", literal = "Please sign and return the form"))
+
+        assertThat(shown.single().source).isEqualTo(ReminderSource.ACTION)
+        assertThat(shown.single().literal).isEqualTo("Please sign and return the form")
+    }
+
+    @Test
+    fun a_job_with_no_reminder_id_fails_and_shows_nothing() {
+        val result = run(Data.Builder().putString(DueReminderWorker.KEY_LITERAL, "x").build())
+
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Failure::class.java)
+        assertThat(shown).isEmpty()
+    }
+
+    @Test
+    fun a_source_this_build_does_not_know_is_read_as_a_date_reminder() {
+        run(input(source = "SOMETHING_NEW"))
+
+        assertThat(shown.single().source).isEqualTo(ReminderSource.DUE)
+    }
+}

@@ -60,6 +60,14 @@ import kotlinx.coroutines.Dispatchers
         PdfReadingStateEntity::class,
         // The PDFs opened from outside the library, most recent first (M3 3.2, schema 16).
         ExternalPdfEntity::class,
+        // The due dates read from the text, the page fingerprints, the reference numbers and the links the person made
+        // (M6 6.3, FR-AI-011, 015, 016). Schema 17, by MIGRATION_16_17.
+        DocumentDueEntity::class,
+        PageFingerprintEntity::class,
+        DocumentReferenceEntity::class,
+        DocumentLinkEntity::class,
+        // The requests in the text that are not dates (M6 6.3, FR-AI-011). Also schema 17.
+        DocumentActionEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -117,6 +125,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun externalPdfDao(): ExternalPdfDao
 
+    abstract fun proactiveDao(): ProactiveDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -135,7 +145,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        const val VERSION: Int = 16
+        const val VERSION: Int = 17
 
         const val NAME: String = "openscanner.db"
 
@@ -183,6 +193,7 @@ object DatabaseFactory {
             // 13 -> 14 (M6 6.4): the text chunks and the smart folders. See MigrationSemantic.kt.
             // 14 -> 15 (M6 6.5): the rules and the rule log. See MigrationRules.kt.
             // 15 -> 16 (M3 3.2): `pdf_reading_state` and `external_pdf`. Hand-written, see MigrationReading.kt.
+            // 16 -> 17 (M6 6.3): due dates, requests, page fingerprints, references and links. See MigrationProactive.kt.
             .addMigrations(
                 MIGRATION_9_10,
                 MIGRATION_10_11,
@@ -191,6 +202,7 @@ object DatabaseFactory {
                 MIGRATION_13_14,
                 MIGRATION_14_15,
                 MIGRATION_15_16,
+                MIGRATION_16_17,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only
