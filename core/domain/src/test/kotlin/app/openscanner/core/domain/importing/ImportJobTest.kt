@@ -287,6 +287,53 @@ class ImportJobTest {
         assertThat(repository.pages(second.documents.single()).single().recipe.quad).isNull()
     }
 
+    @Test
+    fun a_pdf_turned_into_a_scan_has_each_page_drawn_into_a_new_scan_document() = runTest {
+        val outcome = job().run(ImportRequest(listOf(pdf("Contract.pdf", 3)), pdfs = PdfImportMode.SCAN))
+
+        assertThat(outcome.pagesImported).isEqualTo(3)
+        val id = outcome.documents.single()
+        assertThat(repository.document(id)!!.kind).isEqualTo(DocumentKind.SCAN)
+        assertThat(repository.document(id)!!.title).isEqualTo("Contract")
+        assertThat(repository.pages(id).map { File(it.originalPath).readText() }).containsExactly(
+            "staged-Contract.pdf#0", "staged-Contract.pdf#1", "staged-Contract.pdf#2",
+        ).inOrder()
+        // A scan has pages to read, so the pipeline is asked for it, as it is for a picture.
+        assertThat(requested).containsExactly(id)
+    }
+
+    @Test
+    fun a_pdf_turned_into_a_scan_is_drawn_at_the_scan_resolution_and_counts_its_pages_for_progress() = runTest {
+        val seen = mutableListOf<Pair<Int, Int>>()
+
+        job(DeviceTier.T1_STANDARD).run(ImportRequest(listOf(pdf("a.pdf", 2)), pdfs = PdfImportMode.SCAN)) { done, total ->
+            seen += done to total
+        }
+
+        assertThat(documents.renders.map { it.second }).containsExactly(300, 300).inOrder()
+        assertThat(seen.first()).isEqualTo(0 to 2)
+        assertThat(seen.last()).isEqualTo(2 to 2)
+    }
+
+    @Test
+    fun a_pdf_inserted_into_a_scan_is_drawn_into_it_whatever_the_mode() = runTest {
+        val scan = repository.create(title = "Scan", isDraft = false)
+
+        val outcome = job().run(ImportRequest(listOf(pdf("a.pdf", 2)), target = scan.id, pdfs = PdfImportMode.DOCUMENT))
+
+        assertThat(outcome.documents).containsExactly(scan.id)
+        assertThat(repository.pages(scan.id)).hasSize(2)
+    }
+
+    @Test
+    fun two_pdfs_turned_into_scans_make_one_scan_each() = runTest {
+        val outcome = job().run(ImportRequest(listOf(pdf("a.pdf", 1), pdf("b.pdf", 2)), pdfs = PdfImportMode.SCAN))
+
+        assertThat(outcome.documents).hasSize(2)
+        outcome.documents.forEach { assertThat(repository.document(it)!!.kind).isEqualTo(DocumentKind.SCAN) }
+        assertThat(outcome.pagesImported).isEqualTo(3)
+    }
+
     private companion object {
         const val FAILING_PAGE = 1
         val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())

@@ -76,7 +76,7 @@ class ImportJob(
         val counts = classified.associate { (staged, format) ->
             staged to when {
                 format.isPicture -> 1
-                format == ImportFormat.PDF && request.target == null -> if (pagesOf.getValue(staged) > 0) 1 else 0
+                keptAsPdf(format, request) -> if (pagesOf.getValue(staged) > 0) 1 else 0
                 else -> pagesOf.getValue(staged)
             }
         }
@@ -128,7 +128,7 @@ class ImportJob(
         // A PDF with nowhere to go but a new document is kept as the PDF it is, and the viewer opens it (M3 3.1, FR-CAP-012).
         // Inserted into a scan, it is drawn page by page as before, because a scan's pages are pictures.
         for ((staged, format) in classified) {
-            if (format != ImportFormat.PDF || request.target != null) continue
+            if (!keptAsPdf(format, request)) continue
             val pages = pagesOf.getValue(staged)
             if (pages > 0) {
                 val cover = documents.render(staged.file, 0, COVER_DPI, COVER_LONG_EDGE_PX)?.jpeg
@@ -147,7 +147,7 @@ class ImportJob(
 
         for ((staged, format) in classified) {
             if (!format.isDocument) continue
-            if (format == ImportFormat.PDF && request.target == null) continue
+            if (keptAsPdf(format, request)) continue
             val pages = counts.getValue(staged)
             var document: DocumentId? = request.target
             for (index in 0 until pages) {
@@ -203,6 +203,10 @@ class ImportJob(
 
     private fun stemOf(name: String): String = name.substringBeforeLast('.').ifBlank { name }
 
+    /** Whether a PDF becomes a PDF document: only when it is not inserted into a scan and the person kept PDFs as they are. */
+    private fun keptAsPdf(format: ImportFormat, request: ImportRequest): Boolean =
+        format == ImportFormat.PDF && request.target == null && request.pdfs == PdfImportMode.DOCUMENT
+
     private companion object {
         /** The picture on a PDF document's library card: the first page, small enough to draw in a list. */
         const val COVER_DPI = 150
@@ -217,6 +221,8 @@ data class ImportRequest(
     val target: DocumentId? = null,
     /** The title for the document made from the pictures, or null for "Imported" and the time. */
     val title: String? = null,
+    /** What a PDF becomes: a PDF document (the default), or a scan made of its pages (FR-CAP-012). Ignored for pictures. */
+    val pdfs: PdfImportMode = PdfImportMode.DEFAULT,
 )
 
 /** A file copied into the app's own storage, so the import does not depend on a grant that may be revoked. */

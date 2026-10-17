@@ -94,4 +94,9 @@
     <string name="os_feature_library_impl_continue_eyebrow">Just scanned</string>
     <string name="os_feature_library_impl_continue_action">Continue</string>
     <string name="os_feature_library_impl_add_pages_action">Add pages</string>
+    <string name="os_feature_library_impl_import_pdfs_label">PDF files</string>
+    <string name="os_feature_library_impl_import_pdfs_document">Keep as PDF</string>
+    <string name="os_feature_library_impl_import_pdfs_scan">Make a scan</string>
+    <string name="os_feature_library_impl_import_pdfs_document_hint">Kept exactly as it was, and opened in the viewer.</string>
+    <string name="os_feature_library_impl_import_pdfs_scan_hint">Each page becomes a scan page you can crop, enhance and read.</string>
 </resources>

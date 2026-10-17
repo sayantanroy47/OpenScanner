@@ -10,6 +10,7 @@ import app.openscanner.core.domain.importing.ImportProgress
 import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
+import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -51,6 +52,8 @@ data class ImportUiState(
     val outcome: ImportOutcome? = null,
     /** The document pages are being added to, or null when new documents are made. */
     val target: DocumentId? = null,
+    /** What a PDF the person chooses becomes (FR-CAP-012). Only the choice screen changes it, before anything is picked. */
+    val pdfs: PdfImportMode = PdfImportMode.DEFAULT,
 ) {
     /** The one document to open when the import made exactly one; with several, the library is the place to look. */
     val openable: DocumentId? get() = outcome?.documents?.singleOrNull() ?: target.takeIf { outcome != null }
@@ -59,6 +62,9 @@ data class ImportUiState(
 sealed interface ImportAction {
     /** Files were chosen, from either picker. */
     data class Picked(val uris: List<Uri>) : ImportAction
+
+    /** The person chose what PDFs become: kept as PDF documents, or made into scans. Ignored once files are picked. */
+    data class PdfModeChosen(val mode: PdfImportMode) : ImportAction
 }
 
 /**
@@ -100,12 +106,15 @@ class ImportViewModel(
 
     fun onAction(action: ImportAction) {
         when (action) {
+            is ImportAction.PdfModeChosen -> {
+                if (mutable.value.phase == ImportPhase.CHOOSE) mutable.update { it.copy(pdfs = action.mode) }
+            }
             is ImportAction.Picked -> {
                 if (action.uris.isEmpty() || mutable.value.phase != ImportPhase.CHOOSE) return
                 mutable.update { it.copy(phase = ImportPhase.STAGING) }
                 viewModelScope.launch {
                     val staged = stager.stage(action.uris)
-                    val request = ImportRequest(staged, mutable.value.target)
+                    val request = ImportRequest(staged, mutable.value.target, pdfs = mutable.value.pdfs)
                     val id = if (staged.isEmpty()) null else scheduler.enqueue(request)
                     if (id == null) {
                         mutable.update { it.copy(phase = ImportPhase.FAILED) }
