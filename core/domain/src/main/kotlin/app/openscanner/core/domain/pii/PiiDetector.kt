@@ -74,7 +74,7 @@ object PiiDetector {
         RegexOption.IGNORE_CASE,
     )
     private val AADHAAR_WORDS = Regex("\\b(aadhaar|aadhar|uidai)\\b", RegexOption.IGNORE_CASE)
-    private val DMY_OR_MDY =Regex("(?<!\\d)(\\d{1,2})([/.\\-])(\\d{1,2})\\2(\\d{4})(?!\\d)")
+    private val DMY_OR_MDY = Regex("(?<!\\d)(\\d{1,2})([/.\\-])(\\d{1,2})\\2(\\d{4})(?!\\d)")
     private val YMD = Regex("(?<!\\d)(\\d{4})([/.\\-])(\\d{1,2})\\2(\\d{1,2})(?!\\d)")
     private val DAY_MONTH_YEAR = Regex("(?<![A-Za-z\\d])(\\d{1,2})\\s+([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})(?!\\d)")
     private val MONTH_DAY_YEAR = Regex("(?<![A-Za-z\\d])([A-Za-z]{3,9})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
@@ -401,7 +401,7 @@ object PiiDetector {
     }
 
     private fun isDigitToken(text: String): Boolean =
-        text.any(PiiValidators::isAsciiDigit) && text.all { PiiValidators.isAsciiDigit(it) || it == '-' }
+        text.any { PiiValidators.isAsciiDigit(it) } && text.all { PiiValidators.isAsciiDigit(it) || it == '-' }
 
-    private fun digitsOf(text: String): String = text.filter(PiiValidators::isAsciiDigit)
+    private fun digitsOf(text: String): String = text.filter { PiiValidators.isAsciiDigit(it) }
 }

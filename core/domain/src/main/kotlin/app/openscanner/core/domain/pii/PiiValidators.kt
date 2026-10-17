@@ -16,7 +16,7 @@ object PiiValidators {
      * the digits of the doubled values, with the others, is a multiple of ten. Non-digits fail.
      */
     fun luhn(digits: String): Boolean {
-        if (digits.length < 2 || !digits.all(::isAsciiDigit)) return false
+        if (digits.length < 2 || !digits.all { isAsciiDigit(it) }) return false
         var sum = 0
         var doubled = false
         for (i in digits.indices.reversed()) {
@@ -36,7 +36,7 @@ object PiiValidators {
      * Express, Discover, Diners Club, JCB, Maestro). A Luhn-valid string with no such prefix is an order number.
      */
     fun cardNetworkPlausible(digits: String): Boolean {
-        if (!digits.all(::isAsciiDigit) || digits.length !in CARD_LENGTHS) return false
+        if (!digits.all { isAsciiDigit(it) } || digits.length !in CARD_LENGTHS) return false
         val two = digits.take(2).toIntOrNull() ?: -1
         val three = digits.take(3).toIntOrNull() ?: -1
         val four = digits.take(4).toIntOrNull() ?: -1
@@ -80,7 +80,7 @@ object PiiValidators {
      * error and every adjacent transposition, which Luhn does not.
      */
     fun verhoeff(digits: String): Boolean {
-        if (digits.isEmpty() || !digits.all(::isAsciiDigit)) return false
+        if (digits.isEmpty() || !digits.all { isAsciiDigit(it) }) return false
         var c = 0
         for (i in digits.indices.reversed()) {
             val digit = digits[i] - '0'
@@ -96,7 +96,7 @@ object PiiValidators {
      */
     fun indianPan(value: String): Boolean {
         if (value.length != 10) return false
-        if (!value.take(5).all { it in 'A'..'Z' } || !value.substring(5, 9).all(::isAsciiDigit)) return false
+        if (!value.take(5).all { it in 'A'..'Z' } || !value.substring(5, 9).all { isAsciiDigit(it) }) return false
         if (value[9] !in 'A'..'Z') return false
         return value[3] in PAN_HOLDER_TYPES
     }
@@ -107,7 +107,7 @@ object PiiValidators {
      */
     fun ussSsn(area: String, group: String, serial: String): Boolean {
         if (area.length != 3 || group.length != 2 || serial.length != 4) return false
-        if (!(area + group + serial).all(::isAsciiDigit)) return false
+        if (!(area + group + serial).all { isAsciiDigit(it) }) return false
         val areaNumber = area.toInt()
         if (areaNumber == 0 || areaNumber == 666 || areaNumber >= 900) return false
         return group != "00" && serial != "0000"
