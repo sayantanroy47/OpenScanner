@@ -165,8 +165,12 @@ class ExpenseRepository(
             note = draft.note.trim(),
             updatedAt = Instant.fromEpochMilliseconds(now()),
         )
+        // The update reports the rows it changed: none means the entry was removed between the read and the write, which is not a save.
         runCatching { expenses.updateEntry(updated.toEntity()) }
-            .fold({ OsResult.success(updated) }, { OsResult.failure(OsError.Failed("error_expense_update", it)) })
+            .fold(
+                { rows -> if (rows == 0) OsResult.failure(OsError.NotFound) else OsResult.success(updated) },
+                { OsResult.failure(OsError.Failed("error_expense_update", it)) },
+            )
     }
 
     /** Removes an entry and returns the row it had, for an undo. */

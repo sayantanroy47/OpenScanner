@@ -135,7 +135,6 @@ import app.openscanner.core.domain.suggest.HeldRuleActions
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
-import app.openscanner.core.model.PageId
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.domain.correspondent.LogoHash
 import kotlinx.coroutines.flow.first
@@ -207,7 +206,6 @@ import app.openscanner.core.security.KeystoreSecretVault
 import app.openscanner.core.security.SecretVault
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.feature.sendto.impl.UploadWorker
-import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
 import app.openscanner.core.security.PackSideloader

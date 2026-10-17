@@ -71,16 +71,25 @@ class MoneyDaoDeviceTest {
         )
 
     @Test
-    fun a_category_name_is_unique_in_any_case_by_the_index() = runTest {
+    fun a_category_name_is_unique_by_exact_text_in_the_index() = runTest {
         db.expenseDao().insertCategory(category("c1", "Travel"))
 
         var refused = false
         try {
-            db.expenseDao().insertCategory(category("c2", "travel"))
+            db.expenseDao().insertCategory(category("c2", "Travel"))
         } catch (expected: Exception) {
             refused = true
         }
         assertTrue(refused)
+    }
+
+    @Test
+    fun a_category_name_differing_only_in_case_is_accepted_by_the_index_and_refused_by_the_repository_check() = runTest {
+        db.expenseDao().insertCategory(category("c1", "Travel"))
+
+        // The index is case-sensitive; the repository refuses the case-insensitive clash through categoryNamed (COLLATE NOCASE).
+        db.expenseDao().insertCategory(category("c2", "travel"))
+        assertTrue(db.expenseDao().categoryNamed("TRAVEL") != null)
     }
 
     @Test

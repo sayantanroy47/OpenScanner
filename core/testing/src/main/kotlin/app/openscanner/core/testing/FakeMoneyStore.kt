@@ -38,7 +38,9 @@ class FakeMoneyStore {
         override suspend fun seedCategories(categories: List<ExpenseCategoryEntity>) {
             val next = LinkedHashMap(categoryRows.value)
             categories.forEach { row ->
-                val clashingName = next.values.any { it.name.equals(row.name, ignoreCase = true) && it.id != row.id }
+                // The unique index on the name is case-sensitive, so the fake matches it exactly. The repository's case-insensitive
+                // check runs before the insert, through categoryNamed, which the SQL answers with COLLATE NOCASE.
+                val clashingName = next.values.any { it.name == row.name && it.id != row.id }
                 if (!next.containsKey(row.id) && !clashingName) next[row.id] = row
             }
             categoryRows.value = next
@@ -47,7 +49,7 @@ class FakeMoneyStore {
         override suspend fun insertCategory(category: ExpenseCategoryEntity) {
             val current = categoryRows.value
             check(!current.containsKey(category.id)) { "category ${category.id} already exists" }
-            check(current.values.none { it.name.equals(category.name, ignoreCase = true) }) { "category name ${category.name} is taken" }
+            check(current.values.none { it.name == category.name }) { "category name ${category.name} is taken" }
             categoryRows.value = current + (category.id to category)
         }
 

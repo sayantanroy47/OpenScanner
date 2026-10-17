@@ -44,7 +44,7 @@ class MuPdfReportWriter(
                         widthPt = widthPx * scale,
                         heightPt = heightPx * scale,
                     )
-                    layers += emptyList()
+                    layers.add(emptyList())
                 } else {
                     val (jpeg, words) = renderText(page)
                     images += PdfPageImage.Jpeg(
