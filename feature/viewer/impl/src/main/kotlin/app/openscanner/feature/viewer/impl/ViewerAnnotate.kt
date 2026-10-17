@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +49,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
@@ -480,6 +477,12 @@ internal fun AnnotateToolbar(
                     )
                 }
             }
+            if (showsLineEnds(ui.tool, ui.selection?.kind)) {
+                AnnotateLineEndRows(lineStart = ui.lineStart, lineEnd = ui.lineEnd, onAction = onAction)
+            }
+            if (showsDashed(ui.tool, ui.selection?.kind)) {
+                AnnotateDashedChip(dashed = ui.dashed, onAction = onAction)
+            }
             if (ui.tool.isClosedShape) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -532,6 +535,21 @@ internal fun AnnotateToolbar(
                         onClick = onPickImage,
                     )
                 }
+            }
+            if (ui.tool == AnnotateTool.STAMP) {
+                AnnotateStampChooser(stamp = ui.stamp, onAction = onAction)
+            }
+            if (ui.tool == AnnotateTool.VOICE) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_voice_hint),
+                    style = AppType.pageCounter,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            // A voice comment selected on the page can be played back here (FR-ANN-010).
+            ui.selection?.takeIf { it.kind == AnnotationKind.FILE_ATTACHMENT }?.attachment?.let { attachment ->
+                AnnotateVoicePlayback(attachment = attachment)
             }
             if (ui.draft is AnnotateDraft.Poly) {
                 OsTextButton(
@@ -623,56 +641,6 @@ internal fun AnnotatePendingPanel(
     }
 }
 
-/** Every annotation in the document, in page order. A tap selects it and takes the viewer to its page. */
-@Composable
-internal fun AnnotateListPanel(
-    state: PdfViewerState,
-    onAction: (PdfViewerAction) -> Unit,
-    glass: GlassState,
-    modifier: Modifier = Modifier,
-) {
-    val listed = state.annotate.listed
-    GlassSurface(
-        state = glass,
-        modifier = modifier.fillMaxWidth().padding(BAR_INSET),
-        shape = BAR_SHAPE,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_list_title),
-                style = AppType.pageCounter,
-                color = OsTheme.colors.ink,
-            )
-            if (listed.isEmpty()) {
-                Text(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_list_empty),
-                    style = AppType.pageCounter,
-                    color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = LIST_MAX_HEIGHT)) {
-                    items(listed, key = { "${it.page}-${it.id}" }) { annotation ->
-                        OsListRow(
-                            title = kindLabel(annotation),
-                            subtitle = annotationSummary(annotation),
-                            onClick = {
-                                onAction(PdfViewerAction.Annotate(AnnotateAction.Select(annotation.page, annotation.id)))
-                                onAction(PdfViewerAction.GoTo(annotation.page))
-                            },
-                        )
-                    }
-                }
-            }
-            OsTextButton(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_close),
-                onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.ShowList(false))) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-}
-
 /** A message from annotate mode, in a glass bar: a saved note, or a change that was refused. Dismissed by a tap. */
 @Composable
 internal fun AnnotateMessageBar(
@@ -690,6 +658,15 @@ internal fun AnnotateMessageBar(
             AnnotateMessage.STAMP_NOT_REMOVABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_stamp_kept
             AnnotateMessage.LINK_ADDRESS_INVALID -> ViewerR.string.os_feature_viewer_impl_annotate_link_invalid
             AnnotateMessage.PICTURE_UNREADABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_picture
+            AnnotateMessage.NO_LINKS_FOUND -> ViewerR.string.os_feature_viewer_impl_annotate_message_no_links
+            AnnotateMessage.NOTHING_TO_REMOVE ->
+                ViewerR.string.os_feature_viewer_impl_annotate_message_nothing_to_remove
+            AnnotateMessage.SOME_KEPT -> ViewerR.string.os_feature_viewer_impl_annotate_message_some_kept
+            AnnotateMessage.IMPORT_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_import_empty
+            AnnotateMessage.IMPORTED -> ViewerR.string.os_feature_viewer_impl_annotate_message_imported
+            AnnotateMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flattened
+            AnnotateMessage.FLATTEN_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flatten_refused
+            AnnotateMessage.VOICE_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_voice_empty
         },
     )
     GlassSurface(
@@ -770,6 +747,8 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.IMAGE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_picture
     AnnotateTool.ERASER -> ViewerR.string.os_feature_viewer_impl_annotate_tool_eraser
     AnnotateTool.SELECT -> ViewerR.string.os_feature_viewer_impl_annotate_tool_select
+    AnnotateTool.STAMP -> ViewerR.string.os_feature_viewer_impl_annotate_tool_stamp
+    AnnotateTool.VOICE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_voice
 }
 
 private fun widthLabel(index: Int): Int = when (index) {
@@ -779,7 +758,7 @@ private fun widthLabel(index: Int): Int = when (index) {
 }
 
 @Composable
-private fun kindLabel(annotation: PdfAnnotation): String = stringResource(
+internal fun kindLabel(annotation: PdfAnnotation): String = stringResource(
     when (annotation.kind) {
         AnnotationKind.NOTE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_note
         AnnotationKind.FREE_TEXT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_text
@@ -803,14 +782,6 @@ private fun kindLabel(annotation: PdfAnnotation): String = stringResource(
     },
 )
 
-/** The page and the words an annotation carries, for the list: a note's text, or the page alone. */
-@Composable
-private fun annotationSummary(annotation: PdfAnnotation): String {
-    val page = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_list_page, annotation.page + 1)
-    val words = annotation.contents.trim()
-    return if (words.isEmpty()) page else "$page  $words"
-}
-
 /** The redo control is the undo glyph mirrored, so the two read as a pair. */
 private fun Modifier.graphicsMirror(): Modifier = graphicsLayer(scaleX = -1f)
 
@@ -818,7 +789,6 @@ private val BAR_SHAPE = RoundedCornerShape(28.dp)
 private val BAR_INSET = 12.dp
 private val TOUCH_TARGET = 48.dp
 private val SWATCH_SIZE = 24.dp
-private val LIST_MAX_HEIGHT = 320.dp
 private const val HIGHLIGHT_ALPHA = 0.4f
 private const val TEXT_BOX_ALPHA = 0.6f
 private const val DRAFT_STROKE_PX = 2f

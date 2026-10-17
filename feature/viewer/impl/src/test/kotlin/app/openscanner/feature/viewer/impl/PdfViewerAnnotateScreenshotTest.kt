@@ -13,7 +13,9 @@ import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
+import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfRect
@@ -160,6 +162,79 @@ class PdfViewerAnnotateScreenshotTest(
             state(AnnotateUi(active = true, tool = AnnotateTool.HIGHLIGHT, message = AnnotateMessage.WRITE_REFUSED)),
         )
         screenshot.capture("viewer_annotate_refused")
+    }
+
+    @Test
+    fun the_stamp_chooser_with_a_standard_stamp_chosen() {
+        content(state(AnnotateUi(active = true, tool = AnnotateTool.STAMP, stamp = StampChoice.Standard("Approved"))))
+        screenshot.capture("viewer_annotate_stamp")
+    }
+
+    @Test
+    fun the_line_tool_with_its_ends_and_a_dashed_border() {
+        content(
+            state(
+                AnnotateUi(
+                    active = true,
+                    tool = AnnotateTool.ARROW,
+                    lineStart = PdfLineEnding.CIRCLE,
+                    lineEnd = PdfLineEnding.OPEN_ARROW,
+                    dashed = true,
+                ),
+            ),
+        )
+        screenshot.capture("viewer_annotate_line_ends")
+    }
+
+    @Test
+    fun the_comments_panel_with_two_reviewers_and_a_reply() {
+        val listed = listOf(
+            PdfAnnotation(
+                id = 7,
+                page = 0,
+                kind = AnnotationKind.NOTE,
+                rect = PdfRect(60f, 120f, 84f, 144f),
+                contents = "Check the date on this page",
+                author = "Asha Rao",
+            ),
+            PdfAnnotation(
+                id = 9,
+                page = 0,
+                kind = AnnotationKind.NOTE,
+                rect = PdfRect(96f, 120f, 120f, 144f),
+                contents = "Dated correctly",
+                author = "Ben Ortiz",
+                inReplyTo = 7,
+            ),
+            PdfAnnotation(
+                id = 12,
+                page = 2,
+                kind = AnnotationKind.NOTE,
+                rect = PdfRect(60f, 200f, 84f, 224f),
+                contents = "Confirm the total",
+                author = "Ben Ortiz",
+                status = ReviewStatus.REJECTED,
+            ),
+        )
+        content(
+            state(
+                AnnotateUi(
+                    active = true,
+                    tool = AnnotateTool.SELECT,
+                    listOpen = true,
+                    listed = listed,
+                    selection = listed.first(),
+                    recent = RecentStyles().withReviewer("Asha Rao"),
+                ),
+            ),
+        )
+        screenshot.capture("viewer_annotate_comments")
+    }
+
+    @Test
+    fun the_voice_comment_panel_before_recording() {
+        content(state(AnnotateUi(active = true, tool = AnnotateTool.VOICE, voice = VoicePlacement(0, PdfPoint(60f, 120f)))))
+        screenshot.capture("viewer_annotate_voice")
     }
 
     companion object {

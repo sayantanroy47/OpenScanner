@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -110,6 +111,36 @@ fun PdfViewerScreen(
             }
         }
     }
+    // The exchange files (FR-ANN-012): the person names the file first, then its bytes are written or read. The bytes are moved on the IO
+    // dispatcher; the annotations themselves are read and written by the ViewModel.
+    val exchangeName = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_exchange_name)
+    val writeExport: (Uri, Boolean) -> Unit = { uri, xfdf ->
+        viewModel.exportAnnotations(xfdf) { bytes ->
+            scope.launch(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            }
+        }
+    }
+    val readImport: (Uri, Boolean) -> Unit = { uri, xfdf ->
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            viewModel.importAnnotations(xfdf, bytes ?: ByteArray(0))
+        }
+    }
+    val exportXfdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XFDF_MIME)) { uri ->
+        uri?.let { writeExport(it, true) }
+    }
+    val exportFdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FDF_MIME)) { uri ->
+        uri?.let { writeExport(it, false) }
+    }
+    val importXfdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { readImport(it, true) }
+    }
+    val importFdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { readImport(it, false) }
+    }
     PdfViewerContent(
         state = state,
         images = images,
@@ -120,6 +151,16 @@ fun PdfViewerScreen(
         modifier = modifier,
         tools = tools,
         onOpenTool = onOpenTool,
+        onExportAnnotations = { xfdf ->
+            if (xfdf) exportXfdf.launch("$exchangeName.xfdf") else exportFdf.launch("$exchangeName.fdf")
+        },
+        onImportAnnotations = { xfdf ->
+            if (xfdf) {
+                importXfdf.launch(arrayOf(XFDF_MIME, TEXT_XML_MIME, OCTET_STREAM_MIME))
+            } else {
+                importFdf.launch(arrayOf(FDF_MIME, OCTET_STREAM_MIME))
+            }
+        },
     )
 }
 
@@ -139,6 +180,10 @@ fun PdfViewerContent(
     onPickImage: () -> Unit = {},
     tools: List<ViewerTool> = emptyList(),
     onOpenTool: (NavKey) -> Unit = {},
+    /** Writes the annotations to an XFDF (true) or FDF (false) file the person names (FR-ANN-012). */
+    onExportAnnotations: (Boolean) -> Unit = {},
+    /** Reads the annotations of an XFDF (true) or FDF (false) file the person picks (FR-ANN-012). */
+    onImportAnnotations: (Boolean) -> Unit = {},
 ) {
     val glass = rememberGlassState()
     val context = LocalContext.current
@@ -208,9 +253,20 @@ fun PdfViewerContent(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            if (state.annotate.listOpen) {
-                AnnotateListPanel(
+            // The comments panel steps aside while a reply or a note is being written, so the two never sit on top of each other.
+            if (state.annotate.listOpen && state.annotate.pending == null) {
+                AnnotateCommentsPanel(
                     state = state,
+                    onAction = onAction,
+                    glass = glass,
+                    onExportAnnotations = onExportAnnotations,
+                    onImportAnnotations = onImportAnnotations,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            state.annotate.voice?.let { voice ->
+                AnnotateVoicePanel(
+                    voice = voice,
                     onAction = onAction,
                     glass = glass,
                     modifier = Modifier.align(Alignment.Center),
@@ -546,3 +602,7 @@ private const val HIT_ALPHA = 0.28f
 private const val ACTIVE_HIT_ALPHA = 0.6f
 private const val SELECTION_ALPHA = 0.32f
 private const val MIN_FLING_PX_PER_SECOND = 120f
+private const val XFDF_MIME = "application/xml"
+private const val FDF_MIME = "application/vnd.fdf"
+private const val TEXT_XML_MIME = "text/xml"
+private const val OCTET_STREAM_MIME = "application/octet-stream"
