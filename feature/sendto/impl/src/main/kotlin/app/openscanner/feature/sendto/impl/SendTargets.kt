@@ -38,6 +38,8 @@ data class SendTargetsState(
     val targets: List<SendTarget> = emptyList(),
     /** The last send's outcome, as a reason key the screen turns into words, or null. */
     val messageKey: String? = null,
+    /** True once the person has been asked for permission to show send notifications (FR-SND-007). */
+    val notificationsAsked: Boolean = false,
 )
 
 /**
@@ -66,6 +68,7 @@ class SendTargetsViewModel(
                 SendTargetsState(
                     targets = targetsFor(current),
                     messageKey = outcome,
+                    notificationsAsked = current.notificationsAsked,
                 )
             }.collect { _state.value = it }
         }
@@ -98,6 +101,11 @@ class SendTargetsViewModel(
 
     fun dismissMessage() {
         message.value = null
+    }
+
+    /** Records that the notification permission has been asked for, so the question is not asked again. */
+    fun markNotificationsAsked() {
+        viewModelScope.launch { settings.update { it.copy(notificationsAsked = true) } }
     }
 
     companion object {

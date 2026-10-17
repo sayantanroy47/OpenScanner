@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import android.content.Context
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.core.data.document.DocumentRepository
@@ -154,6 +155,13 @@ class SendQueue(
         return request(DocumentId(job.documentId), job.destinationId, inboxRemove = job.inboxRemove)
     }
 
+    /** The row for job [jobId], for the worker's notifications and a test; null when there is none. */
+    suspend fun jobFor(jobId: Long): UploadJob? = queue.byId(jobId)
+
+    /** The name a destination shows for itself, or its id when this build does not have it. */
+    fun labelFor(destinationId: String, context: Context): String =
+        destinations.firstOrNull { it.id == destinationId }?.label(context) ?: destinationId
+
     /** Cancels a send. A send already at its destination is left as it is. */
     suspend fun cancel(jobId: Long): UploadJob? {
         scheduler.cancel(jobId)
@@ -179,7 +187,7 @@ class SendQueue(
      * The destination's answer is recorded on the row before this returns, so the Sending list shows what happened even if the
      * worker is then killed.
      */
-    suspend fun run(jobId: Long): SendStep {
+    suspend fun run(jobId: Long, progress: suspend (UploadJob) -> Unit = {}): SendStep {
         val job = queue.byId(jobId) ?: return SendStep.DONE
         if (job.state.isTerminal) return SendStep.DONE
         val destination = destinationFor(job.destinationId)
@@ -212,6 +220,9 @@ class SendQueue(
             contentHash = file.sha256Hex(),
             resumeToken = claimed.resumeToken,
             subfolder = null,
+            onProgress = { sent ->
+                queue.update(claimed.id, claimed.contentHash) { it.copy(bytesDone = sent) }?.let { progress(it) }
+            },
         )
         return when (val result = destination.upload(request)) {
             is UploadResult.Stored -> {

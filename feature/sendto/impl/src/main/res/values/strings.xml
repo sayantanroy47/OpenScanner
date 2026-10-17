@@ -131,4 +131,18 @@
     <string name="os_feature_sendto_impl_email_tokens">Use {title}, {date}, {pages}, {type} or {counter} in the subject or body. Leave them empty for the defaults.</string>
     <string name="os_feature_sendto_impl_sending_open">Open the Sending list</string>
     <string name="os_feature_sendto_impl_sending_count">%1$d waiting, sending or needing you</string>
+
+    <!-- Notifications for sends (phase 2.4, FR-SND-007). Calm wording, and the progress channel makes no sound. -->
+    <string name="os_feature_sendto_impl_notify_channel_progress">Sending documents</string>
+    <string name="os_feature_sendto_impl_notify_channel_progress_desc">Shows a document while it is being sent. Quiet, with no sound.</string>
+    <string name="os_feature_sendto_impl_notify_channel_results">Send results</string>
+    <string name="os_feature_sendto_impl_notify_channel_results_desc">Says when a document has arrived, or needs you.</string>
+    <string name="os_feature_sendto_impl_notify_sending">Sending %1$s</string>
+    <string name="os_feature_sendto_impl_notify_sending_text">To %1$s</string>
+    <string name="os_feature_sendto_impl_notify_sending_percent">To %1$s, %2$d%%</string>
+    <string name="os_feature_sendto_impl_notify_sent">Sent to %1$s</string>
+    <string name="os_feature_sendto_impl_notify_failed">Could not send %1$s</string>
+    <string name="os_feature_sendto_impl_notify_failed_text">To %1$s. Open Sending to see why, and to try again.</string>
+    <string name="os_feature_sendto_impl_notify_sign_in">Sign in to %1$s</string>
+    <string name="os_feature_sendto_impl_notify_sign_in_text">Open Sending to finish sending %1$s.</string>
 </resources>

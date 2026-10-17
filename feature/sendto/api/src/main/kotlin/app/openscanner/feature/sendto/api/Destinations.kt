@@ -83,6 +83,12 @@ data class UploadRequest(
     val resumeToken: String?,
     /** A folder under the destination's root, or null for the root itself. */
     val subfolder: String?,
+    /**
+     * Told the bytes the destination has confirmed so far, after each part it sends (a chunk of a resumable upload, say). The
+     * queue turns it into the Sending list's progress and into the notification's. A destination that sends in one piece never
+     * calls it.
+     */
+    val onProgress: suspend (sentBytes: Long) -> Unit = {},
 )
 
 /** What one [UploadDestination.upload] attempt came to. */

@@ -7,6 +7,8 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.SendingLaunch
+import app.openscanner.core.navigation.SendingRoute
 
 /**
  * What an intent from outside the app asks to open (M1 1.12-05, 1.13-01, 1.13-03).
@@ -45,6 +47,8 @@ object LaunchRoutes {
             intent.action == ACTION_OPEN -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { DocumentRoute(it) }
 
             intent.action == ACTION_IMPORT_PROGRESS -> ImportRoute(workId = intent.getStringExtra(EXTRA_WORK_ID))
+
+            intent.action == SendingLaunch.ACTION -> SendingRoute
 
             else -> null
         }

@@ -325,6 +325,7 @@ internal class DriveClient(
                                 return UploadResult.Partial(session, held)
                             }
                             offset = held
+                            request.onProgress(offset)
                         }
 
                         reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE ->

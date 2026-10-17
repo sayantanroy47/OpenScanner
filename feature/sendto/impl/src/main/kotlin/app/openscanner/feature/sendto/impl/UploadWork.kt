@@ -97,12 +97,25 @@ class UploadWorker(
     context: Context,
     params: WorkerParameters,
     private val sendQueue: SendQueue,
+    private val notifications: UploadNotifications,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val jobId = inputData.getLong(KEY_JOB_ID, NO_JOB)
         if (jobId == NO_JOB) return Result.failure()
         return try {
-            when (sendQueue.run(jobId)) {
+            // The send is a foreground job while the file goes, so the person sees its progress and the system does not stop it.
+            sendQueue.jobFor(jobId)?.let { job -> noticeFor(job)?.let { showProgress(it) } }
+            var shown = -1
+            val step = sendQueue.run(jobId) { job ->
+                val percent = UploadNotice.percentOf(job)
+                if (percent != null && percent != shown) {
+                    shown = percent
+                    noticeFor(job)?.let { showProgressInBackground(it) }
+                }
+            }
+            // The outcome is announced once the row says what happened, so the notice never disagrees with the Sending list.
+            sendQueue.jobFor(jobId)?.let { job -> notifications.post(jobId, noticeFor(job)) }
+            when (step) {
                 SendStep.DONE -> Result.success()
                 SendStep.RETRY -> Result.retry()
             }
@@ -114,6 +127,20 @@ class UploadWorker(
         }
     }
 
+    private fun noticeFor(job: UploadJob): UploadNotice? =
+        UploadNotice.forJob(job, sendQueue.labelFor(job.destinationId, applicationContext))
+
+    /** Shows a send in progress as this worker's foreground notice. The system may refuse a background start; the send goes on. */
+    private suspend fun showProgress(notice: UploadNotice) {
+        val sending = notice as? UploadNotice.Sending ?: return
+        runCatching { setForeground(notifications.progress(sending)) }
+    }
+
+    private fun showProgressInBackground(notice: UploadNotice) {
+        val sending = notice as? UploadNotice.Sending ?: return
+        runCatching { setForegroundAsync(notifications.progress(sending)) }
+    }
+
     companion object {
         const val KEY_JOB_ID = "jobId"
         private const val NO_JOB = -1L
@@ -123,7 +150,7 @@ class UploadWorker(
 
         /** Builds the worker from the app's graph; null while the graph is not ready, which WorkManager treats as "try later". */
         fun resolver(queue: () -> SendQueue?): WorkerResolver = WorkerResolver { context, params ->
-            queue()?.let { UploadWorker(context, params, it) }
+            queue()?.let { UploadWorker(context, params, it, UploadNotifications(context)) }
         }
     }
 }

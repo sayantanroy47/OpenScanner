@@ -68,7 +68,7 @@ class UploadWorkTest {
                         appContext: Context,
                         workerClassName: String,
                         workerParameters: WorkerParameters,
-                    ): ListenableWorker = UploadWorker(appContext, workerParameters, queue)
+                    ): ListenableWorker = UploadWorker(appContext, workerParameters, queue, UploadNotifications(appContext))
                 },
             )
             .build()

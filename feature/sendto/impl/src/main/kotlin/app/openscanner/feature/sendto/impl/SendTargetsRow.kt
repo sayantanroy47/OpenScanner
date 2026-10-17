@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -11,12 +16,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.model.Document
@@ -52,13 +61,22 @@ fun SendTargetsRow(
     val viewModel = osViewModel<SendTargetsViewModel>(key = "send-targets")
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // The permission launcher is declared before the early return below, so the composable's hooks run in the same order every time.
+    var waitingForPermission by remember { mutableStateOf<String?>(null) }
+    val askForNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        // Asked once, the first time a send is queued. Whatever the answer, the send the person chose goes ahead; a refusal only means
+        // the notifications for it are not shown.
+        viewModel.markNotificationsAsked()
+        waitingForPermission?.let { viewModel.send(documentId, it) }
+        waitingForPermission = null
+    }
     if (state.targets.isEmpty() || document == null) return
 
-    Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = OsSpacing.sm)) {
         SheetLabel(text = stringResource(R.string.os_feature_sendto_impl_send_to))
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
         ) {
             state.targets.forEach { target ->
                 OsSecondaryButton(
@@ -67,7 +85,18 @@ fun SendTargetsRow(
                     enabled = enabled,
                     onClick = {
                         when (target) {
-                            is SendTarget.Upload -> viewModel.send(documentId, target.info.id)
+                            is SendTarget.Upload -> {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (NotificationPermission.shouldAsk(Build.VERSION.SDK_INT, granted, state.notificationsAsked)) {
+                                    waitingForPermission = target.info.id
+                                    askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.send(documentId, target.info.id)
+                                }
+                            }
 
                             is SendTarget.Hand -> scope.launch {
                                 val artifact = buildArtifact() ?: return@launch
@@ -96,7 +125,7 @@ fun SendTargetsRow(
                 text = stringResource(messageFor(key)),
                 color = OsTheme.colors.inkMuted,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = OsSpacing.xs),
             )
         }
     }

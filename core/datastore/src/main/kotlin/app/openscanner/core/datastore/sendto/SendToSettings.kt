@@ -44,6 +44,8 @@ data class SendToSettings(
     val emailSubject: String = "",
     /** The body template, with the file-name tokens; empty uses the app's default. */
     val emailBody: String = "",
+    /** True once the person has been asked to allow notifications for sends, so the question is asked at most once (FR-SND-007). */
+    val notificationsAsked: Boolean = false,
 ) {
     /** True when the review card is due: enough files have gone out, and it has not been asked before. */
     val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER
