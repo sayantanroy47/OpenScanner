@@ -346,6 +346,8 @@ class MuPdfEditor(
                     storedBytes = info[row + 5].toLong(),
                     displayWidthPt = info[row + 6],
                     displayHeightPt = info[row + 7],
+                    leftPt = info[row + 8],
+                    topPt = info[row + 9],
                 )
             }
         }
@@ -434,7 +436,7 @@ class MuPdfEditor(
     private companion object {
         const val ID_BYTES = 16
         /** Floats per image in [NativePdfEdit.pageImageInfo]. */
-        const val IMAGE_FIELDS = 8
+        const val IMAGE_FIELDS = 10
         /** Floats per text line in [NativePdfEdit.pageTextLineBoxes]. */
         const val LINE_FIELDS = 5
         val MISSING_CODE = Regex("U\\+([0-9A-Fa-f]{4,6})")

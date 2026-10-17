@@ -110,8 +110,9 @@ internal object NativePdfEdit {
     @JvmStatic external fun pageImageNames(session: Long, document: Int, page: Int): Array<String>?
 
     /**
-     * Eight floats per image named by [pageImageNames]: object number, pixel width, pixel height, bits per component, components,
-     * stored bytes, displayed width and height in points (0 when the page does not draw it directly). Null when unreadable.
+     * Ten floats per image named by [pageImageNames]: object number, pixel width, pixel height, bits per component, components,
+     * stored bytes, displayed width and height in points (0 when the page does not draw it directly), then the left and top of the
+     * box it is drawn in, in page space. Null when unreadable.
      */
     @JvmStatic external fun pageImageInfo(session: Long, document: Int, page: Int): FloatArray?
 

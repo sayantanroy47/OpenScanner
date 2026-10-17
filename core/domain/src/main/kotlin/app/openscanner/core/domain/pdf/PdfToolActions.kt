@@ -10,14 +10,19 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfCompression
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
 import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfImageInfo
 import app.openscanner.engine.pdf.PdfInPlaceResult
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.engine.pdf.PdfProtection
+import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.versions.DocumentVersions
@@ -145,6 +150,39 @@ class PdfToolActions(
             writeCopy(documentId, password, info, label = LABEL_UNLOCKED, protection = null, compression = null)
         }
 
+    override suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>> =
+        withContext(dispatchers.io) {
+            val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(REASON_MISSING)
+            editor.images(file.absolutePath, password)
+        }
+
+    override suspend fun textLines(
+        documentId: DocumentId,
+        password: String?,
+        pageIndex: Int,
+    ): PdfReadResult<List<PdfTextLine>> = withContext(dispatchers.io) {
+        val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(REASON_MISSING)
+        editor.textLines(file.absolutePath, password, pageIndex)
+    }
+
+    override suspend fun editContent(
+        documentId: DocumentId,
+        password: String?,
+        edits: List<PdfContentEdit>,
+    ): ContentEditOutcome = withContext(dispatchers.io) { runContentEdit(documentId, password, edits) }
+
+    override suspend fun restoreVersion(documentId: DocumentId, snapshotId: String): OsResult<Unit> = withContext(dispatchers.io) {
+        val restored = versions.restore(documentId.value, snapshotId) { repository.document(documentId)?.pageCount }
+        if (restored) OsResult.success(Unit) else fail(REASON_RESTORE)
+    }
+
+    override suspend fun compressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+    ): OsResult<Unit> = withContext(dispatchers.io) { runCompressInPlace(documentId, password, info, compression) }
+
     // ---------------------------------------------------------------- the work
 
     private suspend fun runPageEdit(
@@ -181,6 +219,54 @@ class PdfToolActions(
         )
         return when (val written = editor.assemble(assembly)) {
             is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, pages.size)
+            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        }
+    }
+
+    /**
+     * Snapshots the file, then applies [edits] to it (phase 5.5, FR-PDF-012). The snapshot is kept whatever the edit does, so an undo
+     * always has the version the edit started from. A saved edit refreshes the document's size.
+     */
+    private suspend fun runContentEdit(
+        documentId: DocumentId,
+        password: String?,
+        edits: List<PdfContentEdit>,
+    ): ContentEditOutcome {
+        val file = repository.pdfFile(documentId) ?: return ContentEditOutcome(PdfContentResult.Failed(REASON_MISSING), null)
+        if (edits.isEmpty()) return ContentEditOutcome(PdfContentResult.Failed(REASON_EDIT_INVALID), null)
+        val snapshot = versions.snapshotPdf(documentId.value, REASON_CONTENT_EDIT)
+            ?: return ContentEditOutcome(PdfContentResult.Failed(REASON_SNAPSHOT), null)
+        val result = editor.editContent(file.absolutePath, password, edits)
+        if (result is PdfContentResult.Saved) {
+            repository.refreshPdfCounts(documentId, repository.document(documentId)?.pageCount ?: 0)
+        }
+        return ContentEditOutcome(result, snapshot)
+    }
+
+    /**
+     * Writes [compression] over the document's own file (FR-PDF-020): a snapshot first, then the copy is written beside the file and
+     * replaces it. An encrypted file is refused, because the writer does not hold its owner password.
+     */
+    private suspend fun runCompressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+    ): OsResult<Unit> {
+        val file = repository.pdfFile(documentId) ?: return missing()
+        val title = titleOf(documentId) ?: return missing()
+        if (info.encrypted) return fail(REASON_ENCRYPTED_REWRITE)
+        if (versions.snapshotPdf(documentId.value, REASON_COMPRESS_IN_PLACE) == null) return fail(REASON_SNAPSHOT)
+        val work = repository.pdfWorkFile(documentId)
+        val assembly = PdfAssembly(
+            destination = work.absolutePath,
+            title = title,
+            sources = listOf(PdfSource(file.absolutePath, password, allPageList(info))),
+            bookmarks = info.bookmarks,
+            compression = compression,
+        )
+        return when (val written = editor.assemble(assembly)) {
+            is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, info.pageCount)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
         }
     }
@@ -371,6 +457,9 @@ class PdfToolActions(
         const val REASON_NO_PAGES = "pdf_no_pages"
         const val REASON_WRITE = "pdf_write_failed"
         const val REASON_EDIT = "edit-pages"
+        const val REASON_CONTENT_EDIT = "content-edit"
+        const val REASON_COMPRESS_IN_PLACE = "compress-in-place"
+        const val REASON_RESTORE = "pdf_restore_failed"
         const val LABEL_COMPRESSED = "compressed"
         const val LABEL_PROTECTED = "protected"
         const val LABEL_UNLOCKED = "unlocked"

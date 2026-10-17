@@ -21,7 +21,8 @@ sealed interface PdfReadResult<out T> {
 /**
  * An image a page draws through its own resources (FR-PDF-020). [objectNumber] identifies the image in the file, and
  * [resourceName] is the name the page's content draws it by. [displayWidthPt] and [displayHeightPt] are the size the page draws
- * it at, in points; both are zero when the image is drawn by a form rather than by the page itself.
+ * it at, in points; both are zero when the image is drawn by a form rather than by the page itself. [leftPt] and [topPt] are the
+ * top-left corner of the box it is drawn in, in page space (points, y down), so a tap on the page can find it (phase 5.5, FR-PDF-012).
  */
 data class PdfImageInfo(
     val pageIndex: Int,
@@ -34,7 +35,13 @@ data class PdfImageInfo(
     val storedBytes: Long,
     val displayWidthPt: Float,
     val displayHeightPt: Float,
+    val leftPt: Float = 0f,
+    val topPt: Float = 0f,
 ) {
+    /** Whether a point of page space ([xPt], [yPt]) lies inside the box the page draws this image in; false when it is not drawn directly. */
+    fun contains(xPt: Float, yPt: Float): Boolean = displayWidthPt > 0f && displayHeightPt > 0f &&
+        xPt in leftPt..(leftPt + displayWidthPt) && yPt in topPt..(topPt + displayHeightPt)
+
     /**
      * The resolution the image is shown at, in pixels per inch, taken from the smaller of the two axes so that a stretched image is
      * not reported as sharp. Null when the page does not draw the image itself.
