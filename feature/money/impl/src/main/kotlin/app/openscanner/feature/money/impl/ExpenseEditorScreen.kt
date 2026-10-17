@@ -19,7 +19,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +62,7 @@ fun ExpenseEditorScreen(
     viewModel: ExpenseEditorViewModel,
     onDone: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val hostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)

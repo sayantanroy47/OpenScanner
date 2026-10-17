@@ -179,15 +179,7 @@ class WarrantyEditorViewModel(
         val current = form.value
         val purchased = MoneyFormat.parseDate(current.purchasedOn) ?: return fail(WarrantyProblem.PURCHASED_ON)
         val months = current.months.trim().toIntOrNull() ?: return fail(WarrantyProblem.MONTHS)
-        val draft = WarrantyDraft(
-            product = current.product,
-            model = current.model,
-            serial = current.serial,
-            purchasedOn = purchased,
-            months = months,
-            receiptDocumentId = current.receiptDocumentId,
-            photoDocumentId = current.photoDocumentId,
-        )
+        val draft = draftOf(current, purchased, months)
         viewModelScope.launch {
             val result: OsResult<Warranty> = warranties.save(draft, current.warrantyId)
             result.fold(
@@ -212,18 +204,38 @@ class WarrantyEditorViewModel(
         }
     }
 
-    /** Writes the claim pack of the saved warranty: its sheet, and the receipt and photograph it links. */
+    /** Writes the claim pack of the warranty as it is on the screen. The row is saved first, so a link chosen but not yet saved is in the pack. */
     fun claimPack(labels: ReportLabels) {
-        val saved = form.value.saved ?: return
+        val current = form.value
+        val purchased = MoneyFormat.parseDate(current.purchasedOn) ?: return fail(WarrantyProblem.PURCHASED_ON)
+        val months = current.months.trim().toIntOrNull() ?: return fail(WarrantyProblem.MONTHS)
         form.update { it.copy(packing = true, claimPackPath = null, problem = null) }
         viewModelScope.launch {
-            val result = actions.claimPack(saved, labels)
-            result.fold(
+            val result: OsResult<Warranty> = warranties.save(draftOf(current, purchased, months), current.warrantyId)
+            val row = result.getOrNull()
+            if (row == null) {
+                val problem = result.errorOrNull()?.let { problemOf(it) } ?: WarrantyProblem.PACK
+                form.update { it.copy(packing = false, problem = problem) }
+                return@launch
+            }
+            form.update { it.withWarranty(row) }
+            val packed = actions.claimPack(row, labels)
+            packed.fold(
                 onSuccess = { path -> form.update { it.copy(packing = false, claimPackPath = path) } },
                 onFailure = { form.update { it.copy(packing = false, problem = WarrantyProblem.PACK) } },
             )
         }
     }
+
+    private fun draftOf(current: WarrantyFormState, purchased: LocalDate, months: Int): WarrantyDraft = WarrantyDraft(
+        product = current.product,
+        model = current.model,
+        serial = current.serial,
+        purchasedOn = purchased,
+        months = months,
+        receiptDocumentId = current.receiptDocumentId,
+        photoDocumentId = current.photoDocumentId,
+    )
 
     fun dismissPack() {
         form.update { it.copy(claimPackPath = null) }

@@ -92,6 +92,12 @@ class ExpenseEditorViewModel(
             }
             return
         }
+        // A receipt that already has an entry is opened for editing, so the same receipt is never filed twice.
+        val filed = document?.let { expenses.entriesOfDocument(it).firstOrNull() }
+        if (filed != null) {
+            mutableState.update { it.copy(loaded = true).withEntry(filed) }
+            return
+        }
         val read = document?.let { reads.read(it) }
         val draft = read?.let {
             ReadToLedger.draft(

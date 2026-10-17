@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +26,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -67,7 +70,7 @@ fun WarrantiesScreen(
     onAdd: () -> Unit,
     onOpen: (WarrantyId) -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val hostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
@@ -151,7 +154,7 @@ fun WarrantyEditorScreen(
     viewModel: WarrantyEditorViewModel,
     onDone: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val labels = reportLabels()
     val hostState = remember { SnackbarHostState() }
@@ -244,7 +247,7 @@ fun WarrantyEditorScreen(
                     if (saved != null) {
                         OsSecondaryButton(
                             text = stringResource(R.string.os_feature_money_impl_warranty_remind),
-                            onClick = { context.startActivity(calendarIntent(saved.product, saved.expiresOn)) },
+                            onClick = { startIfHandled(context, calendarIntent(saved.product, saved.expiresOn)) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OsSecondaryButton(
@@ -261,7 +264,7 @@ fun WarrantyEditorScreen(
                             )
                             OsPrimaryButton(
                                 text = stringResource(R.string.os_feature_money_impl_export_share),
-                                onClick = { context.startActivity(shareIntent(context, path, CLAIM_PACK_MIME)) },
+                                onClick = { startIfHandled(context, shareIntent(context, path, CLAIM_PACK_MIME)) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -319,3 +322,15 @@ private fun DocumentLinkRow(
 }
 
 private const val CLAIM_PACK_MIME: String = "application/zip"
+
+/**
+ * Opens [intent] when an app on the device handles it. Without one there is nothing to open, so the press does nothing rather than
+ * crash the screen.
+ */
+private fun startIfHandled(context: Context, intent: Intent) {
+    try {
+        context.startActivity(intent)
+    } catch (expected: ActivityNotFoundException) {
+        return
+    }
+}

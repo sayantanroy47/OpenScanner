@@ -40,6 +40,18 @@ class ExpenseEditorViewModelTest {
     }
 
     @Test
+    fun a_receipt_that_already_has_an_entry_opens_that_entry_and_files_no_second_one() = runTest {
+        val document = DocumentId("doc-1")
+        fixture.add(LocalDate.of(2026, 10, 2), 1250, vendor = "Shop", document = document)
+
+        val state = editor(document = document.value).state.first { it.loaded }
+
+        assertThat(state.isNew).isFalse()
+        assertThat(state.vendor).isEqualTo("Shop")
+        assertThat(fixture.expenses.entriesOfDocument(document)).hasSize(1)
+    }
+
+    @Test
     fun a_valid_entry_is_written_and_the_form_says_so() = runTest {
         val vm = editor()
         vm.state.first { it.loaded }

@@ -13,7 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -46,7 +46,7 @@ internal fun mimeOf(format: LedgerFormat): String = when (format) {
  */
 @Composable
 fun ReportScreen(viewModel: ReportViewModel) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val locale = remember { Locale.getDefault() }
     val labels = reportLabels()
@@ -119,9 +119,13 @@ fun ReportScreen(viewModel: ReportViewModel) {
                     )
                 }
                 report.byCategory.forEach { category ->
+                    // The name the person's language shows: a built-in category is read from its string resource, not the stored English.
+                    val name = state.categories.firstOrNull { it.id == category.categoryId }
+                        ?.let { categoryLabel(context, it) }
+                        ?: uncategorised
                     category.totalsByCurrency.forEach { (currency, total) ->
                         Text(
-                            text = "${category.name} · ${MoneyFormat.display(total, currency, locale)}",
+                            text = "$name · ${MoneyFormat.display(total, currency, locale)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = OsTheme.colors.ink,
                         )

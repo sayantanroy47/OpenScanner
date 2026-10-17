@@ -186,4 +186,8 @@
     <string name="os_feature_money_impl_read_field_seller_tax">Seller tax number</string>
     <string name="os_feature_money_impl_read_field_buyer_tax">Buyer tax number</string>
     <string name="os_feature_money_impl_check_identifier_format">The tax number and IRN have the right shape</string>
+    <!-- The entries in the Tools hub (M2 6.2, FR-AI-008, FR-AI-012, FR-AI-013) -->
+    <string name="os_feature_money_impl_tool_report_subtitle">Totals by category, as CSV, XLSX or PDF</string>
+    <string name="os_feature_money_impl_tool_warranties_subtitle">When each product\'s cover ends, and its claim pack</string>
+    <string name="os_feature_money_impl_tool_read_subtitle">Totals, tax and line items from a receipt or invoice</string>
 </resources>

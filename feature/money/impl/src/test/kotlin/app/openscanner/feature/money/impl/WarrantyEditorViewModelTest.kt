@@ -96,7 +96,7 @@ class WarrantyEditorViewModelTest {
     }
 
     @Test
-    fun a_claim_pack_is_made_only_for_a_saved_warranty_and_is_offered_with_its_path() = runTest {
+    fun a_claim_pack_needs_a_complete_warranty_and_is_offered_with_its_path() = runTest {
         val vm = editor()
         vm.state.first { it.loaded }
         vm.claimPack(labels())
@@ -111,6 +111,19 @@ class WarrantyEditorViewModelTest {
         assertThat(fake.packedWarranties.single().product).isEqualTo("Kettle")
         assertThat(state.claimPackPath).isEqualTo("/shared/claim.zip")
         assertThat(state.packing).isFalse()
+    }
+
+    @Test
+    fun a_receipt_linked_but_not_yet_saved_is_saved_first_and_is_in_the_claim_pack() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm)
+        vm.linkDocument(DocumentSlot.RECEIPT, DocumentId("receipt-1"))
+
+        vm.claimPack(labels())
+        vm.state.first { it.claimPackPath != null }
+
+        assertThat(fake.packedWarranties.single().receiptDocumentId).isEqualTo(DocumentId("receipt-1"))
     }
 
     @Test

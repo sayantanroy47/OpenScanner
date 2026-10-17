@@ -18,8 +18,8 @@ import java.time.LocalDate
  * The money screens in every variant of the matrix (both themes, the glass tiers, RTL and 200 % text), with data and without.
  *
  * Baselines are not recorded here: the owner's build pass records them (Roborazzi needs Gradle, which this phase did not run). The
- * report, receipt and warranty-editor screens are not in this file: their ViewModels take the money use cases, which need the OCR
- * engine and the export pipeline, and building those as fakes was beyond this phase.
+ * ledger, the report, the receipt read, the entry form and the warranty editor each have a case; their ViewModels are built over the
+ * fake use-case seam in FakeMoneyUseCases.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
