@@ -13,17 +13,34 @@ import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
+import app.openscanner.engine.pdf.PdfAssembly
+import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfSource
+import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+/** How a kit is exported (FR-LIB-017): one ordered PDF with a bookmark per line, or a ZIP of PDFs, one per line. */
+enum class KitExportMode {
+    /** One PDF: the lines in checklist order, each line's first page bookmarked with the line's label. */
+    MERGED_PDF,
+
+    /** A ZIP of PDFs, one file per line, named by checklist position. */
+    ZIP,
+}
+
 /**
- * What one kit export made: the archive, how many documents went into it, and which lines could not go (FR-LIB-017).
+ * What one kit export made: the file, how many lines went into it, and which lines could not go (FR-LIB-017).
  *
  * [skipped] are the labels of lines with no live document in them; [overCap] are the labels of lines whose document could not be fitted under
- * its cap even at the smallest setting; that line is still included, at the smallest size the app could make, and the person is told.
+ * its cap even at the smallest setting; that line is still included, at the smallest size the app could make, and the person is told. [mode]
+ * says which kind of file [path] is, so the share sheet can be given the right type.
  */
 data class KitExport(
     val path: String,
@@ -32,60 +49,83 @@ data class KitExport(
     val included: Int,
     val skipped: List<String>,
     val overCap: List<String>,
+    val mode: KitExportMode,
 )
 
 /**
- * Exports an application kit as one ZIP of PDFs, one per line, in checklist order (FR-LIB-017).
+ * Exports an application kit (FR-LIB-017), either as one ordered PDF or as a ZIP of PDFs, one per line in checklist order.
  *
  * Each line's document is exported through [ExportDocument] with the line's own cap, or the kit's cap, so "Fit under X" works per item:
- * a passport photo can be held to 200 KB while the passport pages are held to 2 MB. The ZIP keeps the lines as separate files, which the
- * requirement allows ("one ordered PDF or separate files"); a single merged PDF is not built, because the engine has no PDF merge.
+ * a passport photo can be held to 200 KB while the passport pages are held to 2 MB. A line whose document is cut into parts to fit its cap
+ * contributes all its parts, in order.
+ *
+ * In [KitExportMode.MERGED_PDF] the line PDFs are concatenated, in checklist order, by the PDF editor's file-level merge into the kit's
+ * single PDF, without creating a library document. Each line gets one bookmark at its first page, labelled with the line's label, so the
+ * outline reads as the checklist. In [KitExportMode.ZIP] the lines stay as separate files in the archive, which the requirement allows
+ * ("one ordered PDF or separate files").
  *
  * A line whose document was trashed or removed is skipped and named in the result, rather than failing the export: the person sees what is
- * missing and can fill it in.
+ * missing and can fill it in. An export with no line left to write fails.
  */
 class KitExporter(
     private val kits: KitRepository,
     private val documents: DocumentRepository,
     private val exports: ExportDocument,
     private val fileStore: FileStore,
+    private val editor: PdfEditor,
     private val dispatchers: AppDispatchers,
 ) {
-    /** Builds the kit's ZIP. Fails with [OsError.NotFound] for a missing kit, and [OsError.Failed] when no line has a document. */
-    suspend fun export(kit: KitId, name: String, defaultCap: Long?): OsResult<KitExport> = withContext(dispatchers.io) {
-        val items = kits.items(kit)
-        if (items.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_kit_empty"))
+    /**
+     * Builds the kit as [mode] asks. Fails with [OsError.Failed] `error_kit_empty` for a kit with no lines, and with
+     * `error_kit_nothing_to_export` when no line has a document.
+     */
+    suspend fun export(kit: KitId, name: String, defaultCap: Long?, mode: KitExportMode): OsResult<KitExport> =
+        withContext(dispatchers.io) {
+            val items = kits.items(kit)
+            if (items.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_kit_empty"))
 
-        val entries = ArrayList<Pair<String, File>>()
-        val skipped = ArrayList<String>()
-        val overCap = ArrayList<String>()
-        items.forEachIndexed { index, item ->
-            val built = buildLine(item, index, defaultCap)
-            when (built) {
-                is LineResult.Built -> {
-                    entries += built.entries
-                    if (built.overCap) overCap += item.label
+            val lines = ArrayList<BuiltLine>()
+            val skipped = ArrayList<String>()
+            val overCap = ArrayList<String>()
+            items.forEachIndexed { index, item ->
+                when (val built = buildLine(item, index, defaultCap)) {
+                    is LineResult.Built -> {
+                        lines += built.line
+                        if (built.line.overCap) overCap += item.label
+                    }
+
+                    LineResult.Missing -> skipped += item.label
                 }
+            }
+            if (lines.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_kit_nothing_to_export"))
 
-                LineResult.Missing -> skipped += item.label
+            val base = FilenameTemplate.sanitise(name)
+            val format = if (mode == KitExportMode.ZIP) ExportFormat.ZIP else ExportFormat.PDF
+            val displayName = FilenameTemplate.withExtension(base, format)
+            val target = fileStore.exportFile("kit_${kit.value}", format.extension)
+            val written: OsResult<Long> = runCatching {
+                when (mode) {
+                    KitExportMode.ZIP -> {
+                        writeZip(target, lines.flatMap(BuiltLine::entries))
+                        OsResult.success(target.length())
+                    }
+
+                    KitExportMode.MERGED_PDF -> mergePdf(target, base, lines)
+                }
+            }.getOrElse { OsResult.failure(OsError.Failed("error_kit_export", it)) }
+
+            written.map { size ->
+                KitExport(
+                    path = target.absolutePath,
+                    displayName = displayName,
+                    sizeBytes = size,
+                    included = lines.size,
+                    skipped = skipped,
+                    overCap = overCap,
+                    mode = mode,
+                )
             }
         }
-        if (entries.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_kit_nothing_to_export"))
-
-        val displayName = FilenameTemplate.withExtension(FilenameTemplate.sanitise(name), ExportFormat.ZIP)
-        runCatching {
-            val target = fileStore.exportFile("kit_${kit.value}", "zip")
-            writeZip(target, entries)
-            KitExport(
-                path = target.absolutePath,
-                displayName = displayName,
-                sizeBytes = target.length(),
-                included = items.size - skipped.size,
-                skipped = skipped,
-                overCap = overCap,
-            )
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_kit_export", it)) })
-    }
 
     private suspend fun buildLine(item: KitItem, index: Int, defaultCap: Long?): LineResult {
         val documentId = item.documentId ?: return LineResult.Missing
@@ -99,19 +139,71 @@ class KitExporter(
         } else {
             listOf(produced)
         }
-        val base = FilenameTemplate.sanitise(document.title)
-        val named = files.mapIndexed { part, file ->
-            val label = if (files.size == 1) base else "$base (${part + 1} of ${files.size})"
-            entryName(index, label) to file
-        }
+        if (files.isEmpty()) return LineResult.Missing
         val over = cap != null && artifact.missedCap
-        return LineResult.Built(named, over)
+        return LineResult.Built(
+            BuiltLine(
+                index = index,
+                label = item.label,
+                base = FilenameTemplate.sanitise(document.title),
+                files = files,
+                overCap = over,
+            ),
+        )
+    }
+
+    /** A line that made it into the export: its checklist position, its label, and the PDF file or files that answer it, in order. */
+    private class BuiltLine(
+        val index: Int,
+        val label: String,
+        val base: String,
+        val files: List<File>,
+        val overCap: Boolean,
+    ) {
+        /** The ZIP members of this line: `03 Lease.pdf`, or `03 Lease (2 of 3).pdf` for a part of a split document. */
+        fun entries(): List<Pair<String, File>> = files.mapIndexed { part, file ->
+            val name = if (files.size == 1) base else "$base (${part + 1} of ${files.size})"
+            entryName(index, name) to file
+        }
     }
 
     private sealed interface LineResult {
-        class Built(val entries: List<Pair<String, File>>, val overCap: Boolean) : LineResult
+        class Built(val line: BuiltLine) : LineResult
 
         data object Missing : LineResult
+    }
+
+    /**
+     * Concatenates the lines' PDFs, in checklist order, into [target] through the editor's file-level merge. Each line starts with one
+     * bookmark, labelled with the line's label, on its first page. Returns the size of the file written.
+     */
+    private fun mergePdf(target: File, title: String, lines: List<BuiltLine>): OsResult<Long> {
+        val sources = ArrayList<PdfSource>()
+        val bookmarks = ArrayList<PdfBookmark>()
+        var pages = 0
+        for (line in lines) {
+            val firstPage = pages
+            for (file in line.files) {
+                val opened = editor.inspect(file.absolutePath, null)
+                if (opened !is PdfOpenResult.Opened) return OsResult.failure(OsError.Failed("error_kit_export"))
+                val info = opened.info
+                if (info.pageCount == 0) continue
+                sources += PdfSource(
+                    path = file.absolutePath,
+                    password = null,
+                    pages = (0 until info.pageCount).map { PdfSourcePage(index = it, rotation = info.pages[it].rotation) },
+                )
+                pages += info.pageCount
+            }
+            if (pages > firstPage) bookmarks += PdfBookmark(line.label, firstPage, 0)
+        }
+        if (pages == 0) return OsResult.failure(OsError.Failed("error_kit_nothing_to_export"))
+
+        val assembly = PdfAssembly(destination = target.absolutePath, title = title, sources = sources, bookmarks = bookmarks)
+        return when (val written = editor.assemble(assembly)) {
+            is PdfWriteResult.Written -> OsResult.success(written.sizeBytes)
+            is PdfWriteResult.Failed -> OsResult.failure(OsError.Failed(written.reasonKey, written.cause))
+        }
     }
 
     private fun writeZip(target: File, entries: List<Pair<String, File>>) {
