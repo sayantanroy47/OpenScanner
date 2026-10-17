@@ -11,6 +11,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileKey
@@ -161,6 +162,44 @@ class PdfViewerFillSignScreenshotTest(
     fun a_flat_document_with_no_fields_shows_the_hint_for_the_tool_in_use() {
         content(state(FillSignUi(active = true, tool = FillTool.CHECK)))
         screenshot.capture("viewer_fill_flat_hint")
+    }
+
+    @Test
+    fun a_date_field_with_the_date_picker_open_on_the_day_it_holds() {
+        val dated = fields + textField(4, "Dob", top = 240f, tooltip = "Date of birth", value = "03/12/1990").copy(
+            scripts = FormFieldScripts(keystroke = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"),
+        )
+        content(
+            state(
+                FillSignUi(
+                    active = true,
+                    fields = dated,
+                    focusedId = 4,
+                    focusedLabel = "Date of birth",
+                    draft = "03/12/1990",
+                    datePickerOpen = true,
+                ),
+            ),
+        )
+        screenshot.capture("viewer_fill_date_picker")
+    }
+
+    @Test
+    fun a_flat_date_mark_waiting_to_be_placed_with_its_date_picker_open() {
+        val pending = FillSignUi(
+            active = true,
+            tool = FillTool.DATE,
+            pendingText = PendingTextMark(
+                page = 0,
+                rect = PdfRect(60f, 120f, 180f, 132f),
+                tool = FillTool.DATE,
+                combCount = 6,
+                text = "18 Oct 2026",
+            ),
+            datePickerOpen = true,
+        )
+        content(state(pending))
+        screenshot.capture("viewer_fill_date_mark_picker")
     }
 
     companion object {

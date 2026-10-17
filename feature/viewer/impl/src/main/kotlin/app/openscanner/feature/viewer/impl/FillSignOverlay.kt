@@ -16,8 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,7 @@ import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.forms.FieldNavigation
+import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.feature.viewer.impl.R as ViewerR
@@ -285,6 +289,12 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
             }
             FormFieldType.SIGNATURE, FormFieldType.BUTTON -> Unit
         }
+        if (field.type == FormFieldType.TEXT && FormDates.patternOf(field) != null) {
+            OsChip(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pick_date),
+                onClick = { send(FillSignAction.ShowDatePicker(true)) },
+            )
+        }
         if (field.type == FormFieldType.TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsTextButton(
@@ -329,6 +339,12 @@ private fun PendingMark(pending: PendingTextMark, send: (FillSignAction) -> Unit
             keyboardActions = KeyboardActions(onDone = { send(FillSignAction.PlacePending) }),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         )
+        if (pending.tool == FillTool.DATE) {
+            OsChip(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pick_date),
+                onClick = { send(FillSignAction.ShowDatePicker(true)) },
+            )
+        }
         if (pending.tool == FillTool.COMB_TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsChip(text = "-", onClick = { send(FillSignAction.CombCount(-1)) }, modifier = Modifier.padding(end = 6.dp))
@@ -559,6 +575,39 @@ internal fun FillApplySheet(
     }
 }
 
+/**
+ * The calendar of Fill & Sign (FR-FRM-001), in the same dialog the expiry dates use. The day picked goes through the session like a typed
+ * value: a date field writes it in its own pattern, and a date mark takes it as its text.
+ */
+@Composable
+internal fun FillDatePicker(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit) {
+    val send: (FillSignAction) -> Unit = { action -> onAction(PdfViewerAction.FillSign(action)) }
+    val (year, month, day) = remember { FillDates.initialFor(state.fill, System.currentTimeMillis()) }
+    val picker = rememberDatePickerState(initialSelectedDateMillis = FillDates.pickerMillis(year, month, day))
+    DatePickerDialog(
+        onDismissRequest = { send(FillSignAction.ShowDatePicker(false)) },
+        confirmButton = {
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_date_use),
+                onClick = {
+                    picker.selectedDateMillis?.let { millis ->
+                        val (pickedYear, pickedMonth, pickedDay) = FillDates.pickerDay(millis)
+                        send(FillSignAction.PickDate(pickedYear, pickedMonth, pickedDay))
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
+                onClick = { send(FillSignAction.ShowDatePicker(false)) },
+            )
+        },
+    ) {
+        DatePicker(state = picker)
+    }
+}
+
 /** The place a pointer is on, as a page and a point in page points; null when it is not over a page. */
 private fun fillPageHit(state: PdfViewerState, x: Float, y: Float): Pair<Int, PdfPoint>? {
     val layout = state.layout ?: return null
@@ -604,6 +653,7 @@ private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.PICK_PICTURE -> ViewerR.string.os_feature_viewer_impl_fill_msg_pick_picture
     FillSignMessage.NOTHING_PLACED -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_placed
     FillSignMessage.NO_FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_hint_flat
+    FillSignMessage.NOT_A_DATE -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_date
 }
 
 private fun stampLabel(stamp: FillStamp): Int = when (stamp) {
@@ -626,6 +676,8 @@ private fun profileLabel(name: String): Int = when (name) {
     ProfileField.DRIVING_LICENCE_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_licence
     ProfileField.NATIONAL_ID_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_national_id
     ProfileField.TAX_ID_NUMBER.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_tax_id
+    ProfileField.POSTCODE.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_postcode
+    ProfileField.IBAN.name -> ViewerR.string.os_feature_viewer_impl_fill_profile_iban
     else -> ViewerR.string.os_feature_viewer_impl_fill_profile_full_name
 }
 

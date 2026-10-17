@@ -6,6 +6,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfImageOverlay
 import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.annot.AnnotationKind
+import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.TestScope
@@ -210,12 +211,81 @@ class FillSignSessionTest {
     }
 
     @Test
-    fun `the date is written as text on the day it is placed`() = runTest {
+    fun `a date mark is pending with today's date and is written as text only when placed`() = runTest {
+        val pdf = FakeFormPdf()
+        val session = session(pdf)
+        send(session, FillSignAction.SelectTool(FillTool.DATE))
+        val tapped = send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
+        assertThat(tapped.pendingText?.text).isEqualTo("18 Oct 2026")
+        assertThat(pdf.annotations).isEmpty()
+        send(session, FillSignAction.PlacePending)
+        assertThat(pdf.annotations.single().contents).isEqualTo("18 Oct 2026")
+    }
+
+    @Test
+    fun `a day picked for a date mark becomes its text before it is placed`() = runTest {
         val pdf = FakeFormPdf()
         val session = session(pdf)
         send(session, FillSignAction.SelectTool(FillTool.DATE))
         send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
-        assertThat(pdf.annotations.single().contents).isEqualTo("18 Oct 2026")
+        send(session, FillSignAction.ShowDatePicker(true))
+        val picked = send(session, FillSignAction.PickDate(2027, 1, 5))
+        assertThat(picked.datePickerOpen).isFalse()
+        assertThat(picked.pendingText?.text).isEqualTo("5 Jan 2027")
+        send(session, FillSignAction.PlacePending)
+        assertThat(pdf.annotations.single().contents).isEqualTo("5 Jan 2027")
+    }
+
+    @Test
+    fun `the date picker opens and closes through the session, and closes when fill and sign is left`() = runTest {
+        val session = session(FakeFormPdf(widgets = listOf(textField(1, "Dob"))))
+        assertThat(send(session, FillSignAction.ShowDatePicker(true)).datePickerOpen).isTrue()
+        assertThat(send(session, FillSignAction.ShowDatePicker(false)).datePickerOpen).isFalse()
+        send(session, FillSignAction.ShowDatePicker(true))
+        assertThat(send(session, FillSignAction.Activate(false)).datePickerOpen).isFalse()
+    }
+
+    @Test
+    fun `a day picked for a date field is written in the field's own pattern and kept like a typed value`() = runTest {
+        val dateField = textField(1, "Dob").copy(scripts = FormFieldScripts(keystroke = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"))
+        val pdf = FakeFormPdf(widgets = listOf(dateField))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        val picked = send(session, FillSignAction.PickDate(1990, 3, 12))
+        assertThat(pdf.texts).containsExactly(1 to "03/12/1990")
+        assertThat(picked.focused?.value).isEqualTo("03/12/1990")
+        assertThat(picked.datePickerOpen).isFalse()
+    }
+
+    @Test
+    fun `a day picked for a date field whose format script names another pattern is shown in that format`() = runTest {
+        val dateField = textField(1, "Dob").copy(scripts = FormFieldScripts(format = "AFDate_FormatEx(\"d mmmm yyyy\");"))
+        val pdf = FakeFormPdf(widgets = listOf(dateField))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.PickDate(1990, 3, 12))
+        assertThat(pdf.texts).containsExactly(1 to "12 March 1990")
+    }
+
+    @Test
+    fun `a day picked for a field that takes no date says so and writes nothing`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        val refused = send(session, FillSignAction.PickDate(2026, 10, 18))
+        assertThat(refused.message).isEqualTo(FillSignMessage.NOT_A_DATE)
+        assertThat(pdf.texts).isEmpty()
+    }
+
+    @Test
+    fun `a picked day with a date field's value unchanged is not written again`() = runTest {
+        val dateField = textField(1, "Dob", value = "03/12/1990")
+            .copy(scripts = FormFieldScripts(keystroke = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"))
+        val pdf = FakeFormPdf(widgets = listOf(dateField))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.PickDate(1990, 3, 12))
+        assertThat(pdf.texts).isEmpty()
     }
 
     @Test

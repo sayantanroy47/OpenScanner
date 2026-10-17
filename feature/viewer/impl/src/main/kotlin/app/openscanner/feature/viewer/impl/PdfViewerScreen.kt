@@ -281,6 +281,9 @@ fun PdfViewerContent(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
+            if (state.fill.datePickerOpen) {
+                FillDatePicker(state = state, onAction = onAction)
+            }
             state.annotate.pending?.let { pending ->
                 AnnotatePendingPanel(
                     pending = pending,
