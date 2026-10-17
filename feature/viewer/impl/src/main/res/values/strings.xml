@@ -206,6 +206,9 @@
     <string name="os_feature_viewer_impl_fill_action">Fill and sign</string>
     <string name="os_feature_viewer_impl_tool_fill_title">Fill and sign</string>
     <string name="os_feature_viewer_impl_tool_fill_subtitle">Fill a form, mark up a scan, add initials or a stamp, then save or flatten it.</string>
+    <!-- Edit content in the Tools hub (FR-PDF-012): the same editor the viewer's menu opens. -->
+    <string name="os_feature_viewer_impl_tool_content_title">Edit content</string>
+    <string name="os_feature_viewer_impl_tool_content_subtitle">Change text, add text or a picture, or replace a picture on a PDF page. Nothing changes until you save.</string>
     <string name="os_feature_viewer_impl_fill_area">Fill and sign area. Tap a field to fill it, or choose a tool and tap the page.</string>
     <string name="os_feature_viewer_impl_fill_tool_fields">Fields</string>
     <string name="os_feature_viewer_impl_fill_tool_text">Text</string>
