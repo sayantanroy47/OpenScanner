@@ -40,7 +40,7 @@ data class DestinationsSettingsState(
     /** The number of sends still waiting, running or needing a sign-in: the Sending row's count. */
     val pending: Int = 0,
     /** The single-file formats a send can write. */
-    val formats: List<ExportFormat> = SEND_FORMATS,
+    val formats: List<ExportFormat> = DestinationsSettingsViewModel.SEND_FORMATS,
 )
 
 /**

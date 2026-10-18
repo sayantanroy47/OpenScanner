@@ -7,7 +7,7 @@ import app.openscanner.engine.pdf.annot.PdfColor
  * A favourite pen or preset (M3 3.3, FR-ANN-005): a tool with the colour, width, opacity and fill it was saved with. Choosing it
  * sets all of them at once. Two presets with the same content are the same favourite.
  */
-internal data class PenPreset(
+data class PenPreset(
     val tool: AnnotateTool,
     val color: PdfColor,
     val width: Float,
@@ -21,7 +21,7 @@ internal data class PenPreset(
  * The lists are most recent first, with no repeats, and never longer than their limit. The first colours are the palette the
  * viewer starts with, so the row is never empty. Pure: the store that keeps it between launches is the ViewModel's concern.
  */
-internal data class RecentStyles(
+data class RecentStyles(
     val colors: List<PdfColor> = DEFAULT_COLORS,
     val widths: List<Float> = DEFAULT_WIDTHS,
     /** The favourite pens and presets the person saved, most recently saved first. */

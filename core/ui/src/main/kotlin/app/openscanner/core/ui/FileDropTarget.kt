@@ -60,7 +60,7 @@ fun OsFileDropTarget(
     }
 }
 
-/** Whether a drag's clip carries a kind of file this target takes. A wildcard such as `image/*` matches the picture types. */
+/** Whether a drag's clip carries a kind of file this target takes. A wildcard type, such as any image, matches the picture types. */
 internal fun acceptsFiles(description: ClipDescription?): Boolean =
     description?.let { clip -> DroppableFileTypes.any { clip.hasMimeType(it) } } == true
 

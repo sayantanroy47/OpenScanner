@@ -35,6 +35,7 @@ import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -372,10 +373,6 @@ internal class MuPdfDocument private constructor(
         forms.setCalculationOrder(handle, ids.toIntArray())
     }
 
-    override suspend fun calculationOrder(): List<String> = onActor {
-        forms.calculationOrder(handle).map { PdfFormCodec.text(it) }.filter { it.isNotEmpty() }
-    }
-
     override suspend fun drawnBoxes(page: Int): List<PdfDrawnBox> {
         checkPage(page)
         return onActor { PdfFormCodec.drawnBoxes(forms.drawnBoxes(handle, page)) }
@@ -391,6 +388,9 @@ internal class MuPdfDocument private constructor(
         true
     }
 
+    // `invokeOnCompletion(onCancelling = true)` is the only way to hear a cancellation while the caller is still suspended in the
+    // render; the public overload fires only once the job has completed, which is after the render returns.
+    @OptIn(InternalCoroutinesApi::class)
     override suspend fun renderTile(request: TileRequest): RenderedTile? {
         checkPage(request.page)
         require(request.scale > 0f && request.width > 0 && request.height > 0) { "A tile has a scale and a size" }

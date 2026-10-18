@@ -220,9 +220,12 @@ object XfdfCodec {
             exchangeNumber(height - rect.top),
         ).joinToString(",")
 
-    private fun pointsText(points: List<PdfPoint>, height: Float): String = points.joinToString(";") { point ->
+    private fun pointsText(points: List<PdfPoint>, height: Float): String = points.joinToString(";") { pointText(it, height) }
+
+    /** One point in PDF space as `x,y`, the form XFDF gives a line's `start` and `end`. */
+    private fun pointText(point: PdfPoint, height: Float): String {
         val (x, y) = toPdfSpace(point, height)
-        exchangeNumber(x) + "," + exchangeNumber(y)
+        return exchangeNumber(x) + "," + exchangeNumber(y)
     }
 
     private fun quadsText(a: PdfAnnotation, height: Float): String = a.quads.joinToString(",") { quad ->

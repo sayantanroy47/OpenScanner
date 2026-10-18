@@ -84,6 +84,7 @@ class MuPdfComposer(
                     output = output,
                     destination = temp.absolutePath,
                     title = composition.title,
+                    objectStreams = false,
                     id = identifierOf(composition),
                     encryption = protection,
                     permissions = PdfPermissions.ALL.toBits(),

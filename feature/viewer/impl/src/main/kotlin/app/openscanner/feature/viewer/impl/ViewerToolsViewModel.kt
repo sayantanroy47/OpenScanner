@@ -154,6 +154,7 @@ class ViewerToolsViewModel(
                 PdfOpenFailure.UNREADABLE -> ViewerFailure.UNREADABLE
                 PdfOpenFailure.NO_PAGES -> ViewerFailure.NO_PAGES
                 PdfOpenFailure.WRONG_PASSWORD -> ViewerFailure.PASSWORD
+                PdfOpenFailure.UNSAFE -> ViewerFailure.UNSAFE
             }
             mutable.update { it.copy(loading = false, failure = failure) }
             return
@@ -276,15 +277,12 @@ class ViewerToolsViewModel(
         if (!library.snapshotPdf(documentId, SNAPSHOT_REASON_ATTACHMENTS)) return false
         val copy = library.editCopy(documentId) ?: return false
         val replaced = try {
-            val editor = engine.open(PdfSource.FilePath(copy)) as? PdfAdvancedDocument
-            if (editor == null) {
-                false
-            } else {
-                try {
-                    applyEdits(editor, additions, removedNames) && editor.saveEditsInPlace()
-                } finally {
-                    editor.close()
-                }
+            val opened = engine.open(PdfSource.FilePath(copy))
+            try {
+                val editor = opened as? PdfAdvancedDocument
+                editor != null && applyEdits(editor, additions, removedNames) && editor.saveEditsInPlace()
+            } finally {
+                opened.close()
             }
         } catch (refused: PdfOpenException) {
             false

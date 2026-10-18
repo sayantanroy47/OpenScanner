@@ -8,14 +8,15 @@ import java.io.File
  * Sorts the files of a document into the kinds the storage manager shows (FR-LIB-013).
  *
  * The rule is the file layout `FileStore` writes (ARD 7.3), read back by name, so the manager never needs a second record of
- * what is on disk. Paths are relative to one document's folder, with `/` separators.
+ * what is on disk. Paths are relative to one document's folder, with `/` separators; `<page>` is a page's folder and `<name>` any
+ * file name.
  *
- * - [Kind.ORIGINAL]: `pages/*/original.*`, the immutable captures. Never cleared by the manager.
- * - [Kind.CACHE]: `pages/*/render_*` and `pages/*/thumb.webp`. Made again on demand, so clearing loses nothing.
- * - [Kind.TEXT]: `pages/*/ocr.json` and `pages/*/table.json`, the words and cells the person can search and correct.
- * - [Kind.VERSION]: `versions/*`, the snapshots undo and the evidence record rely on.
- * - [Kind.AUDIO]: `notes/*`, voice notes.
- * - [Kind.OTHER]: everything else, including a recipe and any `*.tmp` a crash left.
+ * - [Kind.ORIGINAL]: `pages/<page>/original.<ext>`, the immutable captures. Never cleared by the manager.
+ * - [Kind.CACHE]: `pages/<page>/render_<size>` and `pages/<page>/thumb.webp`. Made again on demand, so clearing loses nothing.
+ * - [Kind.TEXT]: `pages/<page>/ocr.json` and `pages/<page>/table.json`, the words and cells the person can search and correct.
+ * - [Kind.VERSION]: `versions/<name>`, the snapshots undo and the evidence record rely on.
+ * - [Kind.AUDIO]: `notes/<name>`, voice notes.
+ * - [Kind.OTHER]: everything else, including a recipe and any `.tmp` file a crash left.
  */
 object StorageClassifier {
     enum class Kind { ORIGINAL, CACHE, TEXT, VERSION, AUDIO, OTHER }

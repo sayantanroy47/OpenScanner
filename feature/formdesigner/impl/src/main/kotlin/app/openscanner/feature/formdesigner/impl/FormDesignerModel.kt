@@ -132,8 +132,8 @@ data class FieldDraft(
                 rect = rect,
                 name = name,
                 multiline = tool.multiline,
-                keystroke = if (tool.date) DATE_SCRIPT else "",
-                format = if (tool.date) DATE_SCRIPT else "",
+                keystroke = if (tool.date) FormDesignerModel.DATE_SCRIPT else "",
+                format = if (tool.date) FormDesignerModel.DATE_SCRIPT else "",
                 onState = if (kind == FormDesignKind.CHECKBOX) FormDesignRules.DEFAULT_ON_STATE else "",
             )
         }

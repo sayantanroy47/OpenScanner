@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.res.stringResource
@@ -121,6 +120,7 @@ internal fun AnnotateOverlay(
     val ui = state.annotate
     val description = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_area)
     val wet = remember { WetInkLayer() }
+    val accent = OsTheme.colors.accent
     Box(modifier = modifier.fillMaxSize()) {
         WetInkSurface(layer = wet, modifier = Modifier.fillMaxSize())
         Canvas(
@@ -175,7 +175,6 @@ internal fun AnnotateOverlay(
         if (!latest.annotate.active) return@Canvas
         val annotate = latest.annotate
         val scale = layout.pixelsPerPoint
-        val accent = OsTheme.colors.accent
         // The gesture in progress, or the one just released while the page is drawn again from the file.
         val draft = annotate.draft ?: annotate.settling
         val selection = annotate.selection

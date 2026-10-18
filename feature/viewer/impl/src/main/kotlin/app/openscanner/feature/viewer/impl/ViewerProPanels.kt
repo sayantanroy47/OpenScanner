@@ -34,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -84,7 +84,7 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /** The tools the viewer offers from its tools sheet (M4 phase 4.4). */
-internal enum class ViewerProTool {
+enum class ViewerProTool {
     REFLOW,
     TABLES,
     LAYERS,
@@ -351,7 +351,7 @@ private fun ReflowParagraph(
     val isHeading = block.kind == ReflowKind.HEADING
     val size = (if (isHeading) HEADING_SIZE_SP else BODY_SIZE_SP) * textScale
     Text(
-        text = if (speaking == null) AnnotatedString(block.text) else highlighted(block.text, speaking.start, speaking.end),
+        text = if (speaking == null) AnnotatedString(block.text) else highlighted(block.text, speaking.start, speaking.end, OsTheme.colors.accent),
         style = TextStyle(
             fontSize = size.sp,
             lineHeight = (size * lineSpacing).sp,
@@ -363,12 +363,12 @@ private fun ReflowParagraph(
 }
 
 /** The reflow text with the span being spoken marked. Offsets are into the block's text, as the controller reports them. */
-private fun highlighted(text: String, start: Int, end: Int): AnnotatedString {
+private fun highlighted(text: String, start: Int, end: Int, mark: Color): AnnotatedString {
     val from = start.coerceIn(0, text.length)
     val to = end.coerceIn(from, text.length)
     return buildAnnotatedString {
         append(text.substring(0, from))
-        pushStyle(SpanStyle(background = OsTheme.colors.accent.copy(alpha = HIGHLIGHT_ALPHA), fontWeight = FontWeight.SemiBold))
+        pushStyle(SpanStyle(background = mark.copy(alpha = HIGHLIGHT_ALPHA), fontWeight = FontWeight.SemiBold))
         append(text.substring(from, to))
         pop()
         append(text.substring(to))
@@ -696,24 +696,15 @@ private fun InspectorTool(ui: ViewerToolsUi, documentTitle: String) {
         stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_annotate) to p.annotate,
         stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_forms) to p.fillForms,
         stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permission_assemble) to p.assemble,
-    ).joinToString(", ") { (name, allowed) ->
-        "$name: " + stringResource(
-            if (allowed) {
-                ViewerR.string.os_feature_viewer_impl_pro_inspector_allowed
-            } else {
-                ViewerR.string.os_feature_viewer_impl_pro_inspector_refused
-            },
-        )
-    }
+    )
+    // The words are read here, in composition: the joinToString lambdas below are not composable contexts.
+    val allowedWord = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_allowed)
+    val refusedWord = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_refused)
+    val permissionText = permissions.joinToString(", ") { (name, allowed) -> "$name: " + if (allowed) allowedWord else refusedWord }
+    val embeddedWord = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_font_embedded)
+    val notEmbeddedWord = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_font_not_embedded)
     val fonts = inspection.fonts.joinToString("\n") { font ->
-        val embedding = stringResource(
-            if (font.embedded) {
-                ViewerR.string.os_feature_viewer_impl_pro_inspector_font_embedded
-            } else {
-                ViewerR.string.os_feature_viewer_impl_pro_inspector_font_not_embedded
-            },
-        )
-        "${font.name} (${font.subtype}, $embedding)"
+        "${font.name} (${font.subtype}, ${if (font.embedded) embeddedWord else notEmbeddedWord})"
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         for ((label, value) in rows) {
@@ -723,7 +714,7 @@ private fun InspectorTool(ui: ViewerToolsUi, documentTitle: String) {
             label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_standards),
             value = standards.joinToString(", ").ifBlank { none },
         )
-        FactRow(label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permissions), value = permissions)
+        FactRow(label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_permissions), value = permissionText)
         FactRow(label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_fonts), value = fonts.ifBlank { none })
         FactRow(
             label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_images),

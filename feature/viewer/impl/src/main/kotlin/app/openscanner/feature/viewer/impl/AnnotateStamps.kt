@@ -35,7 +35,7 @@ internal object StampCatalogue {
 }
 
 /** The stamp the stamp tool places (FR-ANN-011): a standard stamp by its name, or a custom stamp written from text. */
-internal sealed interface StampChoice {
+sealed interface StampChoice {
     /** A standard stamp, by its PDF /Name, such as "Approved". */
     data class Standard(val name: String) : StampChoice
 

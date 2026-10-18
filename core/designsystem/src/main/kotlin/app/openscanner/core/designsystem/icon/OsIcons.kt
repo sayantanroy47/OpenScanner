@@ -176,13 +176,6 @@ object OsIcons {
         }
     }
 
-    /** Three dots: the overflow of a selection (M2 2.1). */
-    val More: ImageVector by lazy {
-        fold("More") {
-            spark("M6 12h0.01M12 12h0.01M18 12h0.01")
-        }
-    }
-
     /** A paper plane: sending is the one thing OpenScanner does with a page that leaves the phone. */
     val Share: ImageVector by lazy {
         fold("Share") {

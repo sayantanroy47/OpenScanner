@@ -360,9 +360,10 @@ class PageWorkbenchViewModel(
     // ---------------------------------------------------------------- the grid
 
     /** Applies [change] to the grid and keeps the old grid for undo; a new change clears the redo steps. The selection is cleared. */
+    // [change] is last so a call can pass it as a trailing lambda: `edit { cells -> ... }`.
     private fun edit(
-        change: (List<WorkbenchCell>) -> List<WorkbenchCell>,
         extra: (PageWorkbenchUiState) -> PageWorkbenchUiState = { it },
+        change: (List<WorkbenchCell>) -> List<WorkbenchCell>,
     ) {
         val current = screen.value
         val next = change(current.pages)

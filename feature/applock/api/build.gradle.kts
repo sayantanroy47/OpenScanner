@@ -5,4 +5,5 @@ plugins {
 
 dependencies {
     // Pure contract: a state and a lock-now call. Nothing here names the PIN, the Keystore or a screen.
+    api(libs.kotlinx.coroutines.core)
 }

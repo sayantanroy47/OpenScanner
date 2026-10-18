@@ -22,13 +22,13 @@ enum class AnnotateTool(
     /** True when the text box the tool draws gets a leader line, a callout (FR-ANN-007). */
     val callout: Boolean = false,
 ) {
-    HIGHLIGHT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.HIGHLIGHT, opacity = HIGHLIGHT_OPACITY),
+    HIGHLIGHT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.HIGHLIGHT, opacity = HIGHLIGHT_ALPHA),
     UNDERLINE(AnnotateGesture.TEXT_MARKUP, AnnotationKind.UNDERLINE),
     STRIKE_OUT(AnnotateGesture.TEXT_MARKUP, AnnotationKind.STRIKE_OUT),
     SQUIGGLY(AnnotateGesture.TEXT_MARKUP, AnnotationKind.SQUIGGLY),
     INK(AnnotateGesture.FREEHAND, AnnotationKind.INK),
     SMART_INK(AnnotateGesture.FREEHAND, AnnotationKind.INK),
-    HIGHLIGHTER(AnnotateGesture.FREEHAND, AnnotationKind.INK, opacity = HIGHLIGHT_OPACITY),
+    HIGHLIGHTER(AnnotateGesture.FREEHAND, AnnotationKind.INK, opacity = HIGHLIGHT_ALPHA),
     RECTANGLE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE),
     CLOUD(AnnotateGesture.DRAG_SHAPE, AnnotationKind.RECTANGLE, cloudy = true),
     ELLIPSE(AnnotateGesture.DRAG_SHAPE, AnnotationKind.ELLIPSE),
@@ -58,7 +58,7 @@ enum class AnnotateTool(
 
     companion object {
         /** How much a freehand highlighter lets the page show through. */
-        const val HIGHLIGHT_OPACITY: Float = 0.4f
+        const val HIGHLIGHT_OPACITY: Float = HIGHLIGHT_ALPHA
 
         /** The narrowest a highlighter stroke is, in points: a highlighter that is thinner than a pen reads as a pen. */
         const val HIGHLIGHTER_MIN_WIDTH: Float = 10f
@@ -109,3 +109,6 @@ enum class AnnotateGesture {
     /** Tap where a voice comment is recorded and pinned (FR-ANN-010). */
     PLACE_VOICE,
 }
+
+/** How much a highlighter lets the page show through. Top level, because an enum's entries are built before its companion object. */
+private const val HIGHLIGHT_ALPHA: Float = 0.4f

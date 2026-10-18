@@ -115,14 +115,16 @@ class DocumentViewerLibrary(
     override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = viewStates.setViewMode(id, mode)
 
     override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean =
-        documents.snapshotPdf(id, reason).isSuccess
+        documents.documentVersions.snapshotPdf(id.value, reason) != null
 
     override suspend fun editCopy(id: DocumentId): File? = documents.editCopy(id)
 
     override suspend fun replacePdf(id: DocumentId, edited: File, pageCount: Int): Boolean =
         documents.replacePdfFile(id, edited, pageCount).isSuccess
 
-    override suspend fun discardEditCopy(copy: File) = documents.discardEditCopy(copy)
+    override suspend fun discardEditCopy(copy: File) {
+        documents.discardEditCopy(copy)
+    }
 
     override suspend fun trimMargins(id: DocumentId): Boolean = viewStates.trimMargins(id)
 

@@ -163,7 +163,7 @@ class UploadQueueRepository(
         dao.pruneFinished(clock() - olderThanMillis)
     }
 
-    private fun reset(
+    private suspend fun reset(
         row: UploadJobEntity,
         contentHash: String,
         displayName: String,

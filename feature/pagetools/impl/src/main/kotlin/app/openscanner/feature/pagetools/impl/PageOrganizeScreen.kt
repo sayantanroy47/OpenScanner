@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
 import androidx.compose.foundation.layout.Column

@@ -153,7 +153,7 @@ class PdfStructureViewModel(
             extras.get(SECTION) ?: error("PdfStructureViewModel needs $SECTION"),
         )
 
-        fun create(@Assisted documentId: DocumentId, @Assisted section: PdfStructureSection): PdfStructureViewModel
+        fun create(@Assisted documentId: DocumentId, @Assisted initialSection: PdfStructureSection): PdfStructureViewModel
     }
 
     companion object {

@@ -60,12 +60,10 @@ enum class Cadence(val periodMillis: Long) {
     DAILY(DAY),
     WEEKLY(7 * DAY),
     MONTHLY(30 * DAY),
-    ;
-
-    companion object {
-        private const val DAY: Long = 24L * 60 * 60 * 1000
-    }
 }
+
+/** One day in milliseconds. Top level, because an enum's entries are built before its companion object. */
+private const val DAY: Long = 24L * 60 * 60 * 1000
 
 /**
  * What a rule matches on. Conditions combine with AND and OR through [Group]; an empty AND matches every document.

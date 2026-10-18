@@ -713,7 +713,8 @@ private fun tabLabel(tab: MakerTab): String = when (tab) {
 private val SHEET_MAX_HEIGHT = 460.dp
 private val SHEET_INSET = 12.dp
 private val SHEET_PADDING = PaddingValues(16.dp)
-private val SHEET_SHAPE = RoundedCornerShape(OsTheme.shape.panel)
+// The theme's radius is read in composition, so the shape is a composable getter rather than a constant.
+private val SHEET_SHAPE: RoundedCornerShape @Composable get() = RoundedCornerShape(OsTheme.shape.panel)
 private val PAD_HEIGHT = 160.dp
 private val PAD_RADIUS = 12.dp
 private val PREVIEW_HEIGHT = 96.dp

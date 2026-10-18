@@ -177,7 +177,7 @@ class KitExporter(
      * Concatenates the lines' PDFs, in checklist order, into [target] through the editor's file-level merge. Each line starts with one
      * bookmark, labelled with the line's label, on its first page. Returns the size of the file written.
      */
-    private fun mergePdf(target: File, title: String, lines: List<BuiltLine>): OsResult<Long> {
+    private suspend fun mergePdf(target: File, title: String, lines: List<BuiltLine>): OsResult<Long> {
         val sources = ArrayList<PdfSource>()
         val bookmarks = ArrayList<PdfBookmark>()
         var pages = 0

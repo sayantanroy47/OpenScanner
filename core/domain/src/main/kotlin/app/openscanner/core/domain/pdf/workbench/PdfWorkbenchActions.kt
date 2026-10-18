@@ -104,7 +104,7 @@ class PdfWorkbenchActions(
                 ?: return fail(PdfToolActions.REASON_WRITE)
             return OsResult.success(WorkbenchOutcome(document, pageCount))
         }
-        if (!repository.snapshotPdf(replaced, PdfToolActions.REASON_EDIT).isSuccess) return fail(PdfToolActions.REASON_SNAPSHOT)
+        if (repository.documentVersions.snapshotPdf(replaced.value, PdfToolActions.REASON_EDIT) == null) return fail(PdfToolActions.REASON_SNAPSHOT)
         val replacedOk = repository.replacePdfFile(replaced, written, pageCount).isSuccess
         if (!replacedOk) return fail(PdfToolActions.REASON_WRITE)
         val document = repository.document(replaced) ?: return fail(PdfToolActions.REASON_MISSING)

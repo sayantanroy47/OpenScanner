@@ -9,6 +9,7 @@ import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.naming.DocumentNamingStage
+import app.openscanner.core.domain.proactive.ProactiveStage
 import app.openscanner.core.domain.rules.DocumentFinishedHook
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.domain.table.DocumentTablesStage

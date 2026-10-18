@@ -54,7 +54,7 @@ fun OpenScannerNavHost(
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
-        sceneStrategy = rememberListDetailSceneStrategy(directive = directive),
+        sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = directive)),
         entryProvider = entryProvider<NavKey> {
             installers.forEach { installer -> with(installer) { install() } }
         },

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl.importing
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -199,7 +200,7 @@ internal fun ImportContent(
     }
 }
 
-@Composable/** What a PDF the person chooses becomes: kept as a PDF document (the default), or made into a scan of its pages (FR-CAP-012). */
+/** What a PDF the person chooses becomes: kept as a PDF document (the default), or made into a scan of its pages (FR-CAP-012). */
 @Composable
 private fun PdfModeChoice(mode: PdfImportMode, onMode: (PdfImportMode) -> Unit) {
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
@@ -260,7 +261,7 @@ private fun PdfModeOption(
     )
 }
 
-
+@Composable
 private fun Status(text: String) {
     Text(
         text = text,

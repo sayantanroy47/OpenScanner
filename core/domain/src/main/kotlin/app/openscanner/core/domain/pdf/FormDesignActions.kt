@@ -181,7 +181,7 @@ class FormDesignActions(
 
         override suspend fun save(): OsResult<Unit> = withContext(dispatchers.io) {
             if (!document.hasUnsavedChanges()) return@withContext OsResult.success(Unit)
-            if (!repository.snapshotPdf(documentId, REASON_DESIGN).isSuccess) return@withContext fail(REASON_SNAPSHOT)
+            if (repository.documentVersions.snapshotPdf(documentId.value, REASON_DESIGN) == null) return@withContext fail(REASON_SNAPSHOT)
             val saved = try {
                 document.save()
             } catch (error: PdfAnnotationException) {

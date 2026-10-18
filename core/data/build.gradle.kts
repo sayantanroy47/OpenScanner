@@ -18,7 +18,6 @@ dependencies {
     // The temporary file tree and the test dispatchers every storage test used to copy (1.1-04).
     testImplementation(project(":core:testing"))
     // The signature library's tests build a real SecretStore, which takes a Tink AEAD.
-    testImplementation(libs.tink)
 
     // The device lane (1.1-13). `CapturePersistence`'s ordering guarantees are about a real database and
     // real files together, so they are checked where both work: `sqlite-bundled` ships no host-JVM native

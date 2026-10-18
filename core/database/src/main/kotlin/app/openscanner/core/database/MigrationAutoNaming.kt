@@ -19,7 +19,7 @@ import androidx.sqlite.execSQL
  * opens; the schema JSON written by the build (`schemas/…/10.json`) is the record the migration test is checked against.
  */
 object MIGRATION_9_10 : Migration(9, 10) {
-    override fun migrate(connection: SQLiteConnection) {
+    override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL(ADD_TITLE_LOCKED)
         connection.execSQL(CREATE_EXTRACTED_FIELD)
         connection.execSQL(CREATE_INDEX_DOCUMENT_FIELD)

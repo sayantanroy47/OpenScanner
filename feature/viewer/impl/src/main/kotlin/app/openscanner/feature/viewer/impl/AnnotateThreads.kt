@@ -23,7 +23,7 @@ internal data class CommentThread(val root: PdfAnnotation, val replies: List<Pdf
 }
 
 /** How the comments panel orders its threads. */
-internal enum class ThreadSort { PAGE, AUTHOR, STATUS }
+enum class ThreadSort { PAGE, AUTHOR, STATUS }
 
 /**
  * The review model (FR-ANN-009): the comment threads of a document, filtered and sorted for the comments panel. Pure, so the

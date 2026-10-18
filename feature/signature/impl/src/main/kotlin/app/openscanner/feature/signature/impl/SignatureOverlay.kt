@@ -276,7 +276,8 @@ private fun extrasOf(documentId: DocumentId): CreationExtras = MutableCreationEx
 }
 
 private val BAR_INSET = 12.dp
-private val BAR_SHAPE = RoundedCornerShape(OsTheme.shape.panel)
+// The theme's radius is read in composition, so the shape is a composable getter rather than a constant.
+private val BAR_SHAPE: RoundedCornerShape @Composable get() = RoundedCornerShape(OsTheme.shape.panel)
 
 /** The bar sits above the viewer's bottom bar, which is this tall with its inset. */
 private val CONTROLS_CLEARANCE = 96.dp

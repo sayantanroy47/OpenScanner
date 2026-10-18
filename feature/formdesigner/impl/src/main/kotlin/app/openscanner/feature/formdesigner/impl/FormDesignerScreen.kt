@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -431,6 +430,7 @@ private fun DrawScope.drawDesign(
 @Composable
 private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
+    val passwordLabel = stringResource(R.string.os_feature_formdesigner_impl_password_label)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text(
             text = stringResource(R.string.os_feature_formdesigner_impl_password_title),
@@ -451,7 +451,7 @@ private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit) {
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
-                .semantics { contentDescription = stringResource(R.string.os_feature_formdesigner_impl_password_label) },
+                .semantics { contentDescription = passwordLabel },
         )
         if (wrong) {
             Spacer(Modifier.height(8.dp))

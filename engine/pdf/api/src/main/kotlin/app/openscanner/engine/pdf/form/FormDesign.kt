@@ -172,7 +172,7 @@ interface PdfFormDesignDocument : PdfDocument, PdfFormDocument {
     suspend fun setCalculationOrder(ids: List<Int>): Boolean
 
     /** The field names of the calculation order, in that order. Empty when the form has none. */
-    suspend fun calculationOrder(): List<String>
+    override suspend fun calculationOrder(): List<String>
 
     /** The rectangles and lines [page] draws in its content, for field detection. The annotations and widgets are not included. */
     suspend fun drawnBoxes(page: Int): List<PdfDrawnBox>

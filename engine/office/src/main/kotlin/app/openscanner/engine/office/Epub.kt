@@ -13,7 +13,7 @@ import java.security.MessageDigest
  * - `nav.xhtml`, the navigation document, a table of contents built from the headings and nested by their levels;
  * - `text/chapter-N.xhtml`, one chapter per top-level heading. Text before the first top-level heading is a chapter of its own. A
  *   document with no headings is one chapter per page;
- * - `images/*.png`, the figures' pictures, and `style.css`.
+ * - the figures' pictures as PNG files under `images/`, and `style.css`.
  *
  * The text reflows, so the columns of the source are not kept (their reading order is); a reader sets the size and the page.
  * Headers and footers are not written. The identifier is a digest of the title, the date and the text, so the same document gives the
