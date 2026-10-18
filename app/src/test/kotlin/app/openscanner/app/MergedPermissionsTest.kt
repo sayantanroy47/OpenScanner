@@ -26,8 +26,10 @@ class MergedPermissionsTest {
         val requested = info.requestedPermissions.orEmpty().toList()
 
         assertThat(requested).containsExactly(
-            // The app's own (see its manifest): the camera, consented language-pack downloads, and Evidence mode's place.
+            // The app's own (see its manifest): the camera, the microphone for voice notes (M2 6.6) and voice comments on an
+            // annotation (M4 4.3), consented language-pack downloads, and Evidence mode's place.
             "android.permission.CAMERA",
+            "android.permission.RECORD_AUDIO",
             "android.permission.INTERNET",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
@@ -40,6 +42,10 @@ class MergedPermissionsTest {
             "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.FOREGROUND_SERVICE",
+            // The app lock's system prompt (FR-SEC-004, ARD 15.3), declared by androidx.biometric: USE_BIOMETRIC on current
+            // devices, and USE_FINGERPRINT, the older name it also declares for devices before Android 9.
+            "android.permission.USE_BIOMETRIC",
+            "android.permission.USE_FINGERPRINT",
             // AndroidX's own signature permission guarding its non-exported dynamic receivers.
             "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         )

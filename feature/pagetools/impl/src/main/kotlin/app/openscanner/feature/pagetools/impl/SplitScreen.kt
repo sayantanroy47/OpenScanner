@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,9 +60,16 @@ fun SplitScreen(
 
                 OrganizeStatus.READY, OrganizeStatus.SAVING -> {
                     if (state.resultDocumentIds.isNotEmpty()) {
-                        PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_done, state.resultDocumentIds.size))
+                        PdfIntro(
+                            pluralStringResource(
+                                R.plurals.os_feature_pagetools_impl_split_done,
+                                state.resultDocumentIds.size,
+                                state.resultDocumentIds.size,
+                            ),
+                        )
                         if (state.oversizedPages.isNotEmpty()) {
-                            PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_oversized, state.oversizedPages.size))
+                            val oversized = state.oversizedPages.size
+                            PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_oversized, oversized, oversized))
                         }
                         OsPrimaryButton(
                             text = stringResource(R.string.os_feature_pagetools_impl_done),
@@ -80,7 +88,7 @@ fun SplitScreen(
 
 @Composable
 private fun SplitForm(state: SplitUiState, onAction: (SplitAction) -> Unit) {
-    PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_intro, state.pageCount))
+    PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_intro, state.pageCount, state.pageCount))
     LazyRow(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

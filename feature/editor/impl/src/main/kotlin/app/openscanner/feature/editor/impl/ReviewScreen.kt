@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -138,6 +139,13 @@ fun ReviewScreen(
         viewModel.onAction(ReviewAction.DismissUndo)
     }
 
+    // Leaving commits what has not been yet: a crop still being dragged, or a look tapped less than the settle time ago. Both
+    // the header's back and the system's go this way, or a quick back after a filter tap left the page as it was.
+    val leave: () -> Unit = { viewModel.commitAndExit(onBack) }
+    BackHandler(onBack = leave)
+    // An open More panel closes first; registered after, so it takes the press before [leave] does.
+    BackHandler(enabled = moreOpen) { moreOpen = false }
+
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         ReviewHeader(
             title = stringResource(
@@ -158,7 +166,7 @@ fun ReviewScreen(
             } else {
                 null
             },
-            onBack = onBack,
+            onBack = leave,
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when {
@@ -682,7 +690,13 @@ private fun PageStrip(state: ReviewUiState, onAction: (ReviewAction) -> Unit, on
                     .clickable(role = Role.Button) { onAction(ReviewAction.SelectPage(index)) }
                     .semantics { contentDescription = label },
             ) {
-                PageThumbnail(path = page.thumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
+                // Fitted, so a page turned on its side shows its turn here rather than an upright crop of its middle.
+                PageThumbnail(
+                    path = page.thumbPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
             }
         }
         item(key = "add") {

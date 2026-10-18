@@ -724,8 +724,16 @@ class CameraViewModel(
             )
         }
         // As the launch-time sealing does (AppContainer): a history entry that cannot be written must not end frame analysis, which
-        // runs for the rest of the screen, so the failure is dropped here rather than thrown out of the loop.
-        if (read != null && state.value.keepBarcodeHistory) runCatching { barcodeHistory?.record(read.text, read.symbology.name) }
+        // runs for the rest of the screen, so the failure is logged here rather than thrown out of the loop.
+        if (read != null && state.value.keepBarcodeHistory) {
+            try {
+                barcodeHistory?.record(read.text, read.symbology.name)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                app.openscanner.core.common.OsLog.w("Camera", "barcode history not written: ${failure::class.simpleName}: ${failure.message}")
+            }
+        }
     }
 
     /** Turns auto-capture on or off for this session (FR-CAP-003). */

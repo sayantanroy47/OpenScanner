@@ -983,7 +983,8 @@ class PdfViewerViewModelTest {
         val model = externalViewModel(externals = FakeExternals(available = false))
         advanceUntilIdle()
 
-        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.UNREADABLE)
+        // A file the app can no longer open is told apart from one that is not a PDF: the person opens it again from its app.
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.NO_ACCESS)
     }
 
     @Test

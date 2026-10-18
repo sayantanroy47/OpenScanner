@@ -173,26 +173,8 @@ class SafFolderStoreTest {
             return cursor
         }
 
-        /**
-         * The pre-O query form. `DocumentsProvider` refuses it ("Pre-Android-O query format not supported"), and Robolectric's resolver
-         * calls it directly, where a device reaches the O form through the binder. The folder store queries this way, so this form
-         * answers from the same two methods as the O form.
-         */
-        override fun query(
-            uri: Uri,
-            projection: Array<out String>?,
-            selection: String?,
-            selectionArgs: Array<out String>?,
-            sortOrder: String?,
-        ): Cursor {
-            val documentId = DocumentsContract.getDocumentId(uri)
-            return if (uri.lastPathSegment == "children") {
-                queryChildDocuments(documentId, projection, sortOrder)
-            } else {
-                queryDocument(documentId, projection)
-            }
-        }
-
+        // The store queries in the O form (a Bundle of arguments). DocumentsProvider answers that form by calling these two methods
+        // itself, and refuses the older five-argument query, so the fake implements these and not that one.
         override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
             val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
             addRow(cursor, documentId)

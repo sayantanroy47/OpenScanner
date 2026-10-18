@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -157,7 +158,7 @@ private fun EntryRow(
                     text = if (entry.locked) {
                         stringResource(R.string.os_feature_pagetools_impl_merge_locked)
                     } else {
-                        stringResource(R.string.os_feature_pagetools_impl_merge_pages, entry.pageCount)
+                        pluralStringResource(R.plurals.os_feature_pagetools_impl_merge_pages, entry.pageCount, entry.pageCount)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = OsTheme.colors.inkMuted,

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -101,7 +102,7 @@ fun RecipeRunSetupContent(
                 )
                 if (state.skipped > 0) {
                     Text(
-                        text = stringResource(R.string.os_feature_recipes_impl_setup_skipped, state.skipped),
+                        text = pluralStringResource(R.plurals.os_feature_recipes_impl_setup_skipped, state.skipped, state.skipped),
                         color = OsTheme.colors.inkFaint,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp),

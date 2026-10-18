@@ -42,7 +42,11 @@ internal class WetInkLayer {
     fun attach(surface: SurfaceView): Boolean {
         release()
         return try {
-            renderer = CanvasFrontBufferedRenderer(surface, callback)
+            renderer = CanvasFrontBufferedRenderer(surface, callback).also {
+                // One cleared frame at once, so the surface shows the page through it before the first stroke.
+                // A surface not created yet refuses it; the clear in onDrawMultiBufferedLayer then comes with the first commit.
+                runCatching { it.renderMultiBufferedLayer(emptyList()) }
+            }
             true
         } catch (unsupported: RuntimeException) {
             renderer = null
@@ -80,13 +84,18 @@ internal class WetInkLayer {
             canvas.drawLine(param.fromX, param.fromY, param.toX, param.toY, paint)
         }
 
-        /** The committed layer is drawn by the page and the overlay, not by this surface: there is nothing to draw here. */
+        /**
+         * The committed layer is drawn by the page and the overlay, not by this surface, so this layer is only cleared. A buffer left
+         * as it came is not transparent on every device: on the emulator it showed solid black over the whole page in annotate mode.
+         */
         override fun onDrawMultiBufferedLayer(
             canvas: Canvas,
             bufferWidth: Int,
             bufferHeight: Int,
             params: Collection<out WetSegment>,
-        ) = Unit
+        ) {
+            canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        }
     }
 }
 
@@ -100,7 +109,9 @@ internal fun WetInkSurface(layer: WetInkLayer, modifier: Modifier = Modifier) {
         modifier = modifier,
         factory = { context: Context ->
             SurfaceView(context).apply {
-                setZOrderMediaOverlay(true)
+                // Above the window, not behind it: a surface behind the window shows through a hole the window cuts for it, and an
+                // empty one there showed the page as solid black. On top and translucent, only the wet stroke covers anything.
+                setZOrderOnTop(true)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
                 layer.attach(this)
             }

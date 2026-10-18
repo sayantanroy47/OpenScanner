@@ -38,16 +38,21 @@ class OrganizeActionsTest {
 
     private val store = FakeDocumentStore()
     private val dispatchers = TestDispatchers(eager = true)
-    private val documents = DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+
+    // Built lazily: JUnit constructs this class before it runs the rule, so `temp.store` read in a field
+    // initialiser hits the rule's uninitialised root. The first test body runs after the tree exists.
+    private val documents by lazy { DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers) }
     private val folders = FolderRepository(store.folders, store.documents, dispatchers, now = { 100L })
     private val tags = TagRepository(store.tags, dispatchers, now = { 100L })
-    private val exports = ExportDocument(
-        ExporterRegistry(emptyList()),
-        temp.store,
-        PageSource { _, _, _ -> emptyList() },
-        dispatchers,
-    )
-    private val actions = OrganizeActions(documents, folders, tags, exports, dispatchers)
+    private val exports by lazy {
+        ExportDocument(
+            ExporterRegistry(emptyList()),
+            temp.store,
+            PageSource { _, _, _ -> emptyList() },
+            dispatchers,
+        )
+    }
+    private val actions by lazy { OrganizeActions(documents, folders, tags, exports, dispatchers) }
 
     private fun ids(vararg values: String) = values.map { DocumentId(it) }
 

@@ -26,6 +26,12 @@ enum class ViewerFailure {
 
     /** The parser stopped on the file, so it could not be opened safely (FR-SEC-013). The app itself is unaffected. */
     UNSAFE,
+
+    /**
+     * A file from another app that can no longer be read: the other app's permission lasted only while it was open (or the file has
+     * gone). Telling the person the file is not a PDF would be wrong; it is opened again from the app that sent it.
+     */
+    NO_ACCESS,
 }
 
 /** The search panel: what was typed, its two options, the hits found so far, and which one is shown. */

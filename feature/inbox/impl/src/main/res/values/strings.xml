@@ -70,7 +70,10 @@
 
     <string name="os_feature_inbox_impl_people_empty_title">No correspondents yet</string>
     <string name="os_feature_inbox_impl_people_empty_message">Correspondents appear from letterheads, tax numbers and bank accounts that the app reads.</string>
-    <string name="os_feature_inbox_impl_people_count">%1$d documents</string>
+    <plurals name="os_feature_inbox_impl_people_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
     <string name="os_feature_inbox_impl_people_show">Show documents</string>
     <string name="os_feature_inbox_impl_people_hide">Hide documents</string>
     <string name="os_feature_inbox_impl_people_no_documents">No documents from this correspondent yet.</string>

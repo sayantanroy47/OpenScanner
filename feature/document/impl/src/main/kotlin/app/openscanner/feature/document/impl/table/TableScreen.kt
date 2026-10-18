@@ -81,6 +81,8 @@ internal fun TableContent(
     modifier: Modifier = Modifier,
 ) {
     OsScreen(
+        // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
+        padNavigationBar = false,
         title = stringResource(R.string.os_feature_document_impl_table_title),
         subtitle = state.table?.let {
             stringResource(

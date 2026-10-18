@@ -180,7 +180,7 @@ class InboxViewModel(
                 picker.value = action.suggestionId
                 pickerOptions.value = actions.choices(action.kind)
             }
-            is InboxAction.ClosePicker -> picker.value = null
+            is InboxAction.ClosePicker -> closePicker()
             is InboxAction.AcceptChoice -> viewModelScope.launch {
                 // Accepting an alternative files the document under it, and that is what teaches the learner.
                 notice.value = if (actions.accept(
@@ -193,7 +193,7 @@ class InboxViewModel(
                 } else {
                     InboxNotice.REFUSED
                 }
-                picker.value = null
+                closePicker()
             }
             is InboxAction.OpenCorrespondent -> openCorrespondent.value =
                 if (openCorrespondent.value == action.correspondentId) null else action.correspondentId
@@ -229,6 +229,15 @@ class InboxViewModel(
             }
             is InboxAction.RemoveField -> viewModelScope.launch { fields.removeDef(action.fieldId) }
         }
+    }
+
+    /**
+     * Closes "choose another". The options go with it: a closed picker must not keep its list on the state, or the next
+     * suggestion's picker would open with the last one's choices.
+     */
+    private fun closePicker() {
+        picker.value = null
+        pickerOptions.value = emptyList()
     }
 
     private data class Lists(

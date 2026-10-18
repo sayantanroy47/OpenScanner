@@ -129,12 +129,16 @@ class SearchViewModelTest {
         override suspend fun rebuildSubstrings() = Unit
     }
 
+    /**
+     * One word-index hit. The queries in this file are "total", not "invoice": since 6.4 the parser reads "invoice" as a
+     * receipt-type filter, which leaves no words for the word index, so those queries would never reach these hits.
+     */
     private fun wordHit(pageId: String, documentId: String, title: String, titleMatched: Boolean = false) =
         SearchHitRow(
             pageId = pageId,
             documentId = documentId,
             title = title,
-            snippet = "an [invoice] for March",
+            snippet = "a [total] for March",
             score = -1.0,
             titleMatched = titleMatched,
             updatedAt = 0L,
@@ -201,8 +205,8 @@ class SearchViewModelTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         val viewModel = viewModel(dao)
 
-        "invoice".forEachIndexed { index, _ ->
-            viewModel.onAction(SearchAction.SetQuery("invoice".substring(0, index + 1)))
+        "total".forEachIndexed { index, _ ->
+            viewModel.onAction(SearchAction.SetQuery("total".substring(0, index + 1)))
         }
         advanceUntilIdle()
 
@@ -218,7 +222,7 @@ class SearchViewModelTest {
             documentsIn = { _, tag -> if (tag == TagId("tax")) listOf(DocumentId("d2")) else emptyList() },
         )
 
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d2")
 
@@ -243,7 +247,7 @@ class SearchViewModelTest {
         )
 
         viewModel.onAction(SearchAction.SetFolderFilter(FolderId("top")))
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
         assertThat(asked.last()).containsExactly(FolderId("top"), FolderId("child"))
@@ -254,7 +258,7 @@ class SearchViewModelTest {
     fun `clearing_the_filter_searches_the_whole_library_again`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
         val viewModel = viewModel(dao, documentsIn = { _, _ -> listOf(DocumentId("d1")) })
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.results).hasSize(1)
@@ -295,12 +299,12 @@ class SearchViewModelTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         val viewModel = viewModel(dao)
 
-        viewModel.onAction(SearchAction.SetQuery("inv"))
+        viewModel.onAction(SearchAction.SetQuery("tot"))
         advanceTimeBy(300)
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
-        assertThat(dao.lastMatch).contains("invoice")
+        assertThat(dao.lastMatch).contains("total")
     }
 
     @Test
@@ -313,7 +317,7 @@ class SearchViewModelTest {
         )
         val viewModel = viewModel(dao)
 
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -343,7 +347,7 @@ class SearchViewModelTest {
     fun `an empty query clears the results without searching`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         val viewModel = viewModel(dao)
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
         viewModel.onAction(SearchAction.Clear)
@@ -396,7 +400,7 @@ class SearchViewModelTest {
         }
         val viewModel = viewModel(failing)
 
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
         // The provider catches the DAO's failure and reports a message, so the screen never shows the
@@ -413,12 +417,12 @@ class SearchViewModelTest {
             dao,
             onOpen = { document, page, query -> opened = Triple(document, page, query) },
         )
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
 
         viewModel.onAction(SearchAction.Open("d1", "p1"))
 
-        assertThat(opened).isEqualTo(Triple("d1", "p1", "invoice"))
+        assertThat(opened).isEqualTo(Triple("d1", "p1", "total"))
     }
 
     @Test
@@ -426,7 +430,7 @@ class SearchViewModelTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         val viewModel = viewModel(dao)
 
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         // Not yet: the debounce has not elapsed.
         advanceTimeBy(50)
         assertThat(dao.wordQueries).isEqualTo(0)
@@ -438,11 +442,11 @@ class SearchViewModelTest {
     fun `results stay on screen while a new query runs`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         val viewModel = viewModel(dao)
-        viewModel.onAction(SearchAction.SetQuery("invoice"))
+        viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.results).hasSize(1)
 
-        viewModel.onAction(SearchAction.SetQuery("invoice total"))
+        viewModel.onAction(SearchAction.SetQuery("total due"))
 
         // The previous results are still there: blanking the list on every keystroke makes the screen
         // flicker and loses the user's place.

@@ -79,7 +79,10 @@
     <string name="os_feature_pagetools_impl_merge_range">Pages, for example 1-3, 5 (blank for all)</string>
     <string name="os_feature_pagetools_impl_merge_keep_bookmarks">Keep its bookmarks</string>
     <string name="os_feature_pagetools_impl_merge_locked">Password needed before its pages can be counted</string>
-    <string name="os_feature_pagetools_impl_merge_pages">%1$d pages</string>
+    <plurals name="os_feature_pagetools_impl_merge_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_merge_run">Merge</string>
     <string name="os_feature_pagetools_impl_merge_done">The merged document is in your library.</string>
     <string name="os_feature_pagetools_impl_cd_move_up">Move up</string>
@@ -88,7 +91,10 @@
 
     <!-- Split (FR-PDF-003) -->
     <string name="os_feature_pagetools_impl_split_title">Split</string>
-    <string name="os_feature_pagetools_impl_split_intro">This document has %1$d pages. Each part becomes a new document.</string>
+    <plurals name="os_feature_pagetools_impl_split_intro">
+        <item quantity="one">This document has %1$d page. Each part becomes a new document.</item>
+        <item quantity="other">This document has %1$d pages. Each part becomes a new document.</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_split_mode_ranges">Page ranges</string>
     <string name="os_feature_pagetools_impl_split_mode_every">Every N pages</string>
     <string name="os_feature_pagetools_impl_split_mode_bookmarks">By bookmarks</string>
@@ -99,8 +105,14 @@
     <string name="os_feature_pagetools_impl_split_bookmarks_hint">Each top-level bookmark starts a part, and the pages before the first bookmark form one.</string>
     <string name="os_feature_pagetools_impl_split_parts">%1$d parts</string>
     <string name="os_feature_pagetools_impl_split_run">Split</string>
-    <string name="os_feature_pagetools_impl_split_done">Made %1$d new documents.</string>
-    <string name="os_feature_pagetools_impl_split_oversized">%1$d pages are larger than the target on their own, so each one is a part.</string>
+    <plurals name="os_feature_pagetools_impl_split_done">
+        <item quantity="one">Made %1$d new document.</item>
+        <item quantity="other">Made %1$d new documents.</item>
+    </plurals>
+    <plurals name="os_feature_pagetools_impl_split_oversized">
+        <item quantity="one">%1$d page is larger than the target on its own, so it is a part.</item>
+        <item quantity="other">%1$d pages are larger than the target on their own, so each one is a part.</item>
+    </plurals>
 
     <!-- Compress (FR-PDF-004) -->
     <string name="os_feature_pagetools_impl_compress_title">Compress</string>
@@ -170,7 +182,10 @@
     <string name="os_feature_pagetools_impl_workbench_no_files">Add a PDF to start.</string>
     <string name="os_feature_pagetools_impl_workbench_add_file">Add a PDF</string>
     <string name="os_feature_pagetools_impl_workbench_remove_file">Remove file</string>
-    <string name="os_feature_pagetools_impl_workbench_pages">%1$d pages in the grid</string>
+    <plurals name="os_feature_pagetools_impl_workbench_pages">
+        <item quantity="one">%1$d page in the grid</item>
+        <item quantity="other">%1$d pages in the grid</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_workbench_undo">Undo</string>
     <string name="os_feature_pagetools_impl_workbench_range_label">Select pages, such as 1-3, 7, odd, even, last</string>
     <string name="os_feature_pagetools_impl_workbench_select">Select</string>
@@ -261,7 +276,10 @@
     <string name="os_feature_pagetools_impl_workbench_crop_top">Top</string>
     <string name="os_feature_pagetools_impl_workbench_ocr">Searchable text layer</string>
     <string name="os_feature_pagetools_impl_workbench_remove_images">Remove the images</string>
-    <string name="os_feature_pagetools_impl_workbench_documents_made">%1$d documents written</string>
+    <plurals name="os_feature_pagetools_impl_workbench_documents_made">
+        <item quantity="one">%1$d document written</item>
+        <item quantity="other">%1$d documents written</item>
+    </plurals>
     <!-- Expert compression (phase 5.5, FR-PDF-020) -->
     <string name="os_feature_pagetools_impl_action_expert">Expert compression</string>
     <string name="os_feature_pagetools_impl_tool_expert_title">Expert compression</string>

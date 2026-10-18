@@ -33,8 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,7 +40,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -51,6 +48,7 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.feature.viewer.impl.R as ViewerR
@@ -58,8 +56,9 @@ import app.openscanner.feature.viewer.impl.R as ViewerR
 private val SHEET_SHAPE = RoundedCornerShape(28.dp)
 private val SHEET_INSET = 12.dp
 private val FIELD_SHAPE = RoundedCornerShape(16.dp)
-private val SHEET_TITLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-private val SHEET_BODY = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Start)
+// From the design system, which carries Mona Sans: a style with no family here drew these sheets in the system face.
+private val SHEET_TITLE = AppType.sheetTitle
+private val SHEET_BODY = AppType.sheetBody.copy(textAlign = TextAlign.Start)
 
 /** The reading panel: the colours the pages are drawn in, and whether the screen stays on (M3 3.2, FR-VWR-006). */
 @Composable

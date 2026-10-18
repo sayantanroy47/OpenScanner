@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.document.isPdfIndexId
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.tag.TagRepository
@@ -18,6 +19,7 @@ import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.SearchRoute
@@ -103,7 +105,12 @@ class SearchEntries(
                 onRemoveFolder = { id -> smartFolders.delete(id) },
                 onDelete = { documentId -> actions.trash(documentId) },
                 onOpen = { documentId, pageId, query ->
-                    navigator.goTo(PageViewerRoute(documentId, pageId, query))
+                    // A PDF document is found by its title row, which is no page: it opens as the library opens it.
+                    if (isPdfIndexId(pageId)) {
+                        navigator.goTo(DocumentRoute(documentId))
+                    } else {
+                        navigator.goTo(PageViewerRoute(documentId, pageId, query))
+                    }
                 },
                 // The filter chips: the tags and folders as the library keeps them, and the documents a choice narrows to.
                 catalog = combine(tagRepository.observeAll(), folderRepository.observeAll()) { tags, folders ->

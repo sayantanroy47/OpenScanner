@@ -23,7 +23,7 @@ import java.security.MessageDigest
  *   docs/{docId}/
  *     pages/{pageId}/original.jpg       # immutable capture
  *     pages/{pageId}/render_{hash}.webp # cache, keyed by recipe hash + engine version
- *     pages/{pageId}/thumb.webp         # cache
+ *     pages/{pageId}/thumb_{rev}.webp   # cache
  *     pages/{pageId}/ocr.json
  *     versions/{versionId}.json
  *   shared/                             # FileProvider's only exposed directory
@@ -72,9 +72,12 @@ class FileStore(
         extension: String = "webp",
     ): File = File(pageDir(documentId, pageId), "render_${revision.sanitised()}.$extension")
 
-    /** The cached thumbnail of a page. */
-    fun thumbFile(documentId: DocumentId, pageId: PageId): File =
-        File(pageDir(documentId, pageId), "thumb.webp")
+    /**
+     * The cached thumbnail of a page. Each new thumbnail gets its own [revision] in the name: screens load a thumbnail by its path,
+     * so one rewritten in place under the same name kept showing the old picture after a rotate or a filter.
+     */
+    fun thumbFile(documentId: DocumentId, pageId: PageId, revision: String? = null): File =
+        File(pageDir(documentId, pageId), if (revision == null) "thumb.webp" else "thumb_${revision.sanitised()}.webp")
 
     /** A page's table, as the cells the person last saw (M1 1.22). */
     fun tableFile(documentId: DocumentId, pageId: PageId): File =
@@ -132,11 +135,17 @@ class FileStore(
     fun sharedPath(name: String): String = sharedFile(name).absolutePath
 
     /** Writes [bytes] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
-    suspend fun writeShared(name: String, bytes: ByteArray): OsResult<String> = writeAtomically(sharedFile(name), bytes)
+    suspend fun writeShared(name: String, bytes: ByteArray): OsResult<String> {
+        // writeAtomically answers with the content's SHA-256; the caller needs the path (a share of the hash crashed the app).
+        val file = sharedFile(name)
+        return writeAtomically(file, bytes).map { file.absolutePath }
+    }
 
     /** Writes the stream [source] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
-    suspend fun writeSharedStream(name: String, source: InputStream): OsResult<String> =
-        writeAtomically(sharedFile(name), source)
+    suspend fun writeSharedStream(name: String, source: InputStream): OsResult<String> {
+        val file = sharedFile(name)
+        return writeAtomically(file, source).map { file.absolutePath }
+    }
 
     /**
      * The bytes of the file at [path], when it is a file of at most [maxBytes]; null when it is missing, larger, or unreadable. A caller that
@@ -265,7 +274,7 @@ class FileStore(
     /** Removes a document's cached renders and thumbnails but keeps originals and recipes. */
     suspend fun clearRenderCache(documentId: DocumentId): Unit = withContext(dispatchers.io) {
         documentDir(documentId).walkTopDown()
-            .filter { it.isFile && (it.name.startsWith("render_") || it.name == "thumb.webp") }
+            .filter { it.isFile && (it.name.startsWith("render_") || isThumbName(it.name)) }
             .forEach { it.delete() }
     }
 
@@ -383,3 +392,6 @@ private const val UNIQUE_CHARS = 8
 
 private const val COMMIT_ATTEMPTS = 12
 private const val COMMIT_PAUSE_MILLIS = 3L
+
+/** True for a page's thumbnail file, whichever revision it carries (see [FileStore.thumbFile]). */
+fun isThumbName(name: String): Boolean = name == "thumb.webp" || (name.startsWith("thumb_") && name.endsWith(".webp"))

@@ -32,10 +32,12 @@ class WorkUploadSchedulerTest {
         scheduler = WorkUploadScheduler(context, settingsStore())
     }
 
+    // A cloud send, because it carries network constraints. WorkManager's test helper runs unconstrained work at once (and this
+    // worker cannot be built in a test), so only a constrained send stays queued, as these tests expect. A folder send would not.
     private fun job(id: Long) = UploadJob(
         id = id,
         documentId = "doc-$id",
-        destinationId = DestinationIds.FOLDER,
+        destinationId = DestinationIds.DRIVE,
         contentHash = "h",
         displayName = "Invoice.pdf",
         state = UploadJobState.QUEUED,

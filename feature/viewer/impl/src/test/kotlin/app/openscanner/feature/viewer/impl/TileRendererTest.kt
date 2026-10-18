@@ -16,6 +16,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -85,11 +86,11 @@ class TileRendererTest {
     @Test
     fun no_more_than_the_limit_of_tiles_render_at_once() = runTest {
         val document = HeldDocument()
-        val renderer = renderer(document, this)
+        val renderer = renderer(document, backgroundScope)
         val keys = (0 until 10).map { TileKey(0, 5, it, 0) }
 
         renderer.update(keys)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(document.started).hasSize(TileRenderer.MAX_IN_FLIGHT)
     }
@@ -142,11 +143,11 @@ class TileRendererTest {
     @Test
     fun a_preview_is_asked_for_as_the_whole_page_at_its_level() = runTest {
         val document = HeldDocument()
-        val renderer = renderer(document, this)
+        val renderer = renderer(document, backgroundScope)
         val level = 6
 
         renderer.update(listOf(TileKey.preview(2, level)))
-        advanceUntilIdle()
+        runCurrent()
 
         val request = document.started.single()
         assertThat(request.page).isEqualTo(2)
@@ -158,11 +159,11 @@ class TileRendererTest {
     @Test
     fun a_grid_tile_is_asked_for_in_its_own_pixels_and_clipped_to_the_page() = runTest {
         val document = HeldDocument()
-        val renderer = renderer(document, this)
+        val renderer = renderer(document, backgroundScope)
         val level = 9
 
         renderer.update(listOf(TileKey(0, level, 1, 1)))
-        advanceUntilIdle()
+        runCurrent()
 
         val request = document.started.single()
         val tile = TileGrid.tileSizeFor(level)

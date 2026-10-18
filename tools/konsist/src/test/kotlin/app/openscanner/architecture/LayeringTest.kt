@@ -95,7 +95,9 @@ class LayeringTest {
             .filter { file -> ProjectShape.moduleOf(file.path)?.let { it != ":core:security" } == true }
             .flatMap { file ->
                 file.imports
-                    .filter { import -> NETWORK_IMPORTS.any { import.name.startsWith(it) } }
+                    .filter { import ->
+                        NETWORK_IMPORTS.any { import.name.startsWith(it) } && import.name !in PARSE_ONLY_IMPORTS
+                    }
                     .map { "${file.path}: imports ${it.name}" }
             }
 
@@ -182,6 +184,19 @@ class LayeringTest {
             "javax.net.",
             "okhttp3.",
             "retrofit2.",
+        )
+
+        /**
+         * The `java.net` names that parse or encode an address and open nothing. A file that reads a link the
+         * person typed (`WebPages`, `PaymentCodes`, the flow importer) is not a second way out. This mirrors
+         * `ZeroEgressTest`, which owns the same allowlist for the same reason.
+         */
+        val PARSE_ONLY_IMPORTS = setOf(
+            "java.net.URI",
+            "java.net.URISyntaxException",
+            "java.net.URLDecoder",
+            "java.net.URLEncoder",
+            "java.net.MalformedURLException",
         )
     }
 }

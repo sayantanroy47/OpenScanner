@@ -451,6 +451,8 @@ class ContentEditViewModel(
             val outcome = tools.editContent(documentId, password, edits)
             when (val result = outcome.result) {
                 is PdfContentResult.Saved -> {
+                    // The version kept before the write is what an undo puts back, so it is remembered here, not only checked.
+                    snapshotId = outcome.snapshotId
                     val reopened = reopen()
                     screen.update {
                         it.copy(

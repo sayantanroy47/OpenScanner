@@ -170,7 +170,8 @@ class ImagesToPdfTest {
         )
 
         val page = pdf.written.single()
-        assertThat(page.widthPx).isEqualTo(1701)
+        // US Letter is 8.5 by 11 inches, so at 200 DPI it is exactly 1700 by 2200 pixels.
+        assertThat(page.widthPx).isEqualTo(1700)
         assertThat(page.heightPx).isEqualTo(2200)
     }
 

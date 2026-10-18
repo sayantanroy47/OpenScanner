@@ -236,6 +236,9 @@ sealed interface PageWorkbenchAction {
     /** Writes a new document from the targets with their images taken out (FR-PDF-017: remove images). */
     data object RemoveImages : PageWorkbenchAction
 
+    /** The images were asked for while the targets span several files: says that one file is needed, before any file is made. */
+    data object NeedOneFile : PageWorkbenchAction
+
     data object DismissMessage : PageWorkbenchAction
 }
 
@@ -302,6 +305,7 @@ class PageWorkbenchViewModel(
             PageWorkbenchAction.Rasterize -> rasterize()
             is PageWorkbenchAction.ExtractImages -> extractImages(action.output)
             PageWorkbenchAction.RemoveImages -> removeImages()
+            PageWorkbenchAction.NeedOneFile -> screen.update { it.copy(errorKey = REASON_ONE_FILE) }
             PageWorkbenchAction.DismissMessage -> screen.update {
                 it.copy(errorKey = null, resultDocumentId = null, resultDocumentIds = emptyList(), doneCount = null)
             }
@@ -552,12 +556,6 @@ class PageWorkbenchViewModel(
         return kinds
     }
 
-    /** The one file the targets come from, or null when they come from none or from several. */
-    private fun PageWorkbenchUiState.targetDocument(): DocumentId? {
-        val ids = targets.mapNotNull { it.documentId }.distinct()
-        return ids.singleOrNull()
-    }
-
     // ---------------------------------------------------------------- writing
 
     private fun run() {
@@ -607,7 +605,12 @@ class PageWorkbenchViewModel(
 
     private fun extractImages(output: OutputStream) {
         val current = screen.value
-        val source = sourceOfTargets(current) ?: return
+        // The stream the save dialog opened is closed whatever happens; left open, a refusal also left the file it made half-written.
+        val source = sourceOfTargets(current)
+        if (source == null) {
+            runCatching { output.close() }
+            return
+        }
         val pages = current.targets.filter { it.documentId == source.documentId }.map { it.pageIndex }.distinct()
         screen.update { it.copy(busy = true, errorKey = null, doneCount = null) }
         viewModelScope.launch {
@@ -680,7 +683,9 @@ class PageWorkbenchViewModel(
             if (bates != null) add(StampLine(BATES_TOKEN, StampAnchor.BOTTOM_RIGHT, marginPt = margin, font = form.font))
             if (exhibit != null) add(StampLine(EXHIBIT_TOKEN, StampAnchor.TOP_RIGHT, marginPt = margin, font = form.font))
         }
-        val watermark = watermarkOf(form, image) ?: return null
+        // No watermark named is a plan without one; a watermark named with a number that does not read is a form error.
+        val noWatermark = image == null && form.watermarkText.isBlank()
+        val watermark = if (noWatermark) null else (watermarkOf(form, image) ?: return null)
         return StampPlan(lines = lines, bates = bates, exhibit = exhibit, watermark = watermark)
     }
 
@@ -702,7 +707,6 @@ class PageWorkbenchViewModel(
                 )
             }.getOrNull()
         }
-        if (form.watermarkText.isBlank()) return null
         val opacity = form.watermarkOpacity.toFloatOrNull()?.div(100f) ?: return null
         val angle = form.watermarkAngle.toFloatOrNull() ?: return null
         return runCatching {
@@ -777,4 +781,10 @@ class PageWorkbenchViewModel(
             else -> WorkbenchTab.ORDER
         }
     }
+}
+
+/** The one file the targets come from, or null when they come from none or from several. The screen asks it before a save dialog. */
+internal fun PageWorkbenchUiState.targetDocument(): DocumentId? {
+    val ids = targets.mapNotNull { it.documentId }.distinct()
+    return ids.singleOrNull()
 }

@@ -62,7 +62,7 @@ import java.util.zip.ZipOutputStream
  * Runs under Robolectric with the native graphics. Not run in this environment; the orchestrator's host lane runs it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@Config(sdk = [android.os.Build.VERSION_CODES.O], shadows = [ShadowPdfDocument::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(ExperimentalCoroutinesApi::class)
 class FlowToPdfViewModelTest {

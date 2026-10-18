@@ -45,7 +45,8 @@ object MoneyParser {
     /** The amount [text] is, when the whole of it is one amount with an optional currency mark around it; null otherwise. */
     fun parseWhole(text: String, digits: Int): Long? {
         val trimmed = text.trim()
-        val stripped = stripCurrency(trimmed)
+        // Taking a mark away can leave a space at either end (`€ 12,50`, `12,50 EUR`), and that space is not part of the amount.
+        val stripped = stripCurrency(trimmed).trim()
         val found = find(stripped, digits).singleOrNull() ?: return null
         return found.minor.takeIf { found.start == 0 && found.end == stripped.length }
     }
@@ -55,9 +56,18 @@ object MoneyParser {
      */
     private fun decode(match: MatchResult, digits: Int): Pair<Long, Boolean>? {
         val sign = if (match.groupValues[1].isNotEmpty()) -1L else 1L
-        val whole = match.groupValues[2]
-        val separator = match.groupValues[3]
-        val fraction = match.groupValues[4]
+        var whole = match.groupValues[2]
+        var separator = match.groupValues[3]
+        var fraction = match.groupValues[4]
+        // The thousands groups are greedy, so `1.234,567` arrives as one integer with a third group `,567`. The point has already
+        // shown the thousands separator, so a different last mark (a comma here) is the decimal one and its digits are the fraction.
+        val marks = whole.filterNot { it.isDigit() }
+        if (separator.isEmpty() && marks.length > 1 && marks.last() in ".," && marks.last() != marks.first()) {
+            val at = whole.lastIndexOf(marks.last())
+            separator = marks.last().toString()
+            fraction = whole.substring(at + 1)
+            whole = whole.substring(0, at)
+        }
         val integerDigits = whole.filter { it.isDigit() }
         if (integerDigits.isEmpty() || integerDigits.length > MAX_INTEGER_DIGITS) return null
         val hasDecimals = separator.isNotEmpty()

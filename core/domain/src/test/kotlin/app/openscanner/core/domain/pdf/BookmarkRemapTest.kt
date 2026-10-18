@@ -14,7 +14,8 @@ class BookmarkRemapTest {
 
         val remapped = BookmarkRemap.remap(bookmarks, mapOf(2 to 0, 0 to 1))
 
-        assertThat(remapped).containsExactly(bookmark("B", 0), bookmark("A", 1)).inOrder()
+        // The outline keeps its order (the list is a tree in reading order); each bookmark moves with its page.
+        assertThat(remapped).containsExactly(bookmark("A", 1), bookmark("B", 0)).inOrder()
     }
 
     @Test

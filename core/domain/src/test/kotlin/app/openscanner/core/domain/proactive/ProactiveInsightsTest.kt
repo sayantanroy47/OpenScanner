@@ -66,7 +66,7 @@ class ProactiveInsightsTest {
     }
 
     @Test
-    fun a_limit_keeps_only_the_best_few() = runBlocking {
+    fun a_limit_keeps_only_the_best_few(): Unit = runBlocking {
         val store = FakeProactiveStore()
         store.seed(a, issuer = "Acme")
         store.seed(b, issuer = "Acme")
@@ -298,14 +298,14 @@ class ProactiveInsightsTest {
     }
 
     @Test
-    fun a_document_with_no_links_is_a_chain_of_one() = runBlocking {
+    fun a_document_with_no_links_is_a_chain_of_one(): Unit = runBlocking {
         val chain = insights(FakeProactiveStore()).chainOf(a)
 
         assertThat(chain).containsExactly(ChainStep(documentId = a, depth = 0, kind = null, forward = true))
     }
 
     @Test
-    fun the_report_gathers_the_page_set_the_duplicates_and_the_related_documents() = runBlocking {
+    fun the_report_gathers_the_page_set_the_duplicates_and_the_related_documents(): Unit = runBlocking {
         val store = FakeProactiveStore()
         store.seed(a, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))
         store.seed(b, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))

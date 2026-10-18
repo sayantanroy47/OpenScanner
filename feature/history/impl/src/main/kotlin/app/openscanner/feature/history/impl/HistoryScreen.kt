@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -92,7 +93,8 @@ fun HistoryContent(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    // Clear of the navigation bar: the app gives screens no insets, and the restore button sat under the system's buttons.
+    Box(modifier.fillMaxSize().navigationBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier

@@ -29,6 +29,7 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.CheckRule
 import app.openscanner.core.model.FinancialRead
 import app.openscanner.core.model.ReadCheck
 import app.openscanner.core.model.ReadLine
@@ -258,8 +259,13 @@ private fun CheckRow(check: ReadCheck) {
             modifier = Modifier.weight(1f),
         )
         Text(
+            // A value that was not read is "not found", not "does not add up": that wording is for the sums that disagree.
             text = stringResource(
-                if (check.passed) R.string.os_feature_money_impl_check_passed else R.string.os_feature_money_impl_check_failed,
+                when {
+                    check.passed -> R.string.os_feature_money_impl_check_passed
+                    check.rule == CheckRule.REQUIRED_FIELD -> R.string.os_feature_money_impl_check_missing
+                    else -> R.string.os_feature_money_impl_check_failed
+                },
             ),
             color = if (check.passed) OsTheme.colors.inkMuted else OsTheme.colors.accent,
             style = MaterialTheme.typography.labelLarge,

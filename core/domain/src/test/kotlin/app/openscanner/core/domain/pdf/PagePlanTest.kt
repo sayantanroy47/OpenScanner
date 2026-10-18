@@ -77,7 +77,8 @@ class PagePlanTest {
     @Test
     fun `a page index outside the file is refused`() {
         assertThat(PagePlan.isValid(pageCount = 3, pages = pages(3))).isFalse()
-        assertThat(PagePlan.isValid(pageCount = 3, pages = pages(-1))).isFalse()
+        // -1 is the blank page, which is a place in the order rather than a page of the file, so the first index below it is used.
+        assertThat(PagePlan.isValid(pageCount = 3, pages = pages(-2))).isFalse()
     }
 
     @Test

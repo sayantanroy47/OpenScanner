@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +100,11 @@ fun WorkspaceLayout(
     modifier: Modifier = Modifier,
 ) {
     val panes = state.panes(wide)
-    Column(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
+    // The tab strip clears the status bar; the padding is consumed here, so the viewer under it does not add the bar again.
+    Column(
+        modifier = modifier.fillMaxSize().background(OsTheme.colors.background)
+            .then(if (state.tabs.size > 1) Modifier.statusBarsPadding() else Modifier),
+    ) {
         if (state.tabs.size > 1) {
             TabStrip(
                 state = state,

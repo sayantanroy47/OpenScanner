@@ -19,7 +19,9 @@ import org.robolectric.annotation.Config
  * request saying there is something to do with the line itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+// A plain Application: posting a notification needs nothing of the app's. Starting the real one here is the suspect for leaving Robolectric's
+// native runtime half-loaded for the rest of the JVM, which broke every native-graphics test after it.
+@Config(sdk = [android.os.Build.VERSION_CODES.O], application = android.app.Application::class)
 class DueReminderNotificationsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val manager = context.getSystemService(NotificationManager::class.java)

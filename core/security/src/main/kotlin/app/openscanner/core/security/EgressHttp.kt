@@ -55,6 +55,12 @@ class HttpCall(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val body: HttpBody? = null,
+    /**
+     * True only for a call that may safely reach the server twice, such as a token request. Its small body is buffered so a 401's error
+     * body can be read, and a buffered body is one the connection may send again by itself when the reply is lost. Every other body is
+     * streamed, which the connection never resends: a resent upload would leave a second copy of the file at the destination.
+     */
+    val repeatable: Boolean = false,
 )
 
 /**
@@ -125,10 +131,11 @@ class EgressHttp(
             call.body?.let { body ->
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", body.contentType)
-                // A large body streams, so a document is never held in memory. A small one, such as a token request, is buffered by
-                // the connection: in streaming mode HttpURLConnection does not read a 401 reply, so the reply's error body (Google's
-                // `invalid_client`, which decides between a client-id problem and a sign-in problem) would be lost.
-                if (body.length > BUFFERED_BODY_BYTES) connection.setFixedLengthStreamingMode(body.length)
+                // A body streams, so a document is never held in memory and is never sent twice. A small one of a repeatable call, such
+                // as a token request, is buffered by the connection: in streaming mode HttpURLConnection does not read a 401 reply, so the
+                // reply's error body (Google's `invalid_client`, which decides between a client-id problem and a sign-in problem) would
+                // be lost. Buffering is not used for anything else, because a buffered body is resent when a reply is dropped.
+                if (!call.repeatable || body.length > BUFFERED_BODY_BYTES) connection.setFixedLengthStreamingMode(body.length)
                 CountingOutputStream(connection.outputStream, meter).use { body.write(it) }
             }
 

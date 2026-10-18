@@ -93,7 +93,7 @@ class ViewerToolsEditTest {
     }
 
     @Test
-    fun removing_a_file_deletes_it_by_name_in_the_copy_and_reopens_without_it() = runBlocking {
+    fun removing_a_file_deletes_it_by_name_in_the_copy_and_reopens_without_it() = runBlocking<Unit> {
         val editor = FakeEditableDocument(mutableListOf(a, b))
         val (model, _) = model(
             library(),

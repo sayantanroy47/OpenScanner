@@ -12,7 +12,7 @@ import java.io.File
  * file name.
  *
  * - [Kind.ORIGINAL]: `pages/<page>/original.<ext>`, the immutable captures. Never cleared by the manager.
- * - [Kind.CACHE]: `pages/<page>/render_<size>` and `pages/<page>/thumb.webp`. Made again on demand, so clearing loses nothing.
+ * - [Kind.CACHE]: `pages/<page>/render_<size>` and `pages/<page>/thumb_<rev>.webp`. Made again on demand, so clearing loses nothing.
  * - [Kind.TEXT]: `pages/<page>/ocr.json` and `pages/<page>/table.json`, the words and cells the person can search and correct.
  * - [Kind.VERSION]: `versions/<name>`, the snapshots undo and the evidence record rely on.
  * - [Kind.AUDIO]: `notes/<name>`, voice notes.
@@ -37,7 +37,7 @@ object StorageClassifier {
         // A scratch file a crash left behind keeps the name of the file it was making, so it is checked first.
         name.endsWith(".tmp") -> Kind.OTHER
         name.startsWith("original.") -> Kind.ORIGINAL
-        name.startsWith("render_") || name == "thumb.webp" -> Kind.CACHE
+        name.startsWith("render_") || isThumbName(name) -> Kind.CACHE
         name == "ocr.json" || name == "table.json" -> Kind.TEXT
         else -> Kind.OTHER
     }

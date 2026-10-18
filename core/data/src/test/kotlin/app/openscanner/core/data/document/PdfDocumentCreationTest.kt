@@ -20,14 +20,18 @@ class PdfDocumentCreationTest {
     val staging = org.junit.rules.TemporaryFolder()
 
     private val store = FakeDocumentStore()
-    private val repository = DocumentRepository(
-        store.documents,
-        store.pages,
-        store.versions,
-        temp.store,
-        TestDispatchers(eager = true),
-        now = { 100L },
-    )
+
+    // Built on first use, not with the class: the rule's store is only valid from `before`, and a field initialiser runs earlier.
+    private val repository by lazy {
+        DocumentRepository(
+            store.documents,
+            store.pages,
+            store.versions,
+            temp.store,
+            TestDispatchers(eager = true),
+            now = { 100L },
+        )
+    }
 
     private fun source(name: String, bytes: ByteArray): File = File(staging.root, name).apply { writeBytes(bytes) }
 

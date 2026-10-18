@@ -39,10 +39,11 @@ import java.util.zip.ZipOutputStream
  * file, a web page through a fake transport, and the failures a person can meet. Each conversion's PDF is checked to exist, to be a PDF,
  * and to have the page count the layout reports.
  *
- * Runs under Robolectric with the native graphics. Not run in this environment; the orchestrator's host lane runs it.
+ * Runs under Robolectric with the native graphics, and the platform's `PdfDocument` is replaced by [ShadowPdfDocument]: Robolectric has no
+ * native PDF library, so the real one throws on its first page. The layout itself is the real one.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@Config(sdk = [android.os.Build.VERSION_CODES.O], shadows = [ShadowPdfDocument::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlowToPdfTest {
     @get:Rule

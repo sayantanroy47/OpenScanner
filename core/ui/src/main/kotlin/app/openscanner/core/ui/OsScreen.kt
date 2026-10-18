@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -44,9 +45,15 @@ fun OsScreen(
      * (Library, Settings) pass `displaySmall`, the board's 36px.
      */
     titleStyle: TextStyle = MaterialTheme.typography.headlineMedium,
+    /**
+     * Keeps the body clear of the navigation bar. The app draws edge to edge and gives screens no insets, so without it a
+     * screen's last control (Merge, Save, Run) sat under the system's back and home buttons. A screen that pads its own
+     * bottom (a sheet over a picture, a pinned action bar) passes false.
+     */
+    padNavigationBar: Boolean = true,
     content: @Composable (Modifier) -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth().then(if (padNavigationBar) Modifier.navigationBarsPadding() else Modifier)) {
         Row(
             Modifier
                 .fillMaxWidth()

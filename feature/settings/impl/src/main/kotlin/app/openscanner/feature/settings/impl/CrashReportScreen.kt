@@ -80,6 +80,8 @@ internal fun CrashReportContent(
     modifier: Modifier = Modifier,
 ) {
     OsScreen(
+        // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
+        padNavigationBar = false,
         title = stringResource(R.string.os_feature_settings_impl_crash_title),
         subtitle = stringResource(R.string.os_feature_settings_impl_crash_subtitle),
         modifier = modifier,

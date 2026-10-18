@@ -271,7 +271,8 @@ class ImportJobTest {
         assertThat(picturePage.recipe.quad).isEqualTo(found)
         assertThat(picturePage.recipe.capturedQuad).isEqualTo(found)
         assertThat(searched).hasSize(1)
-        assertThat(repository.pages(outcome.documents[1]).single().recipe.quad).isNull()
+        // A kept PDF is a PDF document with no page rows of its own: the viewer reads the file, so there is no page to crop.
+        assertThat(repository.pages(outcome.documents[1])).isEmpty()
     }
 
     @Test

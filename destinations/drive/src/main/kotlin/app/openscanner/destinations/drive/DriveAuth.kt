@@ -230,6 +230,8 @@ internal class DriveAuth(
                 url = url,
                 headers = mapOf("Accept" to "application/json"),
                 body = HttpBody.bytes(FORM_TYPE, body),
+                // Asking for a token twice is harmless, and the 401's error body says whether the client id or the sign-in is wrong.
+                repeatable = true,
             ),
         )
     }

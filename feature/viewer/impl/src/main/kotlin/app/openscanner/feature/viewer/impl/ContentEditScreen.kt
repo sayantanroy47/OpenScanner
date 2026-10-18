@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -109,12 +112,52 @@ fun ContentEditScreen(
         }
     }
     val closeLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_close)
+    // Changes waiting to be saved are asked about before they go: a back press (or the close button) dropped them without a word.
+    var confirmLeave by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (state.queued.isNotEmpty()) {
+            confirmLeave = true
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(enabled = state.queued.isNotEmpty()) { confirmLeave = true }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text(stringResource(R.string.os_feature_viewer_impl_content_edit_discard_title)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.os_feature_viewer_impl_content_edit_discard_message,
+                        state.queued.size,
+                        state.queued.size,
+                    ),
+                )
+            },
+            confirmButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_discard),
+                    onClick = {
+                        confirmLeave = false
+                        onBack()
+                    },
+                )
+            },
+            dismissButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_keep_editing),
+                    onClick = { confirmLeave = false },
+                )
+            },
+        )
+    }
 
     OsScreen(
         title = stringResource(R.string.os_feature_viewer_impl_content_edit_title),
         subtitle = state.title.ifEmpty { null },
         modifier = modifier,
-        trailing = { OsIconButton(icon = OsIcons.Close, contentDescription = closeLabel, onClick = onBack) },
+        trailing = { OsIconButton(icon = OsIcons.Close, contentDescription = closeLabel, onClick = leave) },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             when (state.status) {

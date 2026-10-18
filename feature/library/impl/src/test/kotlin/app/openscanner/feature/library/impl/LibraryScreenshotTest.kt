@@ -117,7 +117,12 @@ class LibraryScreenshotTest(
             OutsidePdfFixtures.repository(),
         )
         arrange(viewModel)
-        val factory = TestViewModelFactory(LibraryViewModel::class to { viewModel })
+        // The screen also draws Home's row, which reads its own view model, so the factory supplies that one too.
+        val home = homeTilesViewModelOverFakes(store, repository, folders, dispatchers)
+        val factory = TestViewModelFactory(
+            LibraryViewModel::class to { viewModel },
+            HomeTilesViewModel::class to { home },
+        )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
                 LibraryScreen(

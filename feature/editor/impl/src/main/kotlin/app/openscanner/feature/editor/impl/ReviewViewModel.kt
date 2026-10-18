@@ -555,11 +555,9 @@ class ReviewViewModel(
             is ReviewAction.SetPaper -> {
                 viewModelScope.launch {
                     val page = state.value.currentPage ?: return@launch
-                    val token = operations.commitRecipe(
-                        page.id,
-                        page.recipe.copy(pageSize = action.pageSize),
-                        UndoToken.Operation.CROP,
-                    ).getOrNull()
+                    val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) {
+                        it.copy(pageSize = action.pageSize)
+                    }.getOrNull()
                     refreshPage(page.id)
                     state.update { it.copy(undo = token ?: it.undo, paperSheetOpen = false) }
                     applyPage(state.value.currentPage, render = true)
@@ -684,9 +682,12 @@ class ReviewViewModel(
      */
     private suspend fun commitAppearance() {
         val page = state.value.currentPage ?: return
-        val next = page.recipe.copy(filter = state.value.filter, adjust = state.value.adjustments)
-        if (page.recipe.filter == next.filter && page.recipe.adjust == next.adjust) return
-        val token = operations.commitRecipe(page.id, next, UndoToken.Operation.FILTER).getOrNull()
+        val filter = state.value.filter
+        val adjust = state.value.adjustments
+        if (page.recipe.filter == filter && page.recipe.adjust == adjust) return
+        // Onto the stored recipe, not this screen's copy of it: a turn still being written would otherwise be written back out.
+        val token = operations.updateRecipe(page.id, UndoToken.Operation.FILTER) { it.copy(filter = filter, adjust = adjust) }
+            .getOrNull()
         if (token == null) {
             state.update { it.copy(messageKey = "error_recipe_write") }
             return
@@ -699,8 +700,7 @@ class ReviewViewModel(
         val page = state.value.currentPage ?: return
         val quad = state.value.quad
         if (page.recipe.quad == quad) return
-        val token = operations.commitRecipe(page.id, page.recipe.copy(quad = quad), UndoToken.Operation.CROP)
-            .getOrNull()
+        val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) { it.copy(quad = quad) }.getOrNull()
         if (token == null) {
             state.update { it.copy(messageKey = "error_recipe_write") }
             return

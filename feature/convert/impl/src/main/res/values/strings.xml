@@ -69,6 +69,7 @@
 
     <!-- PDF to pictures -->
     <string name="os_feature_convert_impl_pdf_title">PDF to pictures</string>
+    <string name="os_feature_convert_impl_source_pdf">The PDF</string>
     <string name="os_feature_convert_impl_pdf_subtitle">Each page becomes one picture</string>
     <string name="os_feature_convert_impl_pdf_choose">Choose a PDF</string>
     <string name="os_feature_convert_impl_pdf_change">Choose another PDF</string>

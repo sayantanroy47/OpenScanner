@@ -53,7 +53,7 @@ object PageLabels {
             PageLabelStyle.NONE -> ""
             PageLabelStyle.DECIMAL -> value.toString()
             PageLabelStyle.ROMAN_UPPER -> roman(value)?.uppercase() ?: value.toString()
-            PageLabelStyle.ROMAN_LOWER -> roman(value) ?: value.toString()
+            PageLabelStyle.ROMAN_LOWER -> roman(value)?.lowercase() ?: value.toString()
             PageLabelStyle.ALPHA_UPPER -> alpha(value)
             PageLabelStyle.ALPHA_LOWER -> alpha(value).lowercase()
         }

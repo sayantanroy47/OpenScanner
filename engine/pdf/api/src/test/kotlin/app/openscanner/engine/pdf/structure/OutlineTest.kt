@@ -30,7 +30,8 @@ class OutlineTest {
     @Test
     fun a_previous_sibling_is_the_same_depth_with_nothing_shallower_between() {
         assertThat(Outline.previousSibling(sample, 2)).isEqualTo(1)
-        assertThat(Outline.previousSibling(sample, 3)).isNull()
+        // B follows A at the top level; A1 and A2 sit between them but are deeper, so they do not stop the search.
+        assertThat(Outline.previousSibling(sample, 3)).isEqualTo(0)
         assertThat(Outline.previousSibling(sample, 1)).isNull()
         assertThat(Outline.previousSibling(sample, 5)).isNull()
     }
@@ -105,7 +106,8 @@ class OutlineTest {
 
     @Test
     fun the_first_entry_of_a_level_cannot_be_nested() {
-        assertThat(Outline.nest(sample, 3)).isEqualTo(sample)
+        // A is the first top-level entry and A1 the first child of A: neither has a previous sibling to nest under.
+        assertThat(Outline.nest(sample, 0)).isEqualTo(sample)
         assertThat(Outline.nest(sample, 1)).isEqualTo(sample)
     }
 

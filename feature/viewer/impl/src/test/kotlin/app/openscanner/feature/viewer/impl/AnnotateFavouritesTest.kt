@@ -35,9 +35,10 @@ class AnnotateFavouritesTest {
 
     @Test
     fun a_favourite_is_removed_by_its_position_and_an_absent_position_changes_nothing() {
+        // The newest favourite is at the front, so position 0 is the line; removing it leaves the ink pen.
         val styles = RecentStyles().withFavourite(preset(AnnotateTool.INK)).withFavourite(preset(AnnotateTool.LINE))
         val removed = styles.withoutFavourite(0)
-        assertThat(removed.favourites.map { it.tool }).containsExactly(AnnotateTool.LINE)
+        assertThat(removed.favourites.map { it.tool }).containsExactly(AnnotateTool.INK)
         assertThat(styles.withoutFavourite(5)).isEqualTo(styles)
         assertThat(styles.withoutFavourite(-1)).isEqualTo(styles)
     }
@@ -119,8 +120,9 @@ class AnnotateFavouritesTest {
 
     @Test
     fun the_closed_shapes_are_the_ones_that_can_take_a_fill() {
-        val closed = AnnotateTool.entries.filter { it.isClosedShape }.map { it.kind }
-        assertThat(closed).containsExactly(AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE, AnnotationKind.POLYGON)
+        // A cloud is a rectangle drawn with a cloudy edge, so it is a closed shape too and can take a fill.
+        val closed = AnnotateTool.entries.filter { it.isClosedShape }
+        assertThat(closed).containsExactly(AnnotateTool.RECTANGLE, AnnotateTool.CLOUD, AnnotateTool.ELLIPSE, AnnotateTool.POLYGON)
     }
 
     @Test

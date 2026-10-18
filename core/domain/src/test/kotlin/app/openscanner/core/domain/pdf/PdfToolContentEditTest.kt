@@ -36,10 +36,14 @@ class PdfToolContentEditTest {
 
     private val store = FakeDocumentStore()
     private val dispatchers = TestDispatchers(eager = true)
-    private val repository = DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+    // Built lazily for the same reason as the repository in UndoContractTest: JUnit builds this class before it
+    // runs the rule, and `temp.store` read in a field initialiser hits the rule's uninitialised root.
+    private val repository by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+    }
     private val editor = FakePdfEditor()
     private val scratch: File = createTempDirectory("pdf-tools-test").toFile()
-    private val tools = PdfToolActions(repository, editor, dispatchers, scratch, repository.documentVersions)
+    private val tools by lazy { PdfToolActions(repository, editor, dispatchers, scratch, repository.documentVersions) }
 
     private val id = DocumentId("pdf")
 

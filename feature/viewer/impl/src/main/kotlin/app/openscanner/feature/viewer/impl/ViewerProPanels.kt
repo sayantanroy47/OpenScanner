@@ -44,7 +44,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,13 +122,19 @@ internal fun ViewerProHost(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (content != null && content.hasAny) {
+        // The banner tells, once; then it gets out of the way. Shown for good it covered the top of the first page, a form's first
+        // fields among it, and nothing closed it.
+        // Kept for the screen, not keyed on the inspection: that result is read again and again, and a closed banner came back.
+        var bannerClosed by remember { mutableStateOf(false) }
+        if (content != null && content.hasAny && !bannerClosed) {
             ActiveContentBanner(
                 content = content,
                 safeMode = state.safeMode,
                 onSafeMode = { onAction(PdfViewerAction.SafeMode(it)) },
+                onClose = { bannerClosed = true },
                 glass = glass,
-                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = GUTTER, vertical = BANNER_TOP),
+                // Clear of the reading tools' button at the top end, which sat on the banner's first line.
+                modifier = Modifier.align(Alignment.TopCenter).padding(start = GUTTER, end = GUTTER + TOOLS_BUTTON, top = BANNER_TOP),
             )
         }
         val tool = open
@@ -169,6 +174,7 @@ private fun ActiveContentBanner(
     content: PdfActiveContent,
     safeMode: Boolean,
     onSafeMode: (Boolean) -> Unit,
+    onClose: () -> Unit,
     glass: GlassState,
     modifier: Modifier = Modifier,
 ) {
@@ -184,7 +190,7 @@ private fun ActiveContentBanner(
         stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_actions).takeIf { content.additionalActions > 0 },
     )
     GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = BANNER_SHAPE) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = TOOLS_BUTTON)) {
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_banner_title),
                 style = TITLE_STYLE,
@@ -206,6 +212,12 @@ private fun ActiveContentBanner(
                 onClick = { onSafeMode(!safeMode) },
             )
         }
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_panel_close),
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
     }
 }
 
@@ -351,11 +363,15 @@ private fun ReflowParagraph(
     val isHeading = block.kind == ReflowKind.HEADING
     val size = (if (isHeading) HEADING_SIZE_SP else BODY_SIZE_SP) * textScale
     Text(
-        text = if (speaking == null) AnnotatedString(block.text) else highlighted(block.text, speaking.start, speaking.end, OsTheme.colors.accent),
-        style = TextStyle(
+        text = if (speaking == null) {
+            AnnotatedString(block.text)
+        } else {
+            highlighted(block.text, speaking.start, speaking.end, OsTheme.colors.accent, emphasis = AppType.sheetTitle)
+        },
+        // The reader's own size and spacing, on the design system's face and weights (a heading as a sheet title, prose as body).
+        style = (if (isHeading) AppType.sheetTitle else AppType.sheetBody).copy(
             fontSize = size.sp,
             lineHeight = (size * lineSpacing).sp,
-            fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal,
         ),
         color = OsTheme.colors.ink,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -363,12 +379,12 @@ private fun ReflowParagraph(
 }
 
 /** The reflow text with the span being spoken marked. Offsets are into the block's text, as the controller reports them. */
-private fun highlighted(text: String, start: Int, end: Int, mark: Color): AnnotatedString {
+private fun highlighted(text: String, start: Int, end: Int, mark: Color, emphasis: TextStyle): AnnotatedString {
     val from = start.coerceIn(0, text.length)
     val to = end.coerceIn(from, text.length)
     return buildAnnotatedString {
         append(text.substring(0, from))
-        pushStyle(SpanStyle(background = mark.copy(alpha = HIGHLIGHT_ALPHA), fontWeight = FontWeight.SemiBold))
+        pushStyle(SpanStyle(background = mark.copy(alpha = HIGHLIGHT_ALPHA), fontWeight = emphasis.fontWeight))
         append(text.substring(from, to))
         pop()
         append(text.substring(to))
@@ -930,10 +946,13 @@ private const val VOICE_CHOICES = 6
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f)
 private val GUTTER: Dp = 16.dp
 private val TOOLS_TOP: Dp = 56.dp
+
+/** The reading tools' button, which the banner leaves room for at its end. */
+private val TOOLS_BUTTON: Dp = 48.dp
 private val BANNER_TOP: Dp = 64.dp
 private val BANNER_SHAPE = RoundedCornerShape(24.dp)
 private val SHEET_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SHEET_MAX_HEIGHT: Dp = 520.dp
 private val REFLOW_MAX_HEIGHT: Dp = 260.dp
-private val TITLE_STYLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-private val BODY_STYLE = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Start)
+private val TITLE_STYLE = AppType.sheetTitle
+private val BODY_STYLE = AppType.sheetBody.copy(textAlign = TextAlign.Start)

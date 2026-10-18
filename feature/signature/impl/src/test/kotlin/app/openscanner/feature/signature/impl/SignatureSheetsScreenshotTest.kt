@@ -149,4 +149,10 @@ class SignatureSheetsScreenshotTest(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun variants(): List<ThemeVariant> = ThemeVariant.all
+    }
 }

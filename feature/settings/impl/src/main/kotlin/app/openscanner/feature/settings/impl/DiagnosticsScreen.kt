@@ -115,6 +115,8 @@ internal fun DiagnosticsContent(
     onOpenCrashReport: (() -> Unit)? = null,
 ) {
     OsScreen(
+        // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
+        padNavigationBar = false,
         title = stringResource(R.string.os_feature_settings_impl_diagnostics_title),
         subtitle = stringResource(R.string.os_feature_settings_impl_diagnostics_subtitle),
         modifier = modifier,

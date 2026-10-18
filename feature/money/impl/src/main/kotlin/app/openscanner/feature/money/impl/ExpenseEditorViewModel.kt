@@ -112,11 +112,16 @@ class ExpenseEditorViewModel(
             if (draft != null) {
                 current.copy(loaded = true, documentId = document).withDraft(draft, prefilled = true)
             } else {
+                // No total was read, so there is no entry to suggest; what was read still fills its fields, or "Edit first" opened a
+                // blank form in the default currency after the read had shown the vendor and EUR.
+                val readDate = read?.date?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 current.copy(
                     loaded = true,
                     documentId = document,
-                    date = today().toString(),
-                    currency = defaultCurrency,
+                    vendor = read?.vendor?.value?.takeIf { it.isNotBlank() }.orEmpty(),
+                    date = (readDate ?: today()).toString(),
+                    currency = read?.currency?.value?.uppercase() ?: defaultCurrency,
+                    prefilled = read != null && (read.vendor != null || read.currency != null || readDate != null),
                 )
             }
         }

@@ -8,10 +8,12 @@ import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneSt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.serialization.SavedStateConfiguration
@@ -55,6 +57,13 @@ fun OpenScannerNavHost(
         backStack = backStack,
         modifier = modifier,
         sceneStrategies = listOf(rememberListDetailSceneStrategy(directive = directive)),
+        // Each entry gets its own ViewModelStore, cleared when the entry leaves the stack. Without it every screen's ViewModel
+        // belonged to the activity and outlived the screen: the import sheet reopened on the last import's "Imported 1 page", and
+        // the camera reopened on a session that had been discarded.
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
         entryProvider = entryProvider<NavKey> {
             installers.forEach { installer -> with(installer) { install() } }
         },

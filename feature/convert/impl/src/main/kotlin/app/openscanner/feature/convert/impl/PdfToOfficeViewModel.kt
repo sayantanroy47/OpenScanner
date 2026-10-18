@@ -77,7 +77,11 @@ class PdfToOfficeViewModel
         fun onAction(action: PdfToOfficeAction) {
             when (action) {
                 is PdfToOfficeAction.Picked -> pick(action.uri)
-                is PdfToOfficeAction.SetFormat -> state.update { it.copy(format = action.format) }
+                // Another format is another file to make: the last one's "Document saved." and its Done button go, or choosing EPUB
+                // after a DOCX showed "saved" for an EPUB that was never written.
+                is PdfToOfficeAction.SetFormat -> state.update {
+                    it.copy(format = action.format, phase = if (it.phase == ConvertPhase.Working) it.phase else ConvertPhase.Choosing)
+                }
                 is PdfToOfficeAction.SetPages -> setPages(action.text)
                 is PdfToOfficeAction.Save -> save(action.output)
                 PdfToOfficeAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing) }
@@ -141,13 +145,10 @@ class PdfToOfficeViewModel
                     state.update { it.copy(phase = ConvertPhase.Done) }
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
-                } finally {
-                    runCatching { output.close() }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (unexpected: Exception) {
-                // Anything else must not leave the screen on Working: it is reported as a failed write.
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (unexpected: Exception) {
+                    // Anything else must not leave the screen on Working: it is reported as a failed write.
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
                 } finally {
                     runCatching { output.close() }

@@ -184,7 +184,8 @@ class ComicToPdfTest {
     fun the_natural_order_puts_page_two_before_page_ten_and_ignores_case() {
         val ordered = comicPageNames(listOf("Page10.png", "page2.png", "PAGE1.png", "page02.png"))
 
-        assertThat(ordered).containsExactly("PAGE1.png", "page2.png", "page02.png", "Page10.png").inOrder()
+        // page02 and page2 are the same number, so the tie falls back to the plain text, where the '0' sorts before the '2'.
+        assertThat(ordered).containsExactly("PAGE1.png", "page02.png", "page2.png", "Page10.png").inOrder()
     }
 
     @Test

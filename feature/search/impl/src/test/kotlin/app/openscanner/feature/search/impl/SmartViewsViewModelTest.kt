@@ -103,11 +103,15 @@ class SmartViewsViewModelTest {
         override suspend fun rebuildSubstrings() = Unit
     }
 
+    /**
+     * The queries in this file are "total", not "invoice": since 6.4 the parser reads "invoice" as a receipt-type filter, which
+     * leaves no words for the word index, so those queries would never reach these hits.
+     */
     private fun hit(pageId: String, documentId: String) = SearchHitRow(
         pageId = pageId,
         documentId = documentId,
         title = "Invoice $documentId",
-        snippet = "an [invoice] for March",
+        snippet = "a [total] for March",
         score = -1.0,
         titleMatched = false,
         updatedAt = 0L,
@@ -195,12 +199,12 @@ class SmartViewsViewModelTest {
     @Test
     fun `saving a question names the folder by the question and leaves the screen showing it as saved`() = runTest {
         val harness = harness()
-        typeAndWait(harness, "invoice")
+        typeAndWait(harness, "total")
 
         harness.viewModel.onAction(SearchAction.SaveFolder)
         advanceUntilIdle()
 
-        assertThat(harness.saved).containsExactly("invoice" to "invoice")
+        assertThat(harness.saved).containsExactly("total" to "total")
         val state = harness.viewModel.uiState.value
         assertThat(state.isSavedQuery).isTrue()
         assertThat(state.canSave).isFalse()
@@ -209,7 +213,7 @@ class SmartViewsViewModelTest {
     @Test
     fun `a question that is not saved can be saved, and a blank one cannot`() = runTest {
         val harness = harness()
-        typeAndWait(harness, "invoice")
+        typeAndWait(harness, "total")
 
         assertThat(harness.viewModel.uiState.value.canSave).isTrue()
 
@@ -224,7 +228,7 @@ class SmartViewsViewModelTest {
     @Test
     fun `a refused save reports why and does not show the folder as saved`() = runTest {
         val harness = harness(failSaves = true)
-        typeAndWait(harness, "invoice")
+        typeAndWait(harness, "total")
 
         harness.viewModel.onAction(SearchAction.SaveFolder)
         advanceUntilIdle()
@@ -237,7 +241,7 @@ class SmartViewsViewModelTest {
     @Test
     fun `each folder shows the number of documents its question finds now`() = runTest {
         val harness = harness(
-            folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)),
+            folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)),
         )
         advanceUntilIdle()
 
@@ -248,7 +252,7 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `a folder count moves when the library does, without the screen being asked`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
         assertThat(harness.viewModel.uiState.value.smartFolders.single().count).isEqualTo(2)
 
@@ -261,7 +265,7 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `a folder whose question fails shows no count, not a count of zero`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         harness.words.failing = true
         harness.libraryChanges.tryEmit(Unit)
         advanceUntilIdle()
@@ -284,21 +288,21 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `opening a folder shows its question and its results, and marks the folder as open`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
 
         harness.viewModel.onAction(SearchAction.OpenFolder("f1"))
         advanceUntilIdle()
 
         val state = harness.viewModel.uiState.value
-        assertThat(state.query).isEqualTo("invoice")
+        assertThat(state.query).isEqualTo("total")
         assertThat(state.openSmartFolderId).isEqualTo("f1")
         assertThat(state.results.map { it.pageId }).containsExactly("p1", "p2").inOrder()
     }
 
     @Test
     fun `an open folder's results are read again when the library changes`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
         harness.viewModel.onAction(SearchAction.OpenFolder("f1"))
         advanceUntilIdle()
@@ -313,7 +317,7 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `typing a new question leaves the open folder`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
         harness.viewModel.onAction(SearchAction.OpenFolder("f1"))
         advanceUntilIdle()
@@ -325,7 +329,7 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `removing the open folder calls the remover, keeps the results, and clears the saved mark`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
         harness.viewModel.onAction(SearchAction.OpenFolder("f1"))
         advanceUntilIdle()
@@ -364,7 +368,7 @@ class SmartViewsViewModelTest {
 
     @Test
     fun `clearing the field closes the open folder and keeps the folder list`() = runTest {
-        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "invoice", 0L)))
+        val harness = harness(folders = listOf(SmartFolder("f1", "Invoices", "total", 0L)))
         advanceUntilIdle()
         harness.viewModel.onAction(SearchAction.OpenFolder("f1"))
         advanceUntilIdle()
@@ -380,18 +384,18 @@ class SmartViewsViewModelTest {
     fun `a question with filters reports the filters it found, and keeps the hits that meet them`() = runTest {
         // Every live fixture document is a receipt, so "receipts" keeps the word hits and the kind filter drops nothing.
         val harness = harness()
-        typeAndWait(harness, "invoice receipts")
+        typeAndWait(harness, "total receipts")
 
         val state = harness.viewModel.uiState.value
         assertThat(state.parsed!!.filters).hasSize(1)
-        assertThat(state.parsed!!.text).isEqualTo("invoice")
+        assertThat(state.parsed!!.text).isEqualTo("total")
         assertThat(state.results.map { it.pageId }).containsExactly("p1", "p2").inOrder()
     }
 
     @Test
     fun `a filter that no hit meets leaves no results, and says nothing was found`() = runTest {
         val harness = harness()
-        typeAndWait(harness, "invoice passports")
+        typeAndWait(harness, "total passports")
 
         val state = harness.viewModel.uiState.value
         assertThat(state.results).isEmpty()
@@ -401,7 +405,7 @@ class SmartViewsViewModelTest {
     @Test
     fun `a question with no filters reports no filters`() = runTest {
         val harness = harness()
-        typeAndWait(harness, "invoice")
+        typeAndWait(harness, "total")
 
         assertThat(harness.viewModel.uiState.value.parsed!!.hasFilters).isFalse()
     }

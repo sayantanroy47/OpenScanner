@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -239,4 +240,4 @@ private fun messageRes(message: RecipesMessage): Int = when (message) {
 }
 
 @Composable
-private fun pluralDocuments(count: Int): String = stringResource(R.string.os_feature_recipes_impl_documents_chosen, count)
+private fun pluralDocuments(count: Int): String = pluralStringResource(R.plurals.os_feature_recipes_impl_documents_chosen, count, count)

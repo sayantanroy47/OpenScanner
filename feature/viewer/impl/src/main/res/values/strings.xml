@@ -45,6 +45,7 @@
     <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>
     <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
     <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
+    <string name="os_feature_viewer_impl_failure_no_access">OpenScanner can no longer open this file. Open it again from the app it came from.</string>
     <string name="os_feature_viewer_impl_failure_unsafe">This file could not be opened safely, so OpenScanner stopped reading it. Nothing else was affected, and the file itself is kept as it was.</string>
 
     <string name="os_feature_viewer_impl_annotate_enter">Annotate</string>
@@ -260,6 +261,13 @@
     <string name="os_feature_viewer_impl_action_edit">Edit content</string>
     <string name="os_feature_viewer_impl_content_edit_title">Edit content</string>
     <string name="os_feature_viewer_impl_content_edit_close">Close the content editor</string>
+    <string name="os_feature_viewer_impl_content_edit_discard_title">Leave without saving?</string>
+    <plurals name="os_feature_viewer_impl_content_edit_discard_message">
+        <item quantity="one">%1$d change is waiting to be saved. It is lost if you leave now.</item>
+        <item quantity="other">%1$d changes are waiting to be saved. They are lost if you leave now.</item>
+    </plurals>
+    <string name="os_feature_viewer_impl_content_edit_discard">Leave</string>
+    <string name="os_feature_viewer_impl_content_edit_keep_editing">Keep editing</string>
     <string name="os_feature_viewer_impl_content_edit_intro">Tap the page to choose where a change goes. Nothing changes until you save.</string>
     <string name="os_feature_viewer_impl_content_edit_busy">Reading the file</string>
     <string name="os_feature_viewer_impl_content_edit_previous">Previous</string>

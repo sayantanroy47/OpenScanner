@@ -40,8 +40,10 @@ class PageSplitsTest {
     fun `the parts of a grid tile the page with no gap and no overlap`() {
         val parts = PageSplits.grid(columns = 3, rows = 2).map { it.boxIn(spread) }
 
+        // The parts are Float boxes on a page of about half a million square points, so the tolerance is relative to that.
+        val whole = (spread.width * spread.height).toDouble()
         val area = parts.sumOf { (it.width * it.height).toDouble() }
-        assertThat(area).isWithin(1e-3).of((spread.width * spread.height).toDouble())
+        assertThat(area).isWithin(whole * 1e-6).of(whole)
         assertThat(parts).hasSize(6)
     }
 

@@ -12,8 +12,19 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
 import java.io.File
 
+/**
+ * Runs under Robolectric so `Build.VERSION.SDK_INT` is the device's (26 or later). DataStore moves its file into place with
+ * `Files.move(REPLACE_EXISTING)` from 26 on, and falls back to `File.renameTo` below it. A plain JVM test sees `SDK_INT` as 0,
+ * and `renameTo` cannot replace an existing file on Windows, so the second write of a settings file failed. Conscrypt is off
+ * because the fixture seals the PIN with Tink's AES-GCM, which that provider breaks on this JDK (see `SharedPreferencesSecretSourceTest`).
+ */
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class AppLockControllerTest {
     @get:Rule
     val folder = TemporaryFolder()

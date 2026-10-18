@@ -28,7 +28,8 @@ import dev.zacsweers.metro.SingleIn
 class RulesSection : SettingsSection {
     override val id: String = "rules"
 
-    override val order: Int = 175
+    // After the review inbox (175): the rules file what the inbox would otherwise ask about. Two sections on one order swapped places.
+    override val order: Int = 177
 
     override val searchKeywords: List<String> =
         listOf("rules", "automation", "file", "filing", "tag", "send", "undo", "log", "receipt", "schedule")

@@ -86,7 +86,8 @@ class HtmlFlowTest {
 
     @Test
     fun a_picture_the_lookup_knows_is_placed_and_one_it_does_not_is_left_out_quietly() {
-        val picture = FlowPicture.missing()
+        // A real picture: a missing one is left out by design, so it could not show as placed.
+        val picture = pictureFromDataUri("data:image/png;base64,${pngBase64()}", maxWidthPt = 480, maxHeightPt = 600)!!
         val html = """<body><img src="known.png"/><img src="unknown.png"/><p>Text</p></body>"""
 
         val text = HtmlFlow.toSpans(html, PictureLookup { src -> picture.takeIf { src == "known.png" } })

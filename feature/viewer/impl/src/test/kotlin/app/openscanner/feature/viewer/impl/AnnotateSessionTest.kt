@@ -14,8 +14,9 @@ import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.annot.ReviewStatus
 import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.time.LocalDateTime
@@ -24,6 +25,7 @@ import java.time.LocalDateTime
  * The annotate session against an in-memory document that keeps the same contract as the native one: ids are assigned on add,
  * an update or removal of an annotation that is not there is refused, and a save clears the unsaved flag.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AnnotateSessionTest {
     /** An in-memory document. [refuseAdds] makes every add throw, the way MuPDF refuses a write it cannot make. */
     private class FakeAnnotations(
@@ -162,7 +164,7 @@ class AnnotateSessionTest {
     fun activating_turns_annotate_mode_on() = runTest {
         val h = harness()
         h.session.on()
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.active).isTrue()
     }
 
@@ -172,7 +174,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.INK)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         val ink = h.document.on(0).single()
         assertThat(ink.kind).isEqualTo(AnnotationKind.INK)
         assertThat(ink.strokes).hasSize(1)
@@ -189,7 +191,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.INK)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 30f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 30f)))
-        advanceUntilIdle()
+        runCurrent()
         val ink = h.document.on(0).single()
         assertThat(ink.strokes.single()).hasSize(2)
     }
@@ -200,16 +202,16 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.INK)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         val firstId = h.document.on(0).single().id
 
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.canRedo).isTrue()
 
         h.session.onAction(AnnotateAction.Redo)
-        advanceUntilIdle()
+        runCurrent()
         val again = h.document.on(0).single()
         assertThat(again.kind).isEqualTo(AnnotationKind.INK)
         assertThat(again.id).isNotEqualTo(firstId)
@@ -222,10 +224,10 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.Undo)
         h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(150f, 150f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.canRedo).isFalse()
     }
 
@@ -238,12 +240,12 @@ class AnnotateSessionTest {
             val x = (index % 10) * 20f
             h.session.stroke(0, PdfPoint(x, 10f), PdfPoint(x + 10f, 30f))
         }
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).hasSize(55)
         var undone = 0
         while (h.session.state.value.canUndo) {
             h.session.onAction(AnnotateAction.Undo)
-            advanceUntilIdle()
+            runCurrent()
             undone++
         }
         assertThat(undone).isEqualTo(ANNOTATE_UNDO_STEPS)
@@ -256,7 +258,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(11f, 11f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.canUndo).isFalse()
     }
@@ -267,7 +269,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(90f, 80f), PdfPoint(20f, 30f))
-        advanceUntilIdle()
+        runCurrent()
         val box = h.document.on(0).single()
         assertThat(box.kind).isEqualTo(AnnotationKind.RECTANGLE)
         assertThat(box.rect).isEqualTo(PdfRect(20f, 30f, 90f, 80f))
@@ -280,7 +282,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.ARROW)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         val arrow = h.document.on(0).single()
         assertThat(arrow.kind).isEqualTo(AnnotationKind.LINE)
         assertThat(arrow.lineEnding).isEqualTo(PdfLineEnding.OPEN_ARROW)
@@ -293,7 +295,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.LINE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().lineEnding).isEqualTo(PdfLineEnding.NONE)
     }
 
@@ -304,7 +306,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.NOTE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(40f, 50f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(40f, 50f)))
-        advanceUntilIdle()
+        runCurrent()
         val pending = h.session.state.value.pending
         assertThat(pending).isNotNull()
         assertThat(pending!!.kind).isEqualTo(AnnotationKind.NOTE)
@@ -312,7 +314,7 @@ class AnnotateSessionTest {
 
         h.session.onAction(AnnotateAction.TextChanged("Check the date"))
         h.session.onAction(AnnotateAction.ConfirmText)
-        advanceUntilIdle()
+        runCurrent()
         val note = h.document.on(0).single()
         assertThat(note.kind).isEqualTo(AnnotationKind.NOTE)
         assertThat(note.contents).isEqualTo("Check the date")
@@ -328,7 +330,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(40f, 50f)))
         h.session.onAction(AnnotateAction.TextChanged("   "))
         h.session.onAction(AnnotateAction.ConfirmText)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
     }
 
@@ -338,13 +340,13 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.TEXT)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(210f, 80f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.pending!!.rect).isEqualTo(PdfRect(10f, 10f, 210f, 80f))
         h.session.onAction(AnnotateAction.DismissText)
 
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 30f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 30f)))
-        advanceUntilIdle()
+        runCurrent()
         val rect = h.session.state.value.pending!!.rect
         assertThat(rect.width).isEqualTo(AnnotateGeometry.DEFAULT_TEXT_WIDTH)
         assertThat(rect.height).isEqualTo(AnnotateGeometry.DEFAULT_TEXT_HEIGHT)
@@ -360,7 +362,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(2f, 6f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Drag(0, PdfPoint(42f, 6f), 1f))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(42f, 6f)))
-        advanceUntilIdle()
+        runCurrent()
         val highlight = document.on(0).single()
         assertThat(highlight.kind).isEqualTo(AnnotationKind.HIGHLIGHT)
         assertThat(highlight.quads).hasSize(1)
@@ -375,7 +377,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.UNDERLINE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(2f, 6f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(2f, 6f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
     }
 
@@ -385,20 +387,20 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(200f, 180f))
-        advanceUntilIdle()
+        runCurrent()
         val original = h.document.on(0).single()
 
         h.session.tool(AnnotateTool.SELECT)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(150f, 140f), 1f, stylus = true))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.selection?.id).isEqualTo(original.id)
         h.session.onAction(AnnotateAction.Drag(0, PdfPoint(170f, 150f), 1f))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(170f, 150f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().rect).isEqualTo(PdfRect(120f, 110f, 220f, 190f))
 
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().rect).isEqualTo(original.rect)
     }
 
@@ -413,7 +415,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(5f, 5f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(5f, 5f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.selection).isNull()
     }
 
@@ -426,12 +428,12 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.SELECT)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(150f, 140f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
-        advanceUntilIdle()
+        runCurrent()
         // The handle is at the bottom-right corner (200, 180).
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(200f, 180f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Drag(0, PdfPoint(260f, 220f), 1f))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(260f, 220f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().rect).isEqualTo(PdfRect(100f, 100f, 260f, 220f))
     }
 
@@ -444,11 +446,11 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.ERASER)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(100f, 140f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(100f, 140f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
 
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().kind).isEqualTo(AnnotationKind.RECTANGLE)
     }
 
@@ -462,7 +464,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(150f, 140f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
         h.session.onAction(AnnotateAction.DeleteSelection)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.selection).isNull()
     }
@@ -473,7 +475,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.WRITE_REFUSED)
         assertThat(h.session.state.value.canUndo).isFalse()
@@ -486,7 +488,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
         h.session.onAction(AnnotateAction.Save)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.saves).isEqualTo(1)
         assertThat(h.session.state.value.unsaved).isFalse()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SAVED)
@@ -497,7 +499,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.Save)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.saves).isEqualTo(0)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_SAVE)
     }
@@ -511,7 +513,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
         h.session.onAction(AnnotateAction.Save)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.unsaved).isTrue()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SAVE_FAILED)
     }
@@ -523,9 +525,9 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
         h.session.onAction(AnnotateAction.ShowList(true))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.Activate(false))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.saves).isEqualTo(1)
         assertThat(h.session.state.value.active).isFalse()
         assertThat(h.session.state.value.listOpen).isFalse()
@@ -538,7 +540,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
-        advanceUntilIdle()
+        runCurrent()
         h.session.finish()
         assertThat(h.document.saves).isEqualTo(1)
     }
@@ -551,7 +553,7 @@ class AnnotateSessionTest {
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
         h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
         h.session.onAction(AnnotateAction.ShowList(true))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.listed.map { it.page }).containsExactly(0, 1).inOrder()
     }
 
@@ -566,7 +568,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
         val red = PdfColor(1f, 0f, 0f)
         h.session.onAction(AnnotateAction.SetColor(red))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().color).isEqualTo(red)
         assertThat(h.session.state.value.recent.colors.first()).isEqualTo(red)
         assertThat(h.styles.last().colors.first()).isEqualTo(red)
@@ -579,17 +581,20 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.NOTE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(40f, 50f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(40f, 50f)))
+        // The note's text box opens once the release is handled; the text typed into it comes after that.
+        runCurrent()
         h.session.onAction(AnnotateAction.TextChanged("first"))
         h.session.onAction(AnnotateAction.ConfirmText)
         h.session.tool(AnnotateTool.SELECT)
-        advanceUntilIdle()
+        runCurrent()
         val note = h.document.on(0).single()
         h.session.onAction(AnnotateAction.Select(0, note.id))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.EditSelection)
+        runCurrent()
         h.session.onAction(AnnotateAction.TextChanged("second"))
         h.session.onAction(AnnotateAction.ConfirmText)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().contents).isEqualTo("second")
         assertThat(h.document.on(0).single().id).isEqualTo(note.id)
     }
@@ -602,7 +607,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(10f, 10f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Drag(0, PdfPoint(30f, 30f), 1f))
         h.session.tool(AnnotateTool.NOTE)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.draft).isNull()
         assertThat(h.document.on(0)).isEmpty()
     }
@@ -612,7 +617,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.SetWidth(7f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.styles.last().widths.first()).isEqualTo(7f)
     }
 
@@ -624,7 +629,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(10f, 10f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Drag(0, PdfPoint(60f, 60f), 1f))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(60f, 60f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
     }
 
@@ -641,7 +646,7 @@ class AnnotateSessionTest {
         h.session.tap(0, 50f, 10f)
         h.session.tap(0, 50f, 40f)
         h.session.onAction(AnnotateAction.FinishShape)
-        advanceUntilIdle()
+        runCurrent()
         val line = h.document.on(0).single()
         assertThat(line.kind).isEqualTo(AnnotationKind.POLYLINE)
         assertThat(line.vertices).containsExactly(PdfPoint(10f, 10f), PdfPoint(50f, 10f), PdfPoint(50f, 40f)).inOrder()
@@ -657,7 +662,7 @@ class AnnotateSessionTest {
         h.session.tap(0, 60f, 10f)
         h.session.tap(0, 60f, 60f)
         h.session.tap(0, 10f, 10f)
-        advanceUntilIdle()
+        runCurrent()
         val polygon = h.document.on(0).single()
         assertThat(polygon.kind).isEqualTo(AnnotationKind.POLYGON)
         assertThat(polygon.vertices).hasSize(3)
@@ -672,7 +677,7 @@ class AnnotateSessionTest {
         h.session.tap(0, 10f, 10f)
         h.session.tap(0, 60f, 10f)
         h.session.onAction(AnnotateAction.FinishShape)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.draft).isNull()
     }
@@ -690,7 +695,7 @@ class AnnotateSessionTest {
         h.session.tap(0, 10f, 10f)
         h.session.tool(AnnotateTool.LINE)
         h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(160f, 140f))
-        advanceUntilIdle()
+        runCurrent()
         val polygon = h.document.on(0).first { it.kind == AnnotationKind.POLYGON }
         assertThat(polygon.fill).isEqualTo(red)
         assertThat(h.document.on(0).first { it.kind == AnnotationKind.LINE }.fill).isNull()
@@ -707,10 +712,10 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 140f)))
         val blue = PdfColor(0f, 0f, 1f)
         h.session.onAction(AnnotateAction.SetFill(blue))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().fill).isEqualTo(blue)
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().fill).isNull()
     }
 
@@ -718,10 +723,11 @@ class AnnotateSessionTest {
     fun the_opacity_chosen_is_written_with_new_annotations() = runTest {
         val h = harness()
         h.session.on()
-        h.session.onAction(AnnotateAction.SetOpacity(0.5f))
+        // Choosing a tool starts it at its own opacity, so the opacity the person picks comes after the tool.
         h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.onAction(AnnotateAction.SetOpacity(0.5f))
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().opacity).isWithin(1e-6f).of(0.5f)
     }
 
@@ -730,7 +736,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.SetOpacity(0f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.opacity).isWithin(1e-6f).of(0.1f)
     }
 
@@ -740,7 +746,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.onAction(AnnotateAction.SetOpacity(0.5f))
         h.session.tool(AnnotateTool.HIGHLIGHT)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.opacity).isWithin(1e-6f).of(AnnotateTool.HIGHLIGHT_OPACITY)
     }
 
@@ -754,7 +760,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.SetWidth(6f))
         h.session.onAction(AnnotateAction.SetOpacity(0.5f))
         h.session.onAction(AnnotateAction.SaveFavourite)
-        advanceUntilIdle()
+        runCurrent()
         val saved = h.session.state.value.recent.favourites
         assertThat(saved).containsExactly(PenPreset(AnnotateTool.INK, red, 6f, 0.5f, null))
         assertThat(h.styles.last().favourites).isEqualTo(saved)
@@ -773,7 +779,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.SaveFavourite)
         h.session.tool(AnnotateTool.SELECT)
         h.session.onAction(AnnotateAction.UseFavourite(0))
-        advanceUntilIdle()
+        runCurrent()
         val ui = h.session.state.value
         assertThat(ui.tool).isEqualTo(AnnotateTool.RECTANGLE)
         assertThat(ui.color).isEqualTo(blue)
@@ -789,7 +795,7 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.INK)
         h.session.onAction(AnnotateAction.SaveFavourite)
         h.session.onAction(AnnotateAction.RemoveFavourite(0))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.recent.favourites).isEmpty()
         assertThat(h.styles.last().favourites).isEmpty()
     }
@@ -802,7 +808,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.PictureChosen(picture))
         h.session.tool(AnnotateTool.IMAGE)
         h.session.tap(0, 40f, 50f)
-        advanceUntilIdle()
+        runCurrent()
         val stamp = h.document.on(0).single()
         assertThat(stamp.kind).isEqualTo(AnnotationKind.STAMP)
         assertThat(stamp.rect).isEqualTo(PdfRect(40f, 50f, 40f + AnnotateTool.PICTURE_WIDTH, 50f + AnnotateTool.PICTURE_WIDTH / 2f))
@@ -815,7 +821,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.IMAGE)
         h.session.tap(0, 40f, 50f)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
     }
 
@@ -826,12 +832,12 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.PictureChosen(PdfImage(byteArrayOf(9), 1f)))
         h.session.tool(AnnotateTool.IMAGE)
         h.session.tap(0, 40f, 50f)
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         h.session.onAction(AnnotateAction.Redo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().image).isNotNull()
     }
 
@@ -844,7 +850,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 50f), 1f, stylus = true))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 50f)))
         h.session.onAction(AnnotateAction.DeleteSelection)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).hasSize(1)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.STAMP_NOT_REMOVABLE)
     }
@@ -854,7 +860,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.PictureChosen(null))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.PICTURE_UNREADABLE)
     }
 
@@ -864,10 +870,10 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.INK)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.settling).isInstanceOf(AnnotateDraft.Ink::class.java)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(70f, 70f), 1f, stylus = true))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.settling).isNull()
     }
 
@@ -877,9 +883,9 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.INK)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.settling).isNull()
     }
 
@@ -916,7 +922,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.SMART_INK)
         h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         val written = h.document.on(0)
         assertThat(written.map { it.kind }).containsExactly(AnnotationKind.RECTANGLE)
         assertThat(written.single().rect.left).isWithin(0.5f).of(10f)
@@ -931,7 +937,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.SMART_INK)
         h.session.drawn(0, (0..30).map { PdfPoint(it * 3f, if (it % 2 == 0) 1f else -1f) })
-        advanceUntilIdle()
+        runCurrent()
         val line = h.document.on(0).single()
         assertThat(line.kind).isEqualTo(AnnotationKind.LINE)
         assertThat(line.vertices).hasSize(2)
@@ -943,10 +949,10 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.SMART_INK)
         h.session.drawn(0, (0 until 40).map { PdfPoint(it * 3f, if (it % 2 == 0) 0f else 40f) })
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
     }
 
@@ -956,12 +962,12 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.SMART_INK)
         h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
         h.session.onAction(AnnotateAction.Redo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.RECTANGLE)
     }
 
@@ -973,7 +979,7 @@ class AnnotateSessionTest {
         // The first add is the rough ink; the second is the clean shape, which is refused, so the ink is written back.
         h.document.refuseAddAt = 1
         h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.WRITE_REFUSED)
     }
@@ -1002,10 +1008,10 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.NOTE)
         h.session.onAction(AnnotateAction.Press(page, point, 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(page, point))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.TextChanged(text))
         h.session.onAction(AnnotateAction.ConfirmText)
-        advanceUntilIdle()
+        runCurrent()
     }
 
     @Test
@@ -1026,12 +1032,12 @@ class AnnotateSessionTest {
         note(h, 0, PdfPoint(40f, 40f), "Check the date")
         val root = h.document.on(0).single()
         h.session.onAction(AnnotateAction.Select(0, root.id))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.ReplyToSelection)
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.TextChanged("Done"))
         h.session.onAction(AnnotateAction.ConfirmText)
-        advanceUntilIdle()
+        runCurrent()
         val reply = h.document.on(0).single { it.id != root.id }
         assertThat(reply.inReplyTo).isEqualTo(root.id)
         assertThat(reply.contents).isEqualTo("Done")
@@ -1042,7 +1048,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.SetReviewer("  Ada Lovelace  "))
-        advanceUntilIdle()
+        runCurrent()
         note(h, 0, PdfPoint(40f, 40f), "Check")
         val written = h.document.on(0).single()
         assertThat(written.author).isEqualTo("Ada Lovelace")
@@ -1067,10 +1073,10 @@ class AnnotateSessionTest {
         note(h, 0, PdfPoint(40f, 40f), "Check")
         val root = h.document.on(0).single()
         h.session.onAction(AnnotateAction.SetStatus(0, root.id, ReviewStatus.ACCEPTED))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().status).isEqualTo(ReviewStatus.ACCEPTED)
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().status).isEqualTo(ReviewStatus.NONE)
     }
 
@@ -1079,12 +1085,12 @@ class AnnotateSessionTest {
         val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("see https://example.com or https://example.org now"))))
         h.session.on()
         h.session.onAction(AnnotateAction.AutoLink(0))
-        advanceUntilIdle()
+        runCurrent()
         val links = h.document.on(0)
         assertThat(links.map { it.linkUri }).containsExactly("https://example.com", "https://example.org").inOrder()
         assertThat(links.map { it.kind }.toSet()).containsExactly(AnnotationKind.LINK)
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.canUndo).isFalse()
     }
@@ -1094,7 +1100,7 @@ class AnnotateSessionTest {
         val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("nothing to link here"))))
         h.session.on()
         h.session.onAction(AnnotateAction.AutoLink(0))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NO_LINKS_FOUND)
     }
@@ -1104,9 +1110,9 @@ class AnnotateSessionTest {
         val h = harness(FakeAnnotations(text = mutableMapOf(0 to textOf("https://example.com"))))
         h.session.on()
         h.session.onAction(AnnotateAction.AutoLink(0))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.AutoLink(0))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0)).hasSize(1)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NO_LINKS_FOUND)
     }
@@ -1118,13 +1124,13 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
         h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).hasSize(2)
         h.session.onAction(AnnotateAction.RemoveAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).hasSize(2)
         assertThat(h.session.state.value.canRedo).isTrue()
     }
@@ -1136,7 +1142,7 @@ class AnnotateSessionTest {
         val h = harness(document)
         h.session.on()
         h.session.onAction(AnnotateAction.RemoveAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(document.all()).hasSize(1)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SOME_KEPT)
     }
@@ -1146,7 +1152,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.RemoveAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_REMOVE)
         assertThat(h.session.state.value.canUndo).isFalse()
     }
@@ -1159,7 +1165,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Standard("Approved")))
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 40f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 40f)))
-        advanceUntilIdle()
+        runCurrent()
         val stamp = h.document.on(0).single()
         assertThat(stamp.kind).isEqualTo(AnnotationKind.STAMP)
         assertThat(stamp.stampName).isEqualTo("Approved")
@@ -1175,7 +1181,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Standard("NotAStamp")))
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(30f, 40f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(30f, 40f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
     }
 
@@ -1190,7 +1196,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Text("Received {date} {time} by {author}, page {page}")))
         h.session.onAction(AnnotateAction.Press(1, PdfPoint(20f, 20f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(1, PdfPoint(20f, 20f)))
-        advanceUntilIdle()
+        runCurrent()
         val stamp = h.document.on(1).single()
         assertThat(stamp.kind).isEqualTo(AnnotationKind.FREE_TEXT)
         assertThat(stamp.contents).isEqualTo("Received 2026-10-17 14:05 by Ada, page 2")
@@ -1204,7 +1210,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Text("   ")))
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(20f, 20f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(20f, 20f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
     }
 
@@ -1215,10 +1221,10 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.VOICE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.voice).isEqualTo(VoicePlacement(0, PdfPoint(50f, 60f)))
         h.session.onAction(AnnotateAction.VoiceRecorded(byteArrayOf(1, 2, 3)))
-        advanceUntilIdle()
+        runCurrent()
         val pinned = h.document.on(0).single()
         assertThat(pinned.kind).isEqualTo(AnnotationKind.FILE_ATTACHMENT)
         assertThat(pinned.attachment!!.bytes.contentEquals(byteArrayOf(1, 2, 3))).isTrue()
@@ -1232,9 +1238,9 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.VOICE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.VoiceRecorded(ByteArray(0)))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.VOICE_EMPTY)
     }
@@ -1246,9 +1252,9 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.VOICE)
         h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 60f), 1f, stylus = false))
         h.session.onAction(AnnotateAction.Release(0, PdfPoint(50f, 60f)))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.CancelVoice)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.voice).isNull()
         assertThat(h.document.all()).isEmpty()
     }
@@ -1260,7 +1266,7 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.SetLineEnds(PdfLineEnding.CIRCLE, PdfLineEnding.OPEN_ARROW))
         h.session.tool(AnnotateTool.LINE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         val line = h.document.on(0).single()
         assertThat(line.kind).isEqualTo(AnnotationKind.LINE)
         assertThat(line.lineStart).isEqualTo(PdfLineEnding.CIRCLE)
@@ -1273,7 +1279,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.onAction(AnnotateAction.SetLineEnds(PdfLineEnding.SQUARE, PdfLineEnding.NONE))
         h.session.tool(AnnotateTool.ARROW)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.lineEnd).isEqualTo(PdfLineEnding.OPEN_ARROW)
         assertThat(h.session.state.value.lineStart).isEqualTo(PdfLineEnding.SQUARE)
     }
@@ -1285,13 +1291,13 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.onAction(AnnotateAction.SetDashed(true))
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         val drawn = h.document.on(0).single()
         assertThat(drawn.dashed).isTrue()
         h.session.onAction(AnnotateAction.Select(0, drawn.id))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.SetDashed(false))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).single().dashed).isFalse()
     }
 
@@ -1302,10 +1308,10 @@ class AnnotateSessionTest {
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
         h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         var exported: List<PdfAnnotation> = emptyList()
         h.session.onAction(AnnotateAction.Export { exported = it })
-        advanceUntilIdle()
+        runCurrent()
         assertThat(exported.map { it.page }).containsExactly(0, 1).inOrder()
     }
 
@@ -1319,12 +1325,12 @@ class AnnotateSessionTest {
             PdfAnnotation(id = 0, page = 1, kind = AnnotationKind.NOTE, rect = PdfRect(5f, 5f, 15f, 15f), contents = "hi"),
         )
         h.session.onAction(AnnotateAction.Import(imported))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all().map { it.page }).containsExactly(0, 1).inOrder()
         assertThat(h.document.on(0).single().inReplyTo).isEqualTo(0)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED)
         h.session.onAction(AnnotateAction.Undo)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
     }
 
@@ -1333,7 +1339,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.Import(listOf(PdfAnnotation(id = 0, page = 5, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.all()).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORT_EMPTY)
     }
@@ -1344,9 +1350,9 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.RECTANGLE)
         h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(60f, 40f))
-        advanceUntilIdle()
+        runCurrent()
         h.session.onAction(AnnotateAction.FlattenAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.flattened).isTrue()
         assertThat(h.document.all()).isEmpty()
         assertThat(h.session.state.value.canUndo).isFalse()
@@ -1362,7 +1368,7 @@ class AnnotateSessionTest {
         h.session.on()
         document.add(PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))
         h.session.onAction(AnnotateAction.FlattenAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(document.all()).hasSize(1)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.FLATTEN_REFUSED)
         assertThat(h.written).contains(0)
@@ -1373,7 +1379,7 @@ class AnnotateSessionTest {
         val h = harness()
         h.session.on()
         h.session.onAction(AnnotateAction.FlattenAll)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_REMOVE)
         assertThat(h.session.state.value.unsaved).isFalse()
     }
@@ -1384,7 +1390,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.onAction(AnnotateAction.SetCommentFilter(setOf(ReviewStatus.ACCEPTED), "Ada"))
         h.session.onAction(AnnotateAction.SetCommentSort(ThreadSort.AUTHOR))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.session.state.value.commentStatuses).containsExactly(ReviewStatus.ACCEPTED)
         assertThat(h.session.state.value.commentAuthor).isEqualTo("Ada")
         assertThat(h.session.state.value.commentSort).isEqualTo(ThreadSort.AUTHOR)
@@ -1396,7 +1402,7 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.tool(AnnotateTool.INK)
         h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
-        advanceUntilIdle()
+        runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
     }
 }

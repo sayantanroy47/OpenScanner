@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,8 +55,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -347,7 +346,11 @@ fun ChromeBottom(
                             onClick = { onAction(PdfViewerAction.Forward) },
                         )
                     }
-                    ViewModeChips(mode = state.viewMode, onAction = onAction)
+                    // The chips take what is left and scroll: at their full width on a 360 dp phone they pushed Annotate and Go to
+                    // past the edge of the screen, where they could not be seen or tapped.
+                    Box(Modifier.weight(1f).horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                        ViewModeChips(mode = state.viewMode, onAction = onAction)
+                    }
                     OsIconButton(
                         icon = OsIcons.Edit,
                         contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_enter),
@@ -734,8 +737,9 @@ fun ExternalLinkQuestion(
     }
 }
 
-private val TITLE_STYLE = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-private val BODY_STYLE = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Start)
+// From the design system, which carries Mona Sans: a style with no family here drew these sheets in the system face.
+private val TITLE_STYLE = AppType.sheetTitle
+private val BODY_STYLE = AppType.sheetBody.copy(textAlign = TextAlign.Start)
 private val SCRUBBER_HEIGHT: Dp = 28.dp
 private val PANEL_MAX_HEIGHT: Dp = 480.dp
 private val TRACK_STROKE: Dp = 2.dp

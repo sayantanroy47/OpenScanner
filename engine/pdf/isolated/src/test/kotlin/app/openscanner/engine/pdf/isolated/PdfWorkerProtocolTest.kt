@@ -11,6 +11,9 @@ class PdfWorkerProtocolTest {
     @Test
     fun `the worker process is recognised by the suffix the manifest gives it`() {
         assertThat(PdfParseProcess.isWorkerProcess("app.openscanner:pdfparse")).isTrue()
+        // How API 36 names the isolated service process: the service class follows the process name.
+        assertThat(PdfParseProcess.isWorkerProcess("app.openscanner.debug:pdfparse:app.openscanner.app.pdf.PdfParseService")).isTrue()
+        assertThat(PdfParseProcess.isWorkerProcess("app.openscanner:pdfparser")).isFalse()
     }
 
     @Test

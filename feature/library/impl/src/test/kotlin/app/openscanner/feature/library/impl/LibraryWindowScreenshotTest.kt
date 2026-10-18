@@ -80,6 +80,8 @@ class LibraryWindowScreenshotTest(
         )
         val organize = OrganizeActions(repository, folders, tags, exports, dispatchers)
         val settings = TypedSettingsStore(MemoryDataStore(LibraryViewSettings.Default), LibraryViewSettings.Default)
+        // Home's row reads its own view model, so the factory supplies that one with the library's.
+        val home = homeTilesViewModelOverFakes(store, repository, folders, dispatchers)
         val factory = TestViewModelFactory(
             LibraryViewModel::class to {
                 LibraryViewModel(
@@ -93,6 +95,7 @@ class LibraryWindowScreenshotTest(
                     OutsidePdfFixtures.repository(),
                 )
             },
+            HomeTilesViewModel::class to { home },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {

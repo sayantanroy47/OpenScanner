@@ -18,7 +18,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
 
+/** Robolectric, for the same DataStore reason as [AppLockControllerTest]: the second write must take the API 26 move. */
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class AppLockSettingsViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -129,7 +135,9 @@ class AppLockSettingsViewModelTest {
         setUpLock()
         verifyWithPin(AppLockSettingsAction.SetLockEnabled(false))
         eventually { !state().lockEnabled }
-        assertFalse(fixture.secrets.contains(AppLockController.PIN_NAME))
+        // The switch goes first and the PIN after it (see `AppLockController.disable`), so the panel can show the switch off
+        // a moment before the PIN is gone. Wait for the second step rather than checking between the two.
+        eventually { !fixture.secrets.contains(AppLockController.PIN_NAME) }
     }
 
     @Test

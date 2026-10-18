@@ -9,7 +9,10 @@
     <string name="os_feature_recipes_impl_tool_subtitle">Save a chain of PDF tools and run it on many documents</string>
 
     <string name="os_feature_recipes_impl_title">Recipes</string>
-    <string name="os_feature_recipes_impl_documents_chosen">%1$d documents chosen. Pick a recipe to run on them.</string>
+    <plurals name="os_feature_recipes_impl_documents_chosen">
+        <item quantity="one">%1$d document chosen. Pick a recipe to run on it.</item>
+        <item quantity="other">%1$d documents chosen. Pick a recipe to run on them.</item>
+    </plurals>
     <string name="os_feature_recipes_impl_choose_hint">Tap a recipe to run it on the documents you chose.</string>
     <string name="os_feature_recipes_impl_new">New recipe</string>
     <string name="os_feature_recipes_impl_import">Import</string>
@@ -53,7 +56,10 @@
 
     <string name="os_feature_recipes_impl_setup_title">Run recipe</string>
     <string name="os_feature_recipes_impl_setup_summary">%1$d steps, %2$d documents to process.</string>
-    <string name="os_feature_recipes_impl_setup_skipped">%1$d documents have no PDF file and are left out.</string>
+    <plurals name="os_feature_recipes_impl_setup_skipped">
+        <item quantity="one">%1$d document has no PDF file and is left out.</item>
+        <item quantity="other">%1$d documents have no PDF file and are left out.</item>
+    </plurals>
     <string name="os_feature_recipes_impl_setup_no_documents">Choose at least one PDF document to run the recipe on.</string>
     <string name="os_feature_recipes_impl_setup_password_hint">A step of this recipe protects the output. Enter the password it will use. The password is not saved.</string>
     <string name="os_feature_recipes_impl_setup_password">Password</string>

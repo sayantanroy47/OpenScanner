@@ -2,7 +2,9 @@
 package app.openscanner.destinations.folder
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import app.openscanner.core.common.sha256Hex
@@ -60,6 +62,12 @@ class SafFolderStore(
     private val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
     private val root: Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
 
+    /**
+     * A query in the O form, with the arguments in a Bundle. A device's DocumentsProvider answers either form, but the host tests'
+     * provider (Robolectric) refuses the older five-argument one, so every query here goes through this one.
+     */
+    private fun query(uri: Uri, columns: Array<String>): Cursor? = resolver.query(uri, columns, Bundle(), null)
+
     override fun childrenNamed(name: String): List<FolderChild> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
         val columns = arrayOf(
@@ -68,7 +76,7 @@ class SafFolderStore(
             DocumentsContract.Document.COLUMN_SIZE,
         )
         val found = mutableListOf<FolderChild>()
-        resolver.query(children, columns, null, null, null)?.use { cursor ->
+        query(children, columns)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
                 if (childName != name) continue
@@ -97,7 +105,7 @@ class SafFolderStore(
 
     override fun sizeOf(id: String): Long? {
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-        return resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        return query(uri, arrayOf(OpenableColumns.SIZE))?.use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
         }
     }
@@ -113,7 +121,7 @@ class SafFolderStore(
     }
 
     private fun displayNameOf(uri: Uri): String? =
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME))?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
 }

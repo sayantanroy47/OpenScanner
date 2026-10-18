@@ -107,6 +107,12 @@ object PdfParseProcess {
     /** The manifest names the worker's process `:pdfparse`, so the full name is the package name followed by this. */
     const val NAME_SUFFIX: String = ":pdfparse"
 
-    /** True when [processName] is the worker's process, so the Application can skip the startup that only the app needs. */
-    fun isWorkerProcess(processName: String?): Boolean = processName?.endsWith(NAME_SUFFIX) == true
+    /**
+     * True when [processName] is the worker's process, so the Application can skip the startup that only the app needs.
+     *
+     * An isolated process is named `<package>:pdfparse:<service class>` (seen on API 36), not `<package>:pdfparse`, so the suffix is
+     * matched as a whole `:`-separated part of the name rather than as its end.
+     */
+    fun isWorkerProcess(processName: String?): Boolean =
+        processName != null && (processName.endsWith(NAME_SUFFIX) || processName.contains("$NAME_SUFFIX:"))
 }

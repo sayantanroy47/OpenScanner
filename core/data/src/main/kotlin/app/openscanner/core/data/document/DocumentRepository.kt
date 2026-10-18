@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.files.isThumbName
 import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.data.versions.RetentionPolicy
 import app.openscanner.core.data.versions.RoomVersionStore
@@ -35,6 +36,7 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -255,7 +257,32 @@ class DocumentRepository(
             ?.let { coverFile.absolutePath }
         val size = original.length() + (if (coverPath != null) coverFile.length() else 0L)
         documents.setPdfDetails(id.value, pageCount, size, coverPath, now())
+        indexPdfTitle(id, title)
         document(id)
+    }
+
+    /**
+     * Puts a PDF document's title in the search index, as one row under [pdfIndexId]. The index is otherwise one row per scan page,
+     * and a PDF document has no page rows, so a PDF could not be found by its name at all. A rename updates the row with the rest
+     * (`retitle`), and the row goes with the document's other rows when it is deleted.
+     */
+    private suspend fun indexPdfTitle(id: DocumentId, title: String) {
+        val index = search ?: return
+        index.unindexPage(pdfIndexId(id))
+        index.addPage(pageId = pdfIndexId(id), documentId = id.value, text = "", title = title.trim(), updatedAt = now())
+    }
+
+    /** Gives every PDF document made before PDF titles were indexed its row; run at startup, it finds nothing to do after the first. */
+    suspend fun indexPdfTitles(): Int = withContext(dispatchers.io) {
+        val index = search ?: return@withContext 0
+        var added = 0
+        documents.observeLive().first().filter { it.kind == DocumentKind.PDF.name }.forEach { row ->
+            if (index.hasPage(pdfIndexId(DocumentId(row.id))) == 0) {
+                indexPdfTitle(DocumentId(row.id), row.title)
+                added++
+            }
+        }
+        added
     }
 
     /** The PDF file of a PDF document, or null when the document is not one or its file is missing. */
@@ -747,9 +774,12 @@ class DocumentRepository(
     /** Writes [jpeg] as the page's thumbnail file and points the page at it (FR-LIB, M1 1.4-15). */
     suspend fun writeThumbnail(pageId: PageId, jpeg: ByteArray): String? = withContext(dispatchers.io) {
         val page = pages.byId(pageId.value) ?: return@withContext null
-        val file = fileStore.thumbFile(DocumentId(page.documentId), pageId)
+        // Named by its content, so a changed page gets a new path and every screen showing the old one loads the new picture.
+        val revision = java.util.zip.CRC32().apply { update(jpeg) }.value.toString(HEX_RADIX)
+        val file = fileStore.thumbFile(DocumentId(page.documentId), pageId, revision)
         fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withContext null
         pages.setThumbnail(pageId.value, file.absolutePath)
+        file.parentFile?.listFiles()?.filter { it != file && isThumbName(it.name) }?.forEach { it.delete() }
         // The library card shows the first page's thumbnail, so the document's cover follows it.
         refreshCounters(DocumentId(page.documentId))
         file.absolutePath
@@ -995,3 +1025,14 @@ internal fun PageEntity.toDomain(): Page = Page(
     qualityFlags = qualityFlags,
     qualityDismissed = qualityDismissed,
 )
+
+/** A thumbnail's content checksum is written in hexadecimal in its file name. */
+private const val HEX_RADIX = 16
+
+/** The search index row that stands for a whole PDF document (see [DocumentRepository.indexPdfTitles]): not a page id. */
+fun pdfIndexId(id: DocumentId): String = "$PDF_INDEX_PREFIX${id.value}"
+
+/** True when a search hit's page id is a PDF document's title row rather than a page. */
+fun isPdfIndexId(pageId: String): Boolean = pageId.startsWith(PDF_INDEX_PREFIX)
+
+private const val PDF_INDEX_PREFIX = "pdf:"

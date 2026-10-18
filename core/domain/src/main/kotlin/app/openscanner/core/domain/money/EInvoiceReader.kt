@@ -117,7 +117,8 @@ object EInvoiceReader {
         checks += required("buyer", f.buyer)
         checks += required("grandTotal", grand)
         checks += required("amountDue", due)
-        if (f.profile?.equals(XRECHNUNG, ignoreCase = true) == true) checks += required("buyerReference", f.buyerReference)
+        // The profile's name, not the identifier it came from: the XRechnung guideline is a long URN that only contains the name.
+        if (profileName(f.profile) == XRECHNUNG) checks += required("buyerReference", f.buyerReference)
         if (items.isNotEmpty() && lineTotal != null) {
             val sum = items.sumOf { it.amountMinor }
             checks += ReadCheck(CheckRule.LINES_SUM, abs(sum - lineTotal) <= items.size + ROUNDING_MINOR)

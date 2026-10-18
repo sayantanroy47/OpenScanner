@@ -33,6 +33,7 @@ import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.feature.document.impl.DocumentScreen
 import app.openscanner.feature.document.impl.DocumentViewModel
+import app.openscanner.feature.library.impl.HomeTilesViewModel
 import app.openscanner.feature.library.impl.LibraryScreen
 import app.openscanner.feature.library.impl.LibraryViewModel
 import org.junit.Rule
@@ -93,7 +94,10 @@ class ListDetailScreenshotTest(
         val organize = OrganizeActions(repository, folders, tags, exports, dispatchers)
         val settings = TypedSettingsStore(MemoryDataStore(LibraryViewSettings.Default), LibraryViewSettings.Default)
         val open = DocumentId(OPEN_ID)
+        // The library draws Home's row above its grid, which reads its own view model, so the factory supplies that one too.
+        val home = homeTilesViewModelOverFakes(store, repository, folders, dispatchers)
         val factory = TestViewModelFactory(
+            HomeTilesViewModel::class to { home },
             LibraryViewModel::class to {
                 LibraryViewModel(
                     repository,

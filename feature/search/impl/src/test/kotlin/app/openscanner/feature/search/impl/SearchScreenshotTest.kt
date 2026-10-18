@@ -143,15 +143,19 @@ class SearchScreenshotTest(
         // the composition, and its `init` block launches the collector that runs the search — so a main
         // dispatcher installed after `setContent` arrives too late, and the collector ends up launching on a
         // `Dispatchers.Main` that nothing drives.
+        //
+        // The query is "total", not "invoice": since M6 6.4 the parser reads "invoice" as a document type (a receipt-type
+        // filter), which leaves no words for the word pass, so the question would be answered from the documents' first
+        // pages instead and never reach these hits. "total" is not a filter word, so the fixture's word hits are what answer it.
         setMainDispatcher()
         screenshot.setContent {
             SearchScreen(
                 viewModel = viewModel(
                     indexed = 12,
                     words = listOf(
-                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…"),
-                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[invoice] 4471…"),
-                        wordHit(pageId = "p3", title = "Receipt", snippet = "…thanks for [invoice]…", titleHit = true),
+                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…amount [total] due…"),
+                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[total] 4471…"),
+                        wordHit(pageId = "p3", title = "Receipt", snippet = "…thanks for the [total]…", titleHit = true),
                     ),
                 ),
             )
@@ -173,10 +177,10 @@ class SearchScreenshotTest(
         // action after composition — so installing a main dispatcher into `OsScreenshotRule` would change the
         // behaviour of twenty other baselines to fix one test.
         setMainDispatcher()
-        model.onAction(SearchAction.SetQuery("invoice"))
+        model.onAction(SearchAction.SetQuery("total"))
         advancePastDebounce()
         assertEquals(
-            "invoice",
+            "total",
             model.uiState.value.query,
             "the query must reach the view model before the capture, or this test photographs the prompt",
         )

@@ -120,10 +120,13 @@ class InboxViewModelTest {
     private fun viewModel(heldMatches: Flow<List<Suggestion>> = flowOf(emptyList())) =
         InboxViewModel(suggestions, actions, correspondents, fields, heldMatches)
 
-    /** Puts [proposal] in the inbox for [documentId], as the pipeline would, and returns its id. */
+    /**
+     * Puts [proposal] in the inbox for [documentId], as the suggestion stage does: it replaces the pending suggestions of its own
+     * kind and leaves the other kinds alone, so two proposals of different kinds for one document both stay pending.
+     */
     private suspend fun propose(documentId: DocumentId, proposal: Proposal): String {
         val row = suggestions.pendingFrom(documentId, proposal)
-        suggestions.replacePendingExcept(documentId, kind = "NOTHING", proposals = listOf(row))
+        suggestions.replacePending(documentId, proposal.kind, listOf(row))
         return row.id
     }
 

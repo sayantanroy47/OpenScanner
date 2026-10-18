@@ -16,6 +16,8 @@ import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.RotationSource
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The way back from one page operation (FR-UX-005, M1 1.5-12).
@@ -47,6 +49,8 @@ class PageOperations(
     private val repository: DocumentRepository,
     private val processing: ProcessingRequester = ProcessingRequester.None,
 ) {
+    private val writes = Mutex()
+
     /**
      * Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. What the eraser rubbed out turns with it: the
      * eraser works on the turned picture, so its strokes are turned too (M1 1.19-02).
@@ -87,9 +91,17 @@ class PageOperations(
             recipe.copy(ops = if (op == null) others else others + op)
         }
 
-    /** Replaces the whole recipe, which is what committing a crop or a filter does. */
+    /** Replaces the whole recipe. A screen should prefer [updateRecipe], which cannot write back a copy older than the store's. */
     suspend fun commitRecipe(pageId: PageId, recipe: Recipe, operation: UndoToken.Operation): OsResult<UndoToken> =
         changeRecipe(pageId, operation) { recipe }
+
+    /**
+     * Changes the stored recipe with [change], which is what committing a crop, a filter or a paper size does. The change is applied
+     * to the recipe as stored at the moment of writing, so a turn or a clean-up written a moment earlier is kept: committing a
+     * screen's own copy of the recipe wrote an older turn back, and a page turned just before Save came out unturned.
+     */
+    suspend fun updateRecipe(pageId: PageId, operation: UndoToken.Operation, change: (Recipe) -> Recipe): OsResult<UndoToken> =
+        changeRecipe(pageId, operation, change)
 
     /**
      * Gives every page in [pageIds] the same filter and sliders, behind one undo (FR-EDT-006, M1 1.6-04).
@@ -179,12 +191,14 @@ class PageOperations(
         pageId: PageId,
         operation: UndoToken.Operation,
         change: (Recipe) -> Recipe,
-    ): OsResult<UndoToken> {
-        val page: Page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
+    ): OsResult<UndoToken> = writes.withLock {
+        // One read-and-write at a time: two operations started together (a filter settling while a turn is written) would each
+        // read the same recipe and the second write would undo the first.
+        val page: Page = repository.page(pageId) ?: return@withLock OsResult.failure(OsError.NotFound)
         val previous = page.recipe
-        repository.updateRecipe(pageId, change(previous)).errorOrNull()?.let { return OsResult.failure(it) }
+        repository.updateRecipe(pageId, change(previous)).errorOrNull()?.let { return@withLock OsResult.failure(it) }
         processing.request(page.documentId)
-        return OsResult.success(
+        OsResult.success(
             UndoToken(operation) {
                 repository.updateRecipe(pageId, previous)
                 processing.request(page.documentId)

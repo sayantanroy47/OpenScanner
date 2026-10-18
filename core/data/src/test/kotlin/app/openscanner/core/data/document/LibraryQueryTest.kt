@@ -279,7 +279,7 @@ class LibraryQueryTest {
     }
 
     @Test
-    fun the_ocr_filter_reaches_every_folder_and_clearing_it_returns_everything() = runTest {
+    fun the_ocr_filter_reaches_every_folder_and_clearing_it_returns_to_the_top_level() = runTest {
         store.seed(folders = listOf(folder("f")))
         store.seedDocument(doc("inside", title = "Inside", folder = "f", pageCount = 1, processingState = "IDLE"))
         page("inside", 0, read = true)
@@ -288,7 +288,8 @@ class LibraryQueryTest {
 
         assertThat(grid(LibraryFilter(ocr = OcrStatus.DONE))).containsExactly("Inside")
         assertThat(grid(LibraryFilter(ocr = OcrStatus.NONE))).containsExactly("Outside")
-        assertThat(grid(LibraryFilter.None)).containsExactly("Inside", "Outside").inOrder()
+        // With no filter the grid is the top level again, so the document in folder "f" is not listed (see the first test).
+        assertThat(grid(LibraryFilter.None)).containsExactly("Outside")
     }
 
     @Test

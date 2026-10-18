@@ -25,10 +25,11 @@ class QueryParserTest {
 
     @Test
     fun `a question with no filter is left as words for the index`() {
-        val parsed = parse("invoice total 1234")
+        // "invoice" is a document-type filter by design (see "invoices over 500" above), so the words here name no filter at all.
+        val parsed = parse("lease total 1234")
 
         assertThat(parsed.hasFilters).isFalse()
-        assertThat(parsed.text).isEqualTo("invoice total 1234")
+        assertThat(parsed.text).isEqualTo("lease total 1234")
     }
 
     @Test

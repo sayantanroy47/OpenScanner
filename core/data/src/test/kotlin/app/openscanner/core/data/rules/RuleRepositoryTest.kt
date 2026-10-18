@@ -72,7 +72,7 @@ class RuleRepositoryTest {
 
         repository.delete(RuleId("a"))
 
-        assertThat(repository.rules().map { it.id.value }).containsExactly("b")
+        assertThat(repository.rules().map { it.id.value }).containsExactly("b").inOrder()
     }
 
     @Test
@@ -80,7 +80,7 @@ class RuleRepositoryTest {
         repository.save(rule("a"))
         rules.insert(AutomationRuleEntity("broken", position = 9, enabled = true, name = "x", definition = "{nope", updatedAt = 1))
 
-        assertThat(repository.rules().map { it.id.value }).containsExactly("a")
+        assertThat(repository.rules().map { it.id.value }).containsExactly("a").inOrder()
     }
 
     @Test
@@ -99,7 +99,7 @@ class RuleRepositoryTest {
         repository.save(rule("a"))
         val observed = repository.observeRules()
 
-        assertThat(observed.first().map { it.id.value }).containsExactly("a")
+        assertThat(observed.first().map { it.id.value }).containsExactly("a").inOrder()
     }
 
     @Test

@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 
 /** What the page-move sheet is choosing a destination for. */
 enum class MoveSheet { PAGES, MERGE }
@@ -311,6 +312,14 @@ class DocumentViewModel(
         initialValue = DocumentUiState(),
     )
 
+    /**
+     * Takes the document back out of the trash: the undo offered after a delete. That undo outlives this screen (the delete closed
+     * it), so this uses no scope of the view model's, only the actions, which belong to the app.
+     */
+    suspend fun restoreFromTrash() {
+        actions.restore(documentId)
+    }
+
     fun onAction(action: DocumentAction) {
         // Every entry is braced because most of them need a block. `when-entry-bracing` wants the whole
         // `when` consistent once any entry is, and the consistency earns its keep here: a reader
@@ -403,7 +412,9 @@ class DocumentViewModel(
             }
 
             DocumentAction.TrashDocument -> {
-                viewModelScope.launch { actions.trash(documentId) }
+                // The screen closes as the document goes to the trash, and closing it clears this view model, which would cancel
+                // a plain launch part-way: the move finishes whatever happens to the screen.
+                viewModelScope.launch(NonCancellable) { actions.trash(documentId) }
             }
 
             DocumentAction.ShowFields -> {

@@ -54,6 +54,77 @@ presence model trained with negatives. See DEFERRALS §8.
 **OCR is sound.** PP-OCRv5 read a 3264×2448 receipt photo at 0.92 mean confidence, € signs included; a
 reference Python pipeline reproduced the app's output exactly on a weak (640 px) photo.
 
+## 0b. Finishing M1's engineering (2026-10-13)
+
+The owner asked for everything in M1 except training models and gathering data. What was still open as
+engineering was built, each piece tested on the host and, where it shows on screen, looked at on the
+emulator. Each line is a commit on `fix/m1-recovery`; what stays open is in DEFERRALS with its reason.
+
+| Item | What was built |
+|---|---|
+| 1.19-02 eraser | A magic wand (a tap selects a mark by its colour; undo takes back the whole tap); strokes turn with the page when it is rotated |
+| 1.16 scan for result | A stack another app asked for comes back as one document, never cut at separators |
+| 1.16-04 separators | Cutting a saved document at its separator sheets now has one Undo; the document stays as its first part |
+| 1.20-02 ID photo | A camera mode: one whole picture, then the maker, over the picture's document |
+| 1.22-01 tables | Every table on a page is read (separate grids, row blocks) and picked between on the table screen; a device test reads two |
+| 1.7-04 book | A "pp. 34–35" counter of the next spread, first in the controls, with the start page typed on an opaque sheet |
+| 1.20-01 glare | Finishing says how much glare went, or that the shots did not line up |
+| 1.14 passport | A shot whose machine-readable zone is not in view is pointed out at once |
+| 1.18-02 long pages | Where the pixels fit at several places the pieces' text names the join; a Long mode takes overlapping pieces with the last one's bottom shown faint, and joins them on Done |
+| 1.15-01 live text | Text grab reads the viewfinder every 1.5 s and outlines the lines to tap |
+| baselines | Text grab, live text, barcode result, book start, eraser, two tables, contact and passport sheets, word sheet, import, selection bar and move picker |
+
+**Found while using it, and fixed.** A camera photo's turn is in its EXIF tag, and an untouched page's
+render *is* its original: the pixel codec, the ID photo frame and the eraser wand read it lying on its
+side (the codec now applies the turn; anything it wrote has no tag). A book spread's second half dropped
+out of the camera's tray, because the reorder rebuilt the session from a stale copy. Leaving the ID photo
+maker left the app. The rotate chip said "this page" over a selection. Text grab showed page guidance and
+an auto-capture switch it has no use for.
+
+**Measured.** The Lite lane with 300 pages: every page processed and read in 618 s on the 2.5 GB
+emulator, timeline 280–310 MB, peak 424 MB (the 300 MB budget is not met; 1.24-02).
+
+## 0c. M1–M6 driven on the emulator (2026-10-18)
+
+The owner asked for everything from M1 to M6 to be verified. The merged `feature/m2-m6` APK was driven on the light AOSP
+emulator (`OpenScanner_Dev`, `tools/emulator/start-dev.ps1 -Install`) in seven rounds, one milestone (or half of one) per
+round, each by a tester agent with a checklist from this ROADMAP. Every defect a round reported was checked by hand before it
+was fixed; several were the emulator's own (its synthetic camera scene, GPU stalls) or a tester's mistake, and are not listed.
+The host unit tests went from about 550 failures to none outside the two modules below, in one serial pass at the end.
+
+**Broken, now fixed** (each seen working again on the emulator, unless marked *host test only*)
+
+| Found | Cause | Fix |
+|---|---|---|
+| Import sheet reopened on the last import; a discarded scan came back in the camera; Retake and Add pages from Review did nothing | `NavDisplay` had no ViewModel store per entry, so every screen's ViewModel lived as long as the activity | `rememberViewModelStoreNavEntryDecorator` in `OpenScannerNavHost`; the document's trash no longer cancellable when its screen closes |
+| A rotate or filter never showed in any thumbnail | Thumbnails rewritten under one path, which Coil keeps showing | `thumb_<crc>.webp`, the old one removed; page tiles fit rather than crop, so a turned page looks turned |
+| A turn tapped just before Save was lost; Back right after a filter dropped it | Commits wrote the screen's copy of the recipe; Back did not commit | `PageOperations` serialises recipe writes and commits a change onto the stored recipe (`updateRecipe`); Back commits |
+| PDF viewer: top bar under the status bar (could not be tapped), bottom bar, Merge and every tool screen's last button under the navigation bar | The shell gives screens no insets and these never asked for them | `OsScreen` pads the navigation bar (opt-out for six screens that pad themselves); viewer, History, PDF structure, snackbar, lock screen, landscape side bar |
+| Annotate showed a black page | The wet-ink `SurfaceView` sat behind the window (media overlay) | On top and translucent; its multi-buffered layer cleared |
+| Annotate and Go to were off the right edge; signatures could not be made | The viewer's bottom row overflowed at 360 dp; the signature sheets were drawn under the viewer's controls | View modes scroll in their slot; the sheets sit above the controls; the signature bar's count on its own line |
+| Fill and sign opened as the plain viewer | The tool asked for the mode before the document had opened, and the request was dropped | Held until the session starts |
+| ZIP export never wrote a file | `fd.sync()` after the zip had closed the file | Synced inside |
+| Sharing an expense report (CSV, XLSX) or a claim pack crashed the app | `FileStore.writeShared` returned the file's SHA-256, not its path | Returns the path |
+| PDFs could not be found by name; "invoice" found nothing | PDF documents have no page rows, so nothing indexed them; a query of filter words only left no words | A title row per PDF (`pdf:<id>`, back-filled at start); a filter-only query that finds nothing is searched as words |
+| Library order ignored Sort by name, size or pages | The list re-sorted by date for its headings | Headings follow the chosen date; other orders are one list |
+| IDs and cards, People and Kits could not be reached | Reachable only from a Home tile that is pinned from inside the shelf | Three entries in the Tools hub |
+| Page workbench: every Run failed | A blank watermark read as a form error | *Host test found*; Run, interleave, halves, stamps, N-up, booklet, rasterize seen writing |
+| Drive upload could leave two copies | A buffered POST is resent by `HttpURLConnection` when the reply is lost | Bodies stream unless the call is `repeatable` (the token request) *(host test only)* |
+| Smaller: lock screen Unlock below the fold; title clipped to "Librar" in a narrow pane; viewer sheets in the system face; "Edit first" dropped what was read; missing receipt values said "Does not add up"; EPUB said saved without saving; an empty ZIP from Extract images; no undo after deleting a document; edits dropped by Back in Edit content; the active-content banner could not be closed; "1 pages", "1 documents" and similar | — | Fixed |
+
+**Not verified, or still open**
+
+- *Not reached by a round:* Drive, email and auto-export (2.4); keyboard shortcuts (2.5); the form designer's placement and
+  field detection (4.2); most review tools (4.3); expert compression, version restore and recipes (5.5); a rule running on an
+  import (6.5); kits, notes and people beyond opening them (6.6); share-safe masking (6.7). Each has host tests.
+- *Open:* Read a receipt misses the vendor or total on the test receipts (6.2's ≥ 90 % target is unmeasured); no proactive
+  chips on the insurance letter (6.3), although the text has a due date, an amount, a phone number and an e-mail; no duplicate
+  warning seen on re-import (6.3); "invoices over 100" needs the deferred classifier; review-inbox cards do not name their
+  document; colour labels have no colour to draw (no palette tokens yet); the OCR PDF text layer has no spaces between words;
+  the share sheet's formats sit in a short scrolling area on an 800 dp phone.
+- *Host tests:* all pass except `engine:imaging:ml` and `engine:ocr:paddle`, whose test JVM exits at start on this machine
+  (ONNX Runtime needs the patched JDK). Screenshot baselines were not re-recorded, so pixel changes are not checked.
+
 ## 1. Verified green
 
 Everything in this section was run and passed. Nothing else may be assumed.

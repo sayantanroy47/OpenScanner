@@ -289,7 +289,8 @@ class WorkbenchPlannerTest {
     fun `a booklet of five pages has empty halves where the padding is`() {
         val pages = (0 until 5).map { page(a, it) }
 
-        val plan = composition(WorkbenchPlanner.plan(job(*pages.toTypedArray(), layout = WorkbenchLayout.Booklet())))
+        // The default sources have four pages, so this five-page booklet needs a five-page file to take its pages from.
+        val plan = composition(WorkbenchPlanner.plan(job(*pages.toTypedArray(), sources = listOf(file(a, 5)), layout = WorkbenchLayout.Booklet())))
 
         assertThat(plan.pages).hasSize(4)
         assertThat(plan.pages[0].pieces).containsExactly(0).inOrder()

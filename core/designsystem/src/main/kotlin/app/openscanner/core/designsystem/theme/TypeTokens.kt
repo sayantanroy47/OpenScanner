@@ -199,6 +199,12 @@ object AppType {
     val metadata =
         TextStyle(fontFamily = family, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
 
+    /** The viewer's sheet titles (outline, inspector, reading options): 17, 600. */
+    val sheetTitle = TextStyle(fontFamily = family, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+
+    /** The prose in the viewer's sheets: 15, 400. */
+    val sheetBody = TextStyle(fontFamily = family, fontSize = 15.sp, fontWeight = FontWeight.Normal)
+
     /** Fixed-width text, for the diagnostics and crash reports: columns of numbers and stack frames line up (M1 1.25). */
     val mono = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace)
 }

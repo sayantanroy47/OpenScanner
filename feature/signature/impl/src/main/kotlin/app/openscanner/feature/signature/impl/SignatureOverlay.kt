@@ -2,8 +2,10 @@
 package app.openscanner.feature.signature.impl
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -116,14 +118,16 @@ private fun SignatureLayerPage(
                 context = context,
                 onAction = onAction,
                 confirmThen = confirmThen,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                // Above the viewer's own controls, like the bar: aligned to the bottom alone, the sheet's buttons (New signature,
+                // Date stamp) were drawn under the page slider and the view modes, and no signature could be made.
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CONTROLS_CLEARANCE),
             )
         } else if (sheet == SignatureSheet.CREATE) {
             SignatureMakerSheet(
                 state = state,
                 onAction = onAction,
                 glass = context.glass,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CONTROLS_CLEARANCE),
             )
         } else {
             SignatureBar(
@@ -139,7 +143,7 @@ private fun SignatureLayerPage(
             ConfirmFinalize(
                 glass = context.glass,
                 onAction = onAction,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CONTROLS_CLEARANCE),
             )
         }
     }
@@ -179,27 +183,23 @@ internal fun SignatureBar(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.writing) {
-                    Text(
-                        text = stringResource(SignatureR.string.os_feature_signature_impl_busy),
-                        style = AppType.metadata,
-                        color = OsTheme.colors.ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    val count = state.placements.size
-                    Text(
-                        text = if (count == 0) {
-                            stringResource(SignatureR.string.os_feature_signature_impl_nothing_placed)
-                        } else {
-                            stringResource(SignatureR.string.os_feature_signature_impl_placed_count, count)
-                        },
-                        style = AppType.metadata,
-                        color = OsTheme.colors.inkMuted,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            // The count on its own line and the buttons under it: in one row with Remove, Sign and Write into document, "1 placed"
+            // was squeezed to a letter per line on a 360 dp phone.
+            Text(
+                text = when {
+                    state.writing -> stringResource(SignatureR.string.os_feature_signature_impl_busy)
+                    state.placements.isEmpty() -> stringResource(SignatureR.string.os_feature_signature_impl_nothing_placed)
+                    else -> stringResource(SignatureR.string.os_feature_signature_impl_placed_count, state.placements.size)
+                },
+                style = AppType.metadata,
+                color = if (state.writing) OsTheme.colors.ink else OsTheme.colors.inkMuted,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 val selected = state.selectedId
                 if (selected != null && !state.writing) {
                     OsSecondaryButton(

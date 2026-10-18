@@ -94,6 +94,18 @@ class NaturalSearch(
             wordAndVectorHits(parsed, live, wordHits, vectorHits, limit)
         }
 
+        // A question made only of filter words is also a question of words: "invoice" asks for invoices, and when no document is
+        // one (none was classified, or the one the person means is just called that) it is searched again as plain words, so the
+        // document titled "invoice", or with the word on a page, is still found rather than "Nothing found". A question with words
+        // of its own ("total passports") keeps its filters strictly: nothing found is then the answer.
+        if (hits.isEmpty() && parsed.hasFilters && text.isBlank()) {
+            val plain = ParsedQuery(raw = query, text = query, filters = emptyList())
+            val plainHits = words.search(query, CANDIDATES, within).getOrThrow()
+            val fallback = wordAndVectorHits(plain, live, plainHits, emptyList(), limit)
+            // The reading stays on screen (what the filters were), with the documents the words found under it.
+            if (fallback.isNotEmpty()) return NaturalResults(parsed, fallback, answerFrom(query, fallback))
+        }
+
         val answer = if (text.isBlank()) null else answerFrom(text, hits)
         return NaturalResults(parsed, hits, answer)
     }

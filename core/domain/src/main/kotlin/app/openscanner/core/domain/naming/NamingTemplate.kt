@@ -81,7 +81,7 @@ object NamingTemplate {
 
     /** Separators that are left over when a token before or after them has no value. */
     private const val SEPARATORS = "-–—|·,;:_"
-    private val DOUBLED_SEPARATOR = Regex("""([$SEPARATORS])\s*(?=[$SEPARATORS])""")
+    private val DOUBLED_SEPARATOR = Regex("""([$SEPARATORS])\s*[$SEPARATORS]""")
     private val EDGE = Regex("""^[\s$SEPARATORS]+|[\s$SEPARATORS]+$""")
     private val SPACES = Regex("""\s+""")
 

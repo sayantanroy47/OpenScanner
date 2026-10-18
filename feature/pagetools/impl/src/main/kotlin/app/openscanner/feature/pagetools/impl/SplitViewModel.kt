@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.domain.pdf.PageRanges
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
 import app.openscanner.core.domain.pdf.SplitPlan
@@ -142,7 +143,10 @@ class SplitViewModel(
         viewModelScope.launch {
             val plan = SplitPlanner.plan(modeOf(current), document.info) { error("a preview never measures pages") }
             val parts = (plan as? SplitPlan.Parts)?.parts?.size
-            screen.update { it.copy(previewParts = parts, errorKey = (plan as? SplitPlan.Invalid)?.reasonKey) }
+            // An empty field is not yet wrong: the preview says nothing until something is typed, rather than greeting the person
+            // with "That page range does not fit" on a field they have not touched.
+            val reason = (plan as? SplitPlan.Invalid)?.reasonKey?.takeUnless { it == PageRanges.REASON_EMPTY }
+            screen.update { it.copy(previewParts = parts, errorKey = reason) }
         }
     }
 

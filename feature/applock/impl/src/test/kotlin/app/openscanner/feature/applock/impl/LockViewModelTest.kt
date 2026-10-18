@@ -12,7 +12,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
 
+/** Robolectric, for the same DataStore reason as [AppLockControllerTest]: the second write must take the API 26 move. */
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class LockViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()

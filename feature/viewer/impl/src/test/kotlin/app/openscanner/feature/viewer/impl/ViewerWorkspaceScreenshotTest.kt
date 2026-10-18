@@ -83,9 +83,14 @@ class ViewerWorkspaceScreenshotTest(
         screenshot.capture("viewer_workspace_compact")
     }
 
-    private companion object {
-        const val EXPANDED_WIDTH_DP = 1280f
-        const val COMPACT_WIDTH_DP = 360f
-        const val WINDOW_HEIGHT_DP = 800f
+    companion object {
+        /** Robolectric needs a public static method that lists the variants; each one runs the whole class. */
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun variants(): List<ThemeVariant> = ThemeVariant.all
+
+        private const val EXPANDED_WIDTH_DP = 1280f
+        private const val COMPACT_WIDTH_DP = 360f
+        private const val WINDOW_HEIGHT_DP = 800f
     }
 }

@@ -15,6 +15,7 @@
     <string name="os_feature_document_impl_delete_document">Delete document</string>
     <string name="os_feature_document_impl_rotate_pages">Rotate</string>
     <string name="os_feature_document_impl_duplicate_pages">Duplicate</string>
+    <string name="os_feature_document_impl_trashed">Moved to the trash</string>
     <plurals name="os_feature_document_impl_pages_deleted">
         <item quantity="one">Page deleted</item>
         <item quantity="other">%1$d pages deleted</item>

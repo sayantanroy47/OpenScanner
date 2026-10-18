@@ -211,7 +211,9 @@ import app.openscanner.core.domain.trash.TrashScheduler
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.domain.work.Workers
 import app.openscanner.core.evidence.AndroidEvidenceSigner
+import app.openscanner.core.evidence.CounterSigner
 import app.openscanner.core.evidence.EvidenceManifest
+import app.openscanner.core.evidence.EvidenceSigner
 import app.openscanner.core.flags.DataStoreFlagStore
 import app.openscanner.core.flags.FlagStore
 import app.openscanner.core.flags.createFlagStore
@@ -330,6 +332,12 @@ class AppContainer(
      * a host-JVM test passes an in-memory one, because Room's bundled SQLite has no host-JVM library.
      */
     ledger: EgressAuditLog? = null,
+    /**
+     * The keys that sign evidence, when the caller has software ones of its own. The app leaves them null and gets the phone's
+     * Keystore keys; a host-JVM test passes software keys, because the Android Keystore is not on the host JVM.
+     */
+    signer: EvidenceSigner? = null,
+    counterSigner: CounterSigner? = null,
 ) {
     /** The device's tier, decided once from its memory (ARD 12.2) or as the person chose; everything that has a tier asks here. */
     val deviceTier: DeviceTier by lazy { DeviceTierDetector.detect(application) }
@@ -840,13 +848,13 @@ class AppContainer(
         EvidenceService(
             documents = documentRepository,
             fileStore = fileStore,
-            signer = evidenceSigner,
+            signer = signer ?: evidenceSigner,
             app = {
                 EvidenceManifest.AppInfo("OpenScanner", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
             },
             device = { EvidenceManifest.DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT) },
             dispatchers = dispatchers,
-            counterSigner = app.openscanner.core.evidence.AndroidCounterSigner(application),
+            counterSigner = counterSigner ?: app.openscanner.core.evidence.AndroidCounterSigner(application),
         )
     }
 
@@ -1589,6 +1597,8 @@ class AppContainer(
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+            // PDF documents made before their titles were indexed get their search row (a no-op once every one has it).
+            runCatching { documentRepository.indexPdfTitles() }
         }
         // "Continue <last document>" on the launcher follows the newest document (M1 1.13-01).
         applicationScope.launch {

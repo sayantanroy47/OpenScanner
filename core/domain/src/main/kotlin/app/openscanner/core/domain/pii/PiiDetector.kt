@@ -284,14 +284,18 @@ object PiiDetector {
         val spans = ArrayList<Span>()
         var i = 0
         while (i < words.size) {
-            if (!IBAN_HEAD.matches(words[i].text)) {
+            // The opening word has the country code and check digits, and it may be the whole number (`NL91ABNA...`), so the
+            // first word is checked on its own as well as with the words after it.
+            val head = words[i].text
+            if (!ALNUM_UPPER.matches(head) || !IBAN_HEAD.matches(head.take(4))) {
                 i++
                 continue
             }
-            var combined = words[i].text
+            var combined = ""
             var end = -1
-            var j = i + 1
-            while (j < words.size && j < i + MAX_IBAN_WORDS && ALNUM_UPPER.matches(words[j].text)) {
+            var j = i
+            while (j < words.size && j < i + MAX_IBAN_WORDS) {
+                if (j > i && !ALNUM_UPPER.matches(words[j].text)) break
                 combined += words[j].text
                 if (combined.length > MAX_IBAN_LENGTH) break
                 if (combined.length >= MIN_IBAN_LENGTH && PiiValidators.iban(combined)) {

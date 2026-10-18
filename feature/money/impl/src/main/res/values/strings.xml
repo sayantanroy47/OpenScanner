@@ -16,7 +16,10 @@
     <string name="os_feature_money_impl_empty_title">Nothing in this period</string>
     <string name="os_feature_money_impl_empty_message">Entries you add, or read from a receipt, appear here.</string>
     <string name="os_feature_money_impl_totals">Total</string>
-    <string name="os_feature_money_impl_count">%1$d entries</string>
+    <plurals name="os_feature_money_impl_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
     <string name="os_feature_money_impl_undo">Undo</string>
     <string name="os_feature_money_impl_deleted">Entry deleted</string>
     <string name="os_feature_money_impl_back">Back</string>
@@ -135,6 +138,7 @@
     <string name="os_feature_money_impl_read_checks">Checks</string>
     <string name="os_feature_money_impl_check_passed">Passed</string>
     <string name="os_feature_money_impl_check_failed">Does not add up</string>
+    <string name="os_feature_money_impl_check_missing">Not found</string>
     <string name="os_feature_money_impl_check_lines_sum">The items add up</string>
     <string name="os_feature_money_impl_check_total_adds_up">Before tax plus tax is the total</string>
     <string name="os_feature_money_impl_check_tax_breakdown">The tax breakdown adds up</string>

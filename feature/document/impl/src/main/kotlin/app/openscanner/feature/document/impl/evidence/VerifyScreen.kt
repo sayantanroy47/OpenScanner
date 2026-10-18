@@ -105,6 +105,8 @@ internal fun VerifyContent(
     onCountersign: () -> Unit = {},
 ) {
     OsScreen(
+        // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
+        padNavigationBar = false,
         title = stringResource(R.string.os_feature_document_impl_verify_title),
         subtitle = stringResource(
             if (state.ofExport) {

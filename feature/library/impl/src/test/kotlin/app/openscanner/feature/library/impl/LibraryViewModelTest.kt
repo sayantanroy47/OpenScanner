@@ -268,7 +268,8 @@ class LibraryViewModelTest {
 
         viewModel.onAction(LibraryAction.ChangeFilter(LibraryFilter(folder = work.id)))
         yield()
-        assertThat(viewModel.state.value.documents).isEmpty()
+        // Without a tag the list is the documents directly in the folder, so "Elsewhere" (in work, not in the root) is shown again.
+        assertThat(viewModel.state.value.documents.map { it.title }).containsExactly("Elsewhere")
         assertThat(viewModel.state.value.folder).isEqualTo(work.id)
     }
 

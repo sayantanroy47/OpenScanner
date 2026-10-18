@@ -41,6 +41,12 @@ class LibraryPerformanceTest {
 
     private val sort = LibrarySort(SortKey.MODIFIED, descending = true)
 
+    /**
+     * With no filter the grid is the top level: every third document (i % 3 == 0) has no folder, and four of those are pinned
+     * (i % 291 == 0), so 334 - 4 = 330 unpinned documents are listed. The other 666 sit in folders, which the folder view reaches.
+     */
+    private val topLevelUnpinned = 330
+
     /** The budget for one query, in milliseconds. Generous for a host run of an in-memory table; the device lane holds the tight one. */
     private val queryBudgetMs = 250L
 
@@ -91,7 +97,7 @@ class LibraryPerformanceTest {
         val count = timed("count") { repository.observeLibraryCount(LibraryFilter.None).first() }
 
         assertThat(window).hasSize(120)
-        assertThat(count).isEqualTo(1_000 - 11)
+        assertThat(count).isEqualTo(topLevelUnpinned)
     }
 
     @Test
@@ -109,7 +115,7 @@ class LibraryPerformanceTest {
             limit += 120
         }
 
-        assertThat(loaded).isEqualTo(1_000 - 11)
+        assertThat(loaded).isEqualTo(topLevelUnpinned)
     }
 
     @Test
@@ -144,7 +150,7 @@ class LibraryPerformanceTest {
         assertThat(byTag).isNotEmpty()
         assertThat(byType).isNotEmpty()
         assertThat(folderView).isNotEmpty()
-        assertThat(pinned.size).isEqualTo(11)
+        assertThat(pinned.size).isEqualTo(4)
     }
 
     @Test

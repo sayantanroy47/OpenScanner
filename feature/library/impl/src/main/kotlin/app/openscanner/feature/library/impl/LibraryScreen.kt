@@ -97,8 +97,10 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.LibraryFilter
+import app.openscanner.core.model.LibrarySort
 import app.openscanner.core.model.PersonId
 import app.openscanner.core.model.ProcessingState
+import app.openscanner.core.model.SortKey
 import app.openscanner.core.ui.OsCollapsedTitleBar
 import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
@@ -245,7 +247,7 @@ fun LibraryScreen(
             state.documents.maxByOrNull { it.updatedAt }?.takeIf { it.isToday() }
         }
     }
-    val groups = rememberGroups(state.documents.filter { it.id != latest?.id })
+    val groups = rememberGroups(state.documents.filter { it.id != latest?.id }, state.sort)
     val listLayout = state.layout == LibraryLayout.LIST
     val glass = rememberGlassState()
     val gridState = rememberLazyGridState()
@@ -333,7 +335,8 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (!state.filtering && recentOutside.isNotEmpty()) {
+            // Files opened from other apps belong to no folder, so they are listed at the top level only.
+            if (!state.filtering && state.folder == null && recentOutside.isNotEmpty()) {
                 item(key = "outside-recent", span = { GridItemSpan(maxLineSpan) }) {
                     OutsideRecentSection(
                         recent = recentOutside,
@@ -394,8 +397,10 @@ fun LibraryScreen(
             }
             var position = 2
             groups.forEach { group ->
-                item(key = "header-${group.key}", span = { GridItemSpan(maxLineSpan) }) {
-                    OsGroupHeading(text = group.label(), count = group.documents.size)
+                if (group.headed) {
+                    item(key = "header-${group.key}", span = { GridItemSpan(maxLineSpan) }) {
+                        OsGroupHeading(text = group.label(), count = group.documents.size)
+                    }
                 }
                 group.documents.forEach { document ->
                     val index = position++
@@ -668,7 +673,13 @@ private enum class Group(@param:StringRes val label: Int) {
  * One heading's documents. Today and This week are one group each; older documents fall into one group per month
  * ("September", or "September 2025" for another year), so a long library reads as a calendar (idea board 15).
  */
-private data class DocumentGroup(val kind: Group, val month: YearMonth?, val documents: List<Document>) {
+private data class DocumentGroup(
+    val kind: Group,
+    val month: YearMonth?,
+    val documents: List<Document>,
+    /** False when the order is not by a date: the list is then one run with no heading over it. */
+    val headed: Boolean = true,
+) {
     val key: String get() = month?.toString() ?: kind.name
 
     @Composable
@@ -679,21 +690,39 @@ private data class DocumentGroup(val kind: Group, val month: YearMonth?, val doc
     }
 }
 
+/**
+ * The documents in the order the library asked for, under date headings when that order is a date. The headings follow the
+ * chosen date (created or changed) over runs of the list as it came; re-sorting by the change date here had thrown away a
+ * sort by name, size or pages, and those orders now show as one list without headings.
+ */
 @Composable
-private fun rememberGroups(documents: List<Document>): List<DocumentGroup> = remember(documents) {
+private fun rememberGroups(documents: List<Document>, sort: LibrarySort): List<DocumentGroup> = remember(documents, sort) {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    documents
-        .sortedByDescending { it.updatedAt }
-        .groupBy { document ->
-            val day = Instant.ofEpochMilli(document.updatedAt.toEpochMilliseconds()).atZone(zone).toLocalDate()
-            when {
-                day == today -> Group.TODAY to null
-                day.isAfter(today.minusDays(7)) -> Group.WEEK to null
-                else -> Group.EARLIER to YearMonth.from(day)
-            }
+    val dateOf: ((Document) -> kotlin.time.Instant)? = when (sort.key) {
+        SortKey.MODIFIED -> { document -> document.updatedAt }
+        SortKey.CREATED -> { document -> document.createdAt }
+        else -> null
+    }
+    if (dateOf == null) return@remember if (documents.isEmpty()) emptyList() else listOf(
+        DocumentGroup(Group.EARLIER, month = null, documents = documents, headed = false),
+    )
+    val runs = mutableListOf<DocumentGroup>()
+    documents.forEach { document ->
+        val day = Instant.ofEpochMilli(dateOf(document).toEpochMilliseconds()).atZone(zone).toLocalDate()
+        val (kind, month) = when {
+            day == today -> Group.TODAY to null
+            day.isAfter(today.minusDays(7)) -> Group.WEEK to null
+            else -> Group.EARLIER to YearMonth.from(day)
         }
-        .map { (key, list) -> DocumentGroup(key.first, key.second, list) }
+        val last = runs.lastOrNull()
+        if (last != null && last.kind == kind && last.month == month) {
+            runs[runs.lastIndex] = last.copy(documents = last.documents + document)
+        } else {
+            runs += DocumentGroup(kind, month, listOf(document))
+        }
+    }
+    runs
 }
 
 /**

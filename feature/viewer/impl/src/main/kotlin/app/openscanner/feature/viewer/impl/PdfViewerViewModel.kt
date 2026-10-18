@@ -142,6 +142,9 @@ class PdfViewerViewModel(
     /** Fill & Sign for this document, or null when the document has no form or cannot be written back (M4 4.1). */
     private var fillSession: FillSignSession? = null
 
+    /** Fill & Sign asked for before the document was open (the Fill and sign tool), applied when the session starts. */
+    private var fillWanted = false
+
     /** The region the loupe is drawing; cancelled when a newer region is asked for or the loupe goes (FR-FRM-002). */
     private var loupeJob: Job? = null
     private val history = JumpHistory<ViewerPosition>()
@@ -202,7 +205,16 @@ class PdfViewerViewModel(
             PdfViewerAction.DocumentChanged -> viewModelScope.launch { reopen() }
             is PdfViewerAction.Annotate -> annotate(action.action)
             is PdfViewerAction.OpenProTool -> openProTool(action.tool)
-            is PdfViewerAction.FillSign -> fillSession?.onAction(action.action)
+            is PdfViewerAction.FillSign -> {
+                val session = fillSession
+                if (session != null) {
+                    session.onAction(action.action)
+                } else if (action.action is FillSignAction.Activate) {
+                    // The Fill and sign tool asks for the mode as the screen opens, before the document has; the session takes the
+                    // request when it starts. Dropped, the tool opened as the plain viewer and its fields took no input.
+                    fillWanted = action.action.on
+                }
+            }
             is PdfViewerAction.Loupe -> loupe(action.request)
             PdfViewerAction.LoupeEnd -> endLoupe()
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
@@ -333,7 +345,7 @@ class PdfViewerViewModel(
         when (failure) {
             null -> ready()
             PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
-            PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
+            PdfOpenFailure.UNREADABLE -> fail(if (noAccess) ViewerFailure.NO_ACCESS else ViewerFailure.UNREADABLE)
             PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
             // The parser stopped on this file in its own process (FR-SEC-013): the file is not opened, and the app is untouched.
             PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
@@ -342,6 +354,9 @@ class PdfViewerViewModel(
 
     /** The password the document is open with (null for none), kept so a reopen after a write does not ask for it again. */
     private var openedWith: String? = null
+
+    /** True when an external file could not even be opened for reading, as opposed to read and found not to be a PDF. */
+    private var noAccess = false
 
     /**
      * Opens the source with [password] (null for none). Null on success, with the document held and its renderer made; otherwise the
@@ -356,7 +371,7 @@ class PdfViewerViewModel(
                     engine.open(PdfSource.FilePath(file), password)
                 }
                 is ViewerSource.External -> {
-                    val handle = externals.open(s.uri) ?: return PdfOpenFailure.UNREADABLE
+                    val handle = externals.open(s.uri) ?: return PdfOpenFailure.UNREADABLE.also { noAccess = true }
                     try {
                         engine.open(PdfSource.Descriptor(handle.fd), password)
                     } finally {
@@ -432,7 +447,8 @@ class PdfViewerViewModel(
         val fillDocument = (source as? ViewerSource.Library)?.documentId
         if (opened is PdfFormDocument && opened is PdfAnnotationDocument && fillDocument != null) {
             // A session that replaces the one before it after a write keeps the mode it was in.
-            val wasActive = fillSession?.state?.value?.active == true
+            val wasActive = fillSession?.state?.value?.active == true || fillWanted
+            fillWanted = false
             val session = FillSignSession(
                 documentId = fillDocument,
                 forms = opened,

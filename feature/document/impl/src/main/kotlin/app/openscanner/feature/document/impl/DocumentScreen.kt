@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -242,6 +243,13 @@ fun DocumentScreen(
     val copiedMessage = stringResource(R.string.os_feature_document_impl_copy_done)
     val noContactsMessage = stringResource(R.string.os_feature_document_impl_contact_no_app)
     var pendingUndo by remember { mutableStateOf<String?>(null) }
+    val trashedMessage = stringResource(R.string.os_feature_document_impl_trashed)
+    // A deleted document goes to the trash and the screen closes; the undo is offered on the screen behind (FR-UX-005).
+    val trashWithUndo: () -> Unit = {
+        viewModel.onAction(DocumentAction.TrashDocument)
+        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.restoreFromTrash() }
+        onBack()
+    }
 
     LaunchedEffect(pendingUndo) {
         val message = pendingUndo ?: return@LaunchedEffect
@@ -539,10 +547,7 @@ fun DocumentScreen(
                 onShare = onShare,
                 onEdit = { currentPage?.let { onEdit(it.id.value) } },
                 onCopyText = copyText,
-                onDelete = {
-                    viewModel.onAction(DocumentAction.TrashDocument)
-                    onBack()
-                },
+                onDelete = trashWithUndo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -580,9 +585,8 @@ fun DocumentScreen(
                     onInsertFile()
                 },
                 onDelete = {
-                    viewModel.onAction(DocumentAction.TrashDocument)
                     viewModel.onAction(DocumentAction.DismissDetails)
-                    onBack()
+                    trashWithUndo()
                 },
                 onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
                 onDismiss = { viewModel.onAction(DocumentAction.DismissDetails) },
@@ -1012,6 +1016,8 @@ private fun PageCell(
                 path = page.thumbPath,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
+                // The whole page, not a crop of it: a page turned on its side cropped into this upright tile looked unturned.
+                contentScale = ContentScale.Fit,
                 alignment = Alignment.TopCenter,
             )
             if (retake) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -400,7 +401,7 @@ private fun PeopleList(state: InboxState, onAction: (InboxAction) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Text(text = person.name, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = stringResource(R.string.os_feature_inbox_impl_people_count, person.documentCount),
+                    text = pluralStringResource(R.plurals.os_feature_inbox_impl_people_count, person.documentCount, person.documentCount),
                     color = OsTheme.colors.inkFaint,
                     style = MaterialTheme.typography.labelMedium,
                 )

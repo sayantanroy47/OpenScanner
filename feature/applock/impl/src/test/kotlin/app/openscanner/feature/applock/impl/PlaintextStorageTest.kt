@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
 import java.io.File
 
 /**
@@ -36,9 +37,11 @@ import java.io.File
  * nothing because it looked in the wrong place cannot pass.
  *
  * The Keystore is not present under Robolectric, so the sealing key is a Tink key made in memory: the storage claim is the
- * same, and the Keystore wrapping is checked on a device (`KeystoreSecretAeadDeviceTest`).
+ * same, and the Keystore wrapping is checked on a device (`KeystoreSecretAeadDeviceTest`). Conscrypt is off for the same
+ * reason as in `SharedPreferencesSecretSourceTest`: Tink's AES-GCM cannot run through it on this JDK.
  */
 @RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class PlaintextStorageTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

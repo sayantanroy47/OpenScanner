@@ -141,7 +141,9 @@ internal fun ToolbarRow(
             text = stringResource(sort.key.labelRes()),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
+            // Two lines: on a 360 dp phone the label has about 60 dp beside the chip and the buttons, and one line cut
+            // "Date modified" to "Date m…". Two lines of this size still fit the row's 48 dp.
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

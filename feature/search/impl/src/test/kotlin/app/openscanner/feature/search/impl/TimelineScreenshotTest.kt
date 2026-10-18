@@ -86,4 +86,11 @@ class TimelineScreenshotTest(
         }
         screenshot.capture("timeline_empty")
     }
+
+    companion object {
+        /** Every theme variant, so the timeline is baselined in each one the way the other search screens are. */
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun variants(): List<ThemeVariant> = ThemeVariant.all
+    }
 }

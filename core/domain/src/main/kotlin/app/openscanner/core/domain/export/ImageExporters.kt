@@ -105,8 +105,11 @@ class ZipExporter(
                     zip.write(page.jpeg)
                     zip.closeEntry()
                 }
+                // Synced inside: closing the zip closes the file under it, and syncing a closed file threw
+                // SyncFailedException, so every ZIP export failed.
+                zip.finish()
+                fileOut.fd.sync()
             }
-            fileOut.fd.sync()
         }
         if (!temp.renameTo(target)) {
             target.delete()

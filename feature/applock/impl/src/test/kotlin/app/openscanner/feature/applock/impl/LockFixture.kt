@@ -14,6 +14,7 @@ import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.AeadKeyTemplates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -88,9 +89,14 @@ class LockFixture(private val dir: File, private val aead: Aead = testAead()) : 
         )
     }
 
-    /** Simulates a process restart: same files, same clock, new controller. */
-    fun restart() {
+    /**
+     * Simulates a process restart: same files, same clock, new controller. It waits for the old scope to finish, because the old
+     * DataStore releases its file only when its work has stopped, and a new one on the same file before that is refused.
+     */
+    suspend fun restart() {
+        val old = scope.coroutineContext[Job]
         scope.cancel()
+        old?.join()
         scope = newScope()
         open()
     }
@@ -102,8 +108,11 @@ class LockFixture(private val dir: File, private val aead: Aead = testAead()) : 
     private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 }
 
-/** Polls [condition] until it holds, failing after a few seconds: the controller publishes on its own coroutines. */
-suspend fun eventually(message: String = "condition never became true", condition: () -> Boolean) {
+/**
+ * Polls [condition] until it holds, failing after a few seconds: the controller publishes on its own coroutines. The condition
+ * may suspend, so it can read the secret store as well as the settings.
+ */
+suspend fun eventually(message: String = "condition never became true", condition: suspend () -> Boolean) {
     withTimeout(FIVE_SECONDS) {
         while (!condition()) delay(POLL_MILLIS)
     }

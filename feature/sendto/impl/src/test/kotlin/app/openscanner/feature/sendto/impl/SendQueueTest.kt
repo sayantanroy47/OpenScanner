@@ -111,7 +111,7 @@ class SendQueueTest {
         val changed = queue.request(docId, DestinationIds.FOLDER)
 
         assertTrue(changed is SendRequest.Queued && changed.started)
-        assertEquals(UploadJobState.QUEUED, dao.all().single().state)
+        assertEquals(UploadJobState.QUEUED.name, dao.all().single().state)
     }
 
     @Test
@@ -134,7 +134,7 @@ class SendQueueTest {
 
         assertEquals(SendStep.DONE, step)
         val row = dao.all().single()
-        assertEquals(UploadJobState.SENT, row.state)
+        assertEquals(UploadJobState.SENT.name, row.state)
         assertEquals("remote-1", row.remoteId)
         val request = folder.requests.single()
         assertEquals(request.file.inputStream().sha256Hex(), request.contentHash)
@@ -160,7 +160,7 @@ class SendQueueTest {
 
         assertEquals(SendStep.RETRY, step)
         val row = dao.all().single()
-        assertEquals(UploadJobState.WAITING, row.state)
+        assertEquals(UploadJobState.WAITING.name, row.state)
         assertEquals("folder_write_failed", row.reasonKey)
         assertNull(row.nextAttemptAt)
     }
@@ -188,7 +188,7 @@ class SendQueueTest {
 
         assertEquals(SendStep.DONE, last)
         val row = dao.all().single()
-        assertEquals(UploadJobState.FAILED, row.state)
+        assertEquals(UploadJobState.FAILED.name, row.state)
         assertEquals(SendQueue.REASON_GAVE_UP, row.reasonKey)
     }
 
@@ -199,7 +199,7 @@ class SendQueueTest {
         queue.request(docId, DestinationIds.FOLDER)
         assertEquals(SendStep.DONE, queue.run(dao.all().single().id))
         val row = dao.all().single()
-        assertEquals(UploadJobState.FAILED, row.state)
+        assertEquals(UploadJobState.FAILED.name, row.state)
         assertEquals("folder_permission_lost", row.reasonKey)
     }
 
@@ -209,7 +209,7 @@ class SendQueueTest {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER)
         assertEquals(SendStep.DONE, queue.run(dao.all().single().id))
-        assertEquals(UploadJobState.NEEDS_SIGN_IN, dao.all().single().state)
+        assertEquals(UploadJobState.NEEDS_SIGN_IN.name, dao.all().single().state)
     }
 
     @Test
@@ -219,7 +219,7 @@ class SendQueueTest {
         queue.request(docId, "drive")
         assertEquals(SendStep.DONE, queue.run(dao.all().single().id))
         assertTrue("no upload without a connection", cloud.requests.isEmpty())
-        assertEquals(UploadJobState.NEEDS_SIGN_IN, dao.all().single().state)
+        assertEquals(UploadJobState.NEEDS_SIGN_IN.name, dao.all().single().state)
         assertEquals(SendQueue.REASON_SIGN_IN, dao.all().single().reasonKey)
     }
 
@@ -243,7 +243,7 @@ class SendQueueTest {
         assertEquals(SendStep.DONE, queue.run(id))
         assertNull(drive.requests[0].resumeToken)
         assertEquals("https://upload.example/session/1", drive.requests[1].resumeToken)
-        assertEquals(UploadJobState.SENT, dao.all().single().state)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
     }
 
     @Test
@@ -253,7 +253,7 @@ class SendQueueTest {
         queue.request(docId, DestinationIds.FOLDER)
         assertEquals(SendStep.DONE, queue.run(dao.all().single().id))
         val row = dao.all().single()
-        assertEquals(UploadJobState.FAILED, row.state)
+        assertEquals(UploadJobState.FAILED.name, row.state)
         assertEquals(SendQueue.REASON_EXPORT_FAILED, row.reasonKey)
         assertTrue(folder.requests.isEmpty())
     }
@@ -304,7 +304,7 @@ class SendQueueTest {
         queue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
         queue.run(dao.all().single().id)
         assertTrue(source.trashed.isEmpty())
-        assertEquals(UploadJobState.SENT, dao.all().single().state)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
     }
 
     @Test
@@ -348,7 +348,7 @@ class SendQueueTest {
         val retried = queue.retry(id)
 
         assertTrue(retried is SendRequest.Queued && retried.started)
-        assertEquals(UploadJobState.QUEUED, dao.all().single().state)
+        assertEquals(UploadJobState.QUEUED.name, dao.all().single().state)
     }
 
     @Test

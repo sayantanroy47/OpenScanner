@@ -88,7 +88,7 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         super.onCreate()
         // The PDF parser runs in its own isolated process (FR-SEC-013), and that process runs this class too. It holds none of the
         // app's data, so it skips everything below: the graph, the crash reporter, the app lock and the flags stay in the app.
-        if (app.openscanner.engine.pdf.isolated.PdfParseProcess.isWorkerProcess(currentProcessName())) return
+        if (app.openscanner.engine.pdf.isolated.PdfParseProcess.isWorkerProcess(currentProcessName()) || isIsolatedProcess()) return
         app.openscanner.core.flags.BuildFlags.init(this)
         app.openscanner.core.common.OsLog.i("App", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         // A crash leaves a scrubbed report on the phone only if the person turned that on (M1 1.25-03); nothing is ever sent.
@@ -110,6 +110,10 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         // The app lock follows the whole process going to the background and coming back (FR-SEC-004).
         container.appLockController.observeProcessLifecycle()
     }
+
+    /** True in any isolated process: it can reach no storage, so none of the app's startup can run there (API 28+). */
+    private fun isIsolatedProcess(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && android.os.Process.isIsolated()
 
     /**
      * The name of the process this object runs in. `getProcessName()` is API 28; below that the name is the start of the kernel's command

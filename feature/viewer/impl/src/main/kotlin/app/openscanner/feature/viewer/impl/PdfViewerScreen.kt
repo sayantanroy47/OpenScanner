@@ -19,9 +19,11 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -192,7 +194,7 @@ fun PdfViewerScreen(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_ocr_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = OsTheme.colors.inkFaint,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             )
         }
     }
@@ -237,7 +239,9 @@ fun PdfViewerContent(
         onDispose { view.keepScreenOn = false }
     }
     val shareTitle = stringResource(ViewerR.string.os_feature_viewer_impl_share_title)
-    Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background)) {
+    // The paper runs under the system bars; the pages and the chrome stop at them. The app gives screens no insets, and the viewer's
+    // top bar sat under the status bar (its buttons could not be tapped) and its bottom bar under the navigation bar.
+    Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background).systemBarsPadding()) {
         val failure = state.failure
         val prompt = state.passwordPrompt
         if (failure == ViewerFailure.PASSWORD && prompt != null) {
@@ -724,6 +728,7 @@ private fun FailureMessage(failure: ViewerFailure, onBack: () -> Unit) {
         ViewerFailure.UNREADABLE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unreadable)
         ViewerFailure.NO_PAGES -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_pages)
         ViewerFailure.UNSAFE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unsafe)
+        ViewerFailure.NO_ACCESS -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_access)
     }
     OsEmptyState(
         title = stringResource(ViewerR.string.os_feature_viewer_impl_failure_title),

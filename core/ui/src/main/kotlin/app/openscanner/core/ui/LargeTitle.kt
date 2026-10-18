@@ -3,6 +3,7 @@ package app.openscanner.core.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,10 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.glass.GlassState
@@ -55,20 +59,49 @@ fun OsLargeTitle(
             .padding(top = 14.dp, bottom = 6.dp),
     ) {
         // The actions sit beside the title; the line under it has the whole width, so it does not wrap early.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // One line that shrinks to fit (large text, a long name, two chips beside it) rather than cutting the
-            // screen's own name short.
-            val hero = OsTheme.type.hero
-            BasicText(
-                text = title,
-                style = hero.copy(color = OsTheme.colors.ink),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = hero.fontSize, stepSize = 1.sp),
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
+        val hero = OsTheme.type.hero
+        val measurer = rememberTextMeasurer()
+        // How wide the title is at its smallest step: narrower than that beside the actions and they go on a line of their own.
+        val smallest = remember(title, hero, measurer) {
+            measurer.measure(title, hero.copy(fontSize = TITLE_MIN_SIZE), maxLines = 1).size.width
+        }
+        val gap = with(LocalDensity.current) { ACTIONS_GAP.roundToPx() }
+        Layout(
+            content = {
+                // One line that shrinks to fit (large text, a long name, two chips beside it) rather than cutting the
+                // screen's own name short.
+                BasicText(
+                    text = title,
+                    style = hero.copy(color = OsTheme.colors.ink),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = TITLE_MIN_SIZE, maxFontSize = hero.fontSize, stepSize = 1.sp),
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (trailing != null) Box { trailing() }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val actions = measurables.getOrNull(1)?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val beside = actions == null || width - actions.width >= smallest
+            val text = measurables[0].measure(
+                Constraints(maxWidth = if (beside) width - (actions?.width ?: 0) else width),
             )
-            if (trailing != null) trailing()
+            if (beside) {
+                // A narrow pane (a list beside its detail, a phone on its side with three chips) left too little room, and the
+                // smallest step was still cut ("Librar"); below this width the actions move under the title instead.
+                val height = maxOf(text.height, actions?.height ?: 0)
+                layout(width, height) {
+                    text.place(0, (height - text.height) / 2)
+                    actions?.place(width - actions.width, (height - actions.height) / 2)
+                }
+            } else {
+                val actionsHeight = actions?.height ?: 0
+                layout(width, text.height + gap + actionsHeight) {
+                    text.place(0, 0)
+                    actions?.place(0, text.height + gap)
+                }
+            }
         }
         if (subtitle != null) {
             Text(
@@ -179,3 +212,9 @@ fun OsGroupHeading(text: String, count: Int, modifier: Modifier = Modifier) {
 
 /** How far the big title scrolls before the bar is fully in. */
 private const val COLLAPSE_DISTANCE = 72f
+
+/** The smallest step the large title shrinks to before its actions move under it. */
+private val TITLE_MIN_SIZE = 22.sp
+
+/** The space between the title and its actions when they sit under it. */
+private val ACTIONS_GAP = 8.dp

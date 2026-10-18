@@ -52,13 +52,13 @@ class LearningSimulationTest {
     }
 
     /** Runs the sequence and returns, for each document, whether the classifier needed a correction for it. */
-    private suspend fun runSequence(seed: Int, count: Int, learn: Boolean): List<Boolean> {
+    private suspend fun runSequence(seed: Int, count: Int, learn: Boolean, learner: SuggestionFixture = world): List<Boolean> {
         val random = Random(seed)
         return (0 until count).map { index ->
             val folder = folders.random(random)
             val words = document(random, folder)
-            val answer = world.classifier.model(SuggestionKinds.FOLDER).predict(words)?.label
-            if (learn) world.classifier.learn(DocumentId("doc-$index"), SuggestionKinds.FOLDER, folder, words)
+            val answer = learner.classifier.model(SuggestionKinds.FOLDER).predict(words)?.label
+            if (learn) learner.classifier.learn(DocumentId("doc-$index"), SuggestionKinds.FOLDER, folder, words)
             answer != folder
         }
     }
@@ -88,7 +88,8 @@ class LearningSimulationTest {
     @Test
     fun `the same seeded sequence gives the same corrections every run`() = runTest {
         val first = runSequence(seed = 7, count = 30, learn = true)
-        val second = runSequence(seed = 7, count = 30, learn = true)
+        // A second learner, so the second run starts where the first did and not from the examples the first one filed.
+        val second = runSequence(seed = 7, count = 30, learn = true, learner = SuggestionFixture(temp))
         assertThat(second).isEqualTo(first)
     }
 

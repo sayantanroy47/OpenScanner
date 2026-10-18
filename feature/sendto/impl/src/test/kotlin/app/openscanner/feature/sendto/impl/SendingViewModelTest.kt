@@ -87,12 +87,12 @@ class SendingViewModelTest {
         sendQueue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
         sendQueue.run(id)
-        assertEquals(UploadJobState.FAILED, dao.all().single().state)
+        assertEquals(UploadJobState.FAILED.name, dao.all().single().state)
 
         val vm = viewModel()
         vm.retry(id)
 
-        assertEquals(UploadJobState.QUEUED, dao.all().single().state)
+        assertEquals(UploadJobState.QUEUED.name, dao.all().single().state)
         assertEquals(2, scheduler.scheduled.size)
     }
 
@@ -101,7 +101,7 @@ class SendingViewModelTest {
         sendQueue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
         viewModel().cancel(id)
-        assertEquals(UploadJobState.CANCELLED, dao.all().single().state)
+        assertEquals(UploadJobState.CANCELLED.name, dao.all().single().state)
         assertEquals(listOf(id), scheduler.cancelled)
     }
 
@@ -111,6 +111,6 @@ class SendingViewModelTest {
         val id = dao.all().single().id
         sendQueue.run(id)
         viewModel().cancel(id)
-        assertEquals(UploadJobState.SENT, dao.all().single().state)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
     }
 }

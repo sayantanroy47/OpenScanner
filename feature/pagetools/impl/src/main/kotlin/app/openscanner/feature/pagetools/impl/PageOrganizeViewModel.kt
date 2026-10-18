@@ -177,12 +177,16 @@ class PageOrganizeViewModel(
                     opened = result.opened
                     history.clear()
                     val pages = identityOf(result.opened.info)
-                    screen.value = PageOrganizeUiState(
-                        title = result.opened.title,
-                        status = OrganizeStatus.READY,
-                        pages = pages,
-                        saved = pages,
-                    )
+                    // The library list comes from its own flow, so a reopen (after a password) keeps the picker's documents.
+                    screen.update {
+                        PageOrganizeUiState(
+                            title = result.opened.title,
+                            status = OrganizeStatus.READY,
+                            pages = pages,
+                            saved = pages,
+                            library = it.library,
+                        )
+                    }
                 }
 
                 OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }

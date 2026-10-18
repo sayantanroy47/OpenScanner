@@ -118,7 +118,8 @@ fun PdfToOfficeContent(
                 .padding(horizontal = 18.dp),
         ) {
             OsSettingsSectionFrame(
-                title = stringResource(R.string.os_feature_convert_impl_pdf_title),
+                // The chosen file's heading; the tool's own name ("PDF to pictures") was here on every screen that shares it.
+                title = stringResource(R.string.os_feature_convert_impl_source_pdf),
                 art = PaperCutArt.PAGE,
             ) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {

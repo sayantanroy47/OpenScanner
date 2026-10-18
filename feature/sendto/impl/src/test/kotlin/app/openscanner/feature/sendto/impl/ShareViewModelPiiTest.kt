@@ -14,6 +14,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPage
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.ExporterRegistry
+import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.OriginalPageSource
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.ocr.OcrJob
@@ -37,7 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -72,7 +72,10 @@ class ShareViewModelPiiTest {
 
     @Before
     fun main() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        // The sheet debounces its build by real time (ShareViewModel.ESTIMATE_DEBOUNCE_MS). A test dispatcher's clock only moves
+        // when a test advances it, and these tests wait under runBlocking, so the build would never run. Unconfined runs the
+        // coroutines eagerly and lets the debounce use the real clock.
+        Dispatchers.setMain(Dispatchers.Unconfined)
     }
 
     @After
@@ -325,12 +328,13 @@ class ShareViewModelPiiTest {
                 parentFile?.mkdirs()
                 writeBytes(byteArrayOf(1))
             }
+            // Named as the real PDF exporter names it: from the spec's filename, so a masked copy's "(masked)" reaches the sheet.
             return ExportArtifact(
                 path = file.absolutePath,
                 format = spec.format,
                 mimeType = spec.format.mimeType,
                 sizeBytes = 1L,
-                displayName = "share.pdf",
+                displayName = FilenameTemplate.withExtension(spec.filename ?: "share", spec.format),
             )
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
@@ -44,31 +45,34 @@ class ViewerWorkspaceUiTest {
     private val library = FixtureLibrary(mapOf(first to "First document", second to "Second document"))
     private val states = mapOf(first to fixtureViewer("First document"), second to fixtureViewer("Second document"))
 
-    private fun show(widthDp: Float, front: DocumentId, partner: DocumentId?) {
+    /** Shows the workspace with [open] documents in its tabs; the tab strip is drawn only when more than one is open. */
+    private fun show(widthDp: Float, front: DocumentId, partner: DocumentId?, open: List<DocumentId> = listOf(first, second)) {
         val tabs = ViewerTabs()
-        tabs.open(first)
-        tabs.open(second)
+        open.forEach { tabs.open(it) }
         tabs.select(front)
         tabs.setPartner(partner)
+        // The theme is part of the tree the workspace reads its colours and type from, so it wraps the content as the app does.
         compose.setContent {
-            CompositionLocalProvider(LocalOsWindowSize provides OsWindowSize(widthDp = widthDp, heightDp = WINDOW_HEIGHT_DP)) {
-                Box(Modifier.fillMaxSize()) {
-                    ViewerWorkspaceScreen(
-                        documentId = front,
-                        tabs = tabs,
-                        library = library,
-                        onBack = {},
-                        pane = { id, paneModifier, _ ->
-                            PdfViewerContent(
-                                state = checkNotNull(states[id]),
-                                images = emptyMap(),
-                                onAction = {},
-                                onBack = {},
-                                onOpenExternal = {},
-                                modifier = paneModifier.testTag("pane-${id.value}"),
-                            )
-                        },
-                    )
+            OpenScannerTheme {
+                CompositionLocalProvider(LocalOsWindowSize provides OsWindowSize(widthDp = widthDp, heightDp = WINDOW_HEIGHT_DP)) {
+                    Box(Modifier.fillMaxSize()) {
+                        ViewerWorkspaceScreen(
+                            documentId = front,
+                            tabs = tabs,
+                            library = library,
+                            onBack = {},
+                            pane = { id, paneModifier, _ ->
+                                PdfViewerContent(
+                                    state = checkNotNull(states[id]),
+                                    images = emptyMap(),
+                                    onAction = {},
+                                    onBack = {},
+                                    onOpenExternal = {},
+                                    modifier = paneModifier.testTag("pane-${id.value}"),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -110,7 +114,7 @@ class ViewerWorkspaceUiTest {
 
     @Test
     fun the_tab_strip_is_not_drawn_for_a_single_document() {
-        show(widthDp = EXPANDED_WIDTH_DP, front = first, partner = null)
+        show(widthDp = EXPANDED_WIDTH_DP, front = first, partner = null, open = listOf(first))
 
         compose.onAllNodesWithText("Second document").assertCountEquals(0)
     }

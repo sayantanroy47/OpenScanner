@@ -13,7 +13,7 @@ import app.openscanner.feature.sendto.api.UploadResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +23,9 @@ import org.junit.Test
 /**
  * The watcher that sends each finished document (FR-SND-003): what counts as finished, what is left alone, and what the settings
  * decide. The library is a fake flow the test writes into, so each step is a change a person would make.
+ *
+ * Time is advanced with [runCurrent], not `advanceUntilIdle`: the watcher is a background coroutine, and `advanceUntilIdle`
+ * returns without running background work, so the watcher would never see a change.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutoExportCoordinatorTest {
@@ -71,7 +74,7 @@ class AutoExportCoordinatorTest {
     fun `documents already finished when watching began are not sent`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(scheduler.scheduled.isEmpty())
     }
 
@@ -79,10 +82,10 @@ class AutoExportCoordinatorTest {
     fun `a document finished after watching began is sent to the folder`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
 
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(1, scheduler.scheduled.size)
         assertEquals("b", scheduler.scheduled.single().first.documentId)
@@ -92,15 +95,15 @@ class AutoExportCoordinatorTest {
     fun `a document is sent once it is finished, not while it is still processing`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
 
         val processing = document(id = "c").copy(processingState = ProcessingState.PROCESSING)
         library.documents.value = listOf(finished("a"), processing)
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(scheduler.scheduled.isEmpty())
 
         library.documents.value = listOf(finished("a"), finished("c"))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, scheduler.scheduled.size)
     }
 
@@ -108,11 +111,11 @@ class AutoExportCoordinatorTest {
     fun `a document that is emitted again unchanged is not sent again`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, scheduler.scheduled.size)
     }
 
@@ -120,11 +123,11 @@ class AutoExportCoordinatorTest {
     fun `a document that is edited and finished again is sent again as a new version`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b", updated = 1_000L))
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b", updated = 2_000L))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(2, scheduler.scheduled.size)
         assertTrue(scheduler.scheduled[0].first.contentHash != scheduler.scheduled[1].first.contentHash)
     }
@@ -134,9 +137,9 @@ class AutoExportCoordinatorTest {
         settings.update { it.copy(autoExport = false) }
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(scheduler.scheduled.isEmpty())
     }
 
@@ -145,9 +148,9 @@ class AutoExportCoordinatorTest {
         settings.update { it.copy(defaultFolderUri = null) }
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(scheduler.scheduled.isEmpty())
     }
 
@@ -156,9 +159,9 @@ class AutoExportCoordinatorTest {
         settings.update { it.copy(inboxMode = true) }
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)
-        advanceUntilIdle()
+        runCurrent()
         library.documents.value = listOf(finished("a"), finished("b"))
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(scheduler.scheduled.single().first.inboxRemove)
     }
 }

@@ -46,7 +46,9 @@ class SignatureRepositoryTest {
     private fun repository(): SignatureRepository = SignatureRepository(
         dao = dao,
         secrets = secrets,
-        dispatchers = TestDispatchers(),
+        // Eager, like every other repository test here: runTest owns its own scheduler, and a standard dispatcher's scheduler
+        // is a second one, which runTest rejects the first time the repository's work is queued on it.
+        dispatchers = TestDispatchers(eager = true),
         newId = { "id-${++sequence}" },
         now = { clock++ },
     )

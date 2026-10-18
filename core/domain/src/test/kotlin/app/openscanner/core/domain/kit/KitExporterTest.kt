@@ -254,7 +254,11 @@ class KitExporterTest {
         )
     }
 
-    /** A PDF exporter whose files say how many pages they hold, and whose size is [bytesPerPage] for each one. */
+    /**
+     * A PDF exporter whose files say how many pages they hold, and whose size is [bytesPerPage] for each one. The file on disk is
+     * padded to that size, as a real export's is: the export search reads a cached file's length back, so a file that was smaller
+     * than the size reported would look as though it fitted its cap when it did not. The padding is spaces, which the marker reader trims.
+     */
     private inner class RecordingExporter : Exporter {
         override val format = ExportFormat.PDF
         var bytesPerPage: Long = 100
@@ -267,9 +271,10 @@ class KitExporterTest {
             destination: String,
         ): ExportArtifact {
             destinations[document.title] = destination
+            val size = bytesPerPage * pages.size
             val file = File(destination).apply { parentFile?.mkdirs() }
-            file.writeText(FakeMarkerPdfEditor.markerOf(pages.size))
-            return ExportArtifact(destination, format, format.mimeType, bytesPerPage * pages.size, "${document.title}.pdf")
+            file.writeText(FakeMarkerPdfEditor.markerOf(pages.size).padEnd(size.toInt(), ' '))
+            return ExportArtifact(destination, format, format.mimeType, size, "${document.title}.pdf")
         }
     }
 

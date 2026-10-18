@@ -138,7 +138,7 @@ class NamingTemplateTest {
     fun `a fallback chain uses the first token with a value`() {
         assertThat(render("{type|issuer|title}")).isEqualTo("Acme Ltd")
         assertThat(render("{type|issuer|title}", full.copy(issuer = null))).isEqualTo("Lease renewal")
-        assertThat(render("{type|issuer|title}", full.copy(issuer = null, title = null))).isEqualTo("Dear tenant")
+        assertThat(render("{type|issuer|title|firstline}", full.copy(issuer = null, title = null))).isEqualTo("Dear tenant")
     }
 
     @Test

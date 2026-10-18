@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,9 +91,12 @@ fun PageWorkbenchScreen(
             }
             item { GridHeader(state, viewModel::onAction) }
             items(state.pages.chunked(GRID_COLUMNS), key = { row -> row.first().key }) { row ->
-                Row(
+                // A cell that does not fit goes to the next line; in a Row a long title ("Merged document 3") was crushed into what
+                // width was left and broke a letter a line.
+                FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     for (cell in row) {
                         OsChip(
@@ -125,7 +130,19 @@ fun PageWorkbenchScreen(
                 }
 
                 WorkbenchTab.SCAN -> {
-                    scanTab(state, viewModel::onAction, onSaveZip = { zipSaver.launch("pages-images.zip") })
+                    scanTab(
+                        state,
+                        viewModel::onAction,
+                        // The save dialog makes the file at once, so the one-file rule is checked first: asked across files, it
+                        // left an empty ZIP behind with the explanation.
+                        onSaveZip = {
+                            if (state.targetDocument() != null) {
+                                zipSaver.launch("pages-images.zip")
+                            } else {
+                                viewModel.onAction(PageWorkbenchAction.NeedOneFile)
+                            }
+                        },
+                    )
                     scanExtras(state, viewModel::onAction)
                 }
             }
@@ -188,7 +205,7 @@ private fun FilesSection(state: PageWorkbenchUiState, onAction: (PageWorkbenchAc
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(
                     text = "${file.title.ifEmpty { stringResource(R.string.os_feature_pagetools_impl_workbench_untitled) }}, " +
-                        stringResource(R.string.os_feature_pagetools_impl_workbench_pages, file.pageCount),
+                        pluralStringResource(R.plurals.os_feature_pagetools_impl_workbench_pages, file.pageCount, file.pageCount),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -209,7 +226,7 @@ private fun GridHeader(state: PageWorkbenchUiState, onAction: (PageWorkbenchActi
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(R.string.os_feature_pagetools_impl_workbench_pages, state.pages.size),
+            text = pluralStringResource(R.plurals.os_feature_pagetools_impl_workbench_pages, state.pages.size, state.pages.size),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
@@ -421,9 +438,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.scanTab(
 /** A row of chips that wraps to a new line when it runs out of width. */
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) {
-    Row(
+    // A FlowRow, as its name promises: a Row squeezed the last chips into what width was left, and "2 by 2" broke a letter a line.
+    FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         content()
     }
@@ -444,7 +463,7 @@ private fun ResultLines(state: PageWorkbenchUiState, onOpenDocument: (String) ->
         )
     }
     if (state.resultDocumentIds.isNotEmpty()) {
-        PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_documents_made, state.resultDocumentIds.size))
+        PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_workbench_documents_made, state.resultDocumentIds.size, state.resultDocumentIds.size))
     }
     if (state.busy) PdfIntro(stringResource(R.string.os_feature_pagetools_impl_busy))
 }

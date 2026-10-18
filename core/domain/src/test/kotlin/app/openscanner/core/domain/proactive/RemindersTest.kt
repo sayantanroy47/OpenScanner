@@ -94,7 +94,7 @@ class RemindersTest {
     }
 
     @Test
-    fun setting_the_same_reminder_again_queues_under_the_same_name_so_it_replaces_rather_than_adds() = runBlocking {
+    fun setting_the_same_reminder_again_queues_under_the_same_name_so_it_replaces_rather_than_adds(): Unit = runBlocking {
         val store = FakeProactiveStore()
         store.applyDue(doc, DuePlan(insert = listOf(candidate()), delete = emptyList()), now = 1L)
         val due = store.dueOf(doc).single()

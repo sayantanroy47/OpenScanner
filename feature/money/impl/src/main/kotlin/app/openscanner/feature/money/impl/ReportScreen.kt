@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.ChipTone
@@ -106,7 +107,7 @@ fun ReportScreen(viewModel: ReportViewModel) {
                     )
                 } else {
                     Text(
-                        text = stringResource(R.string.os_feature_money_impl_count, report.count),
+                        text = pluralStringResource(R.plurals.os_feature_money_impl_count, report.count, report.count),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.labelLarge,
                     )
