@@ -36,6 +36,19 @@ extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsE
             output.versionCode.set(BASE_VERSION_CODE + offset)
         }
     }
+    // Debug APKs store the native libraries uncompressed: deflating ~60 MB of ONNX Runtime, Paddle and MuPDF on
+    // every build, and inflating it again on a 2 GB emulator at install, was most of an incremental build's
+    // packaging time. Release keeps them compressed (see `packaging` below).
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(false)
+    }
+}
+
+// `-Popenscanner.devAbi=x86_64`: a local build for one device makes one split APK instead of four (three ABIs and
+// the universal one). Never for a release: those must carry every ABI.
+val devAbi = providers.gradleProperty("openscanner.devAbi").orNull
+if (devAbi != null && gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    throw GradleException("openscanner.devAbi=$devAbi is for local debug builds; remove it for a release build.")
 }
 
 extensions.configure<ApplicationExtension> {
@@ -84,8 +97,13 @@ extensions.configure<ApplicationExtension> {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true
+            if (devAbi != null) {
+                include(devAbi)
+                isUniversalApk = false
+            } else {
+                include("arm64-v8a", "armeabi-v7a", "x86_64")
+                isUniversalApk = true
+            }
         }
     }
 

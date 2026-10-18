@@ -1,5 +1,20 @@
 # Emulator lanes
 
+## The everyday loop (16 GB machine)
+
+```powershell
+# Once: a 2 GB AVD on the plain AOSP image (no Google Play services, which ate ~700 MB and the CPU), host GPU, 720p.
+tools\emulator\dev-avd.ps1
+
+# Each change: one x86_64 APK instead of four, native libraries stored uncompressed in debug.
+.\gradlew.bat :app:assembleFossDebug -Popenscanner.devAbi=x86_64
+tools\emulator\start-dev.ps1 -Install
+```
+
+Memory: Gradle 3 GB + Kotlin daemon 2 GB + at most two 2 GB test JVMs (`gradle.properties`), the emulator ~3 GB.
+That fits beside the emulator for an app build; for `verifyAll` or a clean build, `adb emu kill` first. Gradle daemons of
+other projects stay resident for three hours after their last build: `.\gradlew.bat --stop` in a project you have finished with.
+
 ## The Lite lane (M1 1.24-02)
 
 The Lite tier (FR-UX-016) is for 2-3 GB phones. `LiteTierDeviceTest` (in `app/src/androidTest`) takes a batch of generated
