@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.destinations.folder
 
+import android.app.Application
 import android.content.Context
+import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -27,6 +30,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ContentProviderController
 import java.io.File
 import java.io.IOException
@@ -53,14 +57,26 @@ class SafFolderStoreTest {
         storage = temp.newFolder("folder")
         FakeDocumentsProvider.storage = storage
         context = ApplicationProvider.getApplicationContext()
-        controller = Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(AUTHORITY)
+        // DocumentsProvider.attachInfo refuses to attach unless the provider is exported, grants URI permissions and is
+        // protected by MANAGE_DOCUMENTS. The system's own providers declare all three in their manifest, so the test
+        // declares the same, and holds the permission the way the system does when it talks to a provider.
+        shadowOf(context as Application).grantPermissions(MANAGE_DOCUMENTS)
+        val providerInfo = ProviderInfo().apply {
+            authority = AUTHORITY
+            exported = true
+            grantUriPermissions = true
+            readPermission = MANAGE_DOCUMENTS
+            writePermission = MANAGE_DOCUMENTS
+        }
+        controller = Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(providerInfo)
         val tree = DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT_ID)
         store = SafFolderStore(context.contentResolver, tree)
     }
 
     @After
     fun tearDown() {
-        controller.get().shutdown()
+        // A setup that failed before the provider attached leaves the controller unset; there is nothing to shut down then.
+        if (::controller.isInitialized) controller.get().shutdown()
     }
 
     @Test
@@ -157,6 +173,26 @@ class SafFolderStoreTest {
             return cursor
         }
 
+        /**
+         * The pre-O query form. `DocumentsProvider` refuses it ("Pre-Android-O query format not supported"), and Robolectric's resolver
+         * calls it directly, where a device reaches the O form through the binder. The folder store queries this way, so this form
+         * answers from the same two methods as the O form.
+         */
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor {
+            val documentId = DocumentsContract.getDocumentId(uri)
+            return if (uri.lastPathSegment == "children") {
+                queryChildDocuments(documentId, projection, sortOrder)
+            } else {
+                queryDocument(documentId, projection)
+            }
+        }
+
         override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
             val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
             addRow(cursor, documentId)
@@ -214,6 +250,7 @@ class SafFolderStoreTest {
 
     private companion object {
         const val AUTHORITY = "app.openscanner.test.saf"
+        const val MANAGE_DOCUMENTS = "android.permission.MANAGE_DOCUMENTS"
         const val ROOT_ID = "root"
         val ROOT_COLUMNS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_FLAGS)
         val DOCUMENT_COLUMNS = arrayOf(

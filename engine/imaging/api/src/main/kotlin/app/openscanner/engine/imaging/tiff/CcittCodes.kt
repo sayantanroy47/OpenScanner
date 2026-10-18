@@ -14,17 +14,17 @@ internal object CcittCodes {
     val HORIZONTAL = Code(0x1, 3)
 
     /**
-     * `VERTICAL[d + 3]` is the code for a vertical mode, where `d` is the offset of a1 from b1 (a1 = b1 + d), from -3 to +3.
-     * A negative offset is a VR code (the changing element lies to the right of b1), a positive one a VL code.
+     * `VERTICAL[d + 3]` is the code for a vertical mode, where `d = a1 - b1` is how far the changing element a1 lies from the
+     * reference's b1, from -3 to +3, so a1 = b1 + d. A positive offset is VR (a1 to the right of b1), a negative one is VL.
      */
     val VERTICAL: Array<Code> = arrayOf(
-        Code(0x3, 7), // d = -3, VR3
-        Code(0x3, 6), // d = -2, VR2
-        Code(0x3, 3), // d = -1, VR1
-        Code(0x1, 1), // d = 0, V0
-        Code(0x2, 3), // d = +1, VL1
-        Code(0x2, 6), // d = +2, VL2
-        Code(0x2, 7), // d = +3, VL3
+        Code(0x2, 7), // d = -3, VL3 (0000010): a1 three pixels left of b1
+        Code(0x2, 6), // d = -2, VL2 (000010)
+        Code(0x2, 3), // d = -1, VL1 (010)
+        Code(0x1, 1), // d = 0, V0 (1)
+        Code(0x3, 3), // d = +1, VR1 (011)
+        Code(0x3, 6), // d = +2, VR2 (000011)
+        Code(0x3, 7), // d = +3, VR3 (0000011)
     )
 
     /** The end-of-line code: twelve bits, eleven zeros and a one. Two of them end a Group 4 strip (EOFB). */

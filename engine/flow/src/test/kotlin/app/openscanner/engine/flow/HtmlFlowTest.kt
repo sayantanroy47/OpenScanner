@@ -66,9 +66,10 @@ class HtmlFlowTest {
         val text = HtmlFlow.toSpans("<body><pre>code  line\nnext line</pre><p>after</p></body>")
 
         val mono = text.spans(TypefaceSpan::class.java).single { it.family == "monospace" }
-        val inside = text.substring(text.getSpanStart(mono), text.getSpanEnd(mono))
+        // The block keeps its spaces as no-break spaces, so the text is compared with those read as ordinary spaces.
+        val inside = text.substring(text.getSpanStart(mono), text.getSpanEnd(mono)).replace('\u00A0', ' ')
         assertThat(inside).contains("next line")
-        assertThat(inside.replace(' ', ' ')).contains("code  line")
+        assertThat(inside).contains("code  line")
         assertThat(inside).contains("\n")
     }
 

@@ -92,7 +92,7 @@ class NaiveBayesTest {
     }
 
     @Test
-    fun `training is deterministic: the same examples give the same answers`() {
+    fun `training is deterministic, the same examples give the same answers`() {
         val examples = listOf(
             example("A", "one", "two"),
             example("A", "one", "three"),

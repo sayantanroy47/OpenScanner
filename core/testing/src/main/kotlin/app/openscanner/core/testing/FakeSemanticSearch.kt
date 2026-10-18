@@ -112,10 +112,11 @@ class MatchingSearchDao : SearchDao {
         rows += IndexedPage(pageId, documentId, title, text)
     }
 
-    override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> {
+    override suspend fun searchWords(match: String, limit: Int, filtered: Boolean, docIds: List<String>): List<SearchHitRow> {
         if (failing) error("the index is broken")
         val terms = match.split(' ').map { it.trim('"', '*').lowercase() }.filter { it.isNotEmpty() }
         return rows
+            .filter { row -> !filtered || row.documentId in docIds }
             .filter { row -> terms.all { term -> (row.title + " " + row.text).lowercase().contains(term) } }
             .take(limit)
             .map { row ->
@@ -131,9 +132,16 @@ class MatchingSearchDao : SearchDao {
             }
     }
 
-    override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> = emptyList()
+    override suspend fun searchSubstring(
+        match: String,
+        needle: String,
+        limit: Int,
+        filtered: Boolean,
+        docIds: List<String>,
+    ): List<ScanHitRow> = emptyList()
 
-    override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = emptyList()
+    override suspend fun scanShort(query: String, scanned: Int, limit: Int, filtered: Boolean, docIds: List<String>): List<ScanHitRow> =
+        emptyList()
 
     override suspend fun retitle(documentId: String, title: String) = Unit
 

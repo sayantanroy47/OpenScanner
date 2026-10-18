@@ -25,8 +25,7 @@ class LayeringTest {
         // A *content* colour would belong with its content and not in `ColorTokens`; the one that did (the filter
         // swatches) went away in 1.6-06 when they became real thumbnails. A new exception is named in
         // `ALLOWED_COLOUR_FILES`, and `the colour exception is still needed` fails the moment it stops being true.
-        val offenders = ProjectShape.productionScope()
-            .files
+        val offenders = ProjectShape.productionFiles()
             .filter { file ->
                 ProjectShape.moduleOf(file.path)?.let { it != ":core:designsystem" } == true &&
                     ALLOWED_COLOUR_FILES.none { allowed -> file.path.replace('\\', '/').endsWith(allowed) }
@@ -50,7 +49,7 @@ class LayeringTest {
         // An allowlist that outlives its reason is how a rule quietly stops enforcing anything. This
         // fails if the excepted file no longer needs the exception, so the list cannot rot.
         val stillOffending = ALLOWED_COLOUR_FILES.filter { suffix ->
-            ProjectShape.productionScope().files
+            ProjectShape.productionFiles()
                 .filter { it.path.replace('\\', '/').endsWith(suffix) }
                 .any { COLOR_LITERAL.containsMatchIn(it.text) }
         }
@@ -66,8 +65,7 @@ class LayeringTest {
     fun `only the design system names a font family`() {
         // Same reasoning as the colour rule: `TypeTokens` owns the family, and a screen that names one
         // has invented a second type scale.
-        val offenders = ProjectShape.productionScope()
-            .files
+        val offenders = ProjectShape.productionFiles()
             .filter { file -> ProjectShape.moduleOf(file.path)?.let { it != ":core:designsystem" } == true }
             .flatMap { file ->
                 val offending = buildList {
@@ -93,8 +91,7 @@ class LayeringTest {
         // FR-SEC-002 and NFR-PRIV-001: every request goes through `EgressClient`, which is what makes
         // the ledger complete rather than aspirational. A `java.net` import anywhere else is a request
         // the ledger cannot see.
-        val offenders = ProjectShape.productionScope()
-            .files
+        val offenders = ProjectShape.productionFiles()
             .filter { file -> ProjectShape.moduleOf(file.path)?.let { it != ":core:security" } == true }
             .flatMap { file ->
                 file.imports
@@ -114,8 +111,7 @@ class LayeringTest {
         // ARD section 5.2 rule 2: an engine is pure, so it can run on the host JVM. The eval lane
         // (1.1-22) depends on this — a `Bitmap` in a detector's signature would make the detector
         // untestable off-device, and off-device is where the detection-rate measurement happens.
-        val offenders = ProjectShape.productionScope()
-            .files
+        val offenders = ProjectShape.productionFiles()
             .filter { file ->
                 val module = ProjectShape.moduleOf(file.path)
                 module != null && module.startsWith(":engine:") && module.endsWith(":api")
@@ -142,8 +138,7 @@ class LayeringTest {
         // on it) and names a feature's *api* types so a fake can implement them: `FakeCaptureContext` is the
         // `CaptureContext` a capture mode is tested against, with no camera (M1 1.7-02). It is the same exception
         // `ModuleGraph.findingFor` makes, and it stops at an `api` module: an `impl` is still refused.
-        val offenders = ProjectShape.productionScope()
-            .files
+        val offenders = ProjectShape.productionFiles()
             .filter { file -> ProjectShape.moduleOf(file.path)?.let { ProjectShape.kindOf(it) == "core" } == true }
             .flatMap { file ->
                 val testFixtures = ProjectShape.moduleOf(file.path) == ":core:testing"

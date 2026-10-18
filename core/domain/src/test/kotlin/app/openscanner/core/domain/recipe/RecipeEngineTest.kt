@@ -39,7 +39,7 @@ class RecipeEngineTest {
         root.deleteRecursively()
     }
 
-    private fun engine(vararg steps: ScriptedStep) = RecipeEngine(RecipeStepRegistry(steps.toList()), store, files)
+    private fun engine(vararg steps: RecipeStepExecutor) =RecipeEngine(RecipeStepRegistry(steps.toList()), store, files)
 
     private fun cleanEngine() = engine(ScriptedStep("a", log), ScriptedStep("b", log), ScriptedStep("c", log))
 

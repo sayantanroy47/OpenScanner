@@ -19,6 +19,8 @@ android {
     defaultConfig {
         buildConfigField("String", "DRIVE_CLIENT_ID", "\"$driveClientId\"")
         buildConfigField("String", "DRIVE_REDIRECT_SCHEME", "\"$driveRedirectScheme\"")
+        // The redirect activity's intent filter names the scheme; the module's own test manifest needs it too, not only the app's.
+        manifestPlaceholders["driveRedirectScheme"] = driveRedirectScheme
     }
 }
 

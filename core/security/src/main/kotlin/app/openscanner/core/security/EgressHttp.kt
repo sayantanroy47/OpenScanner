@@ -125,7 +125,10 @@ class EgressHttp(
             call.body?.let { body ->
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", body.contentType)
-                connection.setFixedLengthStreamingMode(body.length)
+                // A large body streams, so a document is never held in memory. A small one, such as a token request, is buffered by
+                // the connection: in streaming mode HttpURLConnection does not read a 401 reply, so the reply's error body (Google's
+                // `invalid_client`, which decides between a client-id problem and a sign-in problem) would be lost.
+                if (body.length > BUFFERED_BODY_BYTES) connection.setFixedLengthStreamingMode(body.length)
                 CountingOutputStream(connection.outputStream, meter).use { body.write(it) }
             }
 
@@ -181,5 +184,8 @@ class EgressHttp(
         const val DEFAULT_MAX_REPLY_BYTES = 4 * 1024 * 1024
         const val REQUEST_OVERHEAD_BYTES = 200
         const val USER_AGENT = "OpenScanner"
+
+        /** The largest body the connection buffers rather than streams: forms and JSON, never a document. */
+        const val BUFFERED_BODY_BYTES = 64L * 1024
     }
 }

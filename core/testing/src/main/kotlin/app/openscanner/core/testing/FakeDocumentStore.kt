@@ -420,6 +420,11 @@ class FakeDocumentStore {
             publish()
         }
 
+        override suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, updatedAt = updatedAt) }
+            publish()
+        }
+
         /** The real foreign key is `onDelete = CASCADE`, so a document's pages go with it. */
         override suspend fun delete(id: String) {
             documentRows.remove(id)

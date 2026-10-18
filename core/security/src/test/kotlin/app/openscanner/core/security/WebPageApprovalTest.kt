@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.security
 
-import app.openscanner.core.testing.TestDispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,7 +13,7 @@ import org.junit.Test
 class WebPageApprovalTest {
     private val audit = InMemoryEgressAuditLog()
     private var consent: EgressConsent = EgressConsent.None
-    private val client by lazy { EgressClient(audit, TestDispatchers(eager = true)) { consent } }
+    private val client by lazy { EgressClient(audit, UnconfinedDispatchers()) { consent } }
 
     private fun <T> send(purpose: EgressPurpose, approved: Boolean): EgressResult<T> = runBlocking {
         client.request(purpose, "https://example.org/page", personApproved = approved) { _ -> "sent" as T }

@@ -54,7 +54,7 @@ class PdfWorkerHostTest {
     fun `a descriptor that cannot be read is a parser failure for that request only`() = runTest {
         val host = PdfWorkerHost(UnusedEngine, this)
         val replies = mutableListOf<PdfWorkerReply>()
-        val broken = PdfWorkerRequest.Open(1) { throw IllegalStateException("gone") }
+        val broken = PdfWorkerRequest.Open(1, descriptor = { throw IllegalStateException("gone") })
 
         host.submit(broken.requestId, broken) { replies += it }
         host.submit(2, PdfWorkerRequest.Close(2, 1L)) { replies += it }

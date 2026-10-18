@@ -77,7 +77,7 @@ class ZeroEgressTest {
     }
 
     @Test
-    fun `the app manifest asks only for the camera, the internet and Evidence mode's location`() {
+    fun `the app manifest asks only for the camera, the microphone, the internet and Evidence mode's location`() {
         val manifest = manifestAt("app/src/main/AndroidManifest.xml")
 
         val permissions = Regex("""<uses-permission android:name="([^"]+)"""")
@@ -85,11 +85,12 @@ class ZeroEgressTest {
             .map { it.groupValues[1] }
             .toList()
 
-        // A camera, a way to fetch a model when asked, and - for Evidence mode alone (M1 1.23-02) - where the phone is,
-        // asked for when that mode is first on the screen. Every other capability is reached through a system picker, which
-        // needs no permission at all.
+        // A camera, the microphone for voice notes (M2 6.6, FR-LIB-014, asked for the first time a person records one), a way to
+        // fetch a model when asked, and - for Evidence mode alone (M1 1.23-02) - where the phone is, asked for when that mode is
+        // first on the screen. Every other capability is reached through a system picker, which needs no permission at all.
         assertThat(permissions).containsExactly(
             "android.permission.CAMERA",
+            "android.permission.RECORD_AUDIO",
             "android.permission.INTERNET",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
@@ -135,19 +136,30 @@ class ZeroEgressTest {
         val offenders = listOf("core", "engine", "feature", "capture", "app").flatMap { top ->
             File(root, top).walkTopDown()
                 .filter { it.isFile && it.extension == "kt" && "/src/main/" in it.invariantSeparatorsPath }
-                .filter { file ->
-                    val text = file.readText()
-                    NETWORK_IMPORTS.any { text.contains("import $it") }
-                }
+                .filter { file -> importsASocketClass(file.readText()) }
                 .map { it.relativeTo(root).invariantSeparatorsPath }
                 .toList()
         }
 
-        // `HttpsFetcher` is the one place: every call to it comes through `EgressClient.request`, which refuses without
-        // consent and records the bytes. A second file here would be a second way out.
+        // `HttpsFetcher` (the downloader) and `EgressHttp` (every destination's request) are the two places that open a connection.
+        // Both call `EgressClient.request`, which refuses without consent and records the bytes. A third file here would be a
+        // third way out.
         assertThat(offenders)
-            .containsExactly("core/security/src/main/kotlin/app/openscanner/core/security/HttpsFetcher.kt")
+            .containsExactly(
+                "core/security/src/main/kotlin/app/openscanner/core/security/HttpsFetcher.kt",
+                "core/security/src/main/kotlin/app/openscanner/core/security/EgressHttp.kt",
+            )
     }
+
+    /**
+     * True when [text] imports something that can open a connection. `java.net.URI`, `URLEncoder` and `URLDecoder` only parse
+     * or encode an address and never open one, so a file that reads a link the person typed is not a second way out.
+     */
+    private fun importsASocketClass(text: String): Boolean =
+        text.lineSequence()
+            .filter { it.startsWith("import ") }
+            .map { it.removePrefix("import ").trim() }
+            .any { name -> NETWORK_IMPORTS.any { name.startsWith(it) } && name !in PARSE_ONLY_IMPORTS }
 
     @Test
     fun `a fresh install has no consent at all`() {
@@ -254,7 +266,7 @@ class ZeroEgressTest {
     }
 
     @Test
-    fun `a full-consent client runs everything`() = runTest {
+    fun `a full-consent client runs everything that does not need approval for each request`() = runTest {
         val log = InMemoryEgressAuditLog()
         val client = EgressClient(log, TestDispatchers()) { EgressConsent.DownloadsAndReports }
         var ran = 0
@@ -263,7 +275,9 @@ class ZeroEgressTest {
             client.request(purpose, "https://example.invalid/$purpose") { ran++ }
         }
 
-        assertThat(ran).isEqualTo(EgressPurpose.entries.size)
+        // A purpose the person approves on the spot (WEB_PAGE_IMPORT) is not covered by any standing consent, so it is refused here.
+        assertThat(ran).isEqualTo(EgressPurpose.entries.count { !it.personApproved })
+        assertThat(log.blockedCount()).isEqualTo(EgressPurpose.entries.count { it.personApproved })
     }
 
     @Test
@@ -344,6 +358,15 @@ class ZeroEgressTest {
 
     private companion object {
         val NETWORK_IMPORTS = listOf("java.net.", "javax.net.", "okhttp3.", "retrofit2.")
+
+        /** The `java.net` names that parse or encode an address and open nothing. */
+        val PARSE_ONLY_IMPORTS = setOf(
+            "java.net.URI",
+            "java.net.URISyntaxException",
+            "java.net.URLDecoder",
+            "java.net.URLEncoder",
+            "java.net.MalformedURLException",
+        )
     }
 }
 

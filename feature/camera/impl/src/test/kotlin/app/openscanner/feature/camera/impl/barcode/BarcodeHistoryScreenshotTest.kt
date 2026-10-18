@@ -16,13 +16,20 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import java.util.TimeZone
 
-/** The barcode history (M1 1.7-09), empty and with codes of three kinds, in every variant of the matrix. */
+/**
+ * The barcode history (M1 1.7-09), empty and with codes of three kinds, in every variant of the matrix.
+ *
+ * Conscrypt is off because the history seals each code with Tink's AES-GCM; see `SharedPreferencesSecretSourceTest` for why
+ * Robolectric's Conscrypt provider breaks that on this JDK.
+ */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class BarcodeHistoryScreenshotTest(
     private val variant: ThemeVariant,
 ) {

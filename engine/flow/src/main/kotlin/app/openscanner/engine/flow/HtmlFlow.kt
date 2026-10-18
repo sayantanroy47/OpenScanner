@@ -4,6 +4,7 @@ package app.openscanner.engine.flow
 import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ImageSpan
 
 /**
  * HTML, turned into styled text by the platform's `Html` reader (FR-CNV-011), with the styling the reader does not give a document
@@ -21,7 +22,7 @@ object HtmlFlow {
         val prepared = preformatted(withoutHidden(bodyOf(html)))
         val getter = Html.ImageGetter { source -> pictureFor(source, pictures) ?: FlowPicture.missing() }
         val spanned = Html.fromHtml(prepared, Html.FROM_HTML_MODE_LEGACY, getter, null)
-        return trimmedEnd(spanned)
+        return trimmedEnd(withoutMissingPictures(spanned))
     }
 
     /** The text of an HTML document in [bytes]: the charset its `<meta>` names, or the one the bytes are. */
@@ -64,6 +65,23 @@ object HtmlFlow {
             .replace(" ", "&#160;")
             .replace("\u0001", "<br>")
         "<p><font face=\"monospace\">$content</font></p>"
+    }
+
+    /**
+     * Takes out each picture the lookup does not hold, with the character that stands for it. The platform reader keeps a slot for every
+     * image it meets, so an unknown one is removed here: it is left out quietly, as the document's text around it is.
+     */
+    private fun withoutMissingPictures(text: Spanned): Spanned {
+        val out = SpannableStringBuilder(text)
+        for (image in out.getSpans(0, out.length, ImageSpan::class.java)) {
+            val picture = image.drawable as? FlowPicture ?: continue
+            if (!picture.isMissing) continue
+            val start = out.getSpanStart(image)
+            val end = out.getSpanEnd(image)
+            out.removeSpan(image)
+            out.delete(start, end)
+        }
+        return out
     }
 
     private fun trimmedEnd(text: Spanned): Spanned {

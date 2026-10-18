@@ -4,12 +4,12 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
-import org.junit.After
-import org.junit.Before
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
 
 /**
  * Hands an already-arranged ViewModel to a screen that builds its ViewModel from its creation extras. The screenshot tests use it so
@@ -20,7 +20,7 @@ internal fun assistedFactoryOf(viewModel: ViewModel): ViewModelAssistedFactory =
 }
 
 /** The main dispatcher the ViewModels' scopes run on, unconfined so an arranged state is ready before the first capture. */
-internal abstract class PageToolScreenshotSetup {
+abstract class PageToolScreenshotSetup {
     @Before
     fun setMainDispatcher() {
         Dispatchers.setMain(UnconfinedTestDispatcher())

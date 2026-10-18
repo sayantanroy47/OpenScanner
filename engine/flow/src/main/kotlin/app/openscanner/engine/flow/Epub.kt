@@ -39,11 +39,15 @@ class EpubBook private constructor(
     }
 
     /** The picture lookup for [chapter]: `src` values are resolved from the chapter's own folder. */
-    fun picturesOf(chapter: EpubChapter, maxWidthPt: Int, maxHeightPt: Int): PictureLookup = PictureLookup { src ->
-        if (src.startsWith("data:", ignoreCase = true)) {
-            null
-        } else {
-            picture(resolveEntry(chapter.path, src), maxWidthPt, maxHeightPt)
+    fun picturesOf(chapter: EpubChapter, maxWidthPt: Int, maxHeightPt: Int): PictureLookup {
+        // The chapter's folder, with its trailing slash, is the base a relative `src` is resolved from.
+        val folder = chapter.path.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+        return PictureLookup { src ->
+            if (src.startsWith("data:", ignoreCase = true)) {
+                null
+            } else {
+                picture(resolveEntry(folder, src), maxWidthPt, maxHeightPt)
+            }
         }
     }
 

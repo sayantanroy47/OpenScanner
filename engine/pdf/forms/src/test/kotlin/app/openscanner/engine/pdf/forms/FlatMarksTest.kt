@@ -65,8 +65,10 @@ class FlatMarksTest {
         val points = tick.strokes.single()
         assertThat(points).hasSize(3)
         points.forEach { point ->
-            assertThat(point.x).isIn(box.left..box.right)
-            assertThat(point.y).isIn(box.top..box.bottom)
+            assertThat(point.x).isAtLeast(box.left)
+            assertThat(point.x).isAtMost(box.right)
+            assertThat(point.y).isAtLeast(box.top)
+            assertThat(point.y).isAtMost(box.bottom)
         }
         assertThat(tick.borderWidth).isAtLeast(1f)
         assertThat(tick.borderWidth).isAtMost(4f)

@@ -44,14 +44,14 @@ class PlacementGeometryTest {
 
     @Test
     fun moving_keeps_the_centre_on_the_page() {
-        val far = PlacementGeometry.moved(placement(), dxPt = 10_000f, dyPt = -10_000f, pageWidthPt, pageHeightPt)
+        val far = PlacementGeometry.moved(placement(), dxPt = 10_000f, dyPt = -10_000f, pageWidth, pageHeight)
         assertThat(far.centreXPt).isWithin(0.001f).of(pageWidth - 50f)
         assertThat(far.centreYPt).isWithin(0.001f).of(25f)
     }
 
     @Test
     fun moving_by_a_small_amount_moves_exactly_that_much() {
-        val moved = PlacementGeometry.moved(placement(), dxPt = 12.5f, dyPt = -7f, pageWidthPt, pageHeightPt)
+        val moved = PlacementGeometry.moved(placement(), dxPt = 12.5f, dyPt = -7f, pageWidth, pageHeight)
         assertThat(moved.centreXPt).isWithin(0.001f).of(312.5f)
         assertThat(moved.centreYPt).isWithin(0.001f).of(393f)
     }

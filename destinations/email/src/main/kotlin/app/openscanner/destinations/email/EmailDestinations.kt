@@ -14,6 +14,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * Email to the person's default recipient, with the template they wrote (FR-SND-005).
@@ -73,13 +75,15 @@ internal object EmailComposer {
         settings: SendToSettings,
         recipients: List<String>,
         message: MessageContext,
+        now: LocalDateTime = LocalDateTime.now(ZoneId.systemDefault()),
     ): Intent {
         val subjectTemplate = settings.emailSubject.ifBlank { context.getString(R.string.os_destinations_email_default_subject) }
         val bodyTemplate = settings.emailBody.ifBlank { context.getString(R.string.os_destinations_email_default_body) }
+        // One moment for both, so the subject and the body never disagree about the date when the send straddles midnight.
         return EmailIntent.build(
             recipients = recipients,
-            subject = EmailTemplate.render(subjectTemplate, message.document, message.pageCount),
-            body = EmailTemplate.render(bodyTemplate, message.document, message.pageCount),
+            subject = EmailTemplate.render(subjectTemplate, message.document, message.pageCount, now),
+            body = EmailTemplate.render(bodyTemplate, message.document, message.pageCount, now),
             attachments = message.attachments,
             mimeType = message.mimeType,
             displayName = message.displayName,

@@ -91,7 +91,10 @@ class RecipeRunSetupViewModelTest {
         assertThat(host.created).hasSize(1)
         val (runId, runDocuments) = host.created.single()
         assertThat(runDocuments.map { it.documentId }).containsExactly("d1", "d2").inOrder()
-        assertThat(runDocuments.map { it.sourcePath }).containsExactly("/library/d1.pdf", "/library/d2.pdf").inOrder()
+        // The run records each file's absolute path, which is spelled with the platform's own root and separators.
+        assertThat(runDocuments.map { it.sourcePath })
+            .containsExactly(File("/library/d1.pdf").absolutePath, File("/library/d2.pdf").absolutePath)
+            .inOrder()
         assertThat(host.queued).containsExactly(runId)
         assertThat(host.secreted).isEmpty()
         assertThat(viewModel.state.value.startedRunId).isEqualTo(runId)

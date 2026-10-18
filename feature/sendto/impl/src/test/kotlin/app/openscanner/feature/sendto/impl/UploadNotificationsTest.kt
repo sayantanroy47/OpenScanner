@@ -27,7 +27,9 @@ class UploadNotificationsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val notifications = UploadNotifications(context)
 
-    private fun posted() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+    private fun manager() = shadowOf(context.getSystemService(NotificationManager::class.java))
+
+    private fun posted() = manager().allNotifications
 
     private fun titleOf(notification: Notification): String =
         notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
@@ -52,23 +54,23 @@ class UploadNotificationsTest {
     @Test
     fun `a sent file is announced once, on the results channel, in the words for its destination`() {
         notifications.post(7L, UploadNotice.Sent("Invoice.pdf", "Google Drive"))
-        val notice = posted().single()
-        assertEquals(UploadNotifications.resultIdFor(7L), notice.id)
-        assertEquals(UploadNotifications.CHANNEL_RESULTS, notice.notification.channelId)
-        assertEquals("Sent to Google Drive", titleOf(notice.notification))
-        assertNotNull(notice.notification.contentIntent)
+        assertEquals(1, posted().size)
+        val notification = requireNotNull(manager().getNotification(UploadNotifications.resultIdFor(7L)))
+        assertEquals(UploadNotifications.CHANNEL_RESULTS, notification.channelId)
+        assertEquals("Sent to Google Drive", titleOf(notification))
+        assertNotNull(notification.contentIntent)
     }
 
     @Test
     fun `a failed send says it could not be sent, and points at the Sending list`() {
         notifications.post(8L, UploadNotice.NeedsAttention("Invoice.pdf", "Google Drive", signIn = false))
-        assertEquals("Could not send Invoice.pdf", titleOf(posted().single().notification))
+        assertEquals("Could not send Invoice.pdf", titleOf(posted().single()))
     }
 
     @Test
     fun `a send that needs a sign-in asks for one in its own words`() {
         notifications.post(9L, UploadNotice.NeedsAttention("Invoice.pdf", "Google Drive", signIn = true))
-        assertEquals("Sign in to Google Drive", titleOf(posted().single().notification))
+        assertEquals("Sign in to Google Drive", titleOf(posted().single()))
     }
 
     @Test

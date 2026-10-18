@@ -26,8 +26,10 @@ object NearbyLabels {
     const val MAX_LENGTH: Int = 60
 
     /**
-     * The words of a page, from its characters in reading order (a [app.openscanner.engine.pdf.viewer.PdfPageText] layout): a space or a
-     * line break ends a word, and a word's box covers its characters. A character with an empty box does not widen a word.
+     * The words of a page, from its characters in reading order (a [app.openscanner.engine.pdf.viewer.PdfPageText] layout): a space, a
+     * line break or an underscore ends a word, and a word's box covers its characters. An underscore is the blank a field is written on,
+     * not label text, so `Name:______` keeps `Name:` as the label of the blank after it. A character with an empty box does not widen a
+     * word.
      */
     fun words(codePoints: IntArray, boxes: FloatArray): List<PageWord> {
         val out = ArrayList<PageWord>()
@@ -50,7 +52,7 @@ object NearbyLabels {
 
         for (index in codePoints.indices) {
             val code = codePoints[index]
-            if (code == 32 || code == PdfPageText.NEWLINE) {
+            if (code == 32 || code == PdfPageText.NEWLINE || code == UNDERSCORE) {
                 flush()
                 continue
             }
@@ -125,4 +127,5 @@ object NearbyLabels {
 
     private const val TOLERANCE: Float = 2f
     private const val LINE_TOLERANCE: Float = 3f
+    private const val UNDERSCORE: Int = 95
 }

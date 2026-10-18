@@ -191,8 +191,14 @@ internal object Fixtures {
         return out
     }
 
-    /** All text inside [node], concatenated. */
-    fun textOf(node: Node): String = node.textContent.orEmpty()
+    /**
+     * All text inside [node], concatenated. A document has no text of its own (the DOM gives it none), so its root element's text is
+     * taken.
+     */
+    fun textOf(node: Node): String {
+        val root: Node = if (node is Document) node.documentElement else node
+        return root.textContent.orEmpty()
+    }
 
     const val W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     const val R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

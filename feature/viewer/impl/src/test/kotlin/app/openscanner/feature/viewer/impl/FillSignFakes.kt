@@ -140,6 +140,14 @@ class FakeFormPdf(
         return true
     }
 
+    /** Bakes every annotation into the pages: the fake forgets them. False when there is nothing to bake. */
+    override suspend fun flatten(): Boolean {
+        if (marks.isEmpty()) return false
+        marks.clear()
+        dirty = true
+        return true
+    }
+
     override suspend fun reset(): Boolean {
         resets++
         return true

@@ -41,7 +41,7 @@ class MuPdfFormDocumentTest {
 
     /** The reader's calls: two pages; every display list recorded and dropped is kept, so a test can see what a change dropped. */
     private class FakeReader : PdfNative {
-        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val threads: MutableSet<Thread> = Collections.synchronizedSet(HashSet())
         val dropped = mutableListOf<Long>()
         /** The page each display list was recorded for, so a test can tell which page a drop belonged to. */
         val pageOfList = HashMap<Long, Int>()
@@ -72,7 +72,7 @@ class MuPdfFormDocumentTest {
         override fun links(handle: Long, index: Int): Array<Any?> = arrayOf()
 
         override fun displayList(handle: Long, index: Int): Long {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             val list = nextList++
             pageOfList[list] = index
             return list
@@ -121,36 +121,38 @@ class MuPdfFormDocumentTest {
 
         override fun hasUnsavedChanges(handle: Long): Boolean = dirty
 
+        override fun flatten(handle: Long): Int = 0
+
         override fun textQuads(handle: Long, index: Int): Array<Any?> = arrayOf(IntArray(0), FloatArray(0))
     }
 
     /** The form calls: a page of widgets, every call recorded with the thread it ran on. */
     private class FakeForms : PdfFormNative {
-        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val threads: MutableSet<Thread> = Collections.synchronizedSet(HashSet())
         val calls = mutableListOf<String>()
         val pages = HashMap<Int, Array<Any?>>()
         val flattened = mutableListOf<String>()
         var refuseWrites = false
 
         override fun widgets(handle: Long, index: Int): Array<Any?> {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             return pages[index] ?: arrayOf()
         }
 
         override fun setText(handle: Long, index: Int, id: Int, text: ByteArray): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "text:$index:$id:${text.toString(Charsets.UTF_8)}"
             return !refuseWrites
         }
 
         override fun setChoice(handle: Long, index: Int, id: Int, values: Array<ByteArray>): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "choice:$index:$id:${values.joinToString("|") { it.toString(Charsets.UTF_8) }}"
             return !refuseWrites
         }
 
         override fun setChecked(handle: Long, index: Int, id: Int, checked: Boolean): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "checked:$index:$id:$checked"
             return !refuseWrites
         }
@@ -158,13 +160,13 @@ class MuPdfFormDocumentTest {
         override fun calculationOrder(handle: Long): Array<Any?> = arrayOf("Total".toByteArray(Charsets.UTF_8))
 
         override fun reset(handle: Long): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "reset"
             return true
         }
 
         override fun flattenTo(handle: Long, path: String): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             flattened += path
             return true
         }
@@ -183,7 +185,7 @@ class MuPdfFormDocumentTest {
             scripts: Array<ByteArray>,
             onState: ByteArray,
         ): Int {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "create:$index:$kind:${name.toString(Charsets.UTF_8)}"
             return if (refuseWrites) 0 else nextId++
         }
@@ -197,7 +199,7 @@ class MuPdfFormDocumentTest {
             rects: FloatArray,
             onStates: Array<ByteArray>,
         ): Int {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "group:$index:${name.toString(Charsets.UTF_8)}:${onStates.size}"
             return if (refuseWrites) 0 else nextId++
         }
@@ -215,31 +217,31 @@ class MuPdfFormDocumentTest {
             options: Array<ByteArray>,
             scripts: Array<ByteArray>,
         ): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "update:$index:$id:${name.toString(Charsets.UTF_8)}:$flags"
             return !refuseWrites && !refuseUpdates
         }
 
         override fun deleteField(handle: Long, index: Int, id: Int): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "delete:$index:$id"
             return !refuseWrites
         }
 
         override fun setTabOrder(handle: Long, index: Int, ids: IntArray): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "tab:$index:${ids.joinToString(",")}"
             return !refuseWrites
         }
 
         override fun setCalculationOrder(handle: Long, ids: IntArray): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             calls += "co:${ids.joinToString(",")}"
             return !refuseWrites
         }
 
         override fun drawnBoxes(handle: Long, index: Int): FloatArray {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             return boxes[index] ?: FloatArray(0)
         }
 
@@ -288,9 +290,9 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `the fields of a page are read from the native side, in its order`() = runBlocking {
+    fun `the fields of a page are read from the native side, in its order`() = runBlocking<Unit> {
         val forms = FakeForms()
-        forms.pages[1] = textRow(12, "Given", "Ada") + textRow(13, "Family", "")
+        forms.pages[1] = arrayOf<Any?>(*textRow(12, "Given", "Ada"), *textRow(13, "Family", ""))
         val document = open(FakeReader(), FakeAnnots(), forms)
         val fields = document.fields(1)
         assertThat(fields.map { it.name }).containsExactly("Given", "Family").inOrder()
@@ -299,7 +301,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a text value is written as UTF-8 on the document's thread`() = runBlocking {
+    fun `a text value is written as UTF-8 on the document's thread`() = runBlocking<Unit> {
         val forms = FakeForms()
         val document = open(FakeReader(), FakeAnnots(), forms)
         val written = document.setText(page = 0, id = 12, text = "Zoë")
@@ -309,7 +311,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a refused text write reports false and drops nothing`() = runBlocking {
+    fun `a refused text write reports false and drops nothing`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         forms.refuseWrites = true
@@ -319,7 +321,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a choice is written with each of its values`() = runBlocking {
+    fun `a choice is written with each of its values`() = runBlocking<Unit> {
         val forms = FakeForms()
         val document = open(FakeReader(), FakeAnnots(), forms)
         assertThat(document.setChoice(page = 1, id = 4, values = listOf("Blue", "Red"))).isTrue()
@@ -327,7 +329,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a check box is ticked and cleared through the native side`() = runBlocking {
+    fun `a check box is ticked and cleared through the native side`() = runBlocking<Unit> {
         val forms = FakeForms()
         val document = open(FakeReader(), FakeAnnots(), forms)
         assertThat(document.setChecked(page = 0, id = 7, checked = true)).isTrue()
@@ -336,7 +338,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a page whose widgets change drops its display list, and no other`() = runBlocking {
+    fun `a page whose widgets change drops its display list, and no other`() = runBlocking<Unit> {
         val reader = FakeReader()
         val document = open(reader, FakeAnnots(), FakeForms())
         document.record(0)
@@ -346,7 +348,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a check box change drops its page's display list too`() = runBlocking {
+    fun `a check box change drops its page's display list too`() = runBlocking<Unit> {
         val reader = FakeReader()
         val document = open(reader, FakeAnnots(), FakeForms())
         document.record(1)
@@ -355,7 +357,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a refused check box change drops nothing`() = runBlocking {
+    fun `a refused check box change drops nothing`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         forms.refuseWrites = true
@@ -366,7 +368,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `reset clears the form and drops every display list`() = runBlocking {
+    fun `reset clears the form and drops every display list`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -378,7 +380,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `flattening writes to the destination's path and drops every display list`() = runBlocking {
+    fun `flattening writes to the destination's path and drops every display list`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -390,7 +392,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a save writes incrementally into the file the document was opened from`() = runBlocking {
+    fun `a save writes incrementally into the file the document was opened from`() = runBlocking<Unit> {
         val annots = FakeAnnots(dirty = true)
         val document = open(FakeReader(), annots, FakeForms())
         assertThat(document.save()).isTrue()
@@ -398,7 +400,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a save with nothing to write reports false and writes nothing`() = runBlocking {
+    fun `a save with nothing to write reports false and writes nothing`() = runBlocking<Unit> {
         val annots = FakeAnnots(dirty = false)
         val document = open(FakeReader(), annots, FakeForms())
         assertThat(document.save()).isFalse()
@@ -422,7 +424,7 @@ class MuPdfFormDocumentTest {
     )
 
     @Test
-    fun `a field is made with its kind, given its properties, and its page is redrawn`() = runBlocking {
+    fun `a field is made with its kind, given its properties, and its page is redrawn`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -434,7 +436,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a field the native side refuses to make is reported as id 0 and nothing else is asked`() = runBlocking {
+    fun `a field the native side refuses to make is reported as id 0 and nothing else is asked`() = runBlocking<Unit> {
         val forms = FakeForms()
         forms.refuseWrites = true
         val document = open(FakeReader(), FakeAnnots(), forms)
@@ -443,7 +445,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a field whose properties are refused is removed again, so the page is as it was`() = runBlocking {
+    fun `a field whose properties are refused is removed again, so the page is as it was`() = runBlocking<Unit> {
         val forms = FakeForms()
         forms.refuseUpdates = true
         val reader = FakeReader()
@@ -455,14 +457,14 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a radio group is made only through its own call`() = runBlocking {
+    fun `a radio group is made only through its own call`() = runBlocking<Unit> {
         val document = open(FakeReader(), FakeAnnots(), FakeForms())
         val refused = runCatching { runBlocking { document.createField(0, field("size", FormDesignKind.RADIO_GROUP)) } }
         assertThat(refused.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test
-    fun `a radio group is made with one option per box and its id is the group's`() = runBlocking {
+    fun `a radio group is made with one option per box and its id is the group's`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -478,7 +480,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a radio group with no options is refused before the native side is asked`() = runBlocking {
+    fun `a radio group with no options is refused before the native side is asked`() = runBlocking<Unit> {
         val forms = FakeForms()
         val document = open(FakeReader(), FakeAnnots(), forms)
         val refused = runCatching { runBlocking { document.createRadioGroup(0, "size", "", 0, emptyList()) } }
@@ -487,7 +489,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a field's properties are written to its widget and its page redrawn, and a refusal drops nothing`() = runBlocking {
+    fun `a field's properties are written to its widget and its page redrawn, and a refusal drops nothing`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -503,7 +505,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `a deleted field drops its page's display list, and a refused delete drops nothing`() = runBlocking {
+    fun `a deleted field drops its page's display list, and a refused delete drops nothing`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -519,7 +521,7 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `the tab order is written in the order given, and the calculation order too`() = runBlocking {
+    fun `the tab order is written in the order given, and the calculation order too`() = runBlocking<Unit> {
         val reader = FakeReader()
         val forms = FakeForms()
         val document = open(reader, FakeAnnots(), forms)
@@ -532,13 +534,13 @@ class MuPdfFormDocumentTest {
     }
 
     @Test
-    fun `the calculation order is read back as names, without the empty ones`() = runBlocking {
+    fun `the calculation order is read back as names, without the empty ones`() = runBlocking<Unit> {
         val document = open(FakeReader(), FakeAnnots(), FakeForms())
         assertThat(document.calculationOrder()).containsExactly("Total")
     }
 
     @Test
-    fun `the boxes a page draws are read as rectangles and lines`() = runBlocking {
+    fun `the boxes a page draws are read as rectangles and lines`() = runBlocking<Unit> {
         val forms = FakeForms()
         forms.boxes[0] = floatArrayOf(0f, 10f, 20f, 110f, 40f, 1f, 5f, 60f, 105f, 61f)
         val document = open(FakeReader(), FakeAnnots(), forms)

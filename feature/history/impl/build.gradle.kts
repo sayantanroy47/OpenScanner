@@ -33,6 +33,8 @@ dependencies {
 
     // The fixtures for the ViewModel, the tool labels and the screenshot tests: `TestDispatchers`, `OsScreenshotRule`, `ThemeVariant`.
     testImplementation(project(":core:testing"))
+    // `MemoryDataStore` implements DataStore, which core:datastore keeps as an implementation detail.
+    testImplementation(libs.datastore)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

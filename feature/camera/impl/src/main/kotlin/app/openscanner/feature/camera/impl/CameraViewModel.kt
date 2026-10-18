@@ -723,7 +723,9 @@ class CameraViewModel(
                 barcodeUnavailable = false,
             )
         }
-        if (read != null && state.value.keepBarcodeHistory) barcodeHistory?.record(read.text, read.symbology.name)
+        // As the launch-time sealing does (AppContainer): a history entry that cannot be written must not end frame analysis, which
+        // runs for the rest of the screen, so the failure is dropped here rather than thrown out of the loop.
+        if (read != null && state.value.keepBarcodeHistory) runCatching { barcodeHistory?.record(read.text, read.symbology.name) }
     }
 
     /** Turns auto-capture on or off for this session (FR-CAP-003). */

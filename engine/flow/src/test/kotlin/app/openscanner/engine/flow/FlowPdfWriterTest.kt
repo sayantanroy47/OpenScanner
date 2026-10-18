@@ -14,10 +14,11 @@ import java.io.ByteArrayOutputStream
  * Styled text becomes a PDF of the paper the layout asks for (FR-CNV-011): the page count follows the text, a short text is one page, an
  * empty text is one empty page, and the bytes are a PDF.
  *
- * Runs under Robolectric with the native graphics. Not run in this environment; the orchestrator's host lane runs it.
+ * Runs under Robolectric with the native graphics. Robolectric has no native PDF library, so [ShadowPdfDocument] stands in for the platform's
+ * `PdfDocument`: the pages and the page count are the layout's, and the file is a PDF that names each page.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@Config(sdk = [android.os.Build.VERSION_CODES.O], shadows = [ShadowPdfDocument::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlowPdfWriterTest {
     private val typefaces = FlowTypefaces(regular = Typeface.SANS_SERIF)

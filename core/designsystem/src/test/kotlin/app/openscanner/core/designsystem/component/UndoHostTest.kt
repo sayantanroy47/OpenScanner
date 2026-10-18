@@ -4,10 +4,10 @@ package app.openscanner.core.designsystem.component
 import androidx.compose.material3.SnackbarHostState
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /** Ctrl+Z runs the newest undo still on offer, once, and never an undo that has already run (FR-UX-005, FR-UX-008). */
 class UndoHostTest {

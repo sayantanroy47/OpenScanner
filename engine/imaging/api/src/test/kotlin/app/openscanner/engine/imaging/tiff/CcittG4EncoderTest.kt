@@ -31,7 +31,8 @@ class CcittG4EncoderTest {
     @Test
     fun a_row_that_is_white_then_black_is_horizontal_mode_with_two_runs() {
         // Horizontal (001), white 4 (1011), black 4 (011), then the two end-of-line codes that end the strip (EOFB).
-        assertThat(encode(listOf("WWWWBBBB")).hex()).isEqualTo("36 60 04 00 40")
+        // The bits: 001 1011 011 | 000000000001 | 000000000001 | 000000, which is 0011 0110 | 1100 0000 | 0000 0100 | ...
+        assertThat(encode(listOf("WWWWBBBB")).hex()).isEqualTo("36 c0 04 00 40")
     }
 
     @Test

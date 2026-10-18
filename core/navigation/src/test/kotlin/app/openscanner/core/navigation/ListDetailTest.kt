@@ -30,7 +30,9 @@ class ListDetailTest {
     fun on_a_phone_only_the_top_entry_decides_the_dock() {
         assertEquals(DockDestination.LIBRARY, listOf<NavKey>(library).dockDestination(wide = false))
         assertNull(listOf<NavKey>(library, document).dockDestination(wide = false))
-        assertNull(listOf<NavKey>(library, CameraRoute()).dockDestination(wide = false))
+        // A bare camera on top is the Scan destination, on either window; a camera opened in a mode is not a dock destination.
+        assertEquals(DockDestination.SCAN, listOf<NavKey>(library, CameraRoute()).dockDestination(wide = false))
+        assertNull(listOf<NavKey>(library, CameraRoute(modeId = "receipt")).dockDestination(wide = false))
     }
 
     @Test

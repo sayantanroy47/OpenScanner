@@ -61,7 +61,12 @@ class SmartViewsViewModelTest {
         val hits = mutableListOf<SearchHitRow>()
         var failing = false
 
-        override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> {
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> {
             if (failing) error("the index is broken")
             return hits.toList()
         }
@@ -72,8 +77,22 @@ class SmartViewsViewModelTest {
         override suspend fun retitle(documentId: String, title: String) = Unit
         override suspend fun unindexPage(pageId: String) = Unit
         override suspend fun unindexDocument(documentId: String) = Unit
-        override suspend fun searchSubstring(match: String, needle: String, limit: Int): List<ScanHitRow> = emptyList()
-        override suspend fun scanShort(query: String, scanned: Int, limit: Int): List<ScanHitRow> = emptyList()
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = emptyList()
+
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = emptyList()
+
         override suspend fun indexedPageCount(): Int = 1
         override suspend fun indexedDocumentCount(): Int = 1
         override suspend fun clear() = Unit

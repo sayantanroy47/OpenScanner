@@ -4,6 +4,7 @@ package app.openscanner.engine.office
 import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.PageLayout
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 import org.w3c.dom.Element
 import kotlin.math.abs
@@ -30,7 +31,7 @@ class PptxWriterTest {
         val xmlParts = parts.filterKeys { it.endsWith(".xml") || it.endsWith(".rels") }
         assertThat(xmlParts).isNotEmpty()
         xmlParts.forEach { (name, bytes) ->
-            assertThat(runCatching { Fixtures.parse(bytes) }.isSuccess).named(name).isTrue()
+            assertWithMessage(name).that(runCatching { Fixtures.parse(bytes) }.isSuccess).isTrue()
         }
     }
 

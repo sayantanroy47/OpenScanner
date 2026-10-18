@@ -85,14 +85,14 @@ class PdfFormCodecTest {
 
     @Test
     fun `a widget with a null id is skipped and the others are kept`() {
-        val rows = raw(id = null) + raw(id = 30, name = "Kept")
+        val rows = arrayOf<Any?>(*raw(id = null), *raw(id = 30, name = "Kept"))
         val fields = PdfFormCodec.decode(rows, page = 0)
         assertThat(fields.map { it.name }).containsExactly("Kept")
     }
 
     @Test
     fun `two widgets are read in the order the page lists them`() {
-        val rows = raw(id = 1, name = "A") + raw(id = 2, name = "B")
+        val rows = arrayOf<Any?>(*raw(id = 1, name = "A"), *raw(id = 2, name = "B"))
         assertThat(PdfFormCodec.decode(rows, page = 0).map { it.id }).containsExactly(1, 2).inOrder()
     }
 

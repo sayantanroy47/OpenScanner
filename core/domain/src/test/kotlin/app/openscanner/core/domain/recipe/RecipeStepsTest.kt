@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.recipe
 
 import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
+import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfColorMode

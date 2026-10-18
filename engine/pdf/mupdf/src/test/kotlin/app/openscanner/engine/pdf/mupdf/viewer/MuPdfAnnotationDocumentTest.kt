@@ -42,7 +42,7 @@ class MuPdfAnnotationDocumentTest {
 
     /** The reader's calls: two pages, a display list recorded per render, and the drops recorded. */
     private class FakeReader(val pages: Int = 2) : PdfNative {
-        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val threads: MutableSet<Thread> = Collections.synchronizedSet(HashSet())
         val dropped = mutableListOf<Long>()
         var lastErrorText = "unknown error"
         private var nextList = 500L
@@ -72,7 +72,7 @@ class MuPdfAnnotationDocumentTest {
         override fun links(handle: Long, index: Int): Array<Any?> = arrayOf()
 
         override fun displayList(handle: Long, index: Int): Long {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             return nextList++
         }
 
@@ -107,7 +107,7 @@ class MuPdfAnnotationDocumentTest {
      */
     private class FakeAnnots : PdfAnnotNative {
         val pages = HashMap<Int, MutableList<NativeAnnotationWrite>>()
-        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val threads: MutableSet<Thread> = Collections.synchronizedSet(HashSet())
         val savedTo = mutableListOf<String>()
         var nextId = 40
         var refuseCreate = false
@@ -118,12 +118,12 @@ class MuPdfAnnotationDocumentTest {
         val flattened = mutableListOf<NativeAnnotationWrite>()
 
         override fun annotations(handle: Long, index: Int): Array<Any?> {
-            threads += Thread.currentThread().name
-            return pages[index].orEmpty().flatMap { rawOf(it) }.toTypedArray()
+            threads += Thread.currentThread()
+            return pages[index].orEmpty().flatMap { rawOf(it).asList() }.toTypedArray()
         }
 
         override fun create(handle: Long, index: Int, type: Int): Int {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             if (refuseCreate) return 0
             val id = nextId++
             pages.getOrPut(index) { mutableListOf() }.add(empty(id, type))
@@ -132,7 +132,7 @@ class MuPdfAnnotationDocumentTest {
         }
 
         override fun apply(handle: Long, index: Int, write: NativeAnnotationWrite): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             if (refuseApply) return false
             val list = pages[index] ?: return false
             val at = list.indexOfFirst { it.id == write.id }
@@ -143,14 +143,14 @@ class MuPdfAnnotationDocumentTest {
         }
 
         override fun remove(handle: Long, index: Int, id: Int): Boolean {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             val removed = pages[index]?.removeAll { it.id == id } ?: false
             if (removed) dirty = true
             return removed
         }
 
         override fun flatten(handle: Long): Int {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             if (refuseFlatten) return -1
             var count = 0
             for (list in pages.values) {
@@ -232,7 +232,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     private fun open(reader: FakeReader, annots: FakeAnnots): MuPdfDocument = runBlocking {
-        MuPdfDocument.open(reader, PdfSource.FilePath(file), null, executor.asCoroutineDispatcher(), annots)
+        MuPdfDocument.open(reader, PdfSource.FilePath(file), null, executor.asCoroutineDispatcher(), annots = annots)
     }
 
     private fun note(page: Int, text: String = "a note") = PdfAnnotation(
@@ -244,7 +244,7 @@ class MuPdfAnnotationDocumentTest {
     )
 
     @Test
-    fun the_annotations_of_a_page_are_read_from_the_native_side() = runBlocking {
+    fun the_annotations_of_a_page_are_read_from_the_native_side() = runBlocking<Unit> {
         val reader = FakeReader()
         val annots = FakeAnnots()
         annots.seed(
@@ -274,7 +274,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun add_creates_the_annotation_states_it_and_returns_the_id_the_native_side_chose() = runBlocking {
+    fun add_creates_the_annotation_states_it_and_returns_the_id_the_native_side_chose() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         val written = document.add(note(0, "hello"))
@@ -306,7 +306,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun update_states_an_annotation_that_is_there_and_refuses_one_that_is_not() = runBlocking {
+    fun update_states_an_annotation_that_is_there_and_refuses_one_that_is_not() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         val written = document.add(note(0, "first"))
@@ -316,7 +316,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun remove_takes_the_annotation_off_the_page_and_says_when_there_was_none() = runBlocking {
+    fun remove_takes_the_annotation_off_the_page_and_says_when_there_was_none() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         val written = document.add(note(0))
@@ -327,7 +327,7 @@ class MuPdfAnnotationDocumentTest {
 
 
     @Test
-    fun a_change_drops_the_display_list_recorded_for_its_page_and_not_the_others() = runBlocking {
+    fun a_change_drops_the_display_list_recorded_for_its_page_and_not_the_others() = runBlocking<Unit> {
         val reader = FakeReader()
         val document = open(reader, FakeAnnots())
         document.renderTile(TileRequest(page = 0, scale = 1f, left = 0, top = 0, width = 10, height = 10))
@@ -339,7 +339,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun a_save_writes_into_the_file_the_document_was_opened_from() = runBlocking {
+    fun a_save_writes_into_the_file_the_document_was_opened_from() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         document.add(note(0))
@@ -350,7 +350,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun a_save_with_nothing_changed_writes_nothing() = runBlocking {
+    fun a_save_with_nothing_changed_writes_nothing() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         assertThat(document.save()).isFalse()
@@ -371,7 +371,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun the_text_of_a_page_comes_back_as_quads() = runBlocking {
+    fun the_text_of_a_page_comes_back_as_quads() = runBlocking<Unit> {
         val document = open(FakeReader(), FakeAnnots())
         val text = document.textQuads(0)
         assertThat(text.size).isEqualTo(0)
@@ -386,7 +386,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun every_annotation_call_runs_on_the_documents_own_thread() = runBlocking {
+    fun every_annotation_call_runs_on_the_documents_own_thread() = runBlocking<Unit> {
         val reader = FakeReader()
         val annots = FakeAnnots()
         val document = open(reader, annots)
@@ -396,7 +396,7 @@ class MuPdfAnnotationDocumentTest {
         document.remove(0, written.id)
         document.save()
         assertThat(annots.threads).hasSize(1)
-        assertThat(annots.threads.single()).isNotEqualTo("main")
+        assertThat(annots.threads.single()).isNotEqualTo(Thread.currentThread())
     }
 
     private fun dashedRectangle(page: Int) = PdfAnnotation(
@@ -416,7 +416,7 @@ class MuPdfAnnotationDocumentTest {
     )
 
     @Test
-    fun a_dashed_border_reaches_the_native_side_and_comes_back_dashed() = runBlocking {
+    fun a_dashed_border_reaches_the_native_side_and_comes_back_dashed() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         val written = document.add(dashedRectangle(0))
@@ -428,7 +428,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun flatten_takes_every_annotation_but_links_off_every_page_and_says_it_did() = runBlocking {
+    fun flatten_takes_every_annotation_but_links_off_every_page_and_says_it_did() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         document.add(note(0))
@@ -443,7 +443,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun flatten_with_nothing_to_flatten_says_so_and_leaves_the_links() = runBlocking {
+    fun flatten_with_nothing_to_flatten_says_so_and_leaves_the_links() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         assertThat(document.flatten()).isFalse()
@@ -453,7 +453,7 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun flatten_drops_the_display_list_of_every_page() = runBlocking {
+    fun flatten_drops_the_display_list_of_every_page() = runBlocking<Unit> {
         val reader = FakeReader()
         val document = open(reader, FakeAnnots())
         document.add(note(1))
@@ -482,17 +482,17 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
-    fun flatten_runs_on_the_documents_own_thread() = runBlocking {
+    fun flatten_runs_on_the_documents_own_thread() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         document.add(note(0))
         document.flatten()
         assertThat(annots.threads).hasSize(1)
-        assertThat(annots.threads.single()).isNotEqualTo("main")
+        assertThat(annots.threads.single()).isNotEqualTo(Thread.currentThread())
     }
 
     @Test
-    fun a_point_on_the_page_is_kept_exactly_as_it_was_given() = runBlocking {
+    fun a_point_on_the_page_is_kept_exactly_as_it_was_given() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)
         val shape = PdfAnnotation(

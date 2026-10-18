@@ -48,25 +48,25 @@ class RuleDraftTest {
 
     @Test
     fun `a regular expression must compile`() {
-        val draft = named.replacingCondition(0, RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "([unclosed"))
+        val draft = named.copy(conditions = listOf(RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "([unclosed")))
         assertThat(draft.problems()).containsExactly(DraftProblem.REGEX_INVALID)
-        val ok = named.replacingCondition(0, RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "total\\s+\\d+"))
+        val ok = named.copy(conditions = listOf(RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "total\\s+\\d+")))
         assertThat(ok.problems()).isEmpty()
     }
 
     @Test
     fun `a date comparison needs a date operand`() {
-        val bad = named.replacingCondition(0, RuleCondition.FieldIs("DATE", CompareOp.BEFORE, "5 Oct"))
+        val bad = named.copy(conditions = listOf(RuleCondition.FieldIs("DATE", CompareOp.BEFORE, "5 Oct")))
         assertThat(bad.problems()).containsExactly(DraftProblem.OPERAND_NOT_DATE)
-        val good = named.replacingCondition(0, RuleCondition.FieldIs("DATE", CompareOp.BEFORE, "2026-10-05"))
+        val good = named.copy(conditions = listOf(RuleCondition.FieldIs("DATE", CompareOp.BEFORE, "2026-10-05")))
         assertThat(good.problems()).isEmpty()
     }
 
     @Test
     fun `an amount comparison needs a number operand`() {
-        val bad = named.replacingCondition(0, RuleCondition.FieldIs("TOTAL", CompareOp.GREATER_THAN, "a lot"))
+        val bad = named.copy(conditions = listOf(RuleCondition.FieldIs("TOTAL", CompareOp.GREATER_THAN, "a lot")))
         assertThat(bad.problems()).containsExactly(DraftProblem.OPERAND_NOT_NUMBER)
-        val good = named.replacingCondition(0, RuleCondition.FieldIs("TOTAL", CompareOp.GREATER_THAN, "1,000.50"))
+        val good = named.copy(conditions = listOf(RuleCondition.FieldIs("TOTAL", CompareOp.GREATER_THAN, "1,000.50")))
         assertThat(good.problems()).isEmpty()
     }
 

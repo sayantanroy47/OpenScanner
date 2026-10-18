@@ -19,7 +19,7 @@ class PaginateTest {
             y += height
             bottoms[index] = y
         }
-        return { tops[it] } to { bottoms[it] }
+        return Pair({ index: Int -> tops[index] }, { index: Int -> bottoms[index] })
     }
 
     private fun pagesOf(heights: List<Int>, pageHeight: Int): List<IntRange> {

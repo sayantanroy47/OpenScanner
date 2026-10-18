@@ -89,7 +89,11 @@ class InboxViewModelTest {
     private val held = FakeHeld()
     private val store = FakeDocumentStore()
     private val fake = FakeSuggestStore()
-    private val documents = DocumentRepository(store.documents, store.pages, store.versions, temp.store, io, search = store.search)
+    // `by lazy`: the rule creates the store in `before()`, which runs after this class is constructed, so anything that reads
+    // `temp.store` must wait until a test asks for it.
+    private val documents by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, io, search = store.search)
+    }
     private val suggestions = SuggestionRepository(fake.suggestions, fake.history, io)
     private val correspondents = CorrespondentRepository(fake.correspondents, io)
     private val fields = CustomFieldRepository(fake.customFields, io)
@@ -97,19 +101,21 @@ class InboxViewModelTest {
     private val folders = FolderRepository(folders = store.folders, documents = store.documents, dispatchers = io)
     private val tags = TagRepository(tags = store.tags, dispatchers = io)
     private val extracted = ExtractedFieldRepository(store.extractedFields, io)
-    private val ocr = OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, io)
-    private val actions = SuggestionActions(
-        store = suggestions,
-        documents = documents,
-        tags = tags,
-        folders = folders,
-        correspondents = correspondents,
-        fields = fields,
-        classifier = classifier,
-        extracted = extracted,
-        text = DocumentText(documents, ocr),
-        held = held,
-    )
+    private val ocr by lazy { OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, io) }
+    private val actions by lazy {
+        SuggestionActions(
+            store = suggestions,
+            documents = documents,
+            tags = tags,
+            folders = folders,
+            correspondents = correspondents,
+            fields = fields,
+            classifier = classifier,
+            extracted = extracted,
+            text = DocumentText(documents, ocr),
+            held = held,
+        )
+    }
 
     private fun viewModel(heldMatches: Flow<List<Suggestion>> = flowOf(emptyList())) =
         InboxViewModel(suggestions, actions, correspondents, fields, heldMatches)

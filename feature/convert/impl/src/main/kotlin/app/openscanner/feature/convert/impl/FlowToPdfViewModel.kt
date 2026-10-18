@@ -25,6 +25,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -173,6 +174,11 @@ class FlowToPdfViewModel
                     state.update { it.copy(phase = ConvertPhase.Done) }
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (unexpected: Exception) {
+                    // Anything else must not leave the screen on Working: it is reported as a failed write.
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
                 }
             }
         }

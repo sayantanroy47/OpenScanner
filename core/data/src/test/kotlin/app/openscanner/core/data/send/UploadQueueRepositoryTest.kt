@@ -8,6 +8,7 @@ import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.testing.TestDispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -39,7 +40,7 @@ private class FakeUploadJobDao : UploadJobDao {
 
     override suspend fun all(): List<UploadJobEntity> = rows.values.sortedByDescending { it.updatedAt }
 
-    override fun observeAll(): Flow<List<UploadJobEntity>> = MutableStateFlow(all())
+    override fun observeAll(): Flow<List<UploadJobEntity>> = changes.map { all() }
 
     override suspend fun unfinished(): List<UploadJobEntity> =
         rows.values.filter { UploadJobState.valueOf(it.state).isTerminal.not() }
@@ -55,6 +56,7 @@ private class FakeUploadJobDao : UploadJobDao {
     override suspend fun pruneFinished(before: Long): Int {
         val doomed = rows.values.filter { UploadJobState.valueOf(it.state).isTerminal && it.updatedAt < before }
         doomed.forEach { rows.remove(it.id) }
+        if (doomed.isNotEmpty()) changes.value++
         return doomed.size
     }
 }

@@ -51,7 +51,7 @@ class PdfToolContentEditTest {
         permissions = PdfPermissions.ALL,
     )
 
-    private fun seedPdf(bytes: ByteArray = ByteArray(64) { 7 }) {
+    private suspend fun seedPdf(bytes: ByteArray = ByteArray(64) { 7 }) {
         store.seed(documents = listOf(doc("pdf", pageCount = 1).copy(kind = "PDF")))
         temp.store.pdfOriginal(id).apply {
             parentFile?.mkdirs()

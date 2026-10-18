@@ -43,7 +43,7 @@ class MuPdfDocumentTest {
         val listsAvailable: Boolean = true,
         val acceptedPassword: String = "secret",
     ) : PdfNative {
-        val threads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+        val threads: MutableSet<Thread> = Collections.synchronizedSet(HashSet())
         val inNative = AtomicInteger(0)
         val maxConcurrent = AtomicInteger(0)
         val sizeReads = mutableListOf<Int>()
@@ -63,7 +63,7 @@ class MuPdfDocumentTest {
         private var nextList = 500L
 
         private fun <T> call(block: () -> T): T {
-            threads += Thread.currentThread().name
+            threads += Thread.currentThread()
             val now = inNative.incrementAndGet()
             maxConcurrent.accumulateAndGet(now) { a, b -> maxOf(a, b) }
             try {
@@ -264,7 +264,7 @@ class MuPdfDocumentTest {
         val document = open(native)
         (0 until 20).map { index -> async { document.pageText(index % 3) } }.awaitAll()
         assertThat(native.threads).hasSize(1)
-        assertThat(native.threads.single()).isNotEqualTo(Thread.currentThread().name)
+        assertThat(native.threads.single()).isNotEqualTo(Thread.currentThread())
         document.close()
     }
 

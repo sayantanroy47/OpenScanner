@@ -183,7 +183,7 @@ class PdfAnnotationCodecTest {
             lineStart = PdfLineEnding.SQUARE,
             lineEnding = PdfLineEnding.SLASH,
         )
-        val decoded = PdfAnnotationCodec.decode(rawOf(callout) + rawOf(line), page = 3)
+        val decoded = PdfAnnotationCodec.decode(arrayOf<Any?>(*rawOf(callout), *rawOf(line)), page = 3)
         assertThat(decoded).containsExactly(callout.copy(page = 3), line.copy(page = 3)).inOrder()
     }
 

@@ -59,7 +59,7 @@ class ArchivalImagesTest {
         }
     }
 
-    private class FakeScans : DocumentRasterizer {
+    private inner class FakeScans : DocumentRasterizer {
         override suspend fun pageCount(file: File): Int = 0
 
         override suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage =

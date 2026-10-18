@@ -40,15 +40,15 @@ internal class CcittG4Encoder {
             val a1 = findChanging(line, base, a0, columns)
             val b1 = findChangingColor(ref, refBase, a0, columns, color xor 1)
             val b2 = findChanging(ref, refBase, b1, columns)
-            val diff = b1 - a1
+            val delta = a1 - b1
             if (a0 < 0) a0 = 0
             when {
                 b2 < a1 -> {
                     putCode(out, CcittCodes.PASS)
                     a0 = b2
                 }
-                diff in -3..3 -> {
-                    putCode(out, CcittCodes.VERTICAL[diff + 3])
+                delta in -3..3 -> {
+                    putCode(out, CcittCodes.VERTICAL[delta + 3])
                     a0 = a1
                     color = color xor 1
                 }

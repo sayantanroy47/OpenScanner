@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.Document
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * The person's email template, rendered for one document (FR-SND-005).
@@ -15,9 +17,16 @@ import app.openscanner.core.model.Document
  * a typo shows up.
  */
 object EmailTemplate {
-    /** Renders [template] for [document] and its [pageCount] pages. */
-    fun render(template: String, document: Document, pageCount: Int): String =
-        FilenameTemplate.expand(template, document, pageCount)
+    /**
+     * Renders [template] for [document] and its [pageCount] pages. `{date}` and `{time}` are the moment of sending, read from
+     * [now] so the same clock the naming template uses is the one an email stamps; a caller that needs a fixed moment passes it.
+     */
+    fun render(
+        template: String,
+        document: Document,
+        pageCount: Int,
+        now: LocalDateTime = LocalDateTime.now(ZoneId.systemDefault()),
+    ): String = FilenameTemplate.expand(template, document, pageCount, now = now)
 
     /**
      * Splits a recipient field into addresses. Commas and semicolons both separate them, because that is what people type and

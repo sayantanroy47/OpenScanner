@@ -71,8 +71,7 @@ class RegistrationTest {
         // in `OpenScannerShell.kt` explaining "calling `createAppGraph(container)` here would build a second
         // graph" was counted as a call. The same trap as this class's other rule, in the opposite direction
         // — there a comment made a rule pass, here it made one fail.
-        val callers = ProjectShape.productionScope()
-            .files
+        val callers = ProjectShape.productionFiles()
             .filter { file -> !file.path.replace('\\', '/').endsWith("app/AppGraph.kt") }
             .filter { file -> callsFunction(withoutComments(file.text), "createAppGraph") }
             .map { it.path.replace('\\', '/').substringAfterLast('/') }
@@ -132,8 +131,7 @@ class RegistrationTest {
      * simple facts instead of one that needs the declaration on a single line.
      */
     private fun declareImplementationsOf(interfaceName: String): List<String> =
-        ProjectShape.productionScope()
-            .files
+        ProjectShape.productionFiles()
             .flatMap { file ->
                 val code = withoutComments(file.text)
                 DECLARATIONS.findAll(code)
@@ -157,8 +155,7 @@ class RegistrationTest {
 
     /** The file a declaration was found in, so a rule can read its annotations. */
     private fun declarationFileOf(name: String): String =
-        ProjectShape.productionScope()
-            .files
+        ProjectShape.productionFiles()
             .firstOrNull { file ->
                 Regex("""(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:class|object)\s+$name\b""")
                     .containsMatchIn(withoutComments(file.text))
@@ -209,8 +206,7 @@ class RegistrationTest {
         }
 
     private fun sourceTextOf(pathSuffix: String): String =
-        ProjectShape.productionScope()
-            .files
+        ProjectShape.productionFiles()
             .firstOrNull { it.path.replace('\\', '/').endsWith(pathSuffix) }
             ?.text
             ?: error("$pathSuffix not found, so the rule cannot check anything")

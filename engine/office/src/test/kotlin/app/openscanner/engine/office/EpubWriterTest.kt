@@ -5,6 +5,7 @@ import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBlock
 import app.openscanner.engine.ocr.layout.PageLayout
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -53,7 +54,7 @@ class EpubWriterTest {
         val xmlParts = parts.filterKeys { it.endsWith(".xml") || it.endsWith(".opf") || it.endsWith(".xhtml") }
         assertThat(xmlParts).isNotEmpty()
         xmlParts.forEach { (name, _) ->
-            assertThat(runCatching { xml(name) }.isSuccess).named(name).isTrue()
+            assertWithMessage(name).that(runCatching { xml(name) }.isSuccess).isTrue()
         }
     }
 

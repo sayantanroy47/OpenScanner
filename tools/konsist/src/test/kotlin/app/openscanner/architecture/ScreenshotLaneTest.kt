@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.architecture
 
-import com.lemonappdev.konsist.api.Konsist
 import org.junit.Test
 import kotlin.test.assertTrue
 
@@ -71,8 +70,7 @@ class ScreenshotLaneTest {
      * assertion the rule would have swept zero files and passed.
      */
     private fun screenshotTestClasses(): List<Pair<String, String>> =
-        Konsist.scopeFromProject()
-            .files
+        ProjectShape.sourceFiles()
             .filter { it.path.replace('\\', '/').contains("/src/test/") }
             .filter { it.name.endsWith("ScreenshotTest") }
             .map { it.path to it.text }

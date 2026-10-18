@@ -2,9 +2,17 @@
 package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExporterRegistry
+import app.openscanner.core.domain.export.PageSource
+import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
@@ -62,8 +70,29 @@ class LibraryWindowScreenshotTest(
             dispatchers = dispatchers,
         )
         val actions = DocumentActions(repository, dispatchers)
+        val folders = FolderRepository(store.folders, store.documents, dispatchers)
+        val tags = TagRepository(store.tags, dispatchers)
+        val exports = ExportDocument(
+            ExporterRegistry(emptyList()),
+            temp.store,
+            PageSource { _, _, _ -> emptyList() },
+            dispatchers,
+        )
+        val organize = OrganizeActions(repository, folders, tags, exports, dispatchers)
+        val settings = TypedSettingsStore(MemoryDataStore(LibraryViewSettings.Default), LibraryViewSettings.Default)
         val factory = TestViewModelFactory(
-            LibraryViewModel::class to { LibraryViewModel(repository, actions, PageMoves(repository)) },
+            LibraryViewModel::class to {
+                LibraryViewModel(
+                    repository,
+                    actions,
+                    PageMoves(repository),
+                    folders,
+                    tags,
+                    organize,
+                    settings,
+                    OutsidePdfFixtures.repository(),
+                )
+            },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
@@ -73,6 +102,7 @@ class LibraryWindowScreenshotTest(
                     onScan = {},
                     onResumeDraft = {},
                     onSearch = {},
+                    onOpenOutside = {},
                 )
             }
         }

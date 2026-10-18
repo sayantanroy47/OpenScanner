@@ -29,6 +29,7 @@ dependencies {
     // rather than through a shared plugin, for the reason core:designsystem gives: `core:testing` depends on this module.
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }

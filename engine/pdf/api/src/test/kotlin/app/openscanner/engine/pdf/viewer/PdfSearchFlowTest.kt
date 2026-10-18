@@ -11,7 +11,7 @@ import org.junit.Test
 
 class PdfSearchFlowTest {
     /** A document whose pages are the given lines of text, and which counts the pages read from it. */
-    private class FakeDocument(private val pages: List<String>) : PdfDocument {
+    private inner class FakeDocument(private val pages: List<String>) : PdfDocument {
         val reads = mutableListOf<Int>()
 
         override val pageCount: Int get() = pages.size
@@ -49,14 +49,14 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun a_blank_query_reads_no_page() = runBlocking {
+    fun a_blank_query_reads_no_page() = runBlocking<Unit> {
         val document = FakeDocument(listOf("one", "two"))
         assertThat(document.search(SearchQuery("  ")).toList()).isEmpty()
         assertThat(document.reads).isEmpty()
     }
 
     @Test
-    fun hits_come_in_document_order_with_their_page() = runBlocking {
+    fun hits_come_in_document_order_with_their_page() = runBlocking<Unit> {
         val document = FakeDocument(listOf("alpha beta", "gamma", "beta and beta"))
         val hits = document.search(SearchQuery("beta")).toList()
         assertThat(hits.map { it.page }).containsExactly(0, 2, 2).inOrder()
@@ -64,7 +64,7 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun a_page_with_several_hits_streams_each_one() = runBlocking {
+    fun a_page_with_several_hits_streams_each_one() = runBlocking<Unit> {
         val document = FakeDocument(listOf("x x x"))
         val hits = document.search(SearchQuery("x")).toList()
         assertThat(hits).hasSize(3)
@@ -72,7 +72,7 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun the_search_stops_reading_once_the_collector_has_enough() = runBlocking {
+    fun the_search_stops_reading_once_the_collector_has_enough() = runBlocking<Unit> {
         val pages = List(100) { index -> if (index == 3) "needle here" else "hay" }
         val document = FakeDocument(pages)
         val first = document.search(SearchQuery("needle")).first()
@@ -82,7 +82,7 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun taking_two_hits_reads_only_as_far_as_the_second() = runBlocking {
+    fun taking_two_hits_reads_only_as_far_as_the_second() = runBlocking<Unit> {
         val document = FakeDocument(listOf("hit", "miss", "hit", "hit", "hit"))
         val hits = document.search(SearchQuery("hit")).take(2).toList()
         assertThat(hits.map { it.page }).containsExactly(0, 2).inOrder()
@@ -90,7 +90,7 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun a_cancelled_collector_stops_the_search_at_the_next_page() = runBlocking {
+    fun a_cancelled_collector_stops_the_search_at_the_next_page() = runBlocking<Unit> {
         val document = FakeDocument(List(50) { "word" })
         val collected = mutableListOf<SearchHit>()
         try {
@@ -106,7 +106,7 @@ class PdfSearchFlowTest {
     }
 
     @Test
-    fun whole_word_and_case_options_reach_the_matcher() = runBlocking {
+    fun whole_word_and_case_options_reach_the_matcher() = runBlocking<Unit> {
         val document = FakeDocument(listOf("Cat cats CAT"))
         assertThat(document.search(SearchQuery("cat", wholeWord = true)).toList()).hasSize(2)
         assertThat(document.search(SearchQuery("cat", caseSensitive = true)).toList()).hasSize(1)

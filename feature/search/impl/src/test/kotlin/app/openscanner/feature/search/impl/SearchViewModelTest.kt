@@ -387,8 +387,12 @@ class SearchViewModelTest {
     @Test
     fun `a failed search reports a message rather than an empty list`() = runTest {
         val failing = object : SearchDao by FakeSearchDao() {
-            override suspend fun searchWords(match: String, limit: Int): List<SearchHitRow> =
-                error("the database is gone")
+            override suspend fun searchWords(
+                match: String,
+                limit: Int,
+                filtered: Boolean,
+                docIds: List<String>,
+            ): List<SearchHitRow> = error("the database is gone")
         }
         val viewModel = viewModel(failing)
 
@@ -405,7 +409,10 @@ class SearchViewModelTest {
     fun `opening a result reports its page and the query`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
         var opened: Triple<String, String, String>? = null
-        val viewModel = viewModel(dao) { document, page, query -> opened = Triple(document, page, query) }
+        val viewModel = viewModel(
+            dao,
+            onOpen = { document, page, query -> opened = Triple(document, page, query) },
+        )
         viewModel.onAction(SearchAction.SetQuery("invoice"))
         advanceUntilIdle()
 

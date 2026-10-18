@@ -76,9 +76,10 @@ class InkExtractionTest {
     @Test
     fun ink_is_kept_where_the_pen_is_including_where_it_crosses_a_rule() {
         val cleaned = InkExtraction.extract(linedPaperWithSignature())
-        // The middle of the steep stroke, away from any rule.
-        assertThat(alphaOf(cleaned, 40, 60)).isGreaterThan(200)
-        assertThat(alphaOf(cleaned, 60, 60)).isGreaterThan(200)
+        // The middle of each steep stroke at y = 60, away from any rule: the first runs from (30, 30) to (50, 130), so at y = 60 it is at
+        // x = 36, and the second runs from (50, 130) to (70, 30), so it is at x = 64.
+        assertThat(alphaOf(cleaned, 36, 60)).isGreaterThan(200)
+        assertThat(alphaOf(cleaned, 64, 60)).isGreaterThan(200)
         // The stroke crosses the rules at about (32, 40), (40, 80) and (48, 120). The crossing must not be cut out.
         assertThat(alphaOf(cleaned, 40, 80)).isGreaterThan(200)
         assertThat(alphaOf(cleaned, 48, 120)).isGreaterThan(200)
@@ -87,7 +88,7 @@ class InkExtractionTest {
     @Test
     fun ink_keeps_its_colour_as_blue() {
         val cleaned = InkExtraction.extract(linedPaperWithSignature())
-        val colour = cleaned.colourAt(40, 60)
+        val colour = cleaned.colourAt(36, 60)
         val red = (colour shr 16) and 0xFF
         val blue = colour and 0xFF
         assertThat(blue).isGreaterThan(red + 100)

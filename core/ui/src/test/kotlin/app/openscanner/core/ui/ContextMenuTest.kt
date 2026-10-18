@@ -14,7 +14,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.click
@@ -29,6 +28,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,10 +48,13 @@ class ContextMenuTest {
     @get:Rule
     val rule = createComposeRule()
 
+    // Every row and menu reads its colours and type from the app theme, so each test composes its content inside it.
+    private fun themed(content: @Composable () -> Unit) = rule.setContent { OpenScannerTheme { content() } }
+
     @Test
     fun a_secondary_click_opens_the_menu_and_choosing_an_item_runs_it() {
         var chosen = ""
-        rule.setContent {
+        themed {
             OsContextMenuArea(
                 modifier = Modifier.testTag("row"),
                 items = {
@@ -78,7 +81,7 @@ class ContextMenuTest {
 
     @Test
     fun a_primary_click_does_not_open_the_menu() {
-        rule.setContent {
+        themed {
             OsContextMenuArea(
                 modifier = Modifier.testTag("row"),
                 items = { listOf(OsContextItem("Open") {}) },
@@ -94,7 +97,7 @@ class ContextMenuTest {
 
     @Test
     fun a_touch_long_press_does_not_open_the_context_menu() {
-        rule.setContent {
+        themed {
             OsContextMenuArea(
                 modifier = Modifier.testTag("row"),
                 items = { listOf(OsContextItem("Open") {}) },
@@ -111,7 +114,7 @@ class ContextMenuTest {
     @Test
     fun the_arrow_keys_move_focus_from_one_row_to_the_next() {
         val first = FocusRequester()
-        rule.setContent { FocusableRows(first = first) }
+        themed { FocusableRows(first = first) }
         rule.runOnIdle { first.requestFocus() }
         rule.onNodeWithTag("row0").assert(isFocused())
 

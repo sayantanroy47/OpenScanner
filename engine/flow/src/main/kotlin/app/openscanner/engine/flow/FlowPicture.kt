@@ -40,6 +40,9 @@ class FlowPicture internal constructor(
 
     override fun getIntrinsicHeight(): Int = bounds.height()
 
+    /** True for the placeholder of a picture that is not there, which a text leaves out rather than places. */
+    internal val isMissing: Boolean get() = bitmap == null
+
     companion object {
         /** A picture that is not there: no room, nothing drawn. */
         fun missing(): FlowPicture = FlowPicture(null, 0, 0)

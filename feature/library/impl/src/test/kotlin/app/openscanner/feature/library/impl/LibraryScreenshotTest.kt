@@ -77,9 +77,10 @@ class LibraryScreenshotTest(
      * state needs no rows and the list needs five. A shared store would let one test's rows leak into
      * another's baseline, and a baseline that depends on test order is worse than no baseline.
      */
+    // `seed` is the last parameter so that `screen { store -> ... }` (a trailing lambda) seeds the store.
     private fun screen(
-        seed: (FakeDocumentStore) -> Unit = {},
         arrange: (LibraryViewModel) -> Unit = {},
+        seed: (FakeDocumentStore) -> Unit = {},
     ) {
         val store = FakeDocumentStore()
         seed(store)

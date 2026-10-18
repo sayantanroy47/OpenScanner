@@ -254,19 +254,20 @@ internal object TestG4Decoder {
     private const val VERTICAL_BASE = 100
 
     /**
-     * Reads a mode. The code is read bit by bit: the number of zeros before the first one tells the mode, and the bits after that
-     * tell the sign of a vertical offset.
+     * Reads a mode. The code is read bit by bit: the number of zeros before the first one tells the mode, and for a vertical mode
+     * the bit after that tells the side. T.4 table 4: a 1 there is VR (a1 to the right of b1, a1 = b1 + n), a 0 is VL
+     * (a1 = b1 - n). So 011 is VR1, 010 is VL1, 0000011 is VR3 and 0000010 is VL3.
      */
     private fun readMode(reader: TestBitReader): Int {
         var zeros = 0
         while (reader.read(1) == 0) zeros++
         return when (zeros) {
             0 -> VERTICAL_BASE
-            1 -> VERTICAL_BASE + if (reader.read(1) == 1) -1 else 1
+            1 -> VERTICAL_BASE + if (reader.read(1) == 1) 1 else -1
             2 -> HORIZONTAL
             3 -> PASS
-            4 -> VERTICAL_BASE + if (reader.read(1) == 1) -2 else 2
-            5 -> VERTICAL_BASE + if (reader.read(1) == 1) -3 else 3
+            4 -> VERTICAL_BASE + if (reader.read(1) == 1) 2 else -2
+            5 -> VERTICAL_BASE + if (reader.read(1) == 1) 3 else -3
             else -> error("an end-of-line code or an extension where a mode was expected")
         }
     }

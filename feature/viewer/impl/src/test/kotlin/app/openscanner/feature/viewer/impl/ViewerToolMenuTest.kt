@@ -13,6 +13,8 @@ import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentRoute
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
@@ -47,6 +49,20 @@ class ViewerToolMenuTest {
         override suspend fun pdfFile(id: DocumentId): File? = null
 
         override suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean = true
+
+        override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = true
+
+        override suspend fun editCopy(id: DocumentId): File? = null
+
+        override suspend fun replacePdf(id: DocumentId, edited: File, pageCount: Int): Boolean = true
+
+        override suspend fun discardEditCopy(copy: File) = Unit
+
+        override suspend fun trimMargins(id: DocumentId): Boolean = false
+
+        override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = Unit
+
+        override fun fileChanges(id: DocumentId): Flow<Unit> = emptyFlow()
 
         override suspend fun viewMode(id: DocumentId): app.openscanner.core.model.PdfViewMode =
             app.openscanner.core.model.PdfViewMode.CONTINUOUS

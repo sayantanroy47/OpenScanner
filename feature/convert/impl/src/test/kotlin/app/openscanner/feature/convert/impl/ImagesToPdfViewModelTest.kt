@@ -102,7 +102,9 @@ class ImagesToPdfViewModelTest {
     }
 
     private fun staged(name: String): StagedFile {
-        val file = File(temp.root, "copy-$name").apply { writeBytes(byteArrayOf(9)) }
+        // The copy keeps the picked name: FakeImporter tells a readable picture from an unreadable one by the file's name.
+        val folder = File(temp.root, UUID.randomUUID().toString()).apply { mkdirs() }
+        val file = File(folder, name).apply { writeBytes(byteArrayOf(9)) }
         return StagedFile(file, name)
     }
 

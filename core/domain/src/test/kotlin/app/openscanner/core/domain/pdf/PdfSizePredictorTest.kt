@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.pdf
 
 import app.openscanner.engine.pdf.PdfCompression
+import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import com.google.common.truth.Truth.assertThat

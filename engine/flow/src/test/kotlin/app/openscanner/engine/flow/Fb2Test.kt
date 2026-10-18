@@ -33,6 +33,10 @@ class Fb2Test {
         return out.toByteArray()
     }
 
+    /**
+     * The book with [picture] as its `cover.png` binary. The base64 is put in after the indent is removed: wrapped base64 has lines with no
+     * indent, which would stop the indent from being removed from the rest of the document.
+     */
     private fun fb2(picture: ByteArray): ByteArray = """
         <?xml version="1.0" encoding="UTF-8"?>
         <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
@@ -50,9 +54,9 @@ class Fb2Test {
               </section>
             </section>
           </body>
-          <binary id="cover.png" content-type="image/png">${Base64.getMimeEncoder().encodeToString(picture)}</binary>
+          <binary id="cover.png" content-type="image/png">BINARY_BASE64</binary>
         </FictionBook>
-    """.trimIndent().toByteArray(Charsets.UTF_8)
+    """.trimIndent().replace("BINARY_BASE64", Base64.getMimeEncoder().encodeToString(picture)).toByteArray(Charsets.UTF_8)
 
     @Test
     fun the_title_comes_from_the_description_and_the_annotation_is_not_body_text() {

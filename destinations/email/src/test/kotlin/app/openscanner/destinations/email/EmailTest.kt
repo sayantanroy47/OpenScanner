@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDateTime
 import kotlin.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,7 +34,9 @@ class EmailTest {
 
     @Test
     fun `the date token uses the naming template's date pattern`() {
-        assertEquals("2026-03", EmailTemplate.render("{date:yyyy-MM}", document, 1).substring(0, 7))
+        // {date} is the moment of sending, not the document's date; the test fixes that moment so the expectation is exact.
+        val sentAt = LocalDateTime.of(2026, 3, 14, 9, 0)
+        assertEquals("2026-03", EmailTemplate.render("{date:yyyy-MM}", document, 1, sentAt))
     }
 
     @Test

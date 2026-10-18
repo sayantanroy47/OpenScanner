@@ -34,7 +34,7 @@ class MetadataExtractorTest {
     }
 
     @Test
-    fun `every kept value is grounded: its literal is on the page inside its box, and its date parses to its value`() {
+    fun `every kept value is grounded, its literal is on the page inside its box, and its date parses to its value`() {
         var kept = 0
         EvalSamples.load().forEach { s ->
             val result = extract(s.page, locale = s.locale)

@@ -14,9 +14,17 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
 
-/** The plain-text store an older build would have written to, read and cleared by the migration. */
+/**
+ * The plain-text store an older build would have written to, read and cleared by the migration.
+ *
+ * Conscrypt is off here. Robolectric installs Conscrypt as a JCE provider, and on this JDK the first `Cipher` a test uses after
+ * that fails inside the JDK's own provider verification (`JarVerifier` cannot check its signatures through Conscrypt's X.509
+ * code). The sealing this test performs uses Tink's AES-GCM, so it must run without that provider.
+ */
 @RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class SharedPreferencesSecretSourceTest {
     @get:Rule
     val folder = TemporaryFolder()

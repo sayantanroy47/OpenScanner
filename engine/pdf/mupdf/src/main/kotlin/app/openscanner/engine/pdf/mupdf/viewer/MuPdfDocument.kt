@@ -403,12 +403,13 @@ internal class MuPdfDocument private constructor(
             val tile = withContext(actor) {
                 started.set(true)
                 try {
+                    val cookieHandle = cookie.allocate()
                     ensureOpen()
                     val list = displayList(request.page) ?: return@withContext null
                     val bytes = native.renderTile(
                         handle,
                         list,
-                        cookie.handle,
+                        cookieHandle,
                         request.scale,
                         request.left,
                         request.top,
@@ -568,26 +569,41 @@ internal class MuPdfDocument private constructor(
 }
 
 /**
- * The cancellation cookie of one render. It is aborted from the caller's thread and freed on the actor, so the two are guarded
- * by one lock: an abort that arrives after the cookie was freed does nothing, rather than touching memory MuPDF has released.
+ * The cancellation cookie of one render. It is made and freed on the actor, but it is aborted from the caller's thread when the caller is
+ * cancelled, so the native cookie and its abort are guarded by one lock. The cookie is made on the actor, not in the constructor, so no
+ * native call for the document runs off the actor. An abort that arrives before the cookie is made is applied as soon as it is made, and
+ * an abort that arrives after it was freed does nothing, rather than touching memory MuPDF has released.
  */
 internal class RenderCookie(private val native: PdfNative) {
-    val handle: Long = native.newCookie()
     private val lock = Any()
+    private var handle = 0L
+    private var made = false
+    private var aborted = false
     private var freed = false
+
+    /** Actor-confined: makes the native cookie, and aborts it straight away if the caller was cancelled before this. */
+    fun allocate(): Long {
+        synchronized(lock) {
+            check(!made && !freed) { "A render's cookie is made once" }
+            made = true
+            handle = native.newCookie()
+            if (aborted) native.abortCookie(handle)
+            return handle
+        }
+    }
 
     fun abort() {
         synchronized(lock) {
-            if (!freed) native.abortCookie(handle)
+            aborted = true
+            if (made && !freed) native.abortCookie(handle)
         }
     }
 
     fun free() {
         synchronized(lock) {
-            if (!freed) {
-                freed = true
-                native.freeCookie(handle)
-            }
+            if (freed) return
+            freed = true
+            if (made) native.freeCookie(handle)
         }
     }
 }

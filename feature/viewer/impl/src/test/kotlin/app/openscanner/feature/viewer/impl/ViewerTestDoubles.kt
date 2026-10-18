@@ -21,6 +21,8 @@ import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.io.File
 
 /**
@@ -36,6 +38,7 @@ internal open class FakeViewerLibrary(
     var copyOnEdit: File? = null
     var snapshotOk: Boolean = true
     var replaceOk: Boolean = true
+    var styles: RecentStyles = RecentStyles()
 
     val snapshots = mutableListOf<String>()
     val replacements = mutableListOf<Pair<File, Int>>()
@@ -50,6 +53,16 @@ internal open class FakeViewerLibrary(
     override suspend fun viewMode(id: DocumentId): PdfViewMode = PdfViewMode.CONTINUOUS
 
     override suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) = Unit
+
+    override suspend fun snapshotBeforeChange(id: DocumentId, tool: String): Boolean = snapshotPdf(id, tool)
+
+    override fun fileChanges(id: DocumentId): Flow<Unit> = emptyFlow()
+
+    override suspend fun annotationStyles(): RecentStyles = styles
+
+    override suspend fun saveAnnotationStyles(styles: RecentStyles) {
+        this.styles = styles
+    }
 
     override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean {
         snapshots += reason

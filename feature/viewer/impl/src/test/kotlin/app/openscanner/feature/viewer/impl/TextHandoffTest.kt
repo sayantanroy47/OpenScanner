@@ -51,8 +51,10 @@ class TextHandoffTest {
     fun the_apps_that_take_the_text_are_listed_by_the_label_they_give_themselves() {
         shadowOf(packageManager).addResolveInfoForIntent(
             TextHandoff.intentFor("hello"),
-            handler("Dictionary", packageName = "com.example.dictionary"),
-            handler("Translate", packageName = "com.example.translate"),
+            listOf(
+                handler("Dictionary", packageName = "com.example.dictionary"),
+                handler("Translate", packageName = "com.example.translate"),
+            ),
         )
 
         val handlers = TextHandoff.handlers(packageManager, "hello")
@@ -65,8 +67,10 @@ class TextHandoffTest {
     fun the_list_is_sorted_by_label_without_regard_to_case() {
         shadowOf(packageManager).addResolveInfoForIntent(
             TextHandoff.intentFor("hello"),
-            handler("zeta", packageName = "com.example.zeta"),
-            handler("Alpha", packageName = "com.example.alpha"),
+            listOf(
+                handler("zeta", packageName = "com.example.zeta"),
+                handler("Alpha", packageName = "com.example.alpha"),
+            ),
         )
 
         assertThat(TextHandoff.handlers(packageManager, "hello").map { it.label }).containsExactly("Alpha", "zeta").inOrder()

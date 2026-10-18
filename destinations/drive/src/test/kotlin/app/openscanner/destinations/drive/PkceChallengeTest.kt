@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.security.SecureRandom
+import java.security.SecureRandomSpi
 
 /** RFC 7636: the verifier's shape, the S256 transform, and that two sign-ins never share a verifier. */
 class PkceChallengeTest {
@@ -85,6 +86,21 @@ class PkceChallengeTest {
         assertThat(first).hasLength(32)
     }
 
-    private fun seeded(seed: Long): SecureRandom =
-        SecureRandom.getInstance("SHA1PRNG").apply { setSeed(seed) }
+    /**
+     * A [SecureRandom] whose bytes come from a fixed generator, so the same seed gives the same verifier. SHA1PRNG is not used: a
+     * `setSeed` on it only supplements the seed, so its output is not guaranteed to repeat.
+     */
+    private fun seeded(seed: Long): SecureRandom {
+        val source = java.util.Random(seed)
+        val spi = object : SecureRandomSpi() {
+            override fun engineSetSeed(extra: ByteArray) = Unit
+
+            override fun engineNextBytes(bytes: ByteArray) {
+                source.nextBytes(bytes)
+            }
+
+            override fun engineGenerateSeed(numBytes: Int): ByteArray = ByteArray(numBytes).also(source::nextBytes)
+        }
+        return object : SecureRandom(spi, null) {}
+    }
 }

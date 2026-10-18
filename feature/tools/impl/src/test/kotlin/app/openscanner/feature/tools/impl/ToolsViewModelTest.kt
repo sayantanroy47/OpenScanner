@@ -226,7 +226,7 @@ class ToolsViewModelTest {
     }
 
     @Test
-    fun `an empty hub is valid: no sections, no recommended tools, no recent row`() {
+    fun `an empty hub is valid, with no sections, no recommended tools and no recent row`() {
         val vm = viewModel(emptySet())
 
         assertThat(vm.uiState.value.sections).isEmpty()

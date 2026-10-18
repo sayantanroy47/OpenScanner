@@ -4,6 +4,7 @@ package app.openscanner.feature.signature.impl
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -62,7 +63,7 @@ class SignatureSheetsScreenshotTest(
     }
 
     @Composable
-    private fun Harness(content: @Composable (ViewerOverlayContext) -> Unit) {
+    private fun Harness(content: @Composable BoxScope.(ViewerOverlayContext) -> Unit) {
         val glass = rememberGlassState()
         val context = ViewerOverlayContext(
             documentId = DocumentId("doc-screenshot"),
@@ -138,7 +139,7 @@ class SignatureSheetsScreenshotTest(
 
     /** The bar with a notice, as the layer shows it after a picture with no ink. */
     @Composable
-    private fun SignatureLayerPreview(context: ViewerOverlayContext, notice: SignatureNotice) {
+    private fun BoxScope.SignatureLayerPreview(context: ViewerOverlayContext, notice: SignatureNotice) {
         SignatureBar(
             state = SignatureOverlayState(notice = notice),
             context = context,

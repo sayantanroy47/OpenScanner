@@ -5,6 +5,7 @@ import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBlock
 import app.openscanner.engine.ocr.layout.PageLayout
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
@@ -39,7 +40,7 @@ class DocxWriterTest {
         assertThat(xmlParts).isNotEmpty()
         xmlParts.forEach { (name, bytes) ->
             val document = runCatching { Fixtures.parse(bytes) }.getOrNull()
-            assertThat(document).named(name).isNotNull()
+            assertWithMessage(name).that(document).isNotNull()
         }
     }
 

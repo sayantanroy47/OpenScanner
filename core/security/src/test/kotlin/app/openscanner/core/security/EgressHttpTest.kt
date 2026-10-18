@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.security
 
-import app.openscanner.core.testing.TestDispatchers
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -24,7 +23,7 @@ import java.net.InetSocketAddress
 class EgressHttpTest {
     private val audit = InMemoryEgressAuditLog()
     private var consent: EgressConsent = EgressConsent.None
-    private val client by lazy { EgressClient(audit, TestDispatchers(eager = true)) { consent } }
+    private val client by lazy { EgressClient(audit, UnconfinedDispatchers()) { consent } }
     private val http by lazy { EgressHttp(client, requireTls = false) }
     private lateinit var server: HttpServer
     private val seen = mutableListOf<String>()

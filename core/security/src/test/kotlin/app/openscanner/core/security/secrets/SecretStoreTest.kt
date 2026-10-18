@@ -103,27 +103,33 @@ class SecretStoreTest {
         assertEquals("k", failure.name)
     }
 
+    // Block bodies: JUnit requires a void test method, and `assertThrows` returns the exception it caught, so an expression body
+    // that ends with it would return a value.
     @Test
-    fun `a ciphertext moved under another name fails authentication`() = runBlocking {
-        val aead = TestAead.create()
-        val store = SecretStore(aead, storeFile())
-        store.put("pin", plaintext)
-        store.put("other", "x".encodeToByteArray())
-        // Copy the sealed value of "pin" over the entry for "other": the name is the associated data, so it must not open.
-        val json = storeFile().readText()
-        val pinValue = Regex("\"pin\":\"([^\"]+)\"").find(json)!!.groupValues[1]
-        val swapped = json.replace(Regex("\"other\":\"[^\"]+\""), "\"other\":\"$pinValue\"")
-        storeFile().writeText(swapped)
-        assertThrows(SecretTamperedException::class.java) {
-            runBlocking { SecretStore(aead, storeFile()).get("other") }
+    fun `a ciphertext moved under another name fails authentication`() {
+        runBlocking {
+            val aead = TestAead.create()
+            val store = SecretStore(aead, storeFile())
+            store.put("pin", plaintext)
+            store.put("other", "x".encodeToByteArray())
+            // Copy the sealed value of "pin" over the entry for "other": the name is the associated data, so it must not open.
+            val json = storeFile().readText()
+            val pinValue = Regex("\"pin\":\"([^\"]+)\"").find(json)!!.groupValues[1]
+            val swapped = json.replace(Regex("\"other\":\"[^\"]+\""), "\"other\":\"$pinValue\"")
+            storeFile().writeText(swapped)
+            assertThrows(SecretTamperedException::class.java) {
+                runBlocking { SecretStore(aead, storeFile()).get("other") }
+            }
         }
     }
 
     @Test
-    fun `a store written under another key cannot be read`() = runBlocking {
-        SecretStore(TestAead.create(), storeFile()).put("k", plaintext)
-        assertThrows(SecretTamperedException::class.java) {
-            runBlocking { SecretStore(TestAead.create(), storeFile()).get("k") }
+    fun `a store written under another key cannot be read`() {
+        runBlocking {
+            SecretStore(TestAead.create(), storeFile()).put("k", plaintext)
+            assertThrows(SecretTamperedException::class.java) {
+                runBlocking { SecretStore(TestAead.create(), storeFile()).get("k") }
+            }
         }
     }
 

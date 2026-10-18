@@ -60,7 +60,8 @@ class ProactiveIntentsTest {
 
         assertThat(intent.action).isEqualTo(Intent.ACTION_VIEW)
         assertThat(intent.data?.scheme).isEqualTo("geo")
-        assertThat(intent.data?.getQueryParameter("q")).isEqualTo("14 MG Road")
+        // A geo: URI is opaque (no hierarchy, so no query parameters to read); its scheme-specific part is the position and the query.
+        assertThat(intent.data?.schemeSpecificPart).isEqualTo("0,0?q=14 MG Road")
     }
 
     @Test
