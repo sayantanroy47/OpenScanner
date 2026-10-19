@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import androidx.compose.ui.Modifier
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -54,6 +55,8 @@ class DestinationsSectionScreenshotTest(
                     uploads = uploads,
                     queue = UploadQueueRepository(FakeUploadJobDao(), TestDispatchers(eager = true)),
                     navigator = RecordingNavigator(),
+                    policy = DestinationPolicy.ALLOW_ALL,
+                    profiles = profileStore(),
                     setConsent = {},
                 )
             },

@@ -40,6 +40,9 @@ interface ProactiveStore {
 
     suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint>
 
+    /** The documents, not in the trash, that have pages and no fingerprint kept for any of them. */
+    suspend fun documentsWithoutFingerprints(): List<DocumentId>
+
     /**
      * The hashes of the non-blank pages of every other document, in page order, keyed by the document they belong to. A document
      * with no such page is not in the map.
@@ -146,6 +149,10 @@ class RoomProactiveStore(
         dao.fingerprintsOf(documentId.value).map { row ->
             PageFingerprint(pageId = row.pageId, pageIndex = row.pageIndex, dhash = row.dhash, blank = row.blank)
         }
+    }
+
+    override suspend fun documentsWithoutFingerprints(): List<DocumentId> = withContext(dispatchers.io) {
+        dao.documentsWithoutFingerprints().map { DocumentId(it) }
     }
 
     override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> =

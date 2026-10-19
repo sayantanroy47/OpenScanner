@@ -49,7 +49,7 @@ object ShareIntents {
                 type = if (artifact.format.isImage) "image/jpeg" else artifact.mimeType
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                 clipData = android.content.ClipData.newRawUri(artifact.displayName, uris.first())
-                uris.forEach { uri ->
+                uris.drop(1).forEach { uri ->
                     clipData?.addItem(android.content.ClipData.Item(uri))
                 }
             }

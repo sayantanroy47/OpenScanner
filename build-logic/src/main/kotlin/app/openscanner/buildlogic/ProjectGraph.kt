@@ -345,12 +345,15 @@ private fun org.gradle.api.Project.registerModuleGraphCheck() {
 }
 
 private fun org.gradle.api.Project.registerVerifyAll() {
-    // The four variants the definition of done names: both flavours, debug and R8 release.
+    // The variants the definition of done names: the three flavours, debug and R8 release (D12 adds fossOffline).
+    val offline = AndroidConfig.OFFLINE_FLAVOR.replaceFirstChar { it.uppercaseChar() }
     val assemble = listOf(
         "assembleFossDebug",
         "assemblePlayDebug",
         "assembleFossRelease",
         "assemblePlayRelease",
+        "assemble${offline}Debug",
+        "assemble${offline}Release",
     )
 
     // Gates that exist today, plus the three a later task in this phase registers and the interop
@@ -363,6 +366,8 @@ private fun org.gradle.api.Project.registerVerifyAll() {
         "ktlintCheck",
         "spdxCheck",
         "checkFossClasspath",
+        // The offline manifest gate (D12): the merged fossOffline manifests carry no network permission.
+        "checkOfflineManifest",
     )
 
     val targets = (assemble + gates)

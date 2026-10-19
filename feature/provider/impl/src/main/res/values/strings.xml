@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The one root the Files app and the system picker show for the library. -->
+    <string name="os_feature_provider_impl_root_title">OpenScanner</string>
+
+    <!-- The summary under the root, and the reason an empty folder gives, while the app lock is up. -->
+    <string name="os_feature_provider_impl_locked">Locked — open OpenScanner to unlock</string>
+</resources>

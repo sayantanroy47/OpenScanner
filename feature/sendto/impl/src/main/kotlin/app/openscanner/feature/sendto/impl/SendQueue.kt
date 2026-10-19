@@ -2,6 +2,7 @@
 package app.openscanner.feature.sendto.impl
 
 import android.content.Context
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.core.data.document.DocumentRepository
@@ -14,12 +15,26 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
+import app.openscanner.engine.pdf.PdfAssembly
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfPermissions
+import app.openscanner.engine.pdf.PdfProtection
+import app.openscanner.engine.pdf.PdfSource
+import app.openscanner.engine.pdf.PdfSourcePage
+import app.openscanner.engine.pdf.PdfWriteResult
+import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
@@ -28,6 +43,8 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -43,11 +60,17 @@ interface SendSource {
     /** Builds the file for [spec], as the share sheet would. */
     suspend fun export(document: Document, spec: ExportSpec): OsResult<ExportArtifact>
 
+    /**
+     * Writes a copy of the PDF [artifact] that opens with [password] (FR-PDF-007), beside it. The same password and the same artifact
+     * give the same file, so a retry sends the same bytes.
+     */
+    suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact>
+
     /** Moves the document to the trash, which keeps it for 30 days (inbox mode). */
     suspend fun trash(id: DocumentId): OsResult<Unit>
 }
 
-/** [SendSource] over the real repository and export pipeline. */
+/** [SendSource] over the real repository, export pipeline and PDF engine. */
 @ContributesBinding(AppScope::class, binding = binding<SendSource>())
 @SingleIn(AppScope::class)
 @Inject
@@ -55,15 +78,72 @@ class DocumentSendSource(
     private val repository: DocumentRepository,
     private val exportDocument: ExportDocument,
     private val actions: DocumentActions,
+    private val editor: PdfEditor,
 ) : SendSource {
     override suspend fun document(id: DocumentId): Document? = repository.document(id)
 
-    override suspend fun pageCount(id: DocumentId): Int = repository.pages(id).size
+    /** A PDF document has no page rows, so its count is the PDF's own; a scan's is its pages. */
+    override suspend fun pageCount(id: DocumentId): Int =
+        repository.document(id)?.takeIf { it.kind == DocumentKind.PDF }?.pageCount ?: repository.pages(id).size
 
     override suspend fun export(document: Document, spec: ExportSpec): OsResult<ExportArtifact> =
         exportDocument.export(document, spec)
 
+    override suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact> =
+        withContext<OsResult<ExportArtifact>>(Dispatchers.IO) {
+            val source = File(artifact.path)
+            // The name carries a digest of the password, so a changed password is a different file and an unchanged one is reused.
+            val digest = password.byteInputStream().sha256Hex().take(PROTECTED_KEY_CHARS)
+            val target = File("${source.path}.$digest$PROTECTED_SUFFIX")
+            if (target.isFile && target.length() > 0) {
+                return@withContext OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
+            }
+            val info = when (val opened = editor.inspect(source.absolutePath, null)) {
+                is PdfOpenResult.Opened -> opened.info
+                else -> return@withContext OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+            }
+            // Written under a partial name and renamed only when whole, so an interrupted write is never reused.
+            val partial = File("${target.path}.partial")
+            val assembly = PdfAssembly(
+                destination = partial.absolutePath,
+                title = artifact.displayName,
+                sources = listOf(
+                    PdfSource(
+                        path = source.absolutePath,
+                        password = null,
+                        pages = info.pages.mapIndexed { index, page -> PdfSourcePage(index, page.rotation) },
+                    ),
+                ),
+                bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
+                protection = PdfProtection(
+                    userPassword = password,
+                    ownerPassword = password,
+                    permissions = PdfPermissions(print = true, copy = true, modify = false, annotate = false),
+                ),
+            )
+            when (editor.assemble(assembly)) {
+                is PdfWriteResult.Written -> {
+                    if (!partial.renameTo(target)) {
+                        partial.delete()
+                        return@withContext OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+                    }
+                    OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
+                }
+
+                is PdfWriteResult.Failed -> {
+                    partial.delete()
+                    OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+                }
+            }
+        }
+
     override suspend fun trash(id: DocumentId): OsResult<Unit> = actions.trash(id)
+
+    private companion object {
+        /** How many hex characters of the password's digest name the protected copy. */
+        const val PROTECTED_KEY_CHARS = 16
+        const val PROTECTED_SUFFIX = ".protected.pdf"
+    }
 }
 
 /** How a queued send is started and stopped. The app uses WorkManager ([WorkUploadScheduler]); a test uses a recorder. */
@@ -83,7 +163,7 @@ sealed interface SendRequest {
     /** The same content is already at the destination: nothing is sent again (NFR-REL-003). */
     data class AlreadySent(val job: UploadJob) : SendRequest
 
-    /** There is no such destination in this build, or it is not offered. */
+    /** There is no such destination or profile in this build, or it is not offered or not allowed. */
     data object NoDestination : SendRequest
 
     /** The document no longer exists, so there is nothing to send. */
@@ -100,8 +180,12 @@ enum class SendStep {
 }
 
 /**
- * The upload queue's behaviour (FR-SND-003, FR-SND-006, FR-SND-007, NFR-REL-003): what is asked for, what a worker does, and
+ * The upload queue's behaviour (FR-SND-003, FR-SND-006, FR-SND-007, FR-SND-008, NFR-REL-003): what is asked for, what a worker does, and
  * what each destination's answer means for the row.
+ *
+ * A destination id is either an upload destination's id or a profile's, `profile:<id>` (D4). A profile is resolved when a send is asked
+ * for and again when it is run: its destination, format, naming, compression, password, subfolder and conflict policy come from the
+ * profile, and everything else from the send settings. A destination that the [DestinationPolicy] refuses is treated as not offered.
  *
  * Idempotency is layered, and each layer is enforced somewhere it cannot be skipped:
  *
@@ -117,24 +201,28 @@ class SendQueue(
     private val source: SendSource,
     private val settings: TypedSettingsStore<SendToSettings>,
     private val scheduler: UploadScheduler,
+    private val profiles: ProfileStore,
+    private val policy: DestinationPolicy,
 ) {
     /**
-     * Asks for [documentId] to be sent to [destinationId].
+     * Asks for [documentId] to be sent to [destinationId] (a destination or `profile:<id>`).
      *
-     * Nothing is exported here. The revision is computed from the document's state and the send settings, so the same request
+     * Nothing is exported here. The revision is computed from the document's state and the send's options, so the same request
      * twice is recognised without building the file again.
      */
     suspend fun request(documentId: DocumentId, destinationId: String, inboxRemove: Boolean = false): SendRequest {
-        val destination = destinationFor(destinationId) ?: return SendRequest.NoDestination
+        val profileId = DestinationIds.profileIdOf(destinationId)
+        val profile = if (profileId != null) profiles.get(profileId) ?: return SendRequest.NoDestination else null
+        usableDestination(profile?.destinationId ?: destinationId) ?: return SendRequest.NoDestination
         val document = source.document(documentId) ?: return SendRequest.NoDocument
         val current = settings.get()
-        val format = sendFormat(current)
+        val options = optionsFor(profile, current)
         val pages = source.pageCount(documentId)
-        val revision = revisionOf(document, pages, format, current.filenameTemplate)
-        val name = displayNameOf(document, pages, format, current.filenameTemplate)
+        val revision = revisionOf(document, pages, options.format, options.template, options.presetId)
+        val name = displayNameOf(document, pages, options.format, options.template)
         val enqueued = queue.enqueue(
             documentId = documentId.value,
-            destinationId = destination.id,
+            destinationId = destinationId,
             contentHash = revision,
             displayName = name,
             inboxRemove = inboxRemove,
@@ -158,12 +246,24 @@ class SendQueue(
     /** The row for job [jobId], for the worker's notifications and a test; null when there is none. */
     suspend fun jobFor(jobId: Long): UploadJob? = queue.byId(jobId)
 
-    /** The ids of the destinations the person has turned on, for the rules' send action (FR-WFL-001). */
-    fun offeredDestinationIds(): List<String> = destinations.filter { it.isOffered() }.map { it.id }
+    /**
+     * The ids the person can send to, for the rules' send action (FR-WFL-001): every upload destination that is offered and allowed,
+     * and every profile whose destination is.
+     */
+    suspend fun offeredDestinationIds(): List<String> {
+        val usable = destinations.filter { it.isOffered() && policy.allows(it.id) }.map { it.id }
+        val profileIds = profiles.all().filter { it.destinationId in usable }.map { DestinationIds.profile(it.id) }
+        return usable + profileIds
+    }
 
-    /** The name a destination shows for itself, or its id when this build does not have it. */
-    fun labelFor(destinationId: String, context: Context): String =
-        destinations.firstOrNull { it.id == destinationId }?.label(context) ?: destinationId
+    /** The name a destination or profile shows for itself, or its id when this build does not have it. */
+    suspend fun labelFor(destinationId: String, context: Context): String {
+        val profileId = DestinationIds.profileIdOf(destinationId)
+        if (profileId != null) {
+            return profiles.get(profileId)?.name ?: context.getString(R.string.os_feature_sendto_impl_profile_missing)
+        }
+        return destinations.firstOrNull { it.id == destinationId }?.label(context) ?: destinationId
+    }
 
     /** Cancels a send. A send already at its destination is left as it is. */
     suspend fun cancel(jobId: Long): UploadJob? {
@@ -193,8 +293,12 @@ class SendQueue(
     suspend fun run(jobId: Long, progress: suspend (UploadJob) -> Unit = {}): SendStep {
         val job = queue.byId(jobId) ?: return SendStep.DONE
         if (job.state.isTerminal) return SendStep.DONE
-        val destination = destinationFor(job.destinationId)
+        val profileId = DestinationIds.profileIdOf(job.destinationId)
+        val profile = if (profileId != null) profiles.get(profileId) ?: return fail(job, REASON_PROFILE_GONE) else null
+        val destinationId = profile?.destinationId ?: job.destinationId
+        val destination = destinations.firstOrNull { it.id == destinationId && it.isOffered() }
             ?: return fail(job, REASON_DESTINATION_GONE)
+        if (!policy.allows(destinationId)) return fail(job, ReasonKeys.NOT_ALLOWED)
 
         when (destination.connection()) {
             DestinationConnection.NotConnected, DestinationConnection.SignInAgain -> {
@@ -209,9 +313,16 @@ class SendQueue(
         val claimed = queue.claim(job.id, job.contentHash) ?: return SendStep.DONE
         val document = source.document(DocumentId(claimed.documentId)) ?: return fail(claimed, REASON_DOCUMENT_GONE)
         val current = settings.get()
-        val format = sendFormat(current)
-        val artifact = source.export(document, exportSpec(document, source.pageCount(DocumentId(claimed.documentId)), format, current.filenameTemplate))
+        val options = optionsFor(profile, current)
+        val pages = source.pageCount(DocumentId(claimed.documentId))
+        val exported = source.export(document, exportSpec(document, pages, options.format, options.template, options.presetId))
             .getOrNull() ?: return fail(claimed, REASON_EXPORT_FAILED)
+        val artifact = if (profile != null && profile.hasPassword && options.format == ExportFormat.PDF) {
+            val password = profiles.password(profile) ?: return fail(claimed, REASON_PASSWORD_MISSING)
+            source.protect(exported, password).getOrNull() ?: return fail(claimed, REASON_PROTECT_FAILED)
+        } else {
+            exported
+        }
         val file = File(artifact.path)
         if (file.isDirectory) return fail(claimed, REASON_FORMAT_NOT_SENDABLE)
 
@@ -222,7 +333,9 @@ class SendQueue(
             mimeType = artifact.mimeType,
             contentHash = file.sha256Hex(),
             resumeToken = claimed.resumeToken,
-            subfolder = null,
+            subfolder = options.subfolder,
+            conflict = options.conflict,
+            documentId = claimed.documentId,
             onProgress = { sent ->
                 queue.update(claimed.id, claimed.contentHash) { it.copy(bytesDone = sent) }?.let { progress(it) }
             },
@@ -279,26 +392,65 @@ class SendQueue(
         return SendStep.DONE
     }
 
-    private fun destinationFor(id: String): UploadDestination? =
-        destinations.firstOrNull { it.id == id && it.isOffered() }
+    /** The destination with [id] when this build offers it and the policy allows it; null otherwise. */
+    private fun usableDestination(id: String): UploadDestination? =
+        destinations.firstOrNull { it.id == id && it.isOffered() && policy.allows(it.id) }
+
+    /** The options one send is built with: the profile's when there is one, the send settings' otherwise. */
+    private fun optionsFor(profile: DestinationProfile?, current: SendToSettings): SendOptions =
+        if (profile == null) {
+            SendOptions(
+                format = sendFormat(current),
+                template = current.filenameTemplate,
+                presetId = null,
+                subfolder = null,
+                conflict = ConflictPolicy.KEEP_BOTH,
+            )
+        } else {
+            SendOptions(
+                format = ProfileStore.formatOf(profile),
+                template = profile.namingTemplate ?: current.filenameTemplate,
+                presetId = profile.compressionPresetId,
+                subfolder = profile.subfolder,
+                conflict = ProfileStore.conflictOf(profile),
+            )
+        }
+
+    /** What a send is built with, once the profile (if any) and the settings are read. */
+    private class SendOptions(
+        val format: ExportFormat,
+        val template: String?,
+        val presetId: String?,
+        val subfolder: String?,
+        val conflict: ConflictPolicy,
+    )
 
     companion object {
         /** After this many attempts the send is failed rather than retried forever (the queue's backoff caps each wait). */
         const val MAX_ATTEMPTS = 8
 
         const val REASON_DESTINATION_GONE = "destination_unavailable"
+        const val REASON_PROFILE_GONE = "profile_unavailable"
         const val REASON_DOCUMENT_GONE = "document_missing"
         const val REASON_EXPORT_FAILED = "export_failed"
         const val REASON_FORMAT_NOT_SENDABLE = "format_not_sendable"
+        const val REASON_PASSWORD_MISSING = "profile_password_missing"
+        const val REASON_PROTECT_FAILED = "profile_protect_failed"
         const val REASON_SIGN_IN = "sign_in_needed"
         const val REASON_GAVE_UP = "gave_up"
 
         /** The format a send writes. An unknown id falls back to PDF, the format every destination accepts. */
         fun sendFormat(settings: SendToSettings): ExportFormat = ExportFormat.entries.firstOrNull { it.id == settings.sendFormat } ?: ExportFormat.PDF
 
-        /** The export a send builds: the chosen format, the document's title as the name, every page. */
-        fun exportSpec(document: Document, pageCount: Int, format: ExportFormat, template: String?): ExportSpec =
-            ExportSpec(format = format, filename = baseName(document, pageCount, template))
+        /**
+         * The export a send builds: the chosen format, the document's title as the name, every page. A compression preset applies only
+         * when it produces the same format; a preset for another format is ignored rather than changing what the profile asked for.
+         */
+        fun exportSpec(document: Document, pageCount: Int, format: ExportFormat, template: String?, presetId: String? = null): ExportSpec {
+            val name = baseName(document, pageCount, template)
+            val preset = presetId?.let { id -> ExportPresets.builtIn().firstOrNull { it.id == id && it.format == format } }
+            return preset?.specFor()?.copy(format = format, filename = name) ?: ExportSpec(format = format, filename = name)
+        }
 
         /** The file name at the destination: the template resolved, made safe, with the format's extension. */
         fun displayNameOf(document: Document, pageCount: Int, format: ExportFormat, template: String?): String =
@@ -309,10 +461,12 @@ class SendQueue(
 
         /**
          * The revision of a send: a hash of what would be exported. A change to the document's update time or page count, or to
-         * the format or the name template, makes a new revision; the same inputs make the same one.
+         * the format, the name template or the compression preset, makes a new revision; the same inputs make the same one.
          */
-        fun revisionOf(document: Document, pageCount: Int, format: ExportFormat, template: String?): String =
-            "${document.id.value}|${document.updatedAt.toEpochMilliseconds()}|$pageCount|${format.id}|${template.orEmpty()}"
-                .byteInputStream().sha256Hex()
+        fun revisionOf(document: Document, pageCount: Int, format: ExportFormat, template: String?, presetId: String? = null): String {
+            val base = "${document.id.value}|${document.updatedAt.toEpochMilliseconds()}|$pageCount|${format.id}|${template.orEmpty()}"
+            val preset = presetId?.let { "|preset=$it" }.orEmpty()
+            return (base + preset).byteInputStream().sha256Hex()
+        }
     }
 }

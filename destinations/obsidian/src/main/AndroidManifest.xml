@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Obsidian's package, so "Open in Obsidian" can tell whether it is installed (Android 11 and later need the query to see it).
+      A library's queries merge into the app's manifest.
+    -->
+    <queries>
+        <package android:name="md.obsidian" />
+    </queries>
+
+    <application>
+        <!--
+          Where the person picks the vault folder and names the vault (FR-SND-015). Not exported: only the destinations settings
+          start it. The folder grant is persisted by the screen, so the grant outlives it.
+        -->
+        <activity
+            android:name=".ObsidianSetupActivity"
+            android:exported="false" />
+    </application>
+</manifest>

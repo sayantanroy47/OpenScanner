@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the migration tools (M7 7.3, FR-LIB-018 and FR-LIB-019): importing scans from other apps, and exporting the whole
+  library in formats any app can read. The brand names of the other apps are not translated; everything else is.
+-->
+<resources>
+    <string name="os_feature_migration_impl_cd_back">Back</string>
+    <string name="os_feature_migration_impl_done">Done</string>
+    <string name="os_feature_migration_impl_import_more">Import another</string>
+    <string name="os_feature_migration_impl_try_again">Try again</string>
+    <string name="os_feature_migration_impl_running_title">In progress</string>
+    <string name="os_feature_migration_impl_failed_title">Could not continue</string>
+    <string name="os_feature_migration_impl_done_title">Finished</string>
+
+    <!-- The tools in the Tools hub. -->
+    <string name="os_feature_migration_impl_tool_import_title">Import from another app</string>
+    <string name="os_feature_migration_impl_tool_import_subtitle">Scans from CamScanner, Adobe Scan, Genius Scan or Lens, in a folder or a ZIP</string>
+    <string name="os_feature_migration_impl_tool_export_title">Export library</string>
+    <string name="os_feature_migration_impl_tool_export_subtitle">Every document as PDF, pictures, text and JSON, readable without this app</string>
+
+    <!-- Names the import gives to what it makes. -->
+    <string name="os_feature_migration_impl_folder_name">%1$s import</string>
+    <string name="os_feature_migration_impl_folder_generic">Imported scans</string>
+    <string name="os_feature_migration_impl_fallback_title">%1$s scan %2$s</string>
+    <string name="os_feature_migration_impl_fallback_title_named">%1$s %2$s</string>
+    <string name="os_feature_migration_impl_plain_title">Imported scan</string>
+
+    <!-- The import screen. -->
+    <string name="os_feature_migration_impl_import_title">Import from another app</string>
+    <string name="os_feature_migration_impl_import_subtitle">Bring in scans exported from CamScanner, Adobe Scan, Genius Scan or Lens.</string>
+    <string name="os_feature_migration_impl_choose_title">Choose what to import</string>
+    <string name="os_feature_migration_impl_choose_hint">Pick the folder the scans were saved to, or the ZIP file they came in. PDFs and JPEG, PNG or WebP pictures are read; anything else is left out and listed.</string>
+    <string name="os_feature_migration_impl_choose_folder">Choose a folder</string>
+    <string name="os_feature_migration_impl_choose_zip">Choose a ZIP file</string>
+    <string name="os_feature_migration_impl_scanning">Looking through the files</string>
+    <string name="os_feature_migration_impl_problem_generic">The scan could not be completed.</string>
+    <string name="os_feature_migration_impl_problem_unreadable">The folder or ZIP file could not be opened.</string>
+    <string name="os_feature_migration_impl_problem_nothing">Nothing in it could be imported: there are no PDFs or pictures.</string>
+    <string name="os_feature_migration_impl_problem_too_many">This folder has more files than one import can take.</string>
+    <string name="os_feature_migration_impl_problem_zip_entries">This ZIP file has more entries than one import can take.</string>
+    <string name="os_feature_migration_impl_problem_zip_large">This ZIP file would unpack to more than the import can hold.</string>
+    <string name="os_feature_migration_impl_problem_zip_entry_large">One file in this ZIP file is too large to import.</string>
+    <string name="os_feature_migration_impl_problem_zip_ratio">This ZIP file is far smaller than what it holds, which is how a ZIP bomb looks. It was not opened.</string>
+    <string name="os_feature_migration_impl_summary_title">What was found</string>
+    <string name="os_feature_migration_impl_summary_app">Exported from %1$s</string>
+    <string name="os_feature_migration_impl_summary_apps">Exported from several apps: %1$s</string>
+    <string name="os_feature_migration_impl_summary_app_unknown">Not from a known app: the names are used as they are</string>
+    <string name="os_feature_migration_impl_summary_size">%1$s in all</string>
+    <string name="os_feature_migration_impl_destination_title">Where it goes</string>
+    <string name="os_feature_migration_impl_keep_title">Put them in a new folder</string>
+    <string name="os_feature_migration_impl_keep_subtitle">Named %1$s in the library. Turn off to put them at the top level.</string>
+    <string name="os_feature_migration_impl_start">Start import</string>
+    <string name="os_feature_migration_impl_running">Your scans are being imported. You can leave this screen: the import goes on in the background, and OCR follows it.</string>
+    <string name="os_feature_migration_impl_progress">%1$d of %2$d files</string>
+    <string name="os_feature_migration_impl_done_folder">They are in %1$s.</string>
+
+    <plurals name="os_feature_migration_impl_summary_pdfs">
+        <item quantity="one">%d PDF document</item>
+        <item quantity="other">%d PDF documents</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_summary_scans">
+        <item quantity="one">%d scanned document, made of pictures</item>
+        <item quantity="other">%d scanned documents, made of pictures</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_summary_pictures">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_summary_skipped">
+        <item quantity="one">%d file will be left out</item>
+        <item quantity="other">%d files will be left out</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_done_documents">
+        <item quantity="one">%1$d document imported from %2$d file</item>
+        <item quantity="other">%1$d documents imported from %2$d files</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_done_skipped">
+        <item quantity="one">%d file was left out:</item>
+        <item quantity="other">%d files were left out:</item>
+    </plurals>
+
+    <!-- The export screen. -->
+    <string name="os_feature_migration_impl_export_title">Export library</string>
+    <string name="os_feature_migration_impl_export_subtitle">Save every document where any app can read it, without this one.</string>
+    <string name="os_feature_migration_impl_export_choose_title">Choose a folder</string>
+    <string name="os_feature_migration_impl_export_choose_hint">The library is written into the folder you pick, with one folder per document and a library.json, a library.csv and a README.</string>
+    <string name="os_feature_migration_impl_export_choose_folder">Choose a folder</string>
+    <string name="os_feature_migration_impl_export_choose_other">Choose another folder</string>
+    <string name="os_feature_migration_impl_export_summary_title">Ready to export</string>
+    <string name="os_feature_migration_impl_export_what">Each document gets its own folder with its PDF, its page pictures, its text and a document.json. Trashed documents are not exported.</string>
+    <string name="os_feature_migration_impl_export_start">Export library</string>
+    <string name="os_feature_migration_impl_export_progress">%1$d of %2$d documents</string>
+    <string name="os_feature_migration_impl_export_starting">Starting</string>
+    <string name="os_feature_migration_impl_export_running">The library is being written. You can leave this screen; the export goes on in the background.</string>
+    <string name="os_feature_migration_impl_export_failed">The export could not be completed. Nothing was deleted; a partial export can be removed in the folder you chose.</string>
+    <plurals name="os_feature_migration_impl_export_summary">
+        <item quantity="one">%d document will be exported</item>
+        <item quantity="other">%d documents will be exported</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_export_done">
+        <item quantity="one">%d document was exported</item>
+        <item quantity="other">%d documents were exported</item>
+    </plurals>
+    <plurals name="os_feature_migration_impl_export_skipped">
+        <item quantity="one">%d document could not be written:</item>
+        <item quantity="other">%d documents could not be written:</item>
+    </plurals>
+
+    <!-- The foreground notice and its channel. -->
+    <string name="os_feature_migration_impl_channel_name">Imports and exports</string>
+    <string name="os_feature_migration_impl_channel_desc">Progress of an import from another app, and of a library export</string>
+    <string name="os_feature_migration_impl_notify_import">Importing scans</string>
+    <string name="os_feature_migration_impl_notify_export">Exporting the library</string>
+    <string name="os_feature_migration_impl_notify_progress">%1$d of %2$d</string>
+    <string name="os_feature_migration_impl_notify_starting">Starting</string>
+
+    <!-- The README written at the top of an export. -->
+    <string name="os_feature_migration_impl_readme">OpenScanner library export
+Documents: %1$d
+Exported: %2$s
+
+Each document is a folder named after its title and a short id. Inside it:
+  &lt;title&gt;.pdf     the document as a PDF; for a scan, its pages as they were saved
+  pages/          the page pictures, JPEG, in page order (page-001.jpg, page-002.jpg, ...)
+  &lt;title&gt;.txt    the recognised text, with pages separated by a form feed
+  document.json   the details: id, title, created, updated, folder, tags, colour, pages, fields and text per page
+
+At the top of this folder:
+  library.json    the details of every document, as one JSON array
+  library.csv     one row per document: id, title, created, updated, folder, tags, color, pages, fields (RFC 4180)
+
+Any PDF viewer opens the PDFs. Any text editor reads the .txt files and the CSV. The JSON is plain UTF-8. Nothing here needs OpenScanner to read it.</string>
+</resources>

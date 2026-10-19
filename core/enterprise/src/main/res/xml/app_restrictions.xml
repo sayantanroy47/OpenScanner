@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  The managed configuration (FR-INT-004, D13). Each key is read by ManagedConfig.Keys; a key that is absent means "not restricted", and
+  the defaults here are the values the app assumes when an administrator sets nothing.
+-->
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <restriction
+        android:key="allowed_destinations"
+        android:restrictionType="multi-select"
+        android:title="@string/os_core_enterprise_restriction_allowed_destinations_title"
+        android:description="@string/os_core_enterprise_restriction_allowed_destinations_description"
+        android:entries="@array/os_core_enterprise_destination_names"
+        android:entryValues="@array/os_core_enterprise_destination_values" />
+
+    <restriction
+        android:key="disable_cloud"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_disable_cloud_title"
+        android:description="@string/os_core_enterprise_restriction_disable_cloud_description"
+        android:defaultValue="false" />
+
+    <restriction
+        android:key="disable_ai"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_disable_ai_title"
+        android:description="@string/os_core_enterprise_restriction_disable_ai_description"
+        android:defaultValue="false" />
+
+    <restriction
+        android:key="force_app_lock"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_force_app_lock_title"
+        android:description="@string/os_core_enterprise_restriction_force_app_lock_description"
+        android:defaultValue="false" />
+
+    <restriction
+        android:key="force_secure_screen"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_force_secure_screen_title"
+        android:description="@string/os_core_enterprise_restriction_force_secure_screen_description"
+        android:defaultValue="false" />
+
+    <restriction
+        android:key="disable_wifi_transfer"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_disable_wifi_transfer_title"
+        android:description="@string/os_core_enterprise_restriction_disable_wifi_transfer_description"
+        android:defaultValue="false" />
+
+    <restriction
+        android:key="default_email_recipient"
+        android:restrictionType="string"
+        android:title="@string/os_core_enterprise_restriction_default_email_recipient_title"
+        android:description="@string/os_core_enterprise_restriction_default_email_recipient_description" />
+
+    <restriction
+        android:key="allow_audit_export"
+        android:restrictionType="bool"
+        android:title="@string/os_core_enterprise_restriction_allow_audit_export_title"
+        android:description="@string/os_core_enterprise_restriction_allow_audit_export_description"
+        android:defaultValue="false" />
+</restrictions>

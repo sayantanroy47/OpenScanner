@@ -111,19 +111,72 @@ The host unit tests went from about 550 failures to none outside the two modules
 | Page workbench: every Run failed | A blank watermark read as a form error | *Host test found*; Run, interleave, halves, stamps, N-up, booklet, rasterize seen writing |
 | Drive upload could leave two copies | A buffered POST is resent by `HttpURLConnection` when the reply is lost | Bodies stream unless the call is `repeatable` (the token request) *(host test only)* |
 | Smaller: lock screen Unlock below the fold; title clipped to "Librar" in a narrow pane; viewer sheets in the system face; "Edit first" dropped what was read; missing receipt values said "Does not add up"; EPUB said saved without saving; an empty ZIP from Extract images; no undo after deleting a document; edits dropped by Back in Edit content; the active-content banner could not be closed; "1 pages", "1 documents" and similar | — | Fixed |
+| No proactive section on the insurance letter: no dates, chips, phone or e-mail (6.3) | The Details sheet did not scroll, so everything below the values read from the text (notes, storage, the proactive section, Merge, Delete) was cut off; and a phone number with a 7-digit subscriber part (`+49 30 1234567`) never matched | The sheet scrolls; a phone group may have up to 8 digits; a row of prices (`24.90 49.80`) is not a phone; an amount or a phone does not run across a line break. `InsuranceLetterTest` replays the letter's recorded OCR |
+| Read a receipt missed the vendor and the total on receipt.jpg, and the date, total and VAT on invoice.jpg (6.2) | PP-OCR gives a printed row as separate pieces (`Subtotal` / `14.00`, `TOTAL` / `EUR` / amount), and the reader took each piece as a line; a shop name with no company word and no larger letters was never a vendor; `Invoice date: … Due date: …` on one line capped both dates as due dates | Pieces of one row are joined (`rowsOf`); the first plain name at the head of a receipt is its vendor; a date is judged by its own label; a price column before the amount gives the quantity and unit price. `RecordedReceiptsTest` replays both recorded pages, word boxes included. receipt.jpg's total runs off the paper (OCR reads `14`): it is read as printed and flagged "Does not add up"; a corrected fixture (`receipt-whole.jpg`) adds up |
+| No duplicate warning after re-importing receipt.jpg (6.3) | No page fingerprint was ever kept: the stage decoded the WebP thumbnail with the JPEG-only codec, got nothing, and so `duplicatesOf` always found nothing, for scans and imports alike | `PagePixels` decodes the thumbnail with the platform decoder; documents with no fingerprint are read once at start (`ProactiveStage.backfill`); a trashed copy is not offered; a duplicate is not repeated under "See also". The warning shows in the re-imported document's Details |
 
 **Not verified, or still open**
 
 - *Not reached by a round:* Drive, email and auto-export (2.4); keyboard shortcuts (2.5); the form designer's placement and
   field detection (4.2); most review tools (4.3); expert compression, version restore and recipes (5.5); a rule running on an
   import (6.5); kits, notes and people beyond opening them (6.6); share-safe masking (6.7). Each has host tests.
-- *Open:* Read a receipt misses the vendor or total on the test receipts (6.2's ≥ 90 % target is unmeasured); no proactive
-  chips on the insurance letter (6.3), although the text has a due date, an amount, a phone number and an e-mail; no duplicate
-  warning seen on re-import (6.3); "invoices over 100" needs the deferred classifier; review-inbox cards do not name their
+- *Open:* 6.2's ≥ 90 % receipt target is still unmeasured on real receipts (the corpus and the two fixtures are written for
+  the tests); "invoices over 100" needs the deferred classifier; review-inbox cards do not name their
   document; colour labels have no colour to draw (no palette tokens yet); the OCR PDF text layer has no spaces between words;
   the share sheet's formats sit in a short scrolling area on an 800 dp phone.
 - *Host tests:* all pass except `engine:imaging:ml` and `engine:ocr:paddle`, whose test JVM exits at start on this machine
   (ONNX Runtime needs the patched JDK). Screenshot baselines were not re-recorded, so pixel changes are not checked.
+
+## 0d. M7 Connected built and driven on the emulator (2026-10-19/20)
+
+The owner asked for Milestone 7 to be built and then tested on the AOSP emulator. 7.2 Self-hosted was deferred by the owner.
+Ten packages were built in the main checkout (decisions D1–D13 and the package table in [M7-connected.md](M7-connected.md),
+one note per phase under `phases/7.*`). The APK was driven on `OpenScanner_Dev` in three tester rounds plus checks by hand, from
+the checklists M7a (profiles, apps, migration, backup) and M7b (Wi-Fi transfer, automation, Files app, enterprise).
+Nothing is committed yet.
+
+**Seen working on the emulator**
+
+| Phase | What was checked |
+|---|---|
+| 7.1 Profiles | Make, edit, validate; share chip; Sending list; "already sent"; a password profile writes an encrypted PDF; profiles offered as rule actions by name |
+| 7.1 Cloud drives | OneDrive, SharePoint, OneNote, Dropbox, Box, Google Docs/Sheets hidden (no client ids in this build) |
+| 7.3 Migration | Folder with CamScanner, Adobe Scan and Lens exports, and a Genius Scan ZIP: dates and titles from the names, a non-scan left out, filed in a folder |
+| 7.3 Export | 39 document folders plus `library.json`, `library.csv`, `README.txt` |
+| 7.3 Backup | Encrypted `.osbackup` saved; wrong passphrase refused; preview and warning; restore brought a deleted document back |
+| 7.4 Notion, Slack | Token fields masked; a refused token is said on the Settings row |
+| 7.4 Obsidian | Scan note with frontmatter, embed and recognised text; PDF document note with its attachment |
+| 7.4 Wi-Fi transfer | Login page, PIN, list, PDF download; stops after 5 wrong PINs and says why; stops when the screen is left |
+| 7.5 Automation | QUERY and EXPORT replies with the key (seen through the test DPC's echo receiver); none with a wrong key or with the switch off; SCAN opens Receipt mode |
+| 7.5 Files app | OpenScanner root with folders and PDFs; a PDF opens |
+| 7.6 Enterprise | Test DPC as device owner: "Managed by your organisation" lists four rules; only Folder and email offered; cloud rows gone; screenshots black; Wi-Fi transfer gone from Tools; a Folder profile still sends. Owner removed afterwards |
+| 7.6 Offline | `fossOffline` APK has no `INTERNET` (merged-manifest gate and `aapt2 dump permissions`) |
+
+**Broken, now fixed**
+
+| Found | Cause | Fix |
+|---|---|---|
+| An imported or migrated PDF could not be shared or sent anywhere | A PDF document has no page rows: export failed with `export_no_pages`, the share sheet counted 0 pages and disabled every target, and the PDF viewer had no Share | Export sends the PDF document's own file; the sheet and the queue use the PDF's page count; "Share or send" leads the viewer's page tools (`ShareDocumentAction`) |
+| Box: a dropped part made the whole upload fail at the commit | The part loop moved on after a lost part, leaving a hole | The same part is sent again |
+| Box: a refused client id showed as a generic refusal | A streamed 401 has no readable body | A 401 from the token endpoint means the client |
+| Migration: dates read from names with no time threw | A lookup of a group the pattern does not have throws | Absent group reads as no time |
+| Migration: three apps' scans filed as "Adobe Scan import", titles "Adobe Scan scan …" | Ties went to the first app; the title added "scan" after a name ending in Scan | A tie is "Imported scans" with "Exported from several apps: …"; "Adobe Scan 2025-10-12" |
+| Long press on a search result trashed the document at once | Comment promised an undo nobody gave | Asks first |
+| Notion's first refusal said nothing; setup screens were dark text on a dark window | The check runs after the form closes; the activities used the system's dark theme with no paper | `connectProblem()` on the Settings row; setup screens on `PaperSurface` |
+| PDF documents had blank tiles in the library and in search | Tool results are made without a cover; search looked for a page row | Covers drawn in the background for any PDF without one; search uses the cover |
+| Library header stayed at "35 documents" | It counted the top level only, beside the whole library's size | The whole library at the top level |
+| Settings: Automation and Storage shared an order; opening Settings built the OCR, export and key-store engines | Order 230 twice; destinations and the automation service took them eagerly | Automation 240; those dependencies are `Lazy` |
+| Smaller: rule actions showed `notion`/`slack`; the profile form did not say where Folder files go; Format chips flush with the card edge; Automation said "Off" while on; vault reads on the main thread; a race could drop the share sheet's privacy offer | — | Fixed |
+
+**Not verified, or still open**
+
+- *Emulator limits:* "Share as calendar file" opens Bluetooth directly (the only app on the AOSP image that takes `text/calendar`);
+  no business-card document to check the vCard; events (`SCAN_FINISHED`, `OCR_DONE`) were not checked on the device, because
+  the events list offers known automation apps only.
+- *Not reached:* the Files app's search and its locked state; the App Actions voice shortcut; scheduled backups.
+- *Deferred:* see [DEFERRALS.md §9](../DEFERRALS.md); new there: a PDF document is shared as PDF only.
+- *Host tests:* the final serial run on 2026-10-20 passed: every M7 module, the modules changed by these fixes (domain, search,
+  library, viewer, sendto, the app), Konsist, and `checkOfflineManifest`. The whole-project `verifyAll` was not run.
 
 ## 1. Verified green
 

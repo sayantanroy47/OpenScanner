@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +27,7 @@ import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsSettingsSectionFrame
@@ -52,7 +55,7 @@ class DestinationsSection : SettingsSection {
 
     override val searchKeywords: List<String> = listOf(
         "send", "destination", "folder", "auto export", "auto-export", "inbox", "email", "mail", "drive", "cloud",
-        "sending", "queue", "upload", "wifi", "charging",
+        "sending", "queue", "upload", "wifi", "charging", "profile", "password", "subfolder", "naming",
     )
 
     @Composable
@@ -117,9 +120,11 @@ class DestinationsSection : SettingsSection {
                     text = stringResource(R.string.os_feature_sendto_impl_format_label),
                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                     color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(top = OsSpacing.xs),
+                    // Inset like the list rows above it (16 dp), so the label and chips line up with their titles.
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = OsSpacing.xs),
                 )
                 FlowRow(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = OsSpacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
                 ) {
@@ -150,6 +155,7 @@ class DestinationsSection : SettingsSection {
                     AccountRow(
                         destination = destination,
                         connection = state.connections[destination.id],
+                        problem = state.connectProblems[destination.id],
                         onConnect = {
                             scope.launch {
                                 val intent = viewModel.connect(context, destination.id)
@@ -157,6 +163,11 @@ class DestinationsSection : SettingsSection {
                             }
                         },
                         onDisconnect = { viewModel.disconnect(destination.id) },
+                        onChoose = if (viewModel.chooseRoute(destination.id) != null) {
+                            { viewModel.openChoose(destination.id) }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -190,6 +201,35 @@ class DestinationsSection : SettingsSection {
                 )
             }
 
+            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_sendto_impl_profiles_title)) {
+                if (state.profiles.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.os_feature_sendto_impl_profiles_empty),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = OsTheme.colors.inkMuted,
+                    )
+                }
+                state.profiles.forEach { profile ->
+                    val destination = state.destinations.firstOrNull { it.id == profile.destinationId }
+                        ?.label(context)
+                        ?: profile.destinationId
+                    OsListRow(
+                        title = profile.name,
+                        subtitle = stringResource(
+                            R.string.os_feature_sendto_impl_profile_summary,
+                            destination,
+                            profile.format.uppercase(),
+                        ),
+                        onClick = { viewModel.openProfile(profile.id) },
+                    )
+                }
+                OsListRow(
+                    title = stringResource(R.string.os_feature_sendto_impl_profile_add),
+                    leading = OsIcons.Add,
+                    onClick = { viewModel.openProfile(null) },
+                )
+            }
+
             OsSettingsSectionFrame(title = stringResource(R.string.os_feature_sendto_impl_sending_title)) {
                 OsListRow(
                     title = stringResource(R.string.os_feature_sendto_impl_sending_open),
@@ -205,17 +245,24 @@ class DestinationsSection : SettingsSection {
 private fun AccountRow(
     destination: UploadDestination,
     connection: DestinationConnection?,
+    /** Why the last attempt to connect was refused, as a string resource, or null. Shown in place of "Not connected". */
+    problem: Int?,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    /** Opens what the destination sends to (a SharePoint library, a OneNote section), or null when it has nothing to choose. */
+    onChoose: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val connected = connection is DestinationConnection.Connected
     OsListRow(
         title = destination.label(context),
-        subtitle = stringResource(connectionLabel(connection)),
+        subtitle = stringResource(if (!connected && problem != null) problem else connectionLabel(connection)),
         trailing = {
             if (connected) {
-                OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_disconnect), onClick = onDisconnect)
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
+                    if (onChoose != null) OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_choose), onClick = onChoose)
+                    OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_disconnect), onClick = onDisconnect)
+                }
             } else {
                 OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_connect), onClick = onConnect)
             }

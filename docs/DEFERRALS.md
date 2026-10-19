@@ -310,3 +310,25 @@ What it needs: real photographs **and negatives** in training (1.3-13), or a pre
 negatives; a 256 px input is the next cheapest lever for corner accuracy. Until then auto-capture can fire on a
 scene with no page in it. The owner chose to keep the model for now (2026-10-12).
 
+
+## 9. Milestone 7: Connected (2026-10-19)
+
+What M7 left out, and where each piece goes. The decisions behind them are in
+[M7-connected.md](implementation/M7-connected.md); each phase note under `implementation/phases/7.*` has the detail.
+
+| Item | Why | Closed in |
+|---|---|---|
+| Phase 7.2 Self-hosted: WebDAV/Nextcloud, SFTP/FTP(S), SMB, S3, Paperless-ngx, webhooks (FR-SND-010, 011, 012) | Deferred by the owner on 2026-10-19 | 7.2, when the owner schedules it |
+| Managed configuration's preset servers and credentials, and KeyChain client certificates from MDM (FR-INT-004, 005) | Only self-hosted servers use them | 7.2 |
+| OneDrive, SharePoint, OneNote, Dropbox, Box, Google Drive, Docs and Sheets are not offered in any build | Each needs an OAuth client registered by the publisher (`openscanner.microsoftClientId`, `dropboxAppKey`, `boxClientId` + `boxClientSecret`, `driveClientId`). Built and tested against loopback fakes; hidden until the ids are supplied (owner's rule of 2026-10-18) | Owner input; then a device check against each real service |
+| Box's client secret would ship inside the APK | Box's token endpoint requires it, and anyone who unpacks the APK can read it | Owner decision before Box is offered |
+| Evernote (FR-SND-014) | Needs an OAuth 1.0a consumer key that Evernote issues only on request | 15.1 |
+| AppFunctions (FR-INT-006) | The Jetpack library is alpha and API 36 only. App Actions and AppSearch are built | 13.2 |
+| Notion: text beyond about 200,000 characters is cut | `EgressHttp` cannot send `PATCH`, so blocks cannot be appended after the page is created | When `EgressHttp` gains `PATCH` |
+| A lost reply can leave a second copy: Slack, OneNote (title check only), and KEEP_BOTH renames on Microsoft and Dropbox | These services expose no content hash the app can search for | 15.1 |
+| Disconnecting Dropbox or Microsoft does not revoke the grant | Neither offers revocation to a public client without a kept access token | The person removes the app in their account |
+| Scheduled backups to a destination profile; settings in a backup | A profile is resolved by the upload queue, which is per document; settings hold device-bound grants | 15.1 |
+| Wi-Fi transfer is plain HTTP on the LAN | A certificate a browser trusts cannot be made for a LAN address; the screen says so and offers Quick Share | 15.2 (local API) |
+| A change to the managed configuration takes effect on the next start (Settings section, Wi-Fi transfer tool) | The policy is read live, but those surfaces are built once | 15.x |
+| `PkceChallenge` and `UrlCodec` are copied into five destination modules | A destination may not depend on another destination | Move to `core:security` in the next destinations phase |
+| A PDF document (an imported or migrated PDF, or a PDF tool's result) is shared and sent as its own PDF only; ZIP, TXT and image formats are refused | It has no page rows to render; another format needs its pages drawn through the rasterizer first. Found on the emulator, 2026-10-19 | 15.1 |

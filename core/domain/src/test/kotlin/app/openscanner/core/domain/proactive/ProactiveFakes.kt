@@ -74,6 +74,12 @@ internal class FakeProactiveStore : ProactiveStore {
     override suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint> =
         fingerprints[documentId].orEmpty().sortedBy { it.pageIndex }
 
+    /** The documents a test says have pages; those with no fingerprints are the ones a backfill reads. */
+    val documentsWithPages = mutableSetOf<DocumentId>()
+
+    override suspend fun documentsWithoutFingerprints(): List<DocumentId> =
+        documentsWithPages.filter { fingerprints[it].isNullOrEmpty() }
+
     override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> =
         fingerprints.filterKeys { it != documentId }
             .mapValues { (_, rows) -> rows.filterNot { it.blank }.sortedBy { it.pageIndex }.map { it.dhash } }

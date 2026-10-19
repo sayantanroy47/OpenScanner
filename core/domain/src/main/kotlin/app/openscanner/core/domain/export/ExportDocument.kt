@@ -8,6 +8,7 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import kotlinx.coroutines.withContext
 
 /**
@@ -129,6 +130,9 @@ class ExportDocument(
             if (!exporters.supports(spec.format)) {
                 return@runCatching OsResult.failure(OsError.Failed("export_format_unavailable"))
             }
+            // A PDF document has no pages to render: it is its file. It is sent as that file, so an imported or migrated PDF can be
+            // shared and sent to a destination like a scan; another format would need its pages drawn, which is not offered yet.
+            if (document.kind == DocumentKind.PDF) return@runCatching pdfDocumentArtifact(document, spec)
             val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec))
             // The text of a document is not in the page renders its key is made of, and a person can correct it between
             // two exports, so a text export is always made fresh: it is small, and a stale one would be a wrong answer.
@@ -196,6 +200,31 @@ class ExportDocument(
                 file.length()
             },
             displayName = FilenameTemplate.withExtension(displayName, spec.format),
+        )
+    }
+
+    /**
+     * A PDF document's own file as the artifact. It is copied into the export cache, where the share sheet's provider serves files
+     * from, under a name that changes when the file does, so an edited PDF is never shared from a stale copy.
+     */
+    private fun pdfDocumentArtifact(document: Document, spec: ExportSpec): OsResult<ExportArtifact> {
+        if (spec.format != ExportFormat.PDF) return OsResult.failure(OsError.Failed("export_pdf_document_format"))
+        val original = fileStore.pdfOriginal(document.id)
+        if (!original.isFile) return OsResult.failure(OsError.Failed("export_no_pages"))
+        val copy = fileStore.exportFile("${document.id.value}_original_${original.lastModified()}_${original.length()}", "pdf")
+        if (!copy.isFile || copy.length() != original.length()) {
+            copy.parentFile?.mkdirs()
+            original.copyTo(copy, overwrite = true)
+        }
+        val name = spec.filename?.let { FilenameTemplate.sanitise(it) } ?: FilenameTemplate.sanitise(document.title)
+        return OsResult.success(
+            ExportArtifact(
+                path = copy.absolutePath,
+                format = ExportFormat.PDF,
+                mimeType = ExportFormat.PDF.mimeType,
+                sizeBytes = copy.length(),
+                displayName = FilenameTemplate.withExtension(name, ExportFormat.PDF),
+            ),
         )
     }
 

@@ -128,6 +128,10 @@ interface DocumentDao {
     )
     suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long)
 
+    /** Sets when a document was made and leaves its last-changed time alone: an import of files that carry their own dates (M7 7.3). */
+    @Query("UPDATE document SET createdAt = :createdAt WHERE id = :id")
+    suspend fun setCreatedAt(id: String, createdAt: Long)
+
     @Query("DELETE FROM document WHERE id = :id")
     suspend fun delete(id: String)
 

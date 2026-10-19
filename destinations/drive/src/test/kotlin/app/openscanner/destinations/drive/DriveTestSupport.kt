@@ -121,7 +121,8 @@ class FakeDriveServer : AutoCloseable {
         val content: ByteArray,
     )
 
-    class Session(val metadata: JsonObject, val total: Long) {
+    /** [target] is the id of the file an update session replaces, or null for a session that creates a file. */
+    class Session(val metadata: JsonObject, val total: Long, val target: String? = null) {
         val received = ByteArrayOutputStream()
         var file: DriveFile? = null
     }
@@ -170,8 +171,10 @@ class FakeDriveServer : AutoCloseable {
             val headers = exchange.requestHeaders.entries
                 .associate { (name, values) -> name.lowercase() to values.first() }
             val raw = exchange.requestURI.rawQuery
+            // Google's APIs take a PATCH sent as a POST with `X-HTTP-Method-Override`; the recorded method is the one Drive acts on.
+            val override = exchange.requestHeaders.getFirst(METHOD_OVERRIDE_HEADER)
             val recorded = Recorded(
-                method = exchange.requestMethod,
+                method = if (exchange.requestMethod == "POST" && override != null) override else exchange.requestMethod,
                 path = exchange.requestURI.path,
                 rawQuery = raw,
                 query = if (raw == null) emptyMap() else UrlCodec.queryOf("?$raw"),
@@ -223,6 +226,7 @@ class FakeDriveServer : AutoCloseable {
                 request.query["uploadType"] == "resumable" -> startSession(request)
 
             request.path == "/upload/drive/v3/files" && request.method == "PUT" -> chunk(request, keep = null)
+            request.method == "PATCH" && request.path.startsWith("/upload/drive/v3/files/") -> update(request)
             else -> Response.Http(404)
         }
     }
@@ -243,7 +247,9 @@ class FakeDriveServer : AutoCloseable {
         }
         val size = session.received.size().toLong()
         if (size == session.total) {
-            val file = newFile(session.metadata, session.received.toByteArray())
+            val content = session.received.toByteArray()
+            val file = session.target?.let { replaceFile(it, session.metadata, content) }
+                ?: newFile(session.metadata, content)
             session.file = file
             return json(200, fileJson(file))
         }
@@ -283,6 +289,7 @@ class FakeDriveServer : AutoCloseable {
         val query = request.query["q"].orEmpty()
         val hash = HASH_QUERY.find(query)
         val folder = FOLDER_QUERY.find(query)
+        val named = NAME_QUERY.find(query)
         val matches = when {
             hash != null -> files.filter {
                 it.appProperties["os_hash"] == unquote(hash.groupValues[1]) &&
@@ -294,9 +301,49 @@ class FakeDriveServer : AutoCloseable {
                     unquote(folder.groupValues[2]) in it.parents
             }
 
+            named != null -> files.filter {
+                it.mimeType != DriveClient.FOLDER_MIME && it.name == unquote(named.groupValues[1]) &&
+                    unquote(named.groupValues[2]) in it.parents
+            }
+
             else -> return json(400, """{"error":{"code":400,"message":"Invalid query"}}""")
         }
         return json(200, """{"files":[${matches.joinToString(",") { fileJson(it) }}]}""")
+    }
+
+    /** `PATCH /upload/drive/v3/files/{id}`: an update of an existing file's content, multipart or resumable (D5, REPLACE). */
+    private fun update(request: Recorded): Response {
+        val fileId = request.path.removePrefix("/upload/drive/v3/files/")
+        if (files.none { it.id == fileId }) return Response.Http(404)
+        return when (request.query["uploadType"]) {
+            "multipart" -> {
+                val boundary = request.headers["content-type"]?.substringAfter("boundary=", "")
+                    ?: return Response.Http(400)
+                val parts = MultipartParts.split(request.body, boundary) ?: return Response.Http(400)
+                val metadata = Json.parseToJsonElement(parts[0].second.toString(Charsets.UTF_8)).jsonObject
+                json(200, fileJson(replaceFile(fileId, metadata, parts[1].second)))
+            }
+
+            "resumable" -> startSession(request, target = fileId)
+            else -> Response.Http(400)
+        }
+    }
+
+    /** Replaces the content, name, type and properties of file [id] and keeps its place and parents, as Drive does on an update. */
+    private fun replaceFile(id: String, metadata: JsonObject, content: ByteArray): DriveFile {
+        val old = files.first { it.id == id }
+        val file = DriveFile(
+            id = id,
+            name = metadata["name"]?.jsonPrimitive?.content ?: old.name,
+            mimeType = metadata["mimeType"]?.jsonPrimitive?.content ?: old.mimeType,
+            parents = old.parents,
+            appProperties = metadata["appProperties"]?.jsonObject
+                ?.mapValues { (it.value as JsonPrimitive).content }
+                ?: old.appProperties,
+            content = content,
+        )
+        files[files.indexOf(old)] = file
+        return file
     }
 
     private fun createFolder(request: Recorded): Response {
@@ -316,10 +363,10 @@ class FakeDriveServer : AutoCloseable {
         return json(200, fileJson(newFile(metadata, parts[1].second)))
     }
 
-    private fun startSession(request: Recorded): Response {
+    private fun startSession(request: Recorded, target: String? = null): Response {
         val id = "session-${ids.incrementAndGet()}"
         val total = request.headers["x-upload-content-length"]?.toLongOrNull() ?: return Response.Http(400)
-        sessions[id] = Session(Json.parseToJsonElement(request.text).jsonObject, total)
+        sessions[id] = Session(Json.parseToJsonElement(request.text).jsonObject, total, target)
         return Response.Http(200, mapOf("Location" to "$base/upload/drive/v3/files?uploadType=resumable&upload_id=$id"))
     }
 
@@ -345,6 +392,7 @@ class FakeDriveServer : AutoCloseable {
     companion object {
         const val CLIENT_ID = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
         const val REFRESH_TOKEN = "refresh-1"
+        private const val METHOD_OVERRIDE_HEADER = "X-HTTP-Method-Override"
 
         /** A quoted value in Drive's query language, where `\` escapes the next character. */
         private const val QUOTED = """'((?:[^'\\]|\\.)*)'"""
@@ -352,6 +400,10 @@ class FakeDriveServer : AutoCloseable {
             Regex("""appProperties has \{ key='os_hash' and value=$QUOTED \} and $QUOTED in parents""")
         private val FOLDER_QUERY =
             Regex("""mimeType='application/vnd\.google-apps\.folder' and name=$QUOTED and $QUOTED in parents""")
+
+        /** A file (not a folder) called a name, in a folder: the duplicate check of a KEEP_BOTH, REPLACE or SKIP upload. */
+        private val NAME_QUERY =
+            Regex("""name=$QUOTED and $QUOTED in parents and mimeType!='application/vnd\.google-apps\.folder'""")
     }
 }
 

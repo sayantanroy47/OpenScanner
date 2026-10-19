@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  Automation (M7 7.5, FR-WFL-004, decision D10). Two ways in, one behind the other:
+
+  - The key path. `AutomationActivity` and `AutomationReceiver` are exported with no permission and no intent filter, so a caller
+    names them explicitly and passes the automation key in `app.openscanner.extra.KEY`.
+  - The permission path. `AutomationPermittedScanActivity` and `AutomationPermittedReceiver` require `${applicationId}.permission.AUTOMATE`,
+    which the system checks before it delivers anything, so a caller that does not hold it never reaches the code. Only the permitted
+    receiver has intent filters, so an implicit broadcast reaches it and not the keyed one, and a command is never run twice.
+
+  The permission is named with `${applicationId}`, so the debug and release builds do not clash. Manifest placeholders from a library
+  are not merged, which is why nothing here reads one.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <permission
+        android:name="${applicationId}.permission.AUTOMATE"
+        android:protectionLevel="dangerous"
+        android:label="@string/os_feature_automation_impl_permission_label"
+        android:description="@string/os_feature_automation_impl_permission_description" />
+
+    <!-- Package visibility (Android 11 and later): the settings screen lists the automation apps it finds installed. -->
+    <queries>
+        <package android:name="net.dinglisch.android.taskerm" />
+        <package android:name="com.arlosoft.macrodroid" />
+        <package android:name="com.llamalab.automate" />
+    </queries>
+
+    <application>
+
+        <!-- The key path to a scan (no UI, no history). Explicit only: it has no intent filter. -->
+        <activity
+            android:name=".AutomationActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!--
+          The permission path to a scan. An alias of the activity above, so the same code runs; the system refuses a caller that
+          does not hold the permission. The alias name tells the activity which path it was started through.
+        -->
+        <activity-alias
+            android:name=".AutomationPermittedScanActivity"
+            android:exported="true"
+            android:permission="${applicationId}.permission.AUTOMATE"
+            android:targetActivity=".AutomationActivity">
+            <intent-filter>
+                <action android:name="app.openscanner.automation.SCAN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The key path to EXPORT, UPLOAD and QUERY. Explicit only. -->
+        <receiver
+            android:name=".AutomationReceiver"
+            android:exported="true" />
+
+        <!-- The permission path to the same commands. The system delivers a broadcast here only to a caller that holds the permission. -->
+        <receiver
+            android:name=".AutomationPermittedReceiver"
+            android:exported="true"
+            android:permission="${applicationId}.permission.AUTOMATE">
+            <intent-filter>
+                <action android:name="app.openscanner.automation.EXPORT" />
+                <action android:name="app.openscanner.automation.UPLOAD" />
+                <action android:name="app.openscanner.automation.QUERY" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          The file a reply app is granted read access to, when no output folder is set (EXPORT). Only the cache folder `automation/`
+          is shared, through a content URI with a temporary grant; the authority is this application's own.
+        -->
+        <provider
+            android:name=".AutomationFileProvider"
+            android:authorities="${applicationId}.automation.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/automation_file_paths" />
+        </provider>
+    </application>
+
+</manifest>

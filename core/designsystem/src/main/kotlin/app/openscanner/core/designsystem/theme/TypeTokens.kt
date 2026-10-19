@@ -205,6 +205,10 @@ object AppType {
     /** The prose in the viewer's sheets: 15, 400. */
     val sheetBody = TextStyle(fontFamily = family, fontSize = 15.sp, fontWeight = FontWeight.Normal)
 
+    /** A one-time code read across a room, such as the Wi-Fi transfer PIN (M7 7.4): 45, 600, tabular, spaced. */
+    val code = TextStyle(fontFamily = family, fontSize = 45.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
+        .tabular()
+
     /** Fixed-width text, for the diagnostics and crash reports: columns of numbers and stack frames line up (M1 1.25). */
     val mono = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace)
 }

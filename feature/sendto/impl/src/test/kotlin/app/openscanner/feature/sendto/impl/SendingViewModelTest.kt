@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.model.DocumentId
@@ -51,7 +52,7 @@ class SendingViewModelTest {
         source = FakeSendSource(temp.newFolder("exports"))
         source.documents[docId] = document()
         scheduler = RecordingScheduler()
-        sendQueue = SendQueue(repository, setOf(folder), source, settingsStore(), scheduler)
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(), scheduler)
     }
 
     @After
@@ -59,7 +60,7 @@ class SendingViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(uploads: Set<UploadDestination> = setOf(folder)) = SendingViewModel(repository, sendQueue, uploads)
+    private fun viewModel(uploads: Set<UploadDestination> = setOf(folder)) = SendingViewModel(repository, sendQueue, uploads, DestinationPolicy.ALLOW_ALL, profileStore())
 
     @Test
     fun `the list holds every send, and names only the destinations this build offers, in order`() = runBlocking {
@@ -83,7 +84,7 @@ class SendingViewModelTest {
             order = 10,
             results = mutableListOf(UploadResult.Failed("folder_permission_lost")),
         )
-        sendQueue = SendQueue(repository, setOf(folder), source, settingsStore(), scheduler)
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(), scheduler)
         sendQueue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
         sendQueue.run(id)

@@ -16,6 +16,7 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SmartFolders
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
@@ -129,8 +130,13 @@ class SearchEntries(
             onBack = { navigator.back() },
             onOpenTimeline = { navigator.goTo(TimelineRoute) },
             pageInfo = { pageId ->
-                repository.page(PageId(pageId))?.let {
-                    PageInfo(thumbPath = it.thumbPath, number = it.index + 1)
+                if (isPdfIndexId(pageId)) {
+                    // A PDF document's hit is its title row, not a page: its card picture stands for it, with no page number.
+                    repository.document(DocumentId(pageId.removePrefix("pdf:")))?.let { PageInfo(thumbPath = it.coverThumbPath, number = null) }
+                } else {
+                    repository.page(PageId(pageId))?.let {
+                        PageInfo(thumbPath = it.thumbPath, number = it.index + 1)
+                    }
                 }
             },
             openSmartFolderId = openSmartFolderId,

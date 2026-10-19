@@ -97,7 +97,7 @@ sealed interface SearchAction {
     /** Opens a result on the page that matched, with the query so the page can show where. */
     data class Open(val documentId: String, val pageId: String) : SearchAction
 
-    /** Deletes a result's document, with undo handled by the caller. */
+    /** Moves a result's document to the trash. The screen asks first; the trash is the way back. */
     data class Delete(val documentId: String) : SearchAction
 
     data object DismissMessage : SearchAction

@@ -71,8 +71,8 @@ fun SendingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     items(state.jobs, key = { it.id }) { job ->
                         SendingRow(
                             job = job,
-                            destination = state.destinations.firstOrNull { it.id == job.destinationId }
-                                ?.label(context)
+                            destination = state.profileNames[job.destinationId]
+                                ?: state.destinations.firstOrNull { it.id == job.destinationId }?.label(context)
                                 ?: job.destinationId,
                             onRetry = { viewModel.retry(job.id) },
                             onCancel = { viewModel.cancel(job.id) },
@@ -154,6 +154,35 @@ private fun stateLabel(state: UploadJobState): String = stringResource(
     },
 )
 
+/**
+ * The reason keys the Google destinations record (destinations/drive, `DriveReasons`). They are repeated here, because this module
+ * does not depend on the destination; the values must stay the same.
+ */
+private const val GOOGLE_DOCS_NO_TEXT = "docs_no_text"
+private const val GOOGLE_SHEETS_NO_TABLE = "sheets_no_table"
+
+/**
+ * The words for a cloud service's own reason key (`<service>_<reason>`, M7 7.1 and 7.4): each destination names its reasons after
+ * itself, and they fall into the same few cases. A key in none of them reads as the generic failure.
+ */
+private fun cloudReason(key: String): Int {
+    val reason = key.substringAfter('_', missingDelimiterValue = "")
+    return when (reason) {
+        "network" -> R.string.os_feature_sendto_impl_reason_cloud_network
+        "rate_limited" -> R.string.os_feature_sendto_impl_reason_cloud_rate
+        "unavailable" -> R.string.os_feature_sendto_impl_reason_cloud_unavailable
+        "storage_full" -> R.string.os_feature_sendto_impl_reason_cloud_storage
+        "path_refused", "name_refused", "name_taken" -> R.string.os_feature_sendto_impl_reason_cloud_name
+        "refused", "bad_reply", "rejected" -> R.string.os_feature_sendto_impl_reason_cloud_refused
+        "client_refused" -> R.string.os_feature_sendto_impl_reason_client_refused
+        "token_rejected" -> R.string.os_feature_sendto_impl_reason_sign_in
+        "not_chosen" -> R.string.os_feature_sendto_impl_reason_cloud_not_chosen
+        "file_missing" -> R.string.os_feature_sendto_impl_reason_export_failed
+        "conflict", "session_expired", "folder_gone", "location_gone" -> R.string.os_feature_sendto_impl_reason_cloud_retry
+        else -> R.string.os_feature_sendto_impl_reason_generic
+    }
+}
+
 /** The words for a reason key the queue recorded. An unknown key says the send could not be completed, rather than showing the key. */
 @Composable
 private fun reasonLabel(key: String): String = stringResource(
@@ -164,10 +193,22 @@ private fun reasonLabel(key: String): String = stringResource(
         SendQueue.REASON_FORMAT_NOT_SENDABLE -> R.string.os_feature_sendto_impl_reason_format
         SendQueue.REASON_SIGN_IN -> R.string.os_feature_sendto_impl_reason_sign_in
         SendQueue.REASON_GAVE_UP -> R.string.os_feature_sendto_impl_reason_gave_up
+        SendQueue.REASON_PROFILE_GONE -> R.string.os_feature_sendto_impl_reason_profile_gone
+        SendQueue.REASON_PASSWORD_MISSING -> R.string.os_feature_sendto_impl_reason_password_missing
+        SendQueue.REASON_PROTECT_FAILED -> R.string.os_feature_sendto_impl_reason_protect_failed
+        ReasonKeys.NOT_ALLOWED -> R.string.os_feature_sendto_impl_reason_not_allowed
+        GOOGLE_DOCS_NO_TEXT -> R.string.os_feature_sendto_impl_reason_docs_no_text
+        GOOGLE_SHEETS_NO_TABLE -> R.string.os_feature_sendto_impl_reason_sheets_no_table
         ReasonKeys.FOLDER_NOT_CHOSEN -> R.string.os_feature_sendto_impl_reason_no_folder
         ReasonKeys.FOLDER_PERMISSION_LOST -> R.string.os_feature_sendto_impl_reason_folder_permission
         ReasonKeys.FOLDER_WRITE_FAILED, ReasonKeys.FOLDER_VERIFY_FAILED -> R.string.os_feature_sendto_impl_reason_folder_write
         ReasonKeys.EGRESS_BLOCKED -> R.string.os_feature_sendto_impl_reason_blocked
-        else -> R.string.os_feature_sendto_impl_reason_generic
+        "sharepoint_no_library" -> R.string.os_feature_sendto_impl_reason_no_library
+        "onenote_too_large" -> R.string.os_feature_sendto_impl_reason_onenote_too_large
+        "notion_page_not_shared" -> R.string.os_feature_sendto_impl_reason_notion_page_not_shared
+        "slack_missing_scope" -> R.string.os_feature_sendto_impl_reason_slack_missing_scope
+        "slack_channel", "slack_channel_not_found" -> R.string.os_feature_sendto_impl_reason_slack_channel
+        "slack_upload_refused" -> R.string.os_feature_sendto_impl_reason_slack_upload_refused
+        else -> cloudReason(key)
     },
 )

@@ -267,8 +267,21 @@ private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching 
 private fun OpenScannerApp(container: AppContainer, modifier: Modifier = Modifier) {
     // The window's screenshot, recents and secure-flag policy follows the lock and the Settings switch, live (FR-SEC-004, FR-SEC-006).
     val security by container.appLockController.securitySettings.collectAsStateWithLifecycle()
-    WindowSecurityEffect(security)
+    // An organisation can require the secure flag whatever the person's own switch says (M7 7.6, FR-INT-004).
+    val policy by container.enterprisePolicy.collectAsStateWithLifecycle()
+    WindowSecurityEffect(security.copy(blockScreenshots = security.blockScreenshots || policy.secureScreenRequired))
     val backStack = rememberAppBackStack(LibraryRoute)
+    // An organisation that requires an app lock (M7 7.6): with none set, the lock's settings open once per start, until one is.
+    var lockAsked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val lockState by container.appLockController.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(policy.appLockRequired, security.lockEnabled, lockState) {
+        // Not before the lock has read its settings: until then "no lock" is only the default.
+        val known = lockState != app.openscanner.feature.applock.api.AppLockState.Unknown
+        if (known && policy.appLockRequired && !security.lockEnabled && !lockAsked) {
+            lockAsked = true
+            backStack.add(app.openscanner.core.navigation.SettingsSectionRoute("app_lock"))
+        }
+    }
     app.openscanner.app.shell.OpenScannerShell(
         container = container,
         backStack = backStack,

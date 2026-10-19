@@ -178,21 +178,23 @@ object MetadataExtractor {
 
     private fun dates(lines: List<Line>, locale: Locale, today: LocalDate, collector: Collector) {
         for (line in lines) {
-            for (found in DateParser.find(line.text, locale, today)) {
-                val box = line.boxOf(found.start, found.end) ?: continue
-                val literal = found.literal
+            val found = DateParser.find(line.text, locale, today)
+            found.forEachIndexed { index, date ->
+                val box = line.boxOf(date.start, date.end) ?: return@forEachIndexed
+                val literal = date.literal
+                val label = labelOf(line.text, found.map { it.start to it.end }, index)
                 var confidence = BASE_DATE
-                if (POSITIVE_DATE.containsMatchIn(line.text)) confidence += 0.25f
+                if (POSITIVE_DATE.containsMatchIn(label)) confidence += 0.25f
                 // A due date, an expiry, a birth date or a period is a real date that is not the document's: it is kept out of
                 // the running by a confidence below the threshold, so it can never be the one that names the document.
-                if (NEGATIVE_DATE.containsMatchIn(line.text)) confidence = minOf(confidence, NOT_THIS_DATE)
+                if (NEGATIVE_DATE.containsMatchIn(label)) confidence = minOf(confidence, NOT_THIS_DATE)
                 if (line.top < TOP_THIRD) confidence += 0.05f
                 if (line.page.pageIndex > 0) confidence -= 0.05f
-                if (found.ambiguous) confidence -= 0.15f
-                val parsed = DateParser.parseWhole(literal, locale, today) == found.date
+                if (date.ambiguous) confidence -= 0.15f
+                val parsed = DateParser.parseWhole(literal, locale, today) == date.date
                 collector.offer(
                     field = MetadataField.DATE,
-                    value = found.date.toString(),
+                    value = date.date.toString(),
                     confidence = confidence,
                     page = line.page,
                     box = box,
@@ -201,6 +203,19 @@ object MetadataExtractor {
                 )
             }
         }
+    }
+
+    /**
+     * The words that say what the date at [index] of a line is: the text since the previous date, as in `Invoice date: 05.10.2026
+     * Due date: 04.11.2026`, where each date has its own label; failing that, the text up to the next date (`04.11.2026 (due)`);
+     * failing that, the whole line, so a `Period: 01.02. - 28.02.2026` still says what its second date is.
+     */
+    private fun labelOf(text: String, dates: List<Pair<Int, Int>>, index: Int): String {
+        val before = text.substring(dates.getOrNull(index - 1)?.second ?: 0, dates[index].first)
+        if (POSITIVE_DATE.containsMatchIn(before) || NEGATIVE_DATE.containsMatchIn(before)) return before
+        val after = text.substring(dates[index].second, dates.getOrNull(index + 1)?.first ?: text.length)
+        if (POSITIVE_DATE.containsMatchIn(after) || NEGATIVE_DATE.containsMatchIn(after)) return after
+        return text
     }
 
     // ------------------------------------------------------------------ issuer

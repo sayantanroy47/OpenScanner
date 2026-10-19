@@ -3,6 +3,8 @@ package app.openscanner.core.domain.money
 
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.PageBox
+import app.openscanner.engine.ocr.OcrLine
+import app.openscanner.engine.ocr.OcrPageResult
 
 /**
  * A line of recognised text with the box each piece of it sits in, so a value read from the line can be grounded on the page
@@ -54,3 +56,36 @@ internal fun receiptLinesOf(pages: List<ExtractionPage>): List<ReceiptLine> =
             )
         }
     }
+
+/**
+ * [page] with the pieces of each printed row joined into one line, left to right.
+ *
+ * A recogniser that finds text region by region (PP-OCR does) reports a receipt's `Subtotal ...... 14.00` as two lines, the label
+ * in one column and the amount in another, and a reader that takes a line at a time then never sees a label beside its amount.
+ * Two pieces are one row when each one's middle lies within the other's height. The words keep their own boxes, so a value read
+ * from a row is grounded exactly as before; only the grouping changes.
+ */
+internal fun rowsOf(page: OcrPageResult): OcrPageResult {
+    class Piece(val line: OcrLine, val top: Float, val bottom: Float, val left: Float) {
+        val middle: Float get() = (top + bottom) / 2
+    }
+    val pieces = page.lines.mapNotNull { line ->
+        val words = line.words.filter { it.hasUsableBox }
+        if (words.isEmpty()) return@mapNotNull null
+        val boxes = words.map { it.bounds }
+        Piece(line, boxes.minOf { it[1] }, boxes.maxOf { it[3] }, boxes.minOf { it[0] })
+    }
+    // Words with no box cannot be placed on a row; they are not lost, they stay as lines of their own after the rows.
+    val unplaced = page.lines.filter { line -> line.words.none { it.hasUsableBox } }
+    val rows = ArrayList<MutableList<Piece>>()
+    for (piece in pieces.sortedBy { it.top }) {
+        val row = rows.firstOrNull { row ->
+            row.any { other -> piece.middle in other.top..other.bottom && other.middle in piece.top..piece.bottom }
+        }
+        if (row != null) row += piece else rows += mutableListOf(piece)
+    }
+    val joined = rows.mapIndexed { index, row ->
+        OcrLine(words = row.sortedBy { it.left }.flatMap { it.line.words }, blockIndex = index)
+    }
+    return page.copy(lines = joined + unplaced)
+}

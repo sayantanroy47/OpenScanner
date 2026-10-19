@@ -420,6 +420,11 @@ class FakeDocumentStore {
             publish()
         }
 
+        override suspend fun setCreatedAt(id: String, createdAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(createdAt = createdAt) }
+            publish()
+        }
+
         override suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long) {
             documentRows[id]?.let { documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, updatedAt = updatedAt) }
             publish()

@@ -36,6 +36,19 @@ import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.sendto.impl.AutoExportCoordinator
 import app.openscanner.feature.sendto.impl.SendQueue
+import app.openscanner.core.data.send.DestinationProfileRepository
+import app.openscanner.core.enterprise.EnterprisePolicy
+import app.openscanner.feature.automation.impl.AutomationService
+import app.openscanner.feature.automation.impl.AutomationSettings
+import app.openscanner.feature.provider.impl.LibraryAppSearch
+import app.openscanner.feature.provider.impl.LibraryReadService
+import app.openscanner.feature.backup.impl.ScheduledBackup
+import app.openscanner.core.database.OpenScannerDatabase
+import app.openscanner.feature.transfer.impl.TransferDebugLoopback
+import app.openscanner.feature.transfer.impl.TransferPolicy
+import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import kotlinx.coroutines.flow.StateFlow
 import android.content.Context
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.form.FillProfileRepository
@@ -825,6 +838,59 @@ interface AppGraph : ViewModelGraph {
 
     /** The send queue, read by the upload worker and by the screens that start or cancel sends (phase 2.4). */
     val sendQueueAccessor: SendQueue
+
+    /** The destination profiles (M7 7.1, FR-SND-008). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun destinationProfiles(container: AppContainer): DestinationProfileRepository = container.destinationProfiles
+
+    /**
+     * Which destinations may be used: the organisation's managed configuration and, in the offline build, only the ones that never
+     * use the network (M7 7.6, D6). A profile id passes here; the queue resolves it and asks again for its destination.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun destinationPolicy(container: AppContainer): DestinationPolicy = DestinationPolicy { id ->
+        DestinationIds.profileIdOf(id) != null || container.enterprisePolicy.value.allowsDestination(id)
+    }
+
+    /** The policy the organisation and this build set, for the screens that show or obey it (M7 7.6). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun enterprisePolicy(container: AppContainer): StateFlow<EnterprisePolicy> = container.enterprisePolicy
+
+    /** Whether Wi-Fi transfer to a computer may run: not in the offline build, and not when the organisation turned it off (M7 7.4, 7.6). */
+    @Provides
+    fun transferPolicy(container: AppContainer): TransferPolicy = TransferPolicy { container.enterprisePolicy.value.wifiTransferAllowed }
+
+    /** A debug build's transfer server also listens on loopback, so `adb forward` reaches it on an emulator (M7 7.4). */
+    @Provides
+    fun transferDebugLoopback(): TransferDebugLoopback = TransferDebugLoopback { BuildConfig.DEBUG }
+
+    /** The send settings, for the organisation's default "email to myself" address at start (M7 7.6). */
+    val sendToSettingsAccessor: TypedSettingsStore<SendToSettings>
+
+    /** The database, for the backup that copies it consistently (M7 7.3, FR-SND-013). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun openScannerDatabase(container: AppContainer): OpenScannerDatabase = container.database
+
+    /** The scheduled backup, for its worker's resolver (M7 7.3). */
+    val scheduledBackupAccessor: ScheduledBackup
+
+    /** The automation API's settings (M7 7.5, FR-WFL-004). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun automationSettings(container: AppContainer): TypedSettingsStore<AutomationSettings> = container.automationSettings
+
+    /** What automation commands run through, for the receivers and the scan activity (M7 7.5). */
+    val automationService: AutomationService
+
+    /** The library as the Files app's provider reads it (M7 7.5, FR-INT-003). */
+    val libraryReadService: LibraryReadService
+
+    /** The platform search index of the library (M7 7.5, FR-INT-006). */
+    val libraryAppSearch: LibraryAppSearch
 
     /**
      * Every recipe step a feature contributes (phase 5.5, FR-WFL-003). A feature adds a step with `@ContributesIntoSet`, and the registry

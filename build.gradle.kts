@@ -44,6 +44,37 @@ extra["openscanner.driveRedirectScheme"] = if (driveClientId.isEmpty()) {
     "com.googleusercontent.apps." + driveClientId.removeSuffix(".apps.googleusercontent.com").lowercase()
 }
 
+// The other OAuth clients (phase 7.1/7.4, FR-SND-009, FR-SND-014), on the same terms as Drive's: owner-provided, never in the
+// repository, empty means the build does not offer that service. `-Popenscanner.<name>=...` or the environment variable.
+// Each redirect scheme is derived here once, because the app's manifest placeholder and the module's BuildConfig must agree.
+fun oauthValue(property: String, environment: String): String {
+    val value = (
+        providers.gradleProperty(property).orElse(providers.environmentVariable(environment)).orNull ?: ""
+        ).trim()
+    require(value.all { it.isLetterOrDigit() || it in ".-_" }) { "$property may only hold letters, digits, '.', '-' and '_'" }
+    return value
+}
+
+// Microsoft identity platform (OneDrive, SharePoint, OneNote): a public client, redirect `msal<client id>://auth`.
+val microsoftClientId = oauthValue("openscanner.microsoftClientId", "OPENSCANNER_MICROSOFT_CLIENT_ID")
+extra["openscanner.microsoftClientId"] = microsoftClientId
+extra["openscanner.microsoftRedirectScheme"] =
+    if (microsoftClientId.isEmpty()) "app.openscanner.microsoft.unconfigured" else "msal" + microsoftClientId.lowercase()
+
+// Dropbox: the app key of a PKCE app, redirect `db-<app key>://`.
+val dropboxAppKey = oauthValue("openscanner.dropboxAppKey", "OPENSCANNER_DROPBOX_APP_KEY")
+extra["openscanner.dropboxAppKey"] = dropboxAppKey
+extra["openscanner.dropboxRedirectScheme"] =
+    if (dropboxAppKey.isEmpty()) "app.openscanner.dropbox.unconfigured" else "db-" + dropboxAppKey.lowercase()
+
+// Box: Box's token endpoint wants the client secret as well, so a Box build needs both. Redirect `boxsdk-<client id>://`.
+val boxClientId = oauthValue("openscanner.boxClientId", "OPENSCANNER_BOX_CLIENT_ID")
+val boxClientSecret = oauthValue("openscanner.boxClientSecret", "OPENSCANNER_BOX_CLIENT_SECRET")
+extra["openscanner.boxClientId"] = if (boxClientSecret.isEmpty()) "" else boxClientId
+extra["openscanner.boxClientSecret"] = if (boxClientId.isEmpty()) "" else boxClientSecret
+extra["openscanner.boxRedirectScheme"] =
+    if (boxClientId.isEmpty() || boxClientSecret.isEmpty()) "app.openscanner.box.unconfigured" else "boxsdk-" + boxClientId.lowercase()
+
 // ---------------------------------------------------------------------------------------------
 // Auto-wiring (ADR-0014): `app` depends on every feature impl and plug-in module.
 // The list is computed once, here, from the module set that settings.gradle.kts discovered, so

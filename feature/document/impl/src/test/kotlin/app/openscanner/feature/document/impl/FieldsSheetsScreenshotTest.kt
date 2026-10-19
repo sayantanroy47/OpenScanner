@@ -99,7 +99,7 @@ class FieldsSheetsScreenshotTest(
         )
         screenshot.setContent {
             Box(Modifier.fillMaxSize().background(OsTheme.colors.surfaceRaised)) {
-                ContactSheetContent(draft = draft, reading = false, onAdd = {}, onReadAgain = {})
+                ContactSheetContent(draft = draft, reading = false, onAdd = {}, onShare = {}, onReadAgain = {})
             }
         }
         screenshot.capture("fields_contact")

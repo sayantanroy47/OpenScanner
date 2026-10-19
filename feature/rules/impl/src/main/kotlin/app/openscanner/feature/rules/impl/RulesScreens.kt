@@ -17,10 +17,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsGap
 import app.openscanner.core.designsystem.component.OsDivider
@@ -779,12 +781,34 @@ private fun pinOnLabel(): String = stringResource(R.string.os_feature_rules_impl
 @Composable
 private fun pinOffLabel(): String = stringResource(R.string.os_feature_rules_impl_pin_off)
 
+/**
+ * The names of the destination profiles, by their `profile:<id>` id, provided by the screens that show a rule's "Send to" (M7 phase 7.1).
+ * A profile that was deleted has no name here, and is shown as removed.
+ */
+internal val LocalProfileNames = compositionLocalOf<Map<String, String>> { emptyMap() }
+
 @Composable
-private fun destinationLabel(id: String): String = when (id) {
-    "folder" -> stringResource(R.string.os_feature_rules_impl_destination_folder)
-    "email", "email-self" -> stringResource(R.string.os_feature_rules_impl_destination_email)
-    "drive" -> stringResource(R.string.os_feature_rules_impl_destination_drive)
-    else -> id
+private fun destinationLabel(id: String): String {
+    if (DestinationIds.profileIdOf(id) != null) {
+        return LocalProfileNames.current[id] ?: stringResource(R.string.os_feature_rules_impl_destination_profile_missing)
+    }
+    return when (id) {
+        "folder" -> stringResource(R.string.os_feature_rules_impl_destination_folder)
+        "email", "email-self" -> stringResource(R.string.os_feature_rules_impl_destination_email)
+        "drive" -> stringResource(R.string.os_feature_rules_impl_destination_drive)
+        "onedrive" -> stringResource(R.string.os_feature_rules_impl_destination_onedrive)
+        "sharepoint" -> stringResource(R.string.os_feature_rules_impl_destination_sharepoint)
+        "onenote" -> stringResource(R.string.os_feature_rules_impl_destination_onenote)
+        "dropbox" -> stringResource(R.string.os_feature_rules_impl_destination_dropbox)
+        "box" -> stringResource(R.string.os_feature_rules_impl_destination_box)
+        "google-docs" -> stringResource(R.string.os_feature_rules_impl_destination_google_docs)
+        "google-sheets" -> stringResource(R.string.os_feature_rules_impl_destination_google_sheets)
+        "notion" -> stringResource(R.string.os_feature_rules_impl_destination_notion)
+        "slack" -> stringResource(R.string.os_feature_rules_impl_destination_slack)
+        "obsidian" -> stringResource(R.string.os_feature_rules_impl_destination_obsidian)
+        // A destination added later and not named here yet: its id, rather than nothing.
+        else -> id
+    }
 }
 
 @Composable

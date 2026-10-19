@@ -7,6 +7,7 @@ import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.destinations.drive.FakeDriveServer.Recorded
 import app.openscanner.destinations.drive.FakeDriveServer.Response
+import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
 import com.google.common.truth.Truth.assertThat
@@ -59,13 +60,19 @@ class DriveClientTest {
     private fun source(size: Int, seed: Int = size, name: String = "scan-$size-$seed.pdf"): File =
         temp.newFile(name).apply { writeBytes(Random(seed).nextBytes(size)) }
 
-    private fun request(file: File, resumeToken: String? = null, subfolder: String? = null) = UploadRequest(
+    private fun request(
+        file: File,
+        resumeToken: String? = null,
+        subfolder: String? = null,
+        conflict: ConflictPolicy = ConflictPolicy.KEEP_BOTH,
+    ) = UploadRequest(
         file = file,
         displayName = "Receipt 12.pdf",
         mimeType = "application/pdf",
         contentHash = sha256(file.readBytes()),
         resumeToken = resumeToken,
         subfolder = subfolder,
+        conflict = conflict,
     )
 
     private fun isMultipart(request: Recorded) = request.method == "POST" && request.query["uploadType"] == "multipart"
@@ -128,7 +135,7 @@ class DriveClientTest {
         assertThat(folders).hasSize(1)
         assertThat(folders.single().parents).containsExactly("root")
         val folderLookups = server.requests.filter {
-            it.method == "GET" && it.query["q"].orEmpty().contains("vnd.google-apps.folder")
+            it.method == "GET" && it.query["q"].orEmpty().startsWith("mimeType='application/vnd.google-apps.folder'")
         }
         assertThat(folderLookups).hasSize(1)
         assertThat(server.uploadedFiles()).hasSize(2)
@@ -560,6 +567,159 @@ class DriveClientTest {
         // The chunks' bytes are counted where they left: the ledger holds at least the file's size in sent bytes.
         assertThat(entries.sumOf { it.bytesSent }).isAtLeast(SIZE.toLong())
         assertThat(entries.map { it.destination }.toSet()).containsExactly("127.0.0.1")
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Conflicts (D5): a different file of the same name is the policy's choice; a retry of the same content never is
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun `a different file of the same name is kept beside the first under a free name`() = runTest {
+        val client = client()
+
+        client.upload(request(source(1_000, seed = 1)))
+        client.upload(request(source(1_000, seed = 2)))
+        client.upload(request(source(1_000, seed = 3)))
+
+        assertThat(server.uploadedFiles().map { it.name })
+            .containsExactly("Receipt 12.pdf", "Receipt 12 (2).pdf", "Receipt 12 (3).pdf")
+            .inOrder()
+    }
+
+    @Test
+    fun `replace updates the existing file's content and hash in place`() = runTest {
+        val client = client()
+        val before = client.upload(request(source(1_000, seed = 1))) as UploadResult.Stored
+        server.requests.clear()
+        val second = source(1_200, seed = 2)
+
+        val result = client.upload(request(second, conflict = ConflictPolicy.REPLACE))
+
+        assertThat(result).isEqualTo(UploadResult.Stored(before.remoteId, 1_200))
+        val update = server.requests.single { it.method == "PATCH" }
+        assertThat(update.path).isEqualTo("/upload/drive/v3/files/${before.remoteId}")
+        assertThat(update.query["uploadType"]).isEqualTo("multipart")
+        val contentType = update.headers["content-type"]!!
+        val parts = MultipartParts.split(update.body, contentType.substringAfter("boundary="))!!
+        val metadata = Json.parseToJsonElement(parts[0].second.toString(Charsets.UTF_8)).jsonObject
+        assertThat(metadata.containsKey("parents")).isFalse()
+        assertThat(metadata["appProperties"]!!.jsonObject["os_hash"]!!.jsonPrimitive.content)
+            .isEqualTo(sha256(second.readBytes()))
+        val stored = server.uploadedFiles()
+        assertThat(stored).hasSize(1)
+        assertThat(stored.single().id).isEqualTo(before.remoteId)
+        assertThat(stored.single().content).isEqualTo(second.readBytes())
+        assertThat(stored.single().appProperties["os_hash"]).isEqualTo(sha256(second.readBytes()))
+    }
+
+    @Test
+    fun `replace of a large file is a resumable update of the existing file`() = runTest {
+        val client = client()
+        val before = client.upload(request(source(SIZE, seed = 1))) as UploadResult.Stored
+        server.requests.clear()
+        val second = source(SIZE, seed = 2)
+
+        val result = client.upload(request(second, conflict = ConflictPolicy.REPLACE))
+
+        val session = server.requests.single { it.method == "PATCH" }
+        assertThat(session.path).isEqualTo("/upload/drive/v3/files/${before.remoteId}")
+        assertThat(session.query["uploadType"]).isEqualTo("resumable")
+        assertThat(contentRanges()).containsExactly(
+            "bytes 0-262143/$SIZE",
+            "bytes 262144-524287/$SIZE",
+            "bytes 524288-${SIZE - 1}/$SIZE",
+        ).inOrder()
+        assertThat(result).isEqualTo(UploadResult.Stored(before.remoteId, SIZE.toLong()))
+        val stored = server.uploadedFiles()
+        assertThat(stored).hasSize(1)
+        assertThat(stored.single().content).isEqualTo(second.readBytes())
+    }
+
+    @Test
+    fun `skip leaves the existing file alone and reports it as stored`() = runTest {
+        val client = client()
+        val before = client.upload(request(source(1_000, seed = 1))) as UploadResult.Stored
+        server.requests.clear()
+
+        val result = client.upload(request(source(900, seed = 2), conflict = ConflictPolicy.SKIP))
+
+        assertThat(result).isEqualTo(UploadResult.Stored(before.remoteId, 1_000))
+        assertThat(server.requests.none { it.method == "POST" || it.method == "PATCH" || it.method == "PUT" }).isTrue()
+        assertThat(server.uploadedFiles().map { it.id }).containsExactly(before.remoteId)
+    }
+
+    @Test
+    fun `a retry of the same content is recognised under every policy`() = runTest {
+        val file = source(500)
+        val first = client().upload(request(file))
+        server.requests.clear()
+
+        for (policy in ConflictPolicy.entries) {
+            assertThat(client().upload(request(file, conflict = policy))).isEqualTo(first)
+        }
+
+        assertThat(server.requests.none { it.method == "PATCH" }).isTrue()
+        assertThat(server.requests.none(::isMultipart)).isTrue()
+        assertThat(server.uploadedFiles()).hasSize(1)
+    }
+
+    @Test
+    fun `a copy is numbered before the extension, and a name with none is numbered at its end`() {
+        assertThat(DriveClient.numbered("Scan.pdf", 2)).isEqualTo("Scan (2).pdf")
+        assertThat(DriveClient.numbered("a.b.pdf", 3)).isEqualTo("a.b (3).pdf")
+        assertThat(DriveClient.numbered("Scan", 2)).isEqualTo("Scan (2)")
+        assertThat(DriveClient.numbered(".hidden", 2)).isEqualTo(".hidden (2)")
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Converted bodies (FR-SND-014): the Google type is in the metadata, the body is the media
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun `a converted body names the Google type in its metadata and is sent as the media type`() = runTest {
+        val html = "<p>Total 12.50</p>".toByteArray(Charsets.UTF_8)
+        val upload = DriveUpload(
+            name = "Receipt 12",
+            subfolder = null,
+            contentHash = sha256(html),
+            media = Media.bytes("text/html", html),
+            conflict = ConflictPolicy.KEEP_BOTH,
+            convertTo = "application/vnd.google-apps.document",
+        )
+
+        val result = client().store(upload, resumeToken = null)
+
+        val post = server.requests.single(::isMultipart)
+        val parts = MultipartParts.split(post.body, post.headers["content-type"]!!.substringAfter("boundary="))!!
+        val metadata = Json.parseToJsonElement(parts[0].second.toString(Charsets.UTF_8)).jsonObject
+        assertThat(metadata["mimeType"]!!.jsonPrimitive.content).isEqualTo("application/vnd.google-apps.document")
+        assertThat(parts[1].first).isEqualTo("Content-Type: text/html")
+        val stored = server.uploadedFiles().single()
+        assertThat(stored.mimeType).isEqualTo("application/vnd.google-apps.document")
+        assertThat(stored.content).isEqualTo(html)
+        assertThat(result).isEqualTo(UploadResult.Stored(stored.id, html.size.toLong()))
+    }
+
+    @Test
+    fun `a converted body that is already there is not written again`() = runTest {
+        val csv = "a,b\r\n1,2\r\n".toByteArray(Charsets.UTF_8)
+        val upload = DriveUpload(
+            name = "Table",
+            subfolder = "Receipts",
+            contentHash = sha256(csv),
+            media = Media.bytes("text/csv", csv),
+            conflict = ConflictPolicy.KEEP_BOTH,
+            convertTo = "application/vnd.google-apps.spreadsheet",
+        )
+        val client = client()
+        val first = client.store(upload, resumeToken = null)
+        server.requests.clear()
+
+        val second = client.store(upload, resumeToken = null)
+
+        assertThat(second).isEqualTo(first)
+        assertThat(server.requests.none(::isMultipart)).isTrue()
+        assertThat(server.uploadedFiles().single().mimeType).isEqualTo("application/vnd.google-apps.spreadsheet")
     }
 
     private fun rateError(reason: String): ByteArray =

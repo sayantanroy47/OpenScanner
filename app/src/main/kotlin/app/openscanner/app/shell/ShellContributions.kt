@@ -21,10 +21,14 @@ import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.InboxRoute
+import app.openscanner.core.navigation.BackupRoute
+import app.openscanner.feature.backup.impl.BackupSection
 import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.core.enterprise.EnterpriseSection
+import app.openscanner.feature.automation.impl.AutomationSection
 import app.openscanner.feature.applock.impl.AppLockSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
@@ -118,7 +122,7 @@ fun captureModes(): List<CaptureMode> = listOf(
 fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes(), defaultId = "document")
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
-fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
+fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOfNotNull(
     // Ordered by each section's own `order`: Appearance 10, Scanning 100, Text recognition 150, Privacy 210,
     // Privacy and security 220 (the app lock, FR-SEC-004), About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
     // for, and what lets a feature module contribute a section without `app` knowing where it goes.
@@ -139,7 +143,17 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     ),
     RulesSection(),
     DestinationsSection(),
+    // Encrypted backup and restore, now or on a schedule (M7 7.3, FR-SND-013).
+    BackupSection(
+        onBackUp = { container.navigator.goTo(BackupRoute(restore = false)) },
+        onRestore = { container.navigator.goTo(BackupRoute(restore = true)) },
+    ),
+    // What the organisation enforces (M7 7.6, FR-INT-004): only on a managed device or in a work profile.
+    EnterpriseSection(container.enterprisePolicy, container.workProfile, container.egressAuditLog)
+        .takeIf { EnterpriseSection.isShown(container.enterprisePolicy.value, container.workProfile) },
     PrivacySection(),
+    // The automation API's switch and key (M7 7.5, FR-WFL-004).
+    AutomationSection(),
     AppLockSection(),
     PerformanceSection(),
     StorageSection(

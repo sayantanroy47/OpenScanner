@@ -338,6 +338,12 @@ class DocumentRepository(
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
     }
 
+    /** Sets when a document was made, for an import of files that carry their own dates (M7 7.3, FR-LIB-018). */
+    suspend fun setCreatedAt(id: DocumentId, createdAtMillis: Long): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching { documents.setCreatedAt(id.value, createdAtMillis) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_document_dates", it)) })
+    }
+
     suspend fun setColor(id: DocumentId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             val current = documents.byId(id.value) ?: return@runCatching

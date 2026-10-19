@@ -50,7 +50,7 @@ class UploadWorkTest {
         source.documents[docId] = document()
     }
 
-    private fun sendQueue(destination: UploadDestination): SendQueue = SendQueue(
+    private fun sendQueue(destination: UploadDestination): SendQueue = sendQueueOf(
         queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
         destinations = setOf(destination),
         source = source,

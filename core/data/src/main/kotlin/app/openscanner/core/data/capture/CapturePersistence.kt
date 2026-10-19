@@ -37,6 +37,8 @@ class CapturePersistence(
     private val repository: DocumentRepository,
     private val fileStore: FileStore,
     private val dispatchers: AppDispatchers,
+    /** Told each document a finished session made: the automation API's "scan finished" event (M7 7.5, FR-WFL-004). */
+    private val onFinished: (DocumentId) -> Unit = {},
 ) {
     /** Starts a session: a draft document that the library can offer to resume. */
     suspend fun startSession(
@@ -158,7 +160,7 @@ class CapturePersistence(
 
     /** Finishes a session: the draft becomes a normal library document. */
     suspend fun finishSession(documentId: DocumentId): OsResult<Unit> =
-        repository.setDraft(documentId, false)
+        repository.setDraft(documentId, false).also { if (it.isSuccess) onFinished(documentId) }
 
     /** Abandons a session, files included. */
     suspend fun discardSession(documentId: DocumentId): OsResult<Unit> = repository.purge(documentId)
@@ -208,7 +210,7 @@ class CapturePersistence(
                 listOf(draft) + made
             }
         }.fold(
-            onSuccess = { OsResult.success(it) },
+            onSuccess = { made -> made.forEach(onFinished); OsResult.success(made) },
             onFailure = { OsResult.failure(OsError.Failed("error_split_session", it)) },
         )
     }

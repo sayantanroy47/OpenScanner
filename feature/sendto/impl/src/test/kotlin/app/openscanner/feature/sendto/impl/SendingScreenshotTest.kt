@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.testing.OsScreenshotRule
@@ -45,7 +46,7 @@ class SendingScreenshotTest(
         val folder = ScriptedDestination(id = DestinationIds.FOLDER, labelText = "Save to a folder")
         val drive = ScriptedDestination(id = DestinationIds.DRIVE, labelText = "Google Drive")
         val settings = settingsStore()
-        val sendQueue = SendQueue(queue, setOf(folder, drive), FakeSendSource(File(System.getProperty("java.io.tmpdir").orEmpty())), settings, RecordingScheduler())
+        val sendQueue = sendQueueOf(queue, setOf(folder, drive), FakeSendSource(File(System.getProperty("java.io.tmpdir").orEmpty())), settings, RecordingScheduler())
 
         runBlocking {
             seed(queue, "Invoice March.pdf", DestinationIds.FOLDER) { it.copy(state = UploadJobState.SENT, remoteId = "r") }
@@ -62,7 +63,7 @@ class SendingScreenshotTest(
         }
 
         val factory = TestViewModelFactory(
-            SendingViewModel::class to { SendingViewModel(queue, sendQueue, setOf(folder, drive)) },
+            SendingViewModel::class to { SendingViewModel(queue, sendQueue, setOf(folder, drive), DestinationPolicy.ALLOW_ALL, profileStore()) },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {

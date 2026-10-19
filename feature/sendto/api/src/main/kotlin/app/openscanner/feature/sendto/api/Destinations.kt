@@ -60,6 +60,13 @@ interface UploadDestination : DestinationInfo {
      */
     suspend fun finishConnect(): Boolean = false
 
+    /**
+     * Why the last connection attempt was refused, as a string resource for the Settings row, or null when it was not (or the
+     * destination is connected). A destination whose setup is checked after its screen closes uses it, so a refused token is
+     * said where the person is looking rather than only the next time the setup opens.
+     */
+    suspend fun connectProblem(): Int? = null
+
     /** Forgets the connection: the stored sign-in is deleted and nothing is sent until the person connects again. */
     suspend fun disconnect() = Unit
 
@@ -80,9 +87,20 @@ data class UploadRequest(
     /** The SHA-256 of [file]. Stored with the remote id, so the same content is never sent twice (NFR-REL-003). */
     val contentHash: String,
     /** An open resumable session from an earlier attempt, or null. Only a destination that resumes uses it. */
-    val resumeToken: String?,
+    val resumeToken: String? = null,
     /** A folder under the destination's root, or null for the root itself. */
-    val subfolder: String?,
+    val subfolder: String? = null,
+    /**
+     * What to do when a file of [displayName] is already in the folder (a destination profile's choice, FR-SND-008). A
+     * destination that cannot tell names apart treats every policy as [ConflictPolicy.KEEP_BOTH].
+     */
+    val conflict: ConflictPolicy = ConflictPolicy.KEEP_BOTH,
+    /**
+     * The library document the file was exported from, or null for a file that is not one (a backup, say). A destination that sends
+     * more than the file reads the document's title, tags and recognised text by this id: a Markdown note, a Notion page, a Google
+     * Doc (FR-SND-014, FR-SND-015).
+     */
+    val documentId: String? = null,
     /**
      * Told the bytes the destination has confirmed so far, after each part it sends (a chunk of a resumable upload, say). The
      * queue turns it into the Sending list's progress and into the notification's. A destination that sends in one piece never
@@ -90,6 +108,23 @@ data class UploadRequest(
      */
     val onProgress: suspend (sentBytes: Long) -> Unit = {},
 )
+
+/**
+ * What a destination does when the name it is asked to write is already taken (FR-SND-008).
+ *
+ * A retry of the *same content* is not a conflict: every destination recognises its own earlier upload by [UploadRequest.contentHash]
+ * and reports it as stored, whatever the policy says (NFR-REL-003).
+ */
+enum class ConflictPolicy {
+    /** Write beside it under a free name ("Scan (2).pdf"). The default, and the only safe one for a destination with no names. */
+    KEEP_BOTH,
+
+    /** Replace the file that has the name. */
+    REPLACE,
+
+    /** Leave the existing file alone and report the send as done, with the existing file's id. */
+    SKIP,
+}
 
 /** What one [UploadDestination.upload] attempt came to. */
 sealed interface UploadResult {
@@ -158,6 +193,9 @@ object ReasonKeys {
 
     /** A request the person has not allowed the app to make (the egress consent is off for destinations). */
     const val EGRESS_BLOCKED = "egress_blocked"
+
+    /** The organisation's managed configuration, or this build, does not allow the destination ([DestinationPolicy]). */
+    const val NOT_ALLOWED = "not_allowed"
 }
 
 /** The ids of the destinations this app knows. A destination's [DestinationInfo.id] must be one of these, or be a plug-in's own. */
@@ -173,4 +211,64 @@ object DestinationIds {
 
     /** Google Drive, with the `drive.file` scope (FR-SND-006). */
     const val DRIVE = "drive"
+
+    /** OneDrive, personal or work, through Microsoft Graph (FR-SND-009). */
+    const val ONEDRIVE = "onedrive"
+
+    /** A SharePoint document library, through Microsoft Graph with the same sign-in as OneDrive (FR-SND-009). */
+    const val SHAREPOINT = "sharepoint"
+
+    /** Dropbox, app-folder access (FR-SND-009). */
+    const val DROPBOX = "dropbox"
+
+    /** Box (FR-SND-009). */
+    const val BOX = "box"
+
+    /** A OneNote section, through Microsoft Graph (FR-SND-014). */
+    const val ONENOTE = "onenote"
+
+    /** The recognised text as a Google Doc, through the Drive sign-in (FR-SND-014). */
+    const val GOOGLE_DOCS = "google-docs"
+
+    /** The document's tables as a Google Sheet, through the Drive sign-in (FR-SND-014). */
+    const val GOOGLE_SHEETS = "google-sheets"
+
+    /** A Notion page, with an internal-integration token the person pastes (FR-SND-014). */
+    const val NOTION = "notion"
+
+    /** A Slack channel, through an incoming-webhook address the person pastes (FR-SND-014). */
+    const val SLACK = "slack"
+
+    /** An Obsidian or Logseq vault folder: the file plus a Markdown note with frontmatter (FR-SND-015). */
+    const val OBSIDIAN = "obsidian"
+
+    /**
+     * The id a destination profile is sent under (FR-SND-008): `profile:<profile id>`. The queue resolves it to the profile's
+     * destination and options; a rule's "Send to" may name one.
+     */
+    const val PROFILE_PREFIX = "profile:"
+
+    fun profile(profileId: Long): String = PROFILE_PREFIX + profileId
+
+    /** The profile id in [id], or null when [id] names a destination rather than a profile. */
+    fun profileIdOf(id: String): Long? = if (id.startsWith(PROFILE_PREFIX)) id.removePrefix(PROFILE_PREFIX).toLongOrNull() else null
+}
+
+/**
+ * Which destinations the person's organisation, or this build, allows (FR-INT-004, FR-SEC-014).
+ *
+ * The app provides one implementation: the managed configuration's allowlist and "no cloud" switch, and the `fossOffline` build,
+ * which allows only destinations that never use the network. A destination that is not allowed is treated exactly like one that is
+ * not offered: it is not listed, a queued send to it fails with [ReasonKeys.NOT_ALLOWED], and a rule naming it is skipped.
+ */
+fun interface DestinationPolicy {
+    fun allows(destinationId: String): Boolean
+
+    companion object {
+        /** Every destination is allowed: an unmanaged device in a networked build. */
+        val ALLOW_ALL = DestinationPolicy { true }
+
+        /** The destinations that never leave the device: a folder the person chose, and the mail app hand-off. */
+        val LOCAL_ONLY_IDS = setOf(DestinationIds.FOLDER, DestinationIds.OBSIDIAN, DestinationIds.EMAIL, DestinationIds.EMAIL_SELF)
+    }
 }

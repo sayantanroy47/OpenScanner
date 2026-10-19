@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The permission an automation app asks for (a dangerous permission the person grants). -->
+    <string name="os_feature_automation_impl_permission_label">Automate OpenScanner</string>
+    <string name="os_feature_automation_impl_permission_description">Lets an automation app scan, export, upload and search your documents while Automation is on in OpenScanner.</string>
+
+    <!-- The "Automation" settings section. -->
+    <string name="os_feature_automation_impl_section_title">Automation</string>
+    <string name="os_feature_automation_impl_section_subtitle">Scan, export, upload and search from Tasker, MacroDroid or Automate</string>
+    <string name="os_feature_automation_impl_switch_title">Allow automation apps</string>
+    <string name="os_feature_automation_impl_switch_subtitle">Off: every command from another app is ignored</string>
+    <string name="os_feature_automation_impl_switch_subtitle_on">On: apps with the key, or with the permission you granted, can send commands</string>
+
+    <string name="os_feature_automation_impl_key_title">Automation key</string>
+    <string name="os_feature_automation_impl_key_subtitle">Send it in the extra app.openscanner.extra.KEY. Anyone with it can use the commands above, so keep it private.</string>
+    <string name="os_feature_automation_impl_key_copy">Copy key</string>
+    <string name="os_feature_automation_impl_key_copied">Key copied to the clipboard</string>
+    <string name="os_feature_automation_impl_key_regenerate">Make a new key</string>
+    <string name="os_feature_automation_impl_key_regenerate_note">The old key stops working at once. Update every automation that uses it.</string>
+
+    <string name="os_feature_automation_impl_events_title">Send events to</string>
+    <string name="os_feature_automation_impl_events_subtitle">A scan has finished, or its text has been read. Only the apps you tick are told.</string>
+    <string name="os_feature_automation_impl_events_none">None of the known automation apps is installed.</string>
+    <string name="os_feature_automation_impl_app_tasker">Tasker</string>
+    <string name="os_feature_automation_impl_app_macrodroid">MacroDroid</string>
+    <string name="os_feature_automation_impl_app_automate">Automate</string>
+
+    <string name="os_feature_automation_impl_text_title">Include recognised text</string>
+    <string name="os_feature_automation_impl_text_subtitle">Events and search results carry the text, up to 10,000 characters. Off by default.</string>
+
+    <string name="os_feature_automation_impl_folder_title">Output folder</string>
+    <string name="os_feature_automation_impl_folder_none">Not set. Exports go to the app that asked, as a file it may read once.</string>
+    <string name="os_feature_automation_impl_folder_set">Exports are saved here as well as sent back.</string>
+    <string name="os_feature_automation_impl_folder_choose">Choose a folder</string>
+    <string name="os_feature_automation_impl_folder_clear">Clear the folder</string>
+</resources>

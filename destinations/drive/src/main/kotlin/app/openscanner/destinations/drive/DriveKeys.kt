@@ -63,4 +63,13 @@ object DriveReasons {
 
     /** Google refused this build's client id: a configuration problem, not the person's. */
     const val CLIENT_REFUSED = "drive_client_refused"
+
+    /** A Google Doc or Sheet names a library document, and that document is gone (the queue's own key, `document_missing`). */
+    const val DOCUMENT_MISSING = "document_missing"
+
+    /** The document has no recognised text, so there is no Google Doc to make (FR-SND-014). Not retried. */
+    const val DOCS_NO_TEXT = "docs_no_text"
+
+    /** The document has no table, so there is no Google Sheet to make (FR-SND-014). Not retried. */
+    const val SHEETS_NO_TABLE = "sheets_no_table"
 }

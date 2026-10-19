@@ -39,6 +39,15 @@ interface FolderStore {
      */
     fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild?
 
+    /**
+     * Replaces the bytes of the file [id] with what [write] writes (a [ConflictPolicy.REPLACE] send). Returns false when the provider
+     * would not open the file for writing.
+     */
+    fun overwrite(id: String, write: (OutputStream) -> Unit): Boolean
+
+    /** The folder called [name] inside this one, made when it is not there yet, or null when the provider refuses to make it. */
+    fun directory(name: String): FolderStore?
+
     /** The size the provider reports for [id] now, or null when it cannot be read. */
     fun sizeOf(id: String): Long?
 
@@ -58,8 +67,10 @@ interface FolderStore {
 class SafFolderStore(
     private val resolver: ContentResolver,
     private val treeUri: Uri,
+    /** The folder this store is over, when it is one inside the chosen tree; null for the chosen folder itself. */
+    documentId: String? = null,
 ) : FolderStore {
-    private val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
+    private val rootId: String = documentId ?: DocumentsContract.getTreeDocumentId(treeUri)
     private val root: Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
 
     /**
@@ -101,6 +112,40 @@ class SafFolderStore(
         }
         val id = DocumentsContract.getDocumentId(created)
         return FolderChild(id = id, name = displayNameOf(created) ?: name, size = sizeOf(id) ?: -1L)
+    }
+
+    override fun overwrite(id: String, write: (OutputStream) -> Unit): Boolean {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        // "wt" truncates the file before the bytes go in, so a shorter replacement leaves no tail of the old one behind.
+        val output = resolver.openOutputStream(uri, "wt") ?: return false
+        output.use(write)
+        return true
+    }
+
+    override fun directory(name: String): FolderStore? {
+        val existing = childDirectoryIdNamed(name)
+        val id = existing
+            ?: DocumentsContract.createDocument(resolver, root, DocumentsContract.Document.MIME_TYPE_DIR, name)
+                ?.let { DocumentsContract.getDocumentId(it) }
+            ?: return null
+        return SafFolderStore(resolver, treeUri, documentId = id)
+    }
+
+    /** The id of the folder called [name] directly under this one, or null when there is none. */
+    private fun childDirectoryIdNamed(name: String): String? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        query(children, columns)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val childName = cursor.getString(1) ?: continue
+                if (childName == name && cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) return cursor.getString(0)
+            }
+        }
+        return null
     }
 
     override fun sizeOf(id: String): Long? {

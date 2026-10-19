@@ -3,6 +3,8 @@ plugins {
     id("openscanner.android.compose")
     // Contributes its EntryInstaller to the app's graph (1.1-19).
     id("openscanner.metro")
+    // The profile editor's route is a @Serializable NavKey (M7 phase 7.1), so the back stack can be saved.
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 dependencies {
@@ -22,6 +24,8 @@ dependencies {
     // The share-safe check reads recognised text and boxes, and masks regions with the imaging API (FR-SND-018).
     implementation(project(":engine:ocr:api"))
     implementation(project(":engine:imaging:api"))
+    // A profile's password protects its PDF before the send (M7 phase 7.1, FR-PDF-007): the same engine call the recipe's protect step makes.
+    implementation(project(":engine:pdf:api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

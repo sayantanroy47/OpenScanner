@@ -201,12 +201,15 @@ class RecognitionSection : SettingsSection {
                     }
                     OsDivider()
                 }
-                OsSwitchRow(
-                    title = stringResource(R.string.os_feature_document_impl_packs_mobile_title),
-                    subtitle = stringResource(R.string.os_feature_document_impl_packs_mobile_subtitle),
-                    checked = state.mobileData,
-                    onCheckedChange = { viewModel.onAction(RecognitionAction.SetMobileData(it)) },
-                )
+                // A build with no INTERNET permission (`fossOffline`, M7 7.6) cannot download: packs come from storage only.
+                if (app.openscanner.core.security.EgressPermissions.isDeclared) {
+                    OsSwitchRow(
+                        title = stringResource(R.string.os_feature_document_impl_packs_mobile_title),
+                        subtitle = stringResource(R.string.os_feature_document_impl_packs_mobile_subtitle),
+                        checked = state.mobileData,
+                        onCheckedChange = { viewModel.onAction(RecognitionAction.SetMobileData(it)) },
+                    )
+                }
                 OsListRow(
                     title = stringResource(R.string.os_feature_document_impl_packs_sideload_title),
                     subtitle = stringResource(R.string.os_feature_document_impl_packs_sideload_subtitle),
@@ -277,6 +280,8 @@ private fun PackRow(
                     onClick = onRemove,
                     color = OsTheme.colors.error,
                 )
+
+                !app.openscanner.core.security.EgressPermissions.isDeclared -> Unit
 
                 else -> OsTextButton(
                     text = stringResource(

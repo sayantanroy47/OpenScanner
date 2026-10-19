@@ -30,6 +30,11 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    // Google Docs and Google Sheets read the document's text and tables from the library (FR-SND-014).
+    implementation(project(":core:data"))
+    implementation(project(":core:domain"))
+    implementation(project(":engine:ocr:table"))
+    implementation(project(":engine:office"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 }

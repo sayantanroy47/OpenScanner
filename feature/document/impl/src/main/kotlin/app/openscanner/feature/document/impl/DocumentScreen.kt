@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1299,25 +1300,29 @@ private fun DetailsSheet(
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        DetailsContent(
-            document = document,
-            onRename = onRename,
-            onFields = onFields,
-            onMerge = onMerge,
-            onInsertFile = onInsertFile,
-            onDelete = onDelete,
-            onSplit = onSplit,
-            onColor = onColor,
-            extracted = extracted,
-            onOpenPage = onOpenPage,
-            onOpenNotes = onOpenNotes,
-            storage = storage,
-            customFields = customFields,
-            customValues = customValues,
-            onSaveField = onSaveField,
-            onClearField = onClearField,
-            proactiveSection = proactive,
-        )
+        // The sheet is taller than a phone once the storage, the custom fields and the proactive section are in it: without a
+        // scroll, everything below the values read from the text was cut off and could not be reached.
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            DetailsContent(
+                document = document,
+                onRename = onRename,
+                onFields = onFields,
+                onMerge = onMerge,
+                onInsertFile = onInsertFile,
+                onDelete = onDelete,
+                onSplit = onSplit,
+                onColor = onColor,
+                extracted = extracted,
+                onOpenPage = onOpenPage,
+                onOpenNotes = onOpenNotes,
+                storage = storage,
+                customFields = customFields,
+                customValues = customValues,
+                onSaveField = onSaveField,
+                onClearField = onClearField,
+                proactiveSection = proactive,
+            )
+        }
     }
 }
 
@@ -1717,6 +1722,7 @@ private fun FieldsSheets(
     onNoContactsApp: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     when (docType) {
         DocumentType.BUSINESS_CARD -> ContactSheet(
             draft = (fields as? DocumentFields.Contact)?.draft,
@@ -1729,6 +1735,8 @@ private fun FieldsSheets(
                     onNoContactsApp()
                 }
             },
+            // The card as a vCard file, shared from the share sheet (FR-SND-017). The file is written off the main thread.
+            onShare = { draft -> scope.launch { context.startActivity(ShareFiles.vCard(context, draft)) } },
             onReadAgain = onReadAgain,
             onDismiss = onDismiss,
         )

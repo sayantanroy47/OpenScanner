@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The Settings section (shown only when an organisation manages the device, or this is a managed work profile). -->
+    <string name="os_core_enterprise_section_title">Managed by your organisation</string>
+    <string name="os_core_enterprise_section_subtitle">Your organisation set these rules on this device. They apply to every document.</string>
+    <string name="os_core_enterprise_work_profile_note">This app runs in a work profile that your organisation manages.</string>
+    <string name="os_core_enterprise_enforced_heading">What is enforced</string>
+
+    <string name="os_core_enterprise_rule_offline">This build never connects to the internet. Language packs can only be added from a file.</string>
+    <string name="os_core_enterprise_rule_cloud_off">Cloud destinations are turned off. Files go to a folder or to email.</string>
+    <string name="os_core_enterprise_rule_destinations">Only the destinations your organisation allows can be used.</string>
+    <string name="os_core_enterprise_rule_wifi_transfer_off">Sending files to another device over Wi-Fi is turned off.</string>
+    <string name="os_core_enterprise_rule_ai_off">On-device suggestions and semantic search are turned off.</string>
+    <string name="os_core_enterprise_rule_app_lock">An app lock is required before the app is used.</string>
+    <string name="os_core_enterprise_rule_secure_screen">Screenshots and screen recording are blocked on every screen.</string>
+    <string name="os_core_enterprise_rule_default_email">Email to yourself goes to %1$s unless you set another address.</string>
+
+    <string name="os_core_enterprise_export_heading">Network log</string>
+    <string name="os_core_enterprise_export_title">Export network log</string>
+    <string name="os_core_enterprise_export_subtitle">Save a CSV file of what the app sent, and what it refused to send.</string>
+    <string name="os_core_enterprise_export_saved">Network log saved.</string>
+    <string name="os_core_enterprise_export_failed">The network log could not be saved.</string>
+
+    <!-- The restrictions screen an administrator sees (app_restrictions.xml). -->
+    <string name="os_core_enterprise_restriction_allowed_destinations_title">Allowed destinations</string>
+    <string name="os_core_enterprise_restriction_allowed_destinations_description">Only the ticked destinations can be used. Leave all unticked to allow every destination.</string>
+    <string name="os_core_enterprise_restriction_disable_cloud_title">Turn off cloud destinations</string>
+    <string name="os_core_enterprise_restriction_disable_cloud_description">Files can go to a folder or to email, never to a cloud service.</string>
+    <string name="os_core_enterprise_restriction_disable_ai_title">Turn off on-device AI</string>
+    <string name="os_core_enterprise_restriction_disable_ai_description">Suggestions, learned filing and semantic search are turned off.</string>
+    <string name="os_core_enterprise_restriction_force_app_lock_title">Require an app lock</string>
+    <string name="os_core_enterprise_restriction_force_app_lock_description">The person sets up an app lock before the app is used.</string>
+    <string name="os_core_enterprise_restriction_force_secure_screen_title">Always block screenshots</string>
+    <string name="os_core_enterprise_restriction_force_secure_screen_description">Screenshots and screen recording are blocked, whatever the person has chosen.</string>
+    <string name="os_core_enterprise_restriction_disable_wifi_transfer_title">Turn off Wi-Fi transfer</string>
+    <string name="os_core_enterprise_restriction_disable_wifi_transfer_description">Sending files to another device over the local network is turned off.</string>
+    <string name="os_core_enterprise_restriction_default_email_recipient_title">Default email address</string>
+    <string name="os_core_enterprise_restriction_default_email_recipient_description">The address used for email to yourself, when the person has not set one.</string>
+    <string name="os_core_enterprise_restriction_allow_audit_export_title">Allow the network log to be exported</string>
+    <string name="os_core_enterprise_restriction_allow_audit_export_description">The person can save the record of network requests as a CSV file.</string>
+
+    <!-- The destination names the allowlist offers. Each value is the destination id (DestinationIds) the app checks. -->
+    <string-array name="os_core_enterprise_destination_names">
+        <item>Folder</item>
+        <item>Email</item>
+        <item>Email to yourself</item>
+        <item>Obsidian or Logseq</item>
+        <item>Google Drive</item>
+        <item>OneDrive</item>
+        <item>SharePoint</item>
+        <item>Dropbox</item>
+        <item>Box</item>
+        <item>OneNote</item>
+        <item>Google Docs</item>
+        <item>Google Sheets</item>
+        <item>Notion</item>
+        <item>Slack</item>
+    </string-array>
+    <string-array name="os_core_enterprise_destination_values">
+        <item>folder</item>
+        <item>email</item>
+        <item>email-self</item>
+        <item>obsidian</item>
+        <item>drive</item>
+        <item>onedrive</item>
+        <item>sharepoint</item>
+        <item>dropbox</item>
+        <item>box</item>
+        <item>onenote</item>
+        <item>google-docs</item>
+        <item>google-sheets</item>
+        <item>notion</item>
+        <item>slack</item>
+    </string-array>
+</resources>

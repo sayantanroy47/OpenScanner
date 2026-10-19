@@ -143,11 +143,13 @@ class ZeroEgressTest {
 
         // `HttpsFetcher` (the downloader) and `EgressHttp` (every destination's request) are the two places that open a connection.
         // Both call `EgressClient.request`, which refuses without consent and records the bytes. A third file here would be a
-        // third way out.
+        // third way out. `LanTransferServer` (FR-SND-016) opens no outbound connection: it listens on the Wi-Fi address while the
+        // transfer screen is open, answers only its own subnet, and writes a LOCAL_TRANSFER row for every request it answers.
         assertThat(offenders)
             .containsExactly(
                 "core/security/src/main/kotlin/app/openscanner/core/security/HttpsFetcher.kt",
                 "core/security/src/main/kotlin/app/openscanner/core/security/EgressHttp.kt",
+                "core/security/src/main/kotlin/app/openscanner/core/security/lan/LanTransferServer.kt",
             )
     }
 

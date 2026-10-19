@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destination's name in the share sheet and in Destinations settings. A product name: not translated. -->
+    <string name="os_destinations_notion_label" translatable="false">Notion</string>
+
+    <!-- The setup screen: an internal integration's token and the page the documents go under (FR-SND-014). -->
+    <string name="os_destinations_notion_setup_title">Notion</string>
+    <string name="os_destinations_notion_setup_subtitle">Each document becomes a new page under the parent page you choose. Create an internal integration at notion.so/my-integrations, copy its token here, and share the parent page with that integration.</string>
+    <string name="os_destinations_notion_token_label">Integration token</string>
+    <string name="os_destinations_notion_page_label">Parent page link or ID</string>
+    <string name="os_destinations_notion_page_invalid">That is not a Notion page link or ID.</string>
+    <string name="os_destinations_notion_save">Save and check</string>
+    <string name="os_destinations_notion_forget">Forget this connection</string>
+    <string name="os_destinations_notion_error_rejected">Notion did not accept the token.</string>
+    <string name="os_destinations_notion_error_page">Notion cannot see that page. Share it with the integration first.</string>
+    <string name="os_destinations_notion_error_network">Notion could not be reached. Try again from Settings.</string>
+    <string name="os_destinations_notion_error_egress">Sending to Notion is not allowed yet. Turn destinations on in Privacy.</string>
+</resources>

@@ -12,11 +12,17 @@ import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.ProfileEditorRoute
+import app.openscanner.core.navigation.OneNoteSectionRoute
+import app.openscanner.core.navigation.SharePointLibraryRoute
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -24,23 +30,31 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the Destinations settings show. */
 data class DestinationsSettingsState(
     val settings: SendToSettings = SendToSettings.Default,
     /** Each cloud destination's connection, by id, as the destination last reported it. */
     val connections: Map<String, DestinationConnection> = emptyMap(),
+    /** Why a destination's last connection attempt was refused, by id, as a string resource. */
+    val connectProblems: Map<String, Int> = emptyMap(),
     /** The destinations this build offers that need an account, in their order. */
     val accounts: List<UploadDestination> = emptyList(),
     /** The number of sends still waiting, running or needing a sign-in: the Sending row's count. */
     val pending: Int = 0,
     /** The single-file formats a send can write. */
     val formats: List<ExportFormat> = DestinationsSettingsViewModel.SEND_FORMATS,
+    /** The destination profiles, in their order (FR-SND-008). Each names a destination in [destinations]. */
+    val profiles: List<DestinationProfile> = emptyList(),
+    /** The upload destinations this build offers and the policy allows, in their order: where a profile can send. */
+    val destinations: List<UploadDestination> = emptyList(),
 )
 
 /**
@@ -60,6 +74,8 @@ class DestinationsSettingsViewModel(
     private val uploads: Set<UploadDestination>,
     private val queue: UploadQueueRepository,
     private val navigator: AppNavigator,
+    private val policy: DestinationPolicy,
+    private val profiles: ProfileStore,
     @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
 ) : ViewModel() {
     private val local = MutableStateFlow(DestinationsSettingsState())
@@ -68,13 +84,16 @@ class DestinationsSettingsViewModel(
 
     init {
         viewModelScope.launch {
-            combine(settings.flow, queue.observeAll(), local) { stored, jobs, extra ->
+            combine(settings.flow, queue.observeAll(), local, profiles.observe()) { stored, jobs, extra, saved ->
+                val allowed = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order }
                 DestinationsSettingsState(
                     settings = stored,
                     connections = extra.connections,
-                    accounts = uploads.filter { it.isOffered() && it.id != DestinationIds.FOLDER }
-                        .sortedBy { it.order },
+                    connectProblems = extra.connectProblems,
+                    accounts = allowed.filter { it.id != DestinationIds.FOLDER },
                     pending = jobs.count { it.isPending() },
+                    profiles = saved,
+                    destinations = allowed,
                 )
             }.collect { _state.value = it }
         }
@@ -118,8 +137,11 @@ class DestinationsSettingsViewModel(
     /** Completes any connection the browser began, then reads every connection again. Called when the screen is resumed. */
     fun onResume() {
         viewModelScope.launch {
-            uploads.forEach { destination ->
-                if (destination.isOffered()) destination.finishConnect()
+            // Off the main thread: a destination reads its sign-in from the key store, which is a disk read.
+            withContext(Dispatchers.IO) {
+                uploads.forEach { destination ->
+                    if (destination.isOffered()) destination.finishConnect()
+                }
             }
             refreshConnections()
         }
@@ -137,10 +159,30 @@ class DestinationsSettingsViewModel(
         navigator.goTo(SendingRoute)
     }
 
+    /** Opens the editor for a new profile, or for the profile [profileId]. */
+    /** The picker a connected destination offers to choose what it sends to, or null when it has nothing to choose (M7 7.1, 7.4). */
+    fun chooseRoute(destinationId: String): NavKey? = when (destinationId) {
+        DestinationIds.SHAREPOINT -> SharePointLibraryRoute
+        DestinationIds.ONENOTE -> OneNoteSectionRoute
+        else -> null
+    }
+
+    fun openChoose(destinationId: String) {
+        chooseRoute(destinationId)?.let(navigator::goTo)
+    }
+
+    fun openProfile(profileId: Long?) {
+        navigator.goTo(ProfileEditorRoute(profileId = profileId))
+    }
+
     private fun refreshConnections() {
         viewModelScope.launch {
-            val found = uploads.filter { it.isOffered() }.associate { it.id to it.connection() }
-            local.value = local.value.copy(connections = found)
+            val shown = uploads.filter { it.isOffered() && policy.allows(it.id) }
+            val (found, problems) = withContext(Dispatchers.IO) {
+                shown.associate { it.id to it.connection() } to
+                    shown.mapNotNull { destination -> destination.connectProblem()?.let { destination.id to it } }.toMap()
+            }
+            local.value = local.value.copy(connections = found, connectProblems = problems)
         }
     }
 

@@ -22,15 +22,19 @@ import kotlin.math.abs
 /**
  * Reads the structured values of a receipt from the text OCR recorded (M2 6.2-01, FR-AI-008).
  *
- * The vendor and the date come from the 2.3 extractor, which already reads a letterhead and a date and grounds them. The rest is
- * read here, one line at a time, by rules that are stated, not learned:
+ * The page is first read as printed rows: a recogniser that reads region by region gives a row's label and its amount as two
+ * lines, and they are joined back into one ([rowsOf]). The vendor and the date come from the 2.3 extractor, which already reads a
+ * letterhead and a date and grounds them; a receipt whose shop name has no company word and is not printed larger takes the first
+ * plain name at the head of the page instead, which is where a receipt prints it. The rest is read here, one row at a time, by
+ * rules that are stated, not learned:
  *
  * - a **total** is the amount at the end of a line with a total label (`Total`, `Summe`, `Montant total`); a label that says the
  *   amount is due, to pay or payable beats a plain `Total`, and a total near the foot of the page beats one near the top;
  * - a **subtotal** and a **tax** are read the same way from their own labels; a tax label that says the amount is already included
  *   (`incl. VAT`) or names a registration number is not a tax amount;
  * - a **line item** is a line with a trailing amount that has decimals and a description, above the totals, that is not a payment,
- *   change or label line; a quantity written first (`2 x`, `2×`) is kept as written, and a unit price before the amount is read.
+ *   change or label line; a quantity written first (`2 x`, `2×`) or after the description (`Cappuccino 2 x 3.50 7.00`) is kept as
+ *   written, and a unit price before the amount is read.
  *
  * Every amount is grounded on the page inside the box it is cited to (NFR-AI-001). A candidate that does not pass is dropped and
  * counted, never corrected. Then the numbers are checked against each other ([CheckRule]): the items against a printed subtotal,
@@ -46,10 +50,11 @@ object ReceiptReader {
 
     /** Reads [pages] of one document as a receipt. [today] bounds which dates are plausible, as in the 2.3 extractor. */
     fun read(pages: List<ExtractionPage>, locale: Locale, today: LocalDate): FinancialRead {
-        val lines = receiptLinesOf(pages)
-        val extraction = MetadataExtractor.extract(pages, locale, today)
+        val rows = pages.map { page -> ExtractionPage(page.pageId, page.pageIndex, rowsOf(page.text)) }
+        val lines = receiptLinesOf(rows)
+        val extraction = MetadataExtractor.extract(rows, locale, today)
         var ungrounded = extraction.ungrounded
-        val vendor = extraction.fields[MetadataField.ISSUER]?.toText()
+        val vendor = extraction.fields[MetadataField.ISSUER]?.toText() ?: heading(lines)
         val date = extraction.fields[MetadataField.DATE]?.toText()
 
         val firstCurrencyLine = lines.firstOrNull { Currencies.detect(it.text) != null }
@@ -188,6 +193,34 @@ object ReceiptReader {
         )
     }
 
+    // ------------------------------------------------------------------ the shop's name
+
+    /**
+     * The shop's name as a receipt prints it: the first row at the head of the first page that is a short name, with no digits to
+     * speak of and none of the words of an address, a tax number, a date or a total. Only the first such row is taken; a receipt
+     * that starts with something else has no vendor read rather than a guessed one.
+     */
+    private fun heading(lines: List<ReceiptLine>): ReadText? {
+        val firstPage = lines.firstOrNull()?.page?.pageIndex ?: return null
+        val line = lines.firstOrNull { it.page.pageIndex == firstPage && it.top < HEADING_AREA } ?: return null
+        val text = line.text.trim()
+        val fits = text.count(Char::isLetter) >= MIN_HEADING_LETTERS &&
+            text.count(Char::isDigit) < MAX_HEADING_DIGITS &&
+            text.split(' ').size <= MAX_HEADING_WORDS &&
+            !text.first().isDigit() &&
+            !HEADING_REJECT.containsMatchIn(text)
+        if (!fits) return null
+        val box = line.boxOf(0, line.text.length) ?: return null
+        if (!Grounding.literalAt(line.page.text, box, text)) return null
+        return ReadText(
+            value = text,
+            confidence = HEADING_CONFIDENCE,
+            pageIndex = line.page.pageIndex,
+            box = box.toReadBox(),
+            literal = text,
+        )
+    }
+
     // ------------------------------------------------------------------ items
 
     private class ItemRead(val items: List<ReadLine>, val ungrounded: Int)
@@ -207,17 +240,24 @@ object ReceiptReader {
             if (!TAIL.matches(text.substring(last.end).trim())) return@forEachIndexed
             val head = text.substring(0, last.start).trim()
             val quantity = QUANTITY_FIRST.find(head)
-            val description = (quantity?.groupValues?.get(2) ?: head).trim().trimEnd('×', '*', '-', ':', ' ')
+            // A price column before the amount: `Cappuccino 2 x 3.50 7.00`, `Printer paper 2 24.90 49.80`, `Toner 89.00 89.00`.
+            val priced = if (quantity == null) PRICE_BEFORE.find(head) else null
+            val description = (quantity?.groupValues?.get(2) ?: priced?.groupValues?.get(1) ?: head)
+                .trim().trimEnd('×', '*', '-', ':', ' ')
             if (description.count { it.isLetter() } < MIN_DESCRIPTION_LETTERS) return@forEachIndexed
             val box = line.boxOf(last.start, last.end)
             if (box == null || !Grounding.literalAt(line.page.text, box, last.literal)) {
                 ungrounded += 1
                 return@forEachIndexed
             }
-            val quantityText = quantity?.groupValues?.get(1)
-            // With a quantity, the unit price is the amount before the line's amount, and it needs a third amount to be there:
-            // "2 x Butter 1,79" has the quantity and the price only, so its unit price is not read.
-            val unit = if (quantityText != null && amounts.size >= 3) amounts[amounts.size - 2] else null
+            val quantityText = quantity?.groupValues?.get(1) ?: priced?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }
+            // With a quantity first, the unit price is the amount before the line's amount, and it needs a third amount to be there:
+            // "2 x Butter 1,79" has the quantity and the price only, so its unit price is not read. A price column is that amount.
+            val unit = when {
+                priced != null && amounts.size >= 2 -> amounts[amounts.size - 2]
+                quantity != null && amounts.size >= 3 -> amounts[amounts.size - 2]
+                else -> null
+            }
             items += ReadLine(
                 description = description,
                 quantityText = quantityText,
@@ -279,6 +319,11 @@ object ReceiptReader {
     private const val TAX_BASE: Float = 0.7f
     private const val ROUNDING_MINOR: Long = 1L
     private const val MIN_DESCRIPTION_LETTERS: Int = 2
+    private const val HEADING_AREA: Float = 0.25f
+    private const val HEADING_CONFIDENCE: Float = 0.6f
+    private const val MIN_HEADING_LETTERS: Int = 3
+    private const val MAX_HEADING_DIGITS: Int = 3
+    private const val MAX_HEADING_WORDS: Int = 6
 
     private fun PageBox.toReadBox(): ReadBox = ReadBox(left, top, right, bottom)
 
@@ -318,6 +363,17 @@ object ReceiptReader {
     private val ITEM_EXCLUDED = Regex(
         """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\bcgst\b|\bsgst\b|\bigst\b|umsatzsteuer|impuesto|\btaxes\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
     )
+
+    /** Words that say a row at the head of a receipt is not the shop's name. */
+    private val HEADING_REJECT = Regex(
+        """(?i)(?<!\p{L})(receipt|quittung|kassenbon|beleg|invoice|rechnung|facture|factura|bill|welcome|willkommen|bienvenue|date|datum|time|uhrzeit|total|summe|vat|tax|mwst|ust|tel|phone|fax|street|str|strasse|straße|road|avenue|table|tisch|order|cashier|kasse)(?!\p{L})|@|www\.|https?://""",
+    )
+
+    /**
+     * A description followed by a price column: group 1 the description (it has a letter), group 2 a quantity if one is written,
+     * then the unit price with its decimals, which ends the text it is matched against.
+     */
+    private val PRICE_BEFORE = Regex("""^(.*?\p{L}.*?)\s+(?:(\d+)\s*[xX×*]?\s+)?(\d{1,3}(?:[.,' ]\d{3})*[.,]\d{2})$""")
 
     /** A quantity written before a description: `2 x Coffee`, `2× Coffee`. Group 1 is the quantity, group 2 the rest. */
     private val QUANTITY_FIRST = Regex("""^(\d+(?:[.,]\d+)?)\s*[xX×*]\s*(.*)$""")

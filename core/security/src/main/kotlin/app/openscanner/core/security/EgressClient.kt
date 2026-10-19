@@ -196,6 +196,18 @@ enum class EgressPurpose(
      * started and approved at the moment it is made, so it is allowed by that approval alone and by no standing consent.
      */
     WEB_PAGE_IMPORT(personApproved = true),
+
+    /**
+     * A file the person offered to a computer on the same Wi-Fi, fetched by that computer's browser from the app's own local server
+     * (FR-SND-016, `lan.LanTransferServer`). The traffic is inbound and stays on the local network: nothing is sent to the internet,
+     * and the server answers only peers on the Wi-Fi subnet that typed the PIN shown on the phone.
+     *
+     * It needs approval for each session, never a standing consent, so no [EgressConsent] allows it, not even
+     * [EgressConsent.DownloadsAndReports]: the approval is the person pressing *Start* on the transfer screen, which is also what
+     * starts the server, and the server stops when that screen leaves. The server writes its own rows (one per request it answers)
+     * through [EgressAuditLog], because a request it receives does not pass through [EgressClient.request].
+     */
+    LOCAL_TRANSFER(personApproved = true),
 }
 
 /** How much of the network the user has allowed. */

@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.send.DestinationProfileRepository
+import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.domain.rules.DryRunReport
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -93,6 +96,8 @@ data class RuleEditorState(
     val tags: List<Tag> = emptyList(),
     val folders: List<Folder> = emptyList(),
     val destinations: List<String> = emptyList(),
+    /** The names of the destination profiles, by their `profile:<id>` id, for the "Send to" picker (M7 phase 7.1). */
+    val profileNames: Map<String, String> = emptyMap(),
     /** Set after "Preview": what the rule would do to the most recent documents. Null until asked. */
     val preview: DryRunReport? = null,
     /** Whether the draft's problems are shown: they appear after the first attempt to save. */
@@ -131,6 +136,7 @@ class RuleEditorViewModel(
     private val tagRepository: TagRepository,
     private val folderRepository: FolderRepository,
     private val navigator: AppNavigator,
+    private val profiles: DestinationProfileRepository,
 ) : ViewModel() {
     private val state = MutableStateFlow(RuleEditorState())
     val uiState: StateFlow<RuleEditorState> = state
@@ -150,6 +156,7 @@ class RuleEditorViewModel(
                 tags = tagRepository.observeAll().first(),
                 folders = folderRepository.observeAll().first(),
                 destinations = engine.offeredDestinations().sorted(),
+                profileNames = profiles.all().associate { DestinationIds.profile(it.id) to it.name },
             )
         }
     }
@@ -247,11 +254,21 @@ class RuleEditorViewModel(
 class RuleLogViewModel(
     private val store: RuleStore,
     private val engine: RuleEngine,
+    private val profiles: DestinationProfileRepository,
 ) : ViewModel() {
     val entries: StateFlow<List<RuleLogEntry>> = store.observeEntries(LOG_LIMIT).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_AFTER_MILLIS),
         initialValue = emptyList(),
+    )
+
+    /** The names of the destination profiles, by their `profile:<id>` id, so a log line names the profile a send went through. */
+    val profileNames: StateFlow<Map<String, String>> = profiles.observeAll().map { saved ->
+        saved.associate { DestinationIds.profile(it.id) to it.name }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_AFTER_MILLIS),
+        initialValue = emptyMap(),
     )
 
     /** Takes back an applied entry. The result is handed to [onResult] so the screen can say what happened. */

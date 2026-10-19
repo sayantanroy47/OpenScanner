@@ -6,7 +6,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.datastore.core.DataStore
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.send.DestinationProfileRepository
 import app.openscanner.core.data.send.UploadJob
+import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.database.DestinationProfileDao
+import app.openscanner.core.database.DestinationProfileEntity
 import app.openscanner.core.database.UploadJobDao
 import app.openscanner.core.database.UploadJobEntity
 import app.openscanner.core.database.UploadJobState
@@ -18,7 +22,10 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationConnection
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
@@ -26,6 +33,63 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import kotlin.time.Instant
+
+/** An in-memory [DestinationProfileDao]: an id is given once, and a new row gets the next id, as the table does. */
+class FakeDestinationProfileDao : DestinationProfileDao {
+    private val rows = linkedMapOf<Long, DestinationProfileEntity>()
+    private var nextId = 1L
+
+    override suspend fun all(): List<DestinationProfileEntity> = rows.values.sortedWith(compareBy({ it.position }, { it.id }))
+
+    override fun observeAll(): Flow<List<DestinationProfileEntity>> = MutableStateFlow(rows.values.toList())
+
+    override suspend fun byId(id: Long): DestinationProfileEntity? = rows[id]
+
+    override suspend fun maxPosition(): Int = rows.values.maxOfOrNull { it.position } ?: -1
+
+    override suspend fun upsert(profile: DestinationProfileEntity): Long {
+        val id = if (profile.id == 0L) nextId++ else profile.id
+        rows[id] = profile.copy(id = id)
+        return id
+    }
+
+    override suspend fun delete(id: Long): Int = if (rows.remove(id) != null) 1 else 0
+}
+
+/** A [SecretVault] held in memory: what a test wrote is what it reads back. */
+class MemorySecretVault : SecretVault {
+    val values = linkedMapOf<String, String>()
+
+    override fun read(name: String): String? = values[name]
+
+    override fun write(name: String, value: String) {
+        values[name] = value
+    }
+
+    override fun delete(name: String) {
+        values.remove(name)
+    }
+}
+
+/** The profile store over an in-memory table and vault. */
+fun profileStore(
+    dao: FakeDestinationProfileDao = FakeDestinationProfileDao(),
+    vault: MemorySecretVault = MemorySecretVault(),
+): ProfileStore = ProfileStore(DestinationProfileRepository(dao, TestDispatchers(eager = true)), vault)
+
+/**
+ * A [SendQueue] over the test fakes. The profiles default to an empty in-memory table and the policy allows every destination, so a test
+ * that does not care about either writes the queue as it was before them.
+ */
+fun sendQueueOf(
+    queue: UploadQueueRepository,
+    destinations: Set<UploadDestination>,
+    source: SendSource,
+    settings: TypedSettingsStore<SendToSettings>,
+    scheduler: UploadScheduler,
+    profiles: ProfileStore = profileStore(),
+    policy: DestinationPolicy = DestinationPolicy.ALLOW_ALL,
+): SendQueue = SendQueue(queue, destinations, source, settings, scheduler, profiles, policy)
 
 /** An in-memory [DataStore] for a [TypedSettingsStore], so the settings a test sets are the settings the queue reads. */
 class MemoryDataStore<T>(initial: T) : DataStore<T> {
@@ -106,6 +170,17 @@ class FakeSendSource(private val dir: File) : SendSource {
                 displayName = "${spec.filename ?: document.title}.${spec.format.extension}",
             ),
         )
+    }
+
+    /** The passwords the queue protected a PDF with, in order. */
+    val protections = mutableListOf<String>()
+    var protectFails = false
+
+    override suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact> {
+        protections += password
+        if (protectFails) return OsResult.failure(OsError.Failed("protect_failed", null))
+        val file = File(artifact.path + ".protected.pdf").apply { writeBytes("protected bytes".toByteArray()) }
+        return OsResult.success(artifact.copy(path = file.absolutePath, sizeBytes = file.length()))
     }
 
     override suspend fun trash(id: DocumentId): OsResult<Unit> {

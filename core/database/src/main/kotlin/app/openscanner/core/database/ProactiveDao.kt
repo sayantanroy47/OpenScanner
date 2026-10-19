@@ -45,12 +45,24 @@ interface ProactiveDao {
     @Query("SELECT * FROM page_fingerprint WHERE documentId = :documentId ORDER BY pageIndex ASC")
     suspend fun fingerprintsOf(documentId: String): List<PageFingerprintEntity>
 
-    /** The hashes of every page that is not blank, of every document but [excludeId], in page order within a document. */
+    /**
+     * The hashes of every page that is not blank, of every document but [excludeId] that is not in the trash, in page order within
+     * a document. A trashed copy is not offered as a duplicate: the person has already put it away.
+     */
     @Query(
-        "SELECT documentId AS documentId, dhash AS dhash FROM page_fingerprint " +
-            "WHERE blank = 0 AND documentId != :excludeId ORDER BY documentId ASC, pageIndex ASC",
+        "SELECT f.documentId AS documentId, f.dhash AS dhash FROM page_fingerprint f " +
+            "JOIN document d ON d.id = f.documentId " +
+            "WHERE f.blank = 0 AND f.documentId != :excludeId AND d.trashedAt IS NULL " +
+            "ORDER BY f.documentId ASC, f.pageIndex ASC",
     )
     suspend fun pageHashesExcept(excludeId: String): List<PageHashRow>
+
+    /** The documents not in the trash that have pages and no fingerprint at all: made before fingerprints were kept. */
+    @Query(
+        "SELECT DISTINCT p.documentId FROM page p JOIN document d ON d.id = p.documentId " +
+            "WHERE d.trashedAt IS NULL AND p.documentId NOT IN (SELECT documentId FROM page_fingerprint)",
+    )
+    suspend fun documentsWithoutFingerprints(): List<String>
 
     @Query("DELETE FROM page_fingerprint WHERE documentId = :documentId")
     suspend fun deleteFingerprints(documentId: String)

@@ -231,8 +231,9 @@ fun LibraryScreen(
         android.text.format.Formatter.formatShortFileSize(context, state.libraryBytes)
     }
     val title = stringResource(R.string.os_feature_library_impl_library_title)
-    val shownCount = state.total + state.pinned.size
-    // "214 documents · 1.2 GB on this phone", the board's line under the title.
+    // "214 documents · 1.2 GB on this phone", the board's line under the title. At the top level both numbers are the whole
+    // library's, documents in folders included; inside a folder or under a filter the count is what is listed there.
+    val shownCount = if (state.folder == null && !state.filtering) state.libraryCount else state.total + state.pinned.size
     val countLine = if (state.loading || shownCount == 0) {
         null
     } else {

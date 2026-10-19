@@ -208,8 +208,8 @@ class ImportJob(
     private fun keptAsPdf(format: ImportFormat, request: ImportRequest): Boolean =
         format == ImportFormat.PDF && request.target == null && request.pdfs == PdfImportMode.DOCUMENT
 
-    private companion object {
-        /** The picture on a PDF document's library card: the first page, small enough to draw in a list. */
+    companion object {
+        /** The picture on a PDF document's library card: the first page, small enough to draw in a list. Also used for tool results. */
         const val COVER_DPI = 150
         const val COVER_LONG_EDGE_PX = 720
     }

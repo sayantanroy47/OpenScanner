@@ -643,10 +643,16 @@ itself. **Release: v1.5.**
 **Outcome.** Every destination, every self-hosted server, backup and migration, and automation hooks. **Release:
 v1.6.**
 
+> **Status: built and driven on the emulator (2026-10-20), except 7.2**, which the owner deferred. Phases 7.1, 7.3, 7.4, 7.5 and
+> 7.6 are implemented ([M7 plan](implementation/M7-connected.md), [working state §0d](implementation/STATE.md)). The OAuth
+> destinations (OneDrive, SharePoint, OneNote, Dropbox, Box, Google Docs/Sheets) are built against loopback fakes and stay hidden
+> until the publisher's client ids are supplied, so their *Done when* needs that owner input and a device check. What M7 left out
+> is in [DEFERRALS §9](DEFERRALS.md#9-milestone-7-connected-2026-10-19).
+
 | Phase | Feature | Requirements | Key work | Done when |
 |---|---|---|---|---|
 | **7.1 Destination profiles and cloud drives** (L) | One-tap destinations; OneDrive, SharePoint, Dropbox, Box | FR-SND-008, 009 | Destination SPI profiles {service, folder, format, naming, compression, password, conflict}; OAuth per provider (verification started early, §19) | Contract tests per destination |
-| **7.2 Self-hosted** (L) | WebDAV/Nextcloud, SFTP/FTP(S), SMB, S3, Paperless-ngx, webhooks | FR-SND-010, 011, 012 | Login Flow v2, chunked uploads, self-signed cert option; Paperless metadata and task tracking; HTTP template destination | PRD flow F7 against a test Paperless instance |
+| **7.2 Self-hosted** DEFERED (L) | WebDAV/Nextcloud, SFTP/FTP(S), SMB, S3, Paperless-ngx, webhooks | FR-SND-010, 011, 012 | Login Flow v2, chunked uploads, self-signed cert option; Paperless metadata and task tracking; HTTP template destination | PRD flow F7 against a test Paperless instance |
 | **7.3 Backup and migration** (L) | Encrypted backup/restore; import from other scanners; open-format export | FR-SND-013 · FR-LIB-018, 019 | Scheduled encrypted backups to any destination; CamScanner/Adobe Scan/Genius Scan/Lens importers; folder-tree + JSON/CSV export | Restore on a new phone recreates the library; 500 files import without blocking |
 | **7.4 Apps and local transfer** (M) | Note apps, Obsidian, Quick Share, Wi-Fi to PC, contacts and calendar | FR-SND-014, 015, 016, 017 | Notion, Evernote, OneNote, Slack, Google Docs/Sheets; Markdown sidecars; LAN-only server with PIN and auto-expiry; vCard/ICS | The LAN server stops when the screen is left |
 | **7.5 Automation and system integration** (M) | Tasker API, Files app provider, App Actions | FR-WFL-004 · FR-INT-003, 006 | Permission-guarded intents and events; DocumentsProvider (vault excluded, respects lock); AppFunctions / App Actions and AppSearch | "Scan a document" voice action; documented examples |
@@ -792,6 +798,7 @@ Every entry in [DEFERRALS.md](DEFERRALS.md) and every placeholder found in the M
 | §6 | Search result page-jump | **1.10** | Scroll to page + word highlights |
 | §6 | `scripts/new-module`, CI, Konsist, ktlint, screenshot tests, lint baseline | **1.1** | All built as Gradle tasks with a local `verifyAll` gate; lint runs with no baseline. The CI service itself comes later (input 2) |
 | §7 | Build output in the git history | When the repository goes public (not a phase dependency) | Public repository from rewritten or squashed history; private repository unchanged |
+| §9 | What M7 left out: 7.2 Self-hosted, the OAuth client ids, Evernote, AppFunctions, Notion's length limit, PDF documents shared as PDF only, and the rest of the list | **7.2**, **13.2**, **15.1**, **15.2**, owner input | As each row of [DEFERRALS §9](DEFERRALS.md#9-milestone-7-connected-2026-10-19) says |
 | Code | `sample_placeholder` flag and library card; shell placeholder destination; tray placeholder icon | **1.1** | Removed |
 | Design | Mona Sans not bundled; paper texture `null`; motion vocabulary missing; Settings lacks Scanning and Text recognition; gallery shows one glass tier | **1.2** | Quiet glass phase; fidelity check in every later UI phase |
 | Code | `pending-` placeholder checksums and their acceptance rule | **1.9** | Real SHA-256s; rule deleted |

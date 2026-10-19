@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.content.Context
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavBackStack
@@ -66,6 +67,8 @@ class DestinationsSettingsViewModelTest {
             uploads = setOf(*destinations),
             queue = UploadQueueRepository(FakeUploadJobDao(), TestDispatchers(eager = true)),
             navigator = navigator,
+            policy = DestinationPolicy.ALLOW_ALL,
+            profiles = profileStore(),
             setConsent = { consentChanges += it },
         )
 

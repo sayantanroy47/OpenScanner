@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.content.Context
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.openscanner.core.data.send.UploadQueueRepository
@@ -44,14 +45,14 @@ class SendTargetsViewModelTest {
         intents: Set<IntentDestination>,
     ): SendTargetsViewModel {
         val settings = settingsStore()
-        val queue = SendQueue(
+        val queue = sendQueueOf(
             queue = UploadQueueRepository(FakeUploadJobDao(), TestDispatchers(eager = true)),
             destinations = uploads,
             source = FakeSendSource(File(System.getProperty("java.io.tmpdir").orEmpty())),
             settings = settings,
             scheduler = RecordingScheduler(),
         )
-        return SendTargetsViewModel(uploads, intents, queue, settings)
+        return SendTargetsViewModel(uploads, intents, queue, settings, DestinationPolicy.ALLOW_ALL, profileStore())
     }
 
     private fun ids(vm: SendTargetsViewModel, settings: SendToSettings = SendToSettings.Default): List<String> =

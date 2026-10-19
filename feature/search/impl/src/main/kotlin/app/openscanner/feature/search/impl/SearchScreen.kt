@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -114,6 +115,8 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     // The folder from Home is run once, so closing it does not run it again when the folders next change.
     var openedFromHome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // The result whose long press asked to delete it, until the person answers.
+    var pendingDelete by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         // Focus on entry, once: re-requesting it on every recomposition would fight the user for the
@@ -252,15 +255,39 @@ fun SearchScreen(
                     state = state,
                     pageInfo = pageInfo,
                     onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
-                    onDelete = { viewModel.onAction(SearchAction.Delete(it)) },
+                    onDelete = { pendingDelete = it },
                 )
             }
         }
     }
+
+    // A long press is easy to make by accident while scrolling, so it asks before a document goes to the trash.
+    pendingDelete?.let { documentId ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.os_feature_search_impl_delete_title)) },
+            text = { Text(stringResource(R.string.os_feature_search_impl_delete_message)) },
+            confirmButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_search_impl_delete_confirm),
+                    onClick = {
+                        pendingDelete = null
+                        viewModel.onAction(SearchAction.Delete(documentId))
+                    },
+                )
+            },
+            dismissButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_search_impl_delete_cancel),
+                    onClick = { pendingDelete = null },
+                )
+            },
+        )
+    }
 }
 
-/** What a result row shows about its page: the thumbnail and the page's number. */
-data class PageInfo(val thumbPath: String?, val number: Int)
+/** What a result row shows about its page: the thumbnail and the page's number, or no number for a PDF document's title row. */
+data class PageInfo(val thumbPath: String?, val number: Int?)
 
 /**
  * Which results the list shows.
@@ -444,7 +471,7 @@ private fun ResultRow(
                 )
                 Text(
                     text = listOfNotNull(
-                        info?.let { stringResource(R.string.os_feature_search_impl_page_number, it.number) },
+                        info?.number?.let { stringResource(R.string.os_feature_search_impl_page_number, it) },
                         relativeDay(hit.updatedAt),
                     ).joinToString(" · "),
                     color = OsTheme.colors.inkFaint,

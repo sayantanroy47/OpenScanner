@@ -44,7 +44,7 @@ class SendQueueTest {
         source.documents[docId] = document()
     }
 
-    private fun queue(vararg destinations: ScriptedDestination): SendQueue = SendQueue(
+    private fun queue(vararg destinations: ScriptedDestination): SendQueue = sendQueueOf(
         queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
         destinations = if (destinations.isEmpty()) setOf(folder) else destinations.toSet(),
         source = source,
@@ -262,7 +262,7 @@ class SendQueueTest {
     fun `a destination removed from this build fails its sends with a reason, not silently`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER)
-        val gone = SendQueue(
+        val gone = sendQueueOf(
             queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
             destinations = emptySet(),
             source = source,
@@ -294,7 +294,7 @@ class SendQueueTest {
     @Test
     fun `inbox mode does not remove a local copy the folder did not confirm in full`() = runBlocking {
         val mismatched = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Stored("r", remoteSize = 1)))
-        val queue = SendQueue(
+        val queue = sendQueueOf(
             queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
             destinations = setOf(mismatched),
             source = source,

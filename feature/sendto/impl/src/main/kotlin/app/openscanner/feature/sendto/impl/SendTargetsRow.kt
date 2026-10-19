@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -70,54 +71,74 @@ fun SendTargetsRow(
         waitingForPermission?.let { viewModel.send(documentId, it) }
         waitingForPermission = null
     }
-    if (state.targets.isEmpty() || document == null) return
+    if ((state.targets.isEmpty() && state.profiles.isEmpty()) || document == null) return
+
+    /** Queues the send to an upload destination or a profile, asking for notification permission the first time. */
+    fun queueSend(destinationId: String) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (NotificationPermission.shouldAsk(Build.VERSION.SDK_INT, granted, state.notificationsAsked)) {
+            waitingForPermission = destinationId
+            askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.send(documentId, destinationId)
+        }
+    }
 
     Column(modifier.fillMaxWidth().padding(top = OsSpacing.sm)) {
-        SheetLabel(text = stringResource(R.string.os_feature_sendto_impl_send_to))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
-        ) {
-            state.targets.forEach { target ->
-                OsSecondaryButton(
-                    text = target.info.label(context),
-                    icon = target.info.icon,
-                    enabled = enabled,
-                    onClick = {
-                        when (target) {
-                            is SendTarget.Upload -> {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (NotificationPermission.shouldAsk(Build.VERSION.SDK_INT, granted, state.notificationsAsked)) {
-                                    waitingForPermission = target.info.id
-                                    askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    viewModel.send(documentId, target.info.id)
+        if (state.profiles.isNotEmpty()) {
+            SheetLabel(text = stringResource(R.string.os_feature_sendto_impl_profiles_label))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+            ) {
+                state.profiles.forEach { profile ->
+                    OsChip(
+                        text = profile.name,
+                        enabled = enabled,
+                        onClick = { queueSend(profile.destinationId) },
+                    )
+                }
+            }
+        }
+        if (state.targets.isNotEmpty()) {
+            SheetLabel(text = stringResource(R.string.os_feature_sendto_impl_send_to))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+            ) {
+                state.targets.forEach { target ->
+                    OsSecondaryButton(
+                        text = target.info.label(context),
+                        icon = target.info.icon,
+                        enabled = enabled,
+                        onClick = {
+                            when (target) {
+                                is SendTarget.Upload -> queueSend(target.info.id)
+
+                                is SendTarget.Hand -> scope.launch {
+                                    val artifact = buildArtifact() ?: return@launch
+                                    val uris: List<Uri> = ShareIntents.filesOf(artifact)
+                                        .map { ShareIntents.uriFor(context, File(it)) }
+                                    val intent = target.info.intent(
+                                        context,
+                                        MessageContext(
+                                            document = document,
+                                            pageCount = pageCount,
+                                            displayName = artifact.displayName,
+                                            mimeType = artifact.mimeType,
+                                            attachments = uris,
+                                        ),
+                                    )
+                                    context.startActivity(intent)
+                                    onHandedOff()
                                 }
                             }
-
-                            is SendTarget.Hand -> scope.launch {
-                                val artifact = buildArtifact() ?: return@launch
-                                val uris: List<Uri> = ShareIntents.filesOf(artifact)
-                                    .map { ShareIntents.uriFor(context, File(it)) }
-                                val intent = target.info.intent(
-                                    context,
-                                    MessageContext(
-                                        document = document,
-                                        pageCount = pageCount,
-                                        displayName = artifact.displayName,
-                                        mimeType = artifact.mimeType,
-                                        attachments = uris,
-                                    ),
-                                )
-                                context.startActivity(intent)
-                                onHandedOff()
-                            }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
         state.messageKey?.let { key ->

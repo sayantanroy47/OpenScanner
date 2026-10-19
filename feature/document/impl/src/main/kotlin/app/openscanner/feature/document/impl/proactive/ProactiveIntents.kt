@@ -7,8 +7,11 @@ import android.provider.CalendarContract
 import app.openscanner.core.domain.extract.ContactDraft
 import app.openscanner.core.domain.extract.ContactPhone
 import app.openscanner.core.domain.extract.PhoneLabel
+import app.openscanner.core.domain.proactive.DueRecord
 import app.openscanner.core.domain.proactive.EntityAction
 import app.openscanner.feature.document.impl.ContactIntent
+import app.openscanner.feature.document.impl.IcsWriter
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -48,6 +51,20 @@ internal object ProactiveIntents {
     }
 
     /**
+     * The calendar file (.ics text) of one due date: an all-day event on its day, with a reminder the day before (FR-AI-011,
+     * FR-SND-017). The UID is the document's and the date's, so the same date shared again is the same event. The text is only
+     * handed to a calendar app by the share sheet; nothing is scheduled here.
+     */
+    fun calendarFileText(due: DueRecord, title: String, description: String, stamp: Instant): String = IcsWriter.allDayEvent(
+        uid = IcsWriter.uid(due.documentId.value, due.date),
+        date = due.date,
+        summary = title,
+        description = description,
+        stamp = stamp,
+        alarmTrigger = REMINDER_THE_DAY_BEFORE,
+    )
+
+    /**
      * A plain-text task for whichever task or notes app the person picks from the share sheet. Nothing is created here: the other app
      * creates the task when the person chooses it and saves it.
      */
@@ -60,4 +77,7 @@ internal object ProactiveIntents {
     }
 
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+
+    /** The alarm of a calendar file: one day before the event, as an RFC 5545 duration. */
+    private const val REMINDER_THE_DAY_BEFORE = "-P1D"
 }

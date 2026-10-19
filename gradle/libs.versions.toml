@@ -48,6 +48,8 @@ tink = "1.23.0"
 # androidx.biometric 1.1.0 is the newest stable release; the 1.2 and 1.4 lines are alphas.
 biometric = "1.1.0"
 work = "2.12.0"
+# AppSearch (FR-INT-006, M7 7.5): 1.1.0 is the newest stable release in both artifacts; the 1.2.0 line is alpha.
+appsearch = "1.1.0"
 glance = "1.2.0"
 
 # --- Camera / imaging / codes ---
@@ -144,6 +146,9 @@ tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
+# AppSearch (FR-INT-006, M7 7.5): the Jetpack API, and its platform storage that serves API 31 and later.
+androidx-appsearch = { module = "androidx.appsearch:appsearch", version.ref = "appsearch" }
+androidx-appsearch-platform-storage = { module = "androidx.appsearch:appsearch-platform-storage", version.ref = "appsearch" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 glance-appwidget-testing = { module = "androidx.glance:glance-appwidget-testing", version.ref = "glance" }
 

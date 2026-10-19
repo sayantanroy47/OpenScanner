@@ -123,6 +123,15 @@ class SafFolderStoreTest {
     }
 
     @Test
+    fun `overwrite replaces the bytes and truncates the old tail`() {
+        val child = store.create("Replace.pdf", "application/pdf") { it.write("a much longer first version".toByteArray()) }!!
+        val replaced = store.overwrite(child.id) { it.write("short".toByteArray()) }
+        assertTrue(replaced)
+        assertEquals("short", File(storage, "Replace.pdf").readText())
+        assertEquals(5L, store.sizeOf(child.id))
+    }
+
+    @Test
     fun `a write that fails leaves no partial file behind`() {
         var failed = false
         try {

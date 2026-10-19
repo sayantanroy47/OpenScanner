@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import app.openscanner.buildlogic.AndroidConfig
 import app.openscanner.buildlogic.configureAndroidApplication
+import app.openscanner.buildlogic.registerOfflineManifestCheck
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.kotlin.dsl.configure
 
@@ -42,6 +43,8 @@ extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsE
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.packaging.jniLibs.useLegacyPackaging.set(false)
     }
+    // The offline gate (D12): every `fossOffline` variant's merged manifest is read, and the build fails if it asks for INTERNET.
+    registerOfflineManifestCheck(this)
 }
 
 // `-Popenscanner.devAbi=x86_64`: a local build for one device makes one split APK instead of four (three ABIs and
@@ -62,13 +65,21 @@ extensions.configure<ApplicationExtension> {
     }
 
     // ADR-0006: `foss` (F-Droid, OSS only) and `play`. Both ship the same engines in v1.0.
+    // D12: `fossOffline` is the third, `foss` with no INTERNET permission (its manifest is in app/src/fossOffline). The
+    // `OFFLINE` field tells the code which build it is, so the app can pin egress consent to None and hide the pack download.
     flavorDimensions += AndroidConfig.FLAVOR_DIMENSION
     productFlavors {
         create("foss") {
             dimension = AndroidConfig.FLAVOR_DIMENSION
+            buildConfigField("boolean", "OFFLINE", "false")
         }
         create("play") {
             dimension = AndroidConfig.FLAVOR_DIMENSION
+            buildConfigField("boolean", "OFFLINE", "false")
+        }
+        create(AndroidConfig.OFFLINE_FLAVOR) {
+            dimension = AndroidConfig.FLAVOR_DIMENSION
+            buildConfigField("boolean", "OFFLINE", "true")
         }
     }
 

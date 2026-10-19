@@ -10,6 +10,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ProfileEditorRoute
 import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.navigation.ShareRoute
@@ -43,6 +44,9 @@ class SendToEntries(
         }
         entry<SendingRoute> {
             SendingScreen(onBack = { navigator.back() })
+        }
+        entry<ProfileEditorRoute> { route ->
+            ProfileEditorScreen(profileId = route.profileId, onBack = { navigator.back() })
         }
     }
 }

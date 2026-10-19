@@ -81,6 +81,15 @@ class DriveDestination internal constructor(
         return client.upload(request)
     }
 
+    /**
+     * Writes a file a destination made for the upload: a Google Doc or Sheet ([DriveUpload.convertTo]). It shares this sign-in and
+     * the same client, so the folder cache and the token are the Drive destination's own (FR-SND-014).
+     */
+    internal suspend fun store(upload: DriveUpload): UploadResult {
+        if (!isOffered()) return UploadResult.Failed(DriveReasons.CLIENT_REFUSED)
+        return client.store(upload, resumeToken = null)
+    }
+
     private companion object {
         /** After a folder on the device and email, which need no account. */
         const val ORDER = 30

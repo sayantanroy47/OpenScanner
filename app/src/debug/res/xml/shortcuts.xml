@@ -8,6 +8,21 @@
   that mode. The intent is the same one the app handles for the Scan orb, so a shortcut needs no code of its own.
 -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      "Scan a document" as a voice action (M7 7.5, FR-INT-006): App Actions' open-app-feature intent, fulfilled by the same scan
+      intent as the shortcuts. The document shortcut below is the feature's inventory entry.
+    -->
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent
+            android:action="app.openscanner.action.SCAN"
+            android:targetPackage="app.openscanner.debug"
+            android:targetClass="app.openscanner.app.MainActivity">
+            <parameter
+                android:name="feature"
+                android:key="app.openscanner.extra.FEATURE" />
+            <extra android:name="app.openscanner.extra.MODE" android:value="document" />
+        </intent>
+    </capability>
     <shortcut
         android:shortcutId="scan_document"
         android:enabled="true"
@@ -20,6 +35,11 @@
             android:targetClass="app.openscanner.app.MainActivity">
             <extra android:name="app.openscanner.extra.MODE" android:value="document" />
         </intent>
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding
+                android:key="feature"
+                android:value="@string/shortcut_document_long" />
+        </capability-binding>
     </shortcut>
     <shortcut
         android:shortcutId="scan_idcard"

@@ -385,3 +385,31 @@ data class RecipeRunSetupRoute(val recipeId: String, val documentIds: List<Strin
 /** One batch run (phase 5.5): its progress and each document's result, while it runs or after it has finished. */
 @Serializable
 data class RecipeRunRoute(val runId: String) : NavKey
+
+/** The destination profile editor (M7 7.1, FR-SND-008): a new profile when [profileId] is null, otherwise the saved profile. */
+@Serializable
+data class ProfileEditorRoute(val profileId: Long? = null) : NavKey
+
+/** Choose the SharePoint library uploads go to (M7 7.1, FR-SND-009). Opened from Settings, Destinations. */
+@Serializable
+data object SharePointLibraryRoute : NavKey
+
+/** Choose the OneNote section scanned pages go to (M7 7.4, FR-SND-014). Opened from Settings, Destinations. */
+@Serializable
+data object OneNoteSectionRoute : NavKey
+
+/** Imports another app's scans from a folder or a ZIP (M7 7.3, FR-LIB-018). */
+@Serializable
+data object MigrationImportRoute : NavKey
+
+/** Writes the whole library in open formats (M7 7.3, FR-LIB-019). */
+@Serializable
+data object LibraryExportRoute : NavKey
+
+/** Send documents to a computer's browser over Wi-Fi, with a PIN (M7 7.4, FR-SND-016). */
+@Serializable
+data object TransferRoute : NavKey
+
+/** Encrypted library backup (M7 7.3, FR-SND-013): back up now, or with [restore], restore from a backup file. */
+@Serializable
+data class BackupRoute(val restore: Boolean = false) : NavKey

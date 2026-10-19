@@ -51,6 +51,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.feature.document.impl.DocumentViewModel
 import app.openscanner.feature.document.impl.R
+import app.openscanner.feature.document.impl.ShareFiles
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -63,6 +64,10 @@ private const val MAX_ENTITIES = 12
 
 /** The most documents a link can be picked from at once. */
 private const val MAX_LINK_CHOICES = 20
+
+/** A calendar file, as the share sheet is told it is (RFC 5545). */
+private const val CALENDAR_MIME = "text/calendar"
+private const val ICS_EXTENSION = "ics"
 
 /**
  * The proactive section of the document's details sheet (M6 6.3): the dates to remind, the things in the text to act on, the page
@@ -134,8 +139,27 @@ internal fun ProactiveSection(
         }
     }
 
+    val calendarDescription = stringResource(R.string.os_feature_document_impl_calendar_file_description)
+    val calendarChooser = stringResource(R.string.os_feature_document_impl_calendar_file_chooser)
+    // A due date as a calendar file, handed to the share sheet from its chip (FR-SND-017). Nothing is scheduled: the calendar app
+    // saves the event only if the person does.
+    val shareCalendar: (DueRecord, String) -> Unit = { due, title ->
+        scope.launch {
+            val text = ProactiveIntents.calendarFileText(due, title, calendarDescription, Instant.now())
+            val fileName = ShareFiles.fileName(title, ICS_EXTENSION)
+            start(ShareFiles.chooser(context, fileName, CALENDAR_MIME, text, calendarChooser))
+        }
+    }
+
     Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        DueDatesBlock(state = state, zone = zone, locale = locale, onAction = onAction, onStart = start)
+        DueDatesBlock(
+            state = state,
+            zone = zone,
+            locale = locale,
+            onAction = onAction,
+            onStart = start,
+            onShareCalendar = shareCalendar,
+        )
         ActionsBlock(state = state, zone = zone, locale = locale, onAction = onAction, onStart = start)
         EntitiesBlock(
             entities = state.entities,
@@ -163,11 +187,19 @@ private fun DueDatesBlock(
     locale: Locale,
     onAction: (ProactiveAction) -> Unit,
     onStart: (Intent) -> Unit,
+    onShareCalendar: (DueRecord, String) -> Unit,
 ) {
     if (state.dueDates.isEmpty()) return
     OsSectionHeader(text = stringResource(R.string.os_feature_document_impl_proactive_dates_title))
     state.dueDates.forEach { due ->
-        DueRow(due = due, zone = zone, locale = locale, onAction = onAction, onStart = onStart)
+        DueRow(
+            due = due,
+            zone = zone,
+            locale = locale,
+            onAction = onAction,
+            onStart = onStart,
+            onShareCalendar = onShareCalendar,
+        )
         if (state.pendingReminder?.id == due.id) {
             ConfirmReminderRow(due = due, zone = zone, locale = locale, onAction = onAction)
         }
@@ -181,6 +213,7 @@ private fun DueRow(
     locale: Locale,
     onAction: (ProactiveAction) -> Unit,
     onStart: (Intent) -> Unit,
+    onShareCalendar: (DueRecord, String) -> Unit,
 ) {
     val kind = stringResource(due.kind.labelRes())
     val date = due.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
@@ -220,6 +253,10 @@ private fun DueRow(
             OsChip(
                 text = stringResource(R.string.os_feature_document_impl_proactive_calendar),
                 onClick = { onStart(ProactiveIntents.allDayEvent(eventTitle, due.date)) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_proactive_calendar_file),
+                onClick = { onShareCalendar(due, eventTitle) },
             )
             OsChip(
                 text = stringResource(R.string.os_feature_document_impl_proactive_task),

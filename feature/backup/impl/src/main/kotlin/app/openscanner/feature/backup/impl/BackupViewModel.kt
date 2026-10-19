@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Where the backup or restore screen is. */
+sealed interface BackupStage {
+    /** Backing up: the passphrase, typed twice, then the place to save. */
+    data object Ready : BackupStage
+
+    /** Restoring: no file chosen yet, or one chosen and waiting for its passphrase. */
+    data class Choose(val file: Uri?) : BackupStage
+
+    /** Working. [percent] is null until the size is known. */
+    data class Working(val restoring: Boolean, val percent: Int?) : BackupStage
+
+    /** A backup was saved. */
+    data class Saved(val documents: Long, val bytes: Long) : BackupStage
+
+    /** A backup is staged and checked: what it holds, waiting for the person's confirmation. */
+    data class Preview(val manifest: BackupManifest) : BackupStage
+
+    /** Confirmed; the app is restarting into the restored library. */
+    data object Restarting : BackupStage
+
+    /** It did not work. [error] is null for a failure that is not the backup's (the file could not be opened or written). */
+    data class Failed(val restoring: Boolean, val error: BackupError?) : BackupStage
+}
+
+/**
+ * The backup and restore screen's state (FR-SND-013).
+ *
+ * The passphrase is passed in when it is used and is never kept here, written anywhere or logged; the screen holds it only while
+ * the field is on screen. A backup being written when the person leaves is stopped and its half-written file deleted.
+ */
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class BackupViewModel(
+    private val context: Context,
+    private val maker: BackupMaker,
+) : ViewModel() {
+    private val _stage = MutableStateFlow<BackupStage>(BackupStage.Ready)
+    val stage: StateFlow<BackupStage> = _stage.asStateFlow()
+
+    /** Puts the screen in restore mode, once, when it opens as the restore screen. */
+    fun startRestore() {
+        if (_stage.value == BackupStage.Ready) _stage.value = BackupStage.Choose(file = null)
+    }
+
+    /** Writes a backup to [target], a document the person just created. */
+    fun backUp(target: Uri, passphrase: String) {
+        if (PassphraseStrength.of(passphrase) == PassphraseStrength.TOO_SHORT) return
+        _stage.value = BackupStage.Working(restoring = false, percent = null)
+        viewModelScope.launch {
+            try {
+                val output = context.contentResolver.openOutputStream(target, "wt")
+                    ?: throw java.io.IOException("The provider would not open the file")
+                var shown = -1
+                val manifest = maker.write(output, passphrase.toCharArray()) { done, total ->
+                    val percent = percentOf(done, total)
+                    if (percent != shown) {
+                        shown = percent
+                        _stage.value = BackupStage.Working(restoring = false, percent = percent)
+                    }
+                }
+                _stage.value = BackupStage.Saved(manifest.documents, manifest.totalBytes)
+            } catch (cancelled: CancellationException) {
+                deleteDocument(target)
+                throw cancelled
+            } catch (failure: BackupException) {
+                deleteDocument(target)
+                _stage.value = BackupStage.Failed(restoring = false, error = failure.error)
+            } catch (_: Exception) {
+                deleteDocument(target)
+                _stage.value = BackupStage.Failed(restoring = false, error = null)
+            }
+        }
+    }
+
+    /** The person chose a backup file to restore. */
+    fun chooseFile(file: Uri) {
+        _stage.value = BackupStage.Choose(file)
+    }
+
+    /** Decrypts and checks the chosen file into the staging directory, then shows what it holds. */
+    fun open(passphrase: String) {
+        val file = (_stage.value as? BackupStage.Choose)?.file ?: return
+        if (passphrase.isEmpty()) return
+        _stage.value = BackupStage.Working(restoring = true, percent = null)
+        viewModelScope.launch {
+            try {
+                val size = sizeOf(file)
+                val input = context.contentResolver.openInputStream(file)
+                    ?: throw java.io.IOException("The provider would not open the file")
+                var shown = -1
+                val manifest = maker.stage(input, size, passphrase.toCharArray()) { done ->
+                    val percent = if (size != null) percentOf(done, size) else null
+                    if (percent != null && percent != shown) {
+                        shown = percent
+                        _stage.value = BackupStage.Working(restoring = true, percent = percent)
+                    }
+                }
+                _stage.value = BackupStage.Preview(manifest)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: BackupException) {
+                _stage.value = BackupStage.Failed(restoring = true, error = failure.error)
+            } catch (_: Exception) {
+                _stage.value = BackupStage.Failed(restoring = true, error = null)
+            }
+        }
+    }
+
+    /** The person confirmed: the staged library replaces this one at the restart that follows. */
+    fun confirmRestore() {
+        if (_stage.value !is BackupStage.Preview) return
+        _stage.value = BackupStage.Restarting
+        viewModelScope.launch {
+            try {
+                maker.confirmRestore()
+                AppRestart.restart(context)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _stage.value = BackupStage.Failed(restoring = true, error = null)
+            }
+        }
+    }
+
+    /** Back to the start of the flow, dropping anything staged. */
+    fun reset(restoring: Boolean) {
+        viewModelScope.launch { runCatching { maker.discardRestore() } }
+        _stage.value = if (restoring) BackupStage.Choose(file = null) else BackupStage.Ready
+    }
+
+    override fun onCleared() {
+        // A restore that was opened but not confirmed leaves nothing behind.
+        if (_stage.value is BackupStage.Preview) PendingRestore.swapFor(context).discardStaging()
+    }
+
+    private fun deleteDocument(target: Uri) {
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+    }
+
+    private fun sizeOf(file: Uri): Long? =
+        context.contentResolver.query(file, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+
+    private fun percentOf(done: Long, total: Long): Int =
+        if (total <= 0) 0 else (done * PERCENT / total).toInt().coerceIn(0, PERCENT)
+
+    private companion object {
+        const val PERCENT = 100
+    }
+}

@@ -130,6 +130,19 @@ class ProactiveInsightsTest {
     }
 
     @Test
+    fun a_duplicate_is_not_listed_again_as_see_also() = runBlocking<Unit> {
+        val store = FakeProactiveStore()
+        store.seed(a, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))
+        store.seed(b, text = words(10), issuer = "Acme", hashes = listOf(h1, h2))
+        store.seed(c, issuer = "Acme")
+
+        val report = insights(store).report(a, pageTexts = listOf("", ""), issuer = "Acme")
+
+        assertThat(report.duplicates.map { it.documentId }).containsExactly(b)
+        assertThat(report.related.map { it.documentId }).containsExactly(c)
+    }
+
+    @Test
     fun a_copy_with_its_pages_in_another_order_is_still_a_duplicate() = runBlocking {
         val store = FakeProactiveStore()
         store.seed(a, text = words(10), hashes = listOf(h1, h2, h3))
@@ -314,7 +327,8 @@ class ProactiveInsightsTest {
 
         assertThat(report.pageSet.missing).isEmpty()
         assertThat(report.duplicates.map { it.documentId }).containsExactly(b)
-        assertThat(report.related.map { it.documentId }).containsExactly(b)
+        // A duplicate is shown once, as a duplicate: it is not listed again under "See also" (a_duplicate_is_not_listed_again_as_see_also).
+        assertThat(report.related.map { it.documentId }).isEmpty()
     }
 
     @Test

@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.theme.OsTheme
 
@@ -37,6 +39,8 @@ fun OsTextField(
     singleLine: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** Shows dots in place of the characters: a token, a key or a password (M7). */
+    secret: Boolean = false,
 ) {
     Column(modifier.fillMaxWidth()) {
         Text(
@@ -54,6 +58,7 @@ fun OsTextField(
             cursorBrush = SolidColor(OsTheme.colors.accent),
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)

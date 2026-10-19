@@ -23,6 +23,7 @@ import app.openscanner.core.domain.pii.PiiDetector
 import app.openscanner.core.domain.pii.PiiFinding
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.PaperPreset
 import dev.zacsweers.metro.AppScope
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -129,6 +131,9 @@ data class ShareUiState(
     val sizeLabelBytes: Long? get() = artifact?.sizeBytes
 
     val canExport: Boolean get() = selectedCount > 0 && !busy
+
+    /** A PDF document is shared as its own file, whole: no page range applies to it. */
+    val isPdfDocument: Boolean get() = document?.kind == DocumentKind.PDF
 }
 
 sealed interface ShareAction {
@@ -245,16 +250,20 @@ class ShareViewModel(
     init {
         viewModelScope.launch { load() }
         viewModelScope.launch {
+            // Each write below is an atomic update: the PII scan finishes on another thread, and a plain read-then-write here could
+            // drop its offer (or it could drop these) when the two land together.
             sendTo.flow.collect { stored ->
-                state.value = state.value.copy(
-                    defaultFolderUri = stored.defaultFolderUri,
-                    filenameTemplate = stored.filenameTemplate,
-                    shareSafeCheck = stored.shareSafeCheck,
-                )
+                state.update {
+                    it.copy(
+                        defaultFolderUri = stored.defaultFolderUri,
+                        filenameTemplate = stored.filenameTemplate,
+                        shareSafeCheck = stored.shareSafeCheck,
+                    )
+                }
             }
         }
         viewModelScope.launch {
-            presetRepository.observe().collect { all -> state.value = state.value.copy(presets = all) }
+            presetRepository.observe().collect { all -> state.update { it.copy(presets = all) } }
         }
         viewModelScope.launch {
             rebuildRequests
@@ -277,12 +286,9 @@ class ShareViewModel(
 
             else -> state.value.format
         }
-        state.value = state.value.copy(
-            loading = false,
-            document = document,
-            pageCount = pages.size,
-            format = format,
-        )
+        // A PDF document has no page rows: its count is the PDF's own, and it is sent whole (see [isPdfDocument]).
+        val pageCount = if (document?.kind == DocumentKind.PDF) document.pageCount else pages.size
+        state.update { it.copy(loading = false, document = document, pageCount = pageCount, format = format) }
         requestRebuild()
         scanForPii(checkOn = sendTo.get().shareSafeCheck)
     }
@@ -301,13 +307,17 @@ class ShareViewModel(
             recorded.flatMap { (pageIndex, result) -> PiiDetector.detect(pageIndex, result) }
         }
         // Read the state after the scan: the person may have turned the check off while it ran, and that choice wins.
-        val current = state.value
-        if (!current.shareSafeCheck) return
-        state.value = current.copy(
-            piiFindings = findings,
-            maskedIds = findings.map { it.id }.toSet(),
-            shareSafeOffered = findings.isNotEmpty() && !current.maskedCopy,
-        )
+        state.update { current ->
+            if (!current.shareSafeCheck) {
+                current
+            } else {
+                current.copy(
+                    piiFindings = findings,
+                    maskedIds = findings.map { it.id }.toSet(),
+                    shareSafeOffered = findings.isNotEmpty() && !current.maskedCopy,
+                )
+            }
+        }
     }
 
     fun onAction(action: ShareAction) {

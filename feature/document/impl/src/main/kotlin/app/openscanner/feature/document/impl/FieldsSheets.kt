@@ -42,6 +42,7 @@ internal fun ContactSheet(
     draft: ContactDraft?,
     reading: Boolean,
     onAdd: (ContactDraft) -> Unit,
+    onShare: (ContactDraft) -> Unit,
     onReadAgain: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -50,7 +51,7 @@ internal fun ContactSheet(
         containerColor = OsTheme.colors.surfaceRaised,
         contentColor = OsTheme.colors.ink,
     ) {
-        ContactSheetContent(draft, reading, onAdd, onReadAgain)
+        ContactSheetContent(draft, reading, onAdd, onShare, onReadAgain)
     }
 }
 
@@ -60,6 +61,7 @@ internal fun ContactSheetContent(
     draft: ContactDraft?,
     reading: Boolean,
     onAdd: (ContactDraft) -> Unit,
+    onShare: (ContactDraft) -> Unit,
     onReadAgain: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -76,13 +78,13 @@ internal fun ContactSheetContent(
                 onReadAgain = onReadAgain,
             )
         } else {
-            ContactForm(draft, onAdd)
+            ContactForm(draft, onAdd, onShare)
         }
     }
 }
 
 @Composable
-private fun ContactForm(draft: ContactDraft, onAdd: (ContactDraft) -> Unit) {
+private fun ContactForm(draft: ContactDraft, onAdd: (ContactDraft) -> Unit, onShare: (ContactDraft) -> Unit) {
     var name by remember(draft) { mutableStateOf(draft.name) }
     var title by remember(draft) { mutableStateOf(draft.title) }
     var company by remember(draft) { mutableStateOf(draft.company) }
@@ -112,24 +114,29 @@ private fun ContactForm(draft: ContactDraft, onAdd: (ContactDraft) -> Unit) {
     val addressLabel = stringResource(R.string.os_feature_document_impl_contact_address)
     Field(addressLabel, address, singleLine = false) { address = it }
     Spacer(Modifier.height(16.dp))
+    // What the person has confirmed on the sheet, as it stands now: both actions send this, not what was read.
+    fun confirmed() = ContactDraft(
+        name = name.trim(),
+        title = title.trim(),
+        company = company.trim(),
+        // The label printed beside a number survives editing the number.
+        phones = phones.mapIndexedNotNull { i, number ->
+            number.trim().takeIf { it.isNotEmpty() }?.let { ContactPhone(it, draft.phones[i].label) }
+        },
+        emails = emails.map { it.trim() }.filter { it.isNotEmpty() },
+        websites = websites.map { it.trim() }.filter { it.isNotEmpty() },
+        address = address.trim(),
+    )
     OsPrimaryButton(
         text = stringResource(R.string.os_feature_document_impl_contact_add),
-        onClick = {
-            onAdd(
-                ContactDraft(
-                    name = name.trim(),
-                    title = title.trim(),
-                    company = company.trim(),
-                    // The label printed beside a number survives editing the number.
-                    phones = phones.mapIndexedNotNull { i, number ->
-                        number.trim().takeIf { it.isNotEmpty() }?.let { ContactPhone(it, draft.phones[i].label) }
-                    },
-                    emails = emails.map { it.trim() }.filter { it.isNotEmpty() },
-                    websites = websites.map { it.trim() }.filter { it.isNotEmpty() },
-                    address = address.trim(),
-                ),
-            )
-        },
+        onClick = { onAdd(confirmed()) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    // The same card as a vCard file for the share sheet, so another phone or an address book can take it (FR-SND-017).
+    OsSecondaryButton(
+        text = stringResource(R.string.os_feature_document_impl_contact_share),
+        onClick = { onShare(confirmed()) },
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -18,6 +18,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.DeviceTierDetector
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.ui.DragOutSource
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
@@ -155,8 +156,12 @@ import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.domain.correspondent.LogoHash
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.naming.NamingPolicy
 import app.openscanner.core.domain.naming.NamingTemplate
@@ -227,6 +232,16 @@ import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.KeystoreSecretVault
 import app.openscanner.core.security.SecretVault
 import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.data.send.DestinationProfileRepository
+import app.openscanner.core.enterprise.EnterprisePolicy
+import app.openscanner.core.enterprise.ManagedConfigSource
+import app.openscanner.core.enterprise.WorkProfile
+import app.openscanner.feature.automation.impl.AutomationSettings
+import app.openscanner.feature.migration.impl.LibraryExportWorker
+import app.openscanner.feature.backup.impl.BackupWorker
+import app.openscanner.feature.migration.impl.LibraryExporter
+import app.openscanner.feature.migration.impl.MigrationImportWorker
+import app.openscanner.feature.migration.impl.MigrationImporter
 import app.openscanner.feature.sendto.impl.UploadWorker
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackInstaller
@@ -793,7 +808,10 @@ class AppContainer(
             // The rules run once a document is whole. The engine is reached through the graph, which is built from this container,
             // so the hook asks for it when a document finishes rather than at construction (M6 6.5, FR-WFL-001).
             finished = DocumentFinishedHook { id ->
-                (application as? OpenScannerApplication)?.graphOrNull()?.ruleEngineAccessor?.documentFinished(id)
+                val graph = (application as? OpenScannerApplication)?.graphOrNull()
+                graph?.ruleEngineAccessor?.documentFinished(id)
+                // The automation API's "OCR done" event (M7 7.5): the pipeline has read every page's text.
+                graph?.automationService?.ocrDone(id)
             },
             proactive = proactiveStage,
         )
@@ -816,7 +834,8 @@ class AppContainer(
 
     /**
      * Reads the due dates, fingerprints and reference numbers of a document at the end of its pipeline (M6 6.3). Each page is
-     * looked at through its thumbnail, which is small enough to decode for a hash and a blank check.
+     * looked at through its thumbnail, which is small enough to decode for a hash and a blank check; it is a WebP, so it is read
+     * by [PagePixels] and not by the JPEG codec.
      */
     val proactiveStage: ProactiveStage by lazy {
         ProactiveStage(
@@ -825,7 +844,7 @@ class AppContainer(
             imageOf = { page ->
                 val path = page.thumbPath ?: page.renderPath ?: page.originalPath
                 withContext(dispatchers.io) {
-                    runCatching { NativePixelCodec.decode(File(path).readBytes()) }.getOrNull()
+                    runCatching { PagePixels.decode(File(path)) }.getOrNull()
                 }
             },
             store = proactiveStore,
@@ -921,7 +940,10 @@ class AppContainer(
 
     /** Where captured pages land; the draft-session rules live here (FR-CAP-011). */
     val capturePersistence: CapturePersistence by lazy {
-        CapturePersistence(documentRepository, fileStore, dispatchers)
+        CapturePersistence(documentRepository, fileStore, dispatchers) { id ->
+            // The automation API's "scan finished" event (M7 7.5); nothing is sent unless the person turned automation on.
+            (application as? OpenScannerApplication)?.graphOrNull()?.automationService?.scanFinished(id, created = true)
+        }
     }
 
     /** Every capture mode this build ships (ADR-0014). */
@@ -1324,7 +1346,8 @@ class AppContainer(
     }
 
     val egressClient: EgressClient by lazy {
-        EgressClient(egressAuditLog, dispatchers) { egressConsent.value }
+        // The offline build (FR-SEC-014) has no INTERNET permission; nothing may even be attempted, whatever was stored.
+        EgressClient(egressAuditLog, dispatchers) { if (BuildConfig.OFFLINE) EgressConsent.None else egressConsent.value }
     }
 
     /** Changes what may leave the device, which only the privacy screen calls; the choice is stored. */
@@ -1396,6 +1419,29 @@ class AppContainer(
 
     /** Where a destination keeps its sign-in: Keystore-backed, and a value that cannot be read reads as signed out (FR-SND-006). */
     val secretVault: SecretVault by lazy { KeystoreSecretVault(application) }
+
+    /** The destination profiles (M7 7.1, FR-SND-008): one-tap destinations with their own format, folder and naming. */
+    val destinationProfiles: DestinationProfileRepository by lazy {
+        DestinationProfileRepository(database.destinationProfileDao(), dispatchers)
+    }
+
+    /** The organisation's managed configuration (M7 7.6, FR-INT-004), as the platform reports it now. */
+    val managedConfigSource: ManagedConfigSource by lazy { ManagedConfigSource(application) }
+
+    /** What the organisation and this build allow: destinations, cloud, Wi-Fi transfer, AI, lock and screenshots (M7 7.6). */
+    val enterprisePolicy: kotlinx.coroutines.flow.StateFlow<EnterprisePolicy> by lazy {
+        managedConfigSource.config
+            .map { EnterprisePolicy(it, BuildConfig.OFFLINE) }
+            .stateIn(applicationScope, SharingStarted.Eagerly, EnterprisePolicy(managedConfigSource.config.value, BuildConfig.OFFLINE))
+    }
+
+    /** Whether the app runs in a managed work profile (FR-INT-005), read once. */
+    val workProfile: Boolean by lazy { WorkProfile.isManaged(application) }
+
+    /** The automation API's switch, key holders and event apps (M7 7.5, FR-WFL-004). */
+    val automationSettings: TypedSettingsStore<AutomationSettings> by lazy {
+        settingsStoreFactory.create("automation", AutomationSettings.serializer(), AutomationSettings.Default)
+    }
 
     /** The upload queue's storage (phase 2.4, FR-SND-007): one row per document and destination. */
     val uploadQueue: UploadQueueRepository by lazy { UploadQueueRepository(database.uploadJobDao(), dispatchers) }
@@ -1545,6 +1591,41 @@ class AppContainer(
                 retention = { app?.container?.versionSettings?.get()?.toRetentionPolicy() ?: RetentionPolicy.DEFAULT },
             ),
         )
+        Workers.register(
+            BackupWorker::class.java,
+            BackupWorker.resolver { app?.graphOrNull()?.scheduledBackupAccessor },
+        )
+        Workers.register(
+            MigrationImportWorker::class.java,
+            MigrationImportWorker.resolver {
+                app?.let { a ->
+                    MigrationImporter(
+                        a,
+                        a.container.importJob,
+                        a.container.documentRepository,
+                        a.container.folderRepository,
+                        a.container.dispatchers,
+                    )
+                }
+            },
+        )
+        Workers.register(
+            LibraryExportWorker::class.java,
+            LibraryExportWorker.resolver {
+                app?.let { a ->
+                    LibraryExporter(
+                        a,
+                        a.container.documentRepository,
+                        a.container.folderRepository,
+                        a.container.tagRepository,
+                        a.container.extractedFieldRepository,
+                        a.container.ocrJob,
+                        a.container.exportDocument,
+                        a.container.dispatchers,
+                    )
+                }
+            },
+        )
         Workers.drain()
     }
 
@@ -1609,6 +1690,27 @@ class AppContainer(
                     WidgetUpdates.libraryChanged(application)
                 }
             }
+        }
+        // Documents made before page fingerprints could be read get theirs, so a new import can be found as their duplicate (M6 6.3).
+        // One query once every document has them.
+        applicationScope.launch {
+            runCatching { proactiveStage.backfill() }.onFailure { OsLog.w("Proactive", "fingerprint backfill failed") }
+        }
+        // A PDF document with no card picture gets one: a tool's result (merge, split, the workbench) is made without one, and so
+        // were the ones made before this ran. Each is tried once per process, so a PDF that cannot be drawn is not tried forever.
+        applicationScope.launch {
+            val tried = HashSet<String>()
+            runCatching {
+                documentRepository.observeLive().collect { live ->
+                    live.filter { it.kind == DocumentKind.PDF && it.coverThumbPath == null && tried.add(it.id.value) }.forEach { document ->
+                        val file = documentRepository.pdfFile(document.id) ?: return@forEach
+                        val cover = runCatching {
+                            documentRasterizer.render(file, 0, ImportJob.COVER_DPI, ImportJob.COVER_LONG_EDGE_PX)?.jpeg
+                        }.getOrNull()
+                        if (cover != null) documentRepository.refreshPdfCover(document.id, cover)
+                    }
+                }
+            }.onFailure { OsLog.w("PdfCovers", "cover backfill stopped") }
         }
         // Pages with text on disk and no row in the index are indexed in the background (M1 1.10-05).
         applicationScope.launch {

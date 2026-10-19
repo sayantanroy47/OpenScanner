@@ -199,6 +199,21 @@ class ProactiveStageTest {
         assertThat(actions.single().state).isEqualTo(DueState.DISMISSED)
     }
 
+    @Test
+    fun a_backfill_fingerprints_the_documents_that_have_none_and_leaves_the_others() {
+        images[page0.id] = white
+        images[page1.id] = white
+        val done = DocumentId("doc-done")
+        store.documentsWithPages += setOf(doc, done)
+        store.fingerprints[done] = listOf(PageFingerprint(pageId = "d0", pageIndex = 0, dhash = 7L, blank = false))
+
+        val ran = runBlocking { stage().backfill() }
+
+        assertThat(ran).isEqualTo(1)
+        assertThat(runBlocking { store.fingerprintsOf(doc) }).hasSize(2)
+        assertThat(runBlocking { store.fingerprintsOf(done) }.single().dhash).isEqualTo(7L)
+    }
+
     private companion object {
         const val NOW = 1_000_000L
         const val HOUR = 3_600_000L

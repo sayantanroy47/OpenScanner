@@ -41,11 +41,14 @@ import java.util.concurrent.TimeUnit
 class WorkUploadScheduler(
     private val context: Context,
     private val settings: TypedSettingsStore<SendToSettings>,
+    private val profiles: ProfileStore,
 ) : UploadScheduler {
     override suspend fun schedule(job: UploadJob, replace: Boolean) {
+        // A profile's constraints are its destination's: a profile that sends to the folder waits for nothing, as the folder does.
+        val destination = profiles.destinationOf(job.destinationId)
         val request: OneTimeWorkRequest = OneTimeWorkRequestBuilder<UploadWorker>()
             .setInputData(workDataOf(UploadWorker.KEY_JOB_ID to job.id))
-            .setConstraints(UploadConstraints.forDestination(job.destinationId, settings.get()))
+            .setConstraints(UploadConstraints.forDestination(destination, settings.get()))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -127,7 +130,7 @@ class UploadWorker(
         }
     }
 
-    private fun noticeFor(job: UploadJob): UploadNotice? =
+    private suspend fun noticeFor(job: UploadJob): UploadNotice? =
         UploadNotice.forJob(job, sendQueue.labelFor(job.destinationId, applicationContext))
 
     /** Shows a send in progress as this worker's foreground notice. The system may refuse a background start; the send goes on. */

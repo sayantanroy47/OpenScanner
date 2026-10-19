@@ -54,7 +54,13 @@ fun Project.registerFossClasspathCheck() {
 
 private fun Project.registerFossClasspathTasks() {
     val forbidden = listOf("com.google.android.gms", "com.google.mlkit", "com.google.firebase")
-    val configurationNames = listOf("fossReleaseRuntimeClasspath", "fossDebugRuntimeClasspath")
+    // `fossOffline` is a `foss` build without INTERNET (D12), so its classpath carries the same promise and is checked the same way.
+    val configurationNames = listOf(
+        "fossReleaseRuntimeClasspath",
+        "fossDebugRuntimeClasspath",
+        "${AndroidConfig.OFFLINE_FLAVOR}ReleaseRuntimeClasspath",
+        "${AndroidConfig.OFFLINE_FLAVOR}DebugRuntimeClasspath",
+    )
 
     val configurations: List<Pair<String, Configuration>> = configurationNames.mapNotNull { name: String ->
         configurations.findByName(name)?.let { configuration: Configuration -> name to configuration }

@@ -116,6 +116,11 @@
     <string name="os_feature_document_impl_contact_website">Website</string>
     <string name="os_feature_document_impl_contact_address">Address</string>
     <string name="os_feature_document_impl_contact_add">Add to contacts</string>
+    <string name="os_feature_document_impl_contact_share">Share as vCard</string>
+    <!-- The chooser that offers the card's vCard file to other apps (FR-SND-017). -->
+    <string name="os_feature_document_impl_vcard_chooser">Share contact</string>
+    <!-- The NOTE in a shared vCard: where the contact came from (FR-SND-017). -->
+    <string name="os_feature_document_impl_vcard_note">Scanned with OpenScanner</string>
     <string name="os_feature_document_impl_contact_no_app">No Contacts app was found on this device.</string>
     <string name="os_feature_document_impl_fields_read_again">Read again</string>
     <string name="os_feature_document_impl_passport_title">Passport details</string>
@@ -312,6 +317,11 @@
     <string name="os_feature_document_impl_proactive_remind">Remind me</string>
     <string name="os_feature_document_impl_proactive_take_back">Take back reminder</string>
     <string name="os_feature_document_impl_proactive_calendar">Add to calendar</string>
+    <string name="os_feature_document_impl_proactive_calendar_file">Share as calendar file</string>
+    <!-- The DESCRIPTION of a calendar file shared from a due date (FR-SND-017). -->
+    <string name="os_feature_document_impl_calendar_file_description">Found in a document scanned with OpenScanner.</string>
+    <!-- The chooser that offers the calendar file to other apps (FR-SND-017). -->
+    <string name="os_feature_document_impl_calendar_file_chooser">Share calendar event</string>
     <string name="os_feature_document_impl_proactive_task">Share as task</string>
     <string name="os_feature_document_impl_proactive_task_chooser">Share the task with</string>
     <string name="os_feature_document_impl_proactive_dismiss">Not a date</string>

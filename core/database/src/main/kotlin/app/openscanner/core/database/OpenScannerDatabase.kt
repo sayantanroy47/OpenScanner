@@ -99,6 +99,9 @@ import kotlinx.coroutines.Dispatchers
         RecipeEntity::class,
         RecipeRunEntity::class,
         RecipeRunItemEntity::class,
+        // The destination profiles: a named way of sending to a destination, with its own folder, format and naming (M7 7.1,
+        // FR-SND-008). Schema 25, by MIGRATION_24_25. The password is a vault secret, never a column.
+        DestinationProfileEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -189,6 +192,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun signatureDao(): SignatureDao
 
+    abstract fun destinationProfileDao(): DestinationProfileDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -207,8 +212,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        /** Schema 24: the signature library (22), and `version.sizeBytes` and the recipe tables (23 to 24, FR-LIB-012, FR-WFL-003). */
-        const val VERSION: Int = 24
+        /** Schema 25: the destination profiles (M7 7.1, FR-SND-008). Schema 24 was the recipe tables (FR-LIB-012, FR-WFL-003). */
+        const val VERSION: Int = 25
 
         const val NAME: String = "openscanner.db"
 
@@ -282,6 +287,8 @@ object DatabaseFactory {
                 MIGRATION_22_23,
                 // 23 -> 24 (M5 5.5): `version.sizeBytes`, and the recipe tables. Registered last, after the earlier migrations.
                 MIGRATION_23_24,
+                // 24 -> 25 (M7 7.1): the destination profiles table. Hand-written, see MigrationProfiles.kt.
+                MIGRATION_24_25,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

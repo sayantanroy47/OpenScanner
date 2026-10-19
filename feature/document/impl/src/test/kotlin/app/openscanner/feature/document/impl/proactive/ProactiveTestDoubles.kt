@@ -69,6 +69,8 @@ internal class ProactiveFakeStore : ProactiveStore {
 
     override suspend fun fingerprintsOf(documentId: DocumentId): List<PageFingerprint> = emptyList()
 
+    override suspend fun documentsWithoutFingerprints(): List<DocumentId> = emptyList()
+
     override suspend fun pageHashesExcept(documentId: DocumentId): Map<DocumentId, List<Long>> = emptyMap()
 
     override fun observeActions(documentId: DocumentId): Flow<List<ActionRecord>> =

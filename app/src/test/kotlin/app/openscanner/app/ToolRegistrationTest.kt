@@ -23,6 +23,9 @@ class ToolRegistrationTest {
 
     private val contribution = "@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())"
 
+    /** A tool shown only under a policy is provided as a set of zero or one, by an `@ElementsIntoSet` function of `Set<ToolDescriptor>`. */
+    private val setContribution = Regex("""@ElementsIntoSet\s+fun\s+\w+\([^)]*\)\s*:\s*Set<ToolDescriptor>""")
+
     @Test
     fun `every tool descriptor class is contributed to the graph`() {
         val features = File("../feature")
@@ -36,7 +39,7 @@ class ToolRegistrationTest {
             val text = file.readText()
             val declaredHere = declaration.findAll(text).count { it.groupValues[1].isEmpty() }
             declaredTotal += declaredHere
-            val contributedHere = text.split(contribution).size - 1
+            val contributedHere = text.split(contribution).size - 1 + setContribution.findAll(text).count()
             if (contributedHere < declaredHere) {
                 "${file.name}: $declaredHere declared, $contributedHere contributed"
             } else {

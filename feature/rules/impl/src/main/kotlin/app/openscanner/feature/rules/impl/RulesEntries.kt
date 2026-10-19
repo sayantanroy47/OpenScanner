@@ -3,6 +3,7 @@ package app.openscanner.feature.rules.impl
 
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -84,12 +85,14 @@ private fun RuleEditorDestination(ruleId: String?, onBack: () -> Unit) {
         Text(text = stringResource(R.string.os_feature_rules_impl_editor_loading))
         return
     }
-    RuleEditorScreen(
-        ruleId = ruleId,
-        state = state,
-        onAction = viewModel::onAction,
-        onBack = onBack,
-    )
+    CompositionLocalProvider(LocalProfileNames provides state.profileNames) {
+        RuleEditorScreen(
+            ruleId = ruleId,
+            state = state,
+            onAction = viewModel::onAction,
+            onBack = onBack,
+        )
+    }
 }
 
 /** The log, bound to its view model. */
@@ -97,11 +100,14 @@ private fun RuleEditorDestination(ruleId: String?, onBack: () -> Unit) {
 private fun RuleLogDestination(onBack: () -> Unit) {
     val viewModel = osViewModel<RuleLogViewModel>()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
-    RuleLogScreen(
-        entries = entries,
-        onUndo = { viewModel.undo(it) },
-        onApply = viewModel::apply,
-        onDismiss = viewModel::dismiss,
-        onBack = onBack,
-    )
+    val profileNames by viewModel.profileNames.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalProfileNames provides profileNames) {
+        RuleLogScreen(
+            entries = entries,
+            onUndo = { viewModel.undo(it) },
+            onApply = viewModel::apply,
+            onDismiss = viewModel::dismiss,
+            onBack = onBack,
+        )
+    }
 }

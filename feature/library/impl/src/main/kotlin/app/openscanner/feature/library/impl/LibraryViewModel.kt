@@ -104,6 +104,8 @@ data class LibraryUiState(
     val total: Int = 0,
     val trashCount: Int = 0,
     val libraryBytes: Long = 0,
+    /** Every live document in the library, in every folder: the count beside [libraryBytes] at the top level. */
+    val libraryCount: Int = 0,
     /** A capture session that survived process death, offered for recovery (FR-CAP-011). */
     val recoverableDraft: Document? = null,
     /** The document the undo snackbar would restore, if one was just trashed. */
@@ -332,14 +334,15 @@ class LibraryViewModel(
     /** The parts of the state that are not the document list. */
     private val places: Flow<Places> = combine(
         repository.observeTrash(),
-        repository.observeLibraryBytes(),
+        combine(repository.observeLibraryBytes(), repository.observeLiveCount()) { bytes, count -> bytes to count },
         repository.observeDrafts(),
         lastTrashed,
         folders.observeAll(),
-    ) { trash, totalBytes, drafts, justTrashed, all ->
+    ) { trash, (totalBytes, liveCount), drafts, justTrashed, all ->
         Places(
             trashCount = trash.size,
             libraryBytes = totalBytes,
+            libraryCount = liveCount,
             // A session that took no pages (the camera opened and closed) is not a scan to resume: offering
             // "0 pages · keep going" was the card's only content in that case.
             draft = drafts.firstOrNull { it.pageCount > 0 },
@@ -373,6 +376,7 @@ class LibraryViewModel(
             total = listed.total,
             trashCount = place.trashCount,
             libraryBytes = place.libraryBytes,
+            libraryCount = place.libraryCount,
             recoverableDraft = place.draft,
             lastTrashed = place.justTrashed.firstOrNull(),
             lastTrashedCount = place.justTrashed.size,
@@ -647,6 +651,7 @@ class LibraryViewModel(
     private data class Places(
         val trashCount: Int,
         val libraryBytes: Long,
+        val libraryCount: Int,
         val draft: Document?,
         val justTrashed: List<Document>,
         val folders: List<Folder>,

@@ -145,6 +145,13 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(RecipeEditRoute::class)
         subclass(RecipeRunSetupRoute::class)
         subclass(RecipeRunRoute::class)
+        subclass(ProfileEditorRoute::class)
+        subclass(SharePointLibraryRoute::class)
+        subclass(OneNoteSectionRoute::class)
+        subclass(MigrationImportRoute::class)
+        subclass(LibraryExportRoute::class)
+        subclass(TransferRoute::class)
+        subclass(BackupRoute::class)
     }
 }
 

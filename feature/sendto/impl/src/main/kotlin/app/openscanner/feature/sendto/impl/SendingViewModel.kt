@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationInfo
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -14,15 +16,17 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The Sending list's state: every send, newest first, and the destinations that can name them. */
+/** The Sending list's state: every send, newest first, and the destinations and profiles that can name them. */
 data class SendingUiState(
     val jobs: List<UploadJob> = emptyList(),
-    /** The destinations in this build, so each row can say where its file is going. */
+    /** The destinations this build offers and the policy allows, so each row can say where its file is going. */
     val destinations: List<DestinationInfo> = emptyList(),
+    /** The name of each profile, by its destination id (`profile:<id>`), so a row sent through one names the profile. */
+    val profileNames: Map<String, String> = emptyMap(),
     /** True once the queue has been read at least once, so an empty list is not shown while it loads. */
     val loaded: Boolean = false,
 )
@@ -40,15 +44,17 @@ class SendingViewModel(
     private val queue: UploadQueueRepository,
     private val sendQueue: SendQueue,
     private val uploads: Set<UploadDestination>,
+    private val policy: DestinationPolicy,
+    private val profiles: ProfileStore,
 ) : ViewModel() {
-    val state: StateFlow<SendingUiState> = queue.observeAll()
-        .map { jobs ->
-            SendingUiState(
-                jobs = jobs,
-                destinations = uploads.filter { it.isOffered() }.sortedBy { it.order },
-                loaded = true,
-            )
-        }
+    val state: StateFlow<SendingUiState> = combine(queue.observeAll(), profiles.observe()) { jobs, saved ->
+        SendingUiState(
+            jobs = jobs,
+            destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order },
+            profileNames = saved.associate { DestinationIds.profile(it.id) to it.name },
+            loaded = true,
+        )
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SendingUiState())
 
     /** Starts a failed, cancelled or waiting send again. */

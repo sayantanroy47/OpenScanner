@@ -27,6 +27,10 @@ android {
         manifestPlaceholders["appName"] = "OpenScanner"
         // The Drive sign-in redirect (destinations/drive). Set here, not in that module: a library's placeholders are not merged.
         manifestPlaceholders["driveRedirectScheme"] = rootProject.extra["openscanner.driveRedirectScheme"] as String
+        // The other sign-in redirects (phase 7.1/7.4), for the same reason.
+        listOf("microsoft", "dropbox", "box").forEach { service ->
+            manifestPlaceholders["${service}RedirectScheme"] = rootProject.extra["openscanner.${service}RedirectScheme"] as String
+        }
     }
 
     testOptions {
@@ -47,6 +51,8 @@ dependencies {
         ":core:model", ":core:common", ":core:navigation", ":core:flags",
         ":core:designsystem", ":core:ui", ":core:datastore", ":core:database",
         ":core:data", ":core:domain", ":core:security", ":core:presets",
+        // Managed configuration, work profile and the offline build's policy (M7 7.6).
+        ":core:enterprise",
         ":engine:pdf:api", ":engine:pdf:mupdf", ":engine:pdf:isolated",
         ":engine:imaging:api", ":engine:imaging:codec", ":engine:imaging:native", ":engine:imaging:ml",
         ":engine:ml:onnx",
@@ -56,6 +62,8 @@ dependencies {
         ":feature:camera:api",
         // The app lock's confirmation contract, which the container holds for the signature library (3.4, FR-SIG-002).
         ":feature:applock:api",
+        // The destination policy and ids the graph binds for managed configuration and the offline build (M7 7.6).
+        ":feature:sendto:api",
     ).forEach { implementation(project(it)) }
     // The navigation core re-exports Navigation 3 types (NavBackStack, NavKey) the shell names.
     api(project(":core:navigation"))

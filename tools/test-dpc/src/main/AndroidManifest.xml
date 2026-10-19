@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      testOnly lets `dpm remove-active-admin` remove this owner again. A real device-management tool is not test-only, and the
+      platform refuses to remove it that way; this app is never one.
+    -->
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:testOnly="true"
+        tools:ignore="MissingApplicationIcon">
+
+        <receiver
+            android:name=".AdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          Started from the command line (`am start`), with the restrictions as extras. It writes them and finishes at once, so it
+          never shows a screen. See README.md for the extras.
+        -->
+        <activity
+            android:name=".ConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!--
+          Logs OpenScanner's automation replies and events, so they can be seen in a test (tag OsAutomationEcho). OpenScanner sends
+          them to named packages only; name this one as reply_package or tick it as an event package.
+        -->
+        <receiver
+            android:name=".AutomationEchoReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.openscanner.event.RESULT" />
+                <action android:name="app.openscanner.event.SCAN_FINISHED" />
+                <action android:name="app.openscanner.event.OCR_DONE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

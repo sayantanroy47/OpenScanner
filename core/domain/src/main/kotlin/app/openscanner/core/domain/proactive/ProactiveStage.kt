@@ -58,4 +58,15 @@ class ProactiveStage(
         val text = texts.values.filterNotNull().joinToString("\n") { it.text }
         store.replaceReferences(documentId, ReferenceNumbers.find(text))
     }
+
+    /**
+     * Runs the stage for every document that has pages and no fingerprint, and returns how many it ran for. Until the thumbnails
+     * could be decoded no fingerprint was kept, so the documents made before then could never be found as duplicates; this reads
+     * them once. A document whose pictures still cannot be read stays without, and is tried again at the next start.
+     */
+    suspend fun backfill(): Int {
+        val missing = store.documentsWithoutFingerprints()
+        missing.forEach { documentId -> run(documentId) }
+        return missing.size
+    }
 }

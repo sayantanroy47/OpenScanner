@@ -54,7 +54,7 @@ object EntityFinder {
         PHONE.findAll(text).forEach { match ->
             val shown = match.value.trim()
             val digits = shown.count { it.isDigit() }
-            if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS) {
+            if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS && !isPrices(shown)) {
                 take(Hit(EntityKind.PHONE, match.range.first, match.range.first + shown.length, shown, phoneNumber(shown)))
             }
         }
@@ -79,6 +79,18 @@ object EntityFinder {
         else -> "https://$raw"
     }
 
+    /**
+     * True when digit groups are a row of prices (`24.90 49.80`), not a number to call: a group with two decimals stands
+     * among groups set apart by spaces. A number written with dots only (`01.23.45.67.89`) is not caught by this.
+     */
+    private fun isPrices(shown: String): Boolean {
+        val groups = shown.split(WHITESPACE)
+        return groups.size > 1 && groups.any { PRICE.matches(it) }
+    }
+
+    private val WHITESPACE = Regex("""\s+""")
+    private val PRICE = Regex("""\d+[.,]\d{2}""")
+
     private const val MIN_PHONE_DIGITS = 7
     private const val MAX_PHONE_DIGITS = 15
 
@@ -90,15 +102,22 @@ object EntityFinder {
             """(?:/[^\s<>"',;]*)?\b""",
     )
 
-    /** A sum with a currency, before or after it: `€ 1.250,00`, `$12.50`, `1 250,00 EUR`, `CHF 99`. */
+    /**
+     * A sum with a currency, before or after it: `€ 1.250,00`, `$12.50`, `1 250,00 EUR`, `CHF 99`. The currency and the number are on
+     * one line: a code at the end of one line and a number at the start of the next are two things, not one amount.
+     */
     private val AMOUNT = Regex(
-        """(?i)(?<![\p{L}\d])(?:(?:€|£|[$]|¥|₹|CHF|EUR|USD|GBP|INR|AUD|CAD|JPY)\s?\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?|""" +
-            """\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?\s?(?:€|£|EUR|USD|GBP|INR|CHF|AUD|CAD|kr|zł|Kč)(?!\p{L}))(?!\d)""",
+        """(?i)(?<![\p{L}\d])(?:(?:€|£|[$]|¥|₹|CHF|EUR|USD|GBP|INR|AUD|CAD|JPY)[ \t\u00A0]?\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?|""" +
+            """\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?[ \t\u00A0]?(?:€|£|EUR|USD|GBP|INR|CHF|AUD|CAD|kr|zł|Kč)(?!\p{L}))(?!\d)""",
     )
 
-    /** A number someone could call: an optional `+` and country code, then digit groups with spaces, dots, dashes or brackets. */
+    /**
+     * A number someone could call: an optional `+` and country code, then digit groups with spaces, dots, dashes or brackets. A
+     * group may have up to eight digits, the length of a subscriber number written in one piece (`+49 30 1234567`). The groups are
+     * on one line, so numbers in a column are not read as one phone number.
+     */
     private val PHONE = Regex(
-        """(?<![\p{L}\d@+])(?:\+\d{7,15}|\+?\d{1,4}[\s.\-]?\(?\d{1,4}\)?(?:[\s.\-]\d{2,5}){1,4})(?![\p{L}\d@])""",
+        """(?<![\p{L}\d@+])(?:\+\d{7,15}|\+?\d{1,4}[ \t\u00A0.\-]?\(?\d{1,4}\)?(?:[ \t\u00A0.\-]\d{2,8}){1,4})(?![\p{L}\d@])""",
     )
 
     /** A street address: a house number and a street word, or a German street and its number. */

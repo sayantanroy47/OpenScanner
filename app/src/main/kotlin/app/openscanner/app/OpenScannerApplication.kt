@@ -7,6 +7,10 @@ import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.flags.BuildFlags
 import app.openscanner.feature.applock.impl.observeProcessLifecycle
+import app.openscanner.feature.automation.impl.AutomationHost
+import app.openscanner.feature.automation.impl.AutomationService
+import app.openscanner.feature.provider.impl.LibraryProviderHost
+import app.openscanner.feature.provider.impl.LibraryReadService
 import kotlinx.coroutines.launch
 
 /**
@@ -20,7 +24,7 @@ import kotlinx.coroutines.launch
  * manifest (ARD 12.5): the app supplies the configuration when WorkManager is first *needed*, which is why
  * a cold start that runs no background work never constructs WorkManager at all.
  */
-class OpenScannerApplication : Application(), Configuration.Provider {
+class OpenScannerApplication : Application(), Configuration.Provider, AutomationHost, LibraryProviderHost {
     /**
      * The composition root, created on first use. Every accessor is reached from the main thread
      * during activity creation, so the cost is one-time and tiny.
@@ -49,8 +53,22 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         container.applicationScope.launch {
             runCatching { graph.sendQueueAccessor.resumeUnfinished() }
             runCatching { graph.autoExportAccessor.start(container.applicationScope) }
+            // The library in the system's search (M7 7.5, FR-INT-006): after the first screen, never on the cold-start path.
+            runCatching { graph.libraryAppSearch.start() }
+            // The organisation's "email to myself" address, when the person has set none of their own (M7 7.6, FR-INT-004).
+            runCatching {
+                container.enterprisePolicy.value.defaultEmailRecipient?.let { address ->
+                    graph.sendToSettingsAccessor.update { if (it.emailSelfAddress.isBlank()) it.copy(emailSelfAddress = address) else it }
+                }
+            }
         }
     }
+
+    /** The automation API's receivers and scan activity reach the app through this (M7 7.5). */
+    override val automationService: AutomationService get() = graph.automationService
+
+    /** The Files app's provider reads the library through this (M7 7.5, FR-INT-003). */
+    override val libraryReadService: LibraryReadService get() = graph.libraryReadService
 
     /**
      * The graph, or null when it cannot be built yet.
@@ -89,6 +107,8 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         // The PDF parser runs in its own isolated process (FR-SEC-013), and that process runs this class too. It holds none of the
         // app's data, so it skips everything below: the graph, the crash reporter, the app lock and the flags stay in the app.
         if (app.openscanner.engine.pdf.isolated.PdfParseProcess.isWorkerProcess(currentProcessName()) || isIsolatedProcess()) return
+        // A restore the person confirmed is swapped into place before anything opens the database (M7 7.3, FR-SND-013).
+        app.openscanner.feature.backup.impl.PendingRestore.applyIfAny(this)
         app.openscanner.core.flags.BuildFlags.init(this)
         app.openscanner.core.common.OsLog.i("App", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         // A crash leaves a scrubbed report on the phone only if the person turned that on (M1 1.25-03); nothing is ever sent.
@@ -107,6 +127,10 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         container
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
         container.prime()
+        // A restored library that opens is kept, and the one it replaced is forgotten (M7 7.3).
+        container.applicationScope.launch {
+            runCatching { app.openscanner.feature.backup.impl.PendingRestore.confirmStarted(this@OpenScannerApplication) { container.database } }
+        }
         // The app lock follows the whole process going to the background and coming back (FR-SEC-004).
         container.appLockController.observeProcessLifecycle()
     }

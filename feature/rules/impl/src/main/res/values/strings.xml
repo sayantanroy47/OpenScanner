@@ -93,6 +93,17 @@
     <string name="os_feature_rules_impl_destination_folder">Folder</string>
     <string name="os_feature_rules_impl_destination_email">Email</string>
     <string name="os_feature_rules_impl_destination_drive">Google Drive</string>
+    <string name="os_feature_rules_impl_destination_onedrive">OneDrive</string>
+    <string name="os_feature_rules_impl_destination_sharepoint">SharePoint</string>
+    <string name="os_feature_rules_impl_destination_onenote">OneNote</string>
+    <string name="os_feature_rules_impl_destination_dropbox">Dropbox</string>
+    <string name="os_feature_rules_impl_destination_box">Box</string>
+    <string name="os_feature_rules_impl_destination_google_docs">Google Docs</string>
+    <string name="os_feature_rules_impl_destination_google_sheets">Google Sheets</string>
+    <string name="os_feature_rules_impl_destination_notion">Notion</string>
+    <string name="os_feature_rules_impl_destination_slack">Slack</string>
+    <string name="os_feature_rules_impl_destination_obsidian">Obsidian or Logseq</string>
+    <string name="os_feature_rules_impl_destination_profile_missing">Profile removed</string>
     <string name="os_feature_rules_impl_color_saffron">Saffron</string>
     <string name="os_feature_rules_impl_color_clay">Clay</string>
     <string name="os_feature_rules_impl_color_sage">Sage</string>

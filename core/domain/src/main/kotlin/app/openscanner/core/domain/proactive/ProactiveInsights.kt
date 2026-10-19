@@ -119,13 +119,19 @@ class ProactiveInsights(
         return steps
     }
 
-    /** The whole report for [documentId]: its page set, duplicates and related documents. */
-    suspend fun report(documentId: DocumentId, pageTexts: List<String>, issuer: String?): DocumentReport =
-        DocumentReport(
+    /**
+     * The whole report for [documentId]: its page set, duplicates and related documents. A duplicate is not listed again as "See
+     * also": it is already named, as the stronger finding.
+     */
+    suspend fun report(documentId: DocumentId, pageTexts: List<String>, issuer: String?): DocumentReport {
+        val duplicates = duplicatesOf(documentId)
+        val copies = duplicates.mapTo(HashSet()) { it.documentId }
+        return DocumentReport(
             pageSet = pageSet(documentId, pageTexts),
-            duplicates = duplicatesOf(documentId),
-            related = relatedOf(documentId, issuer),
+            duplicates = duplicates,
+            related = relatedOf(documentId, issuer).filterNot { it.documentId in copies },
         )
+    }
 
     companion object {
         /** The most words of a document's text that are searched for to find similar documents. */

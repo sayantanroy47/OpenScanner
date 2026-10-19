@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.migration.impl
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.model.FolderId
+import app.openscanner.engine.ocr.OcrText
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import kotlin.time.Clock
+
+/**
+ * Writes the whole library into a folder the person chose, in formats any app can read (FR-LIB-019).
+ *
+ * Every document gets its own folder, `<title> (<short id>)`, holding its PDF, its page pictures, its text and its `document.json`.
+ * At the top of the folder go `library.json` and `library.csv` (one entry or row per document) and a `README.txt` that explains
+ * the layout. The PDF of a scan is made by the app's own PDF exporter, so it is the same file the share sheet sends; a PDF
+ * document is copied as it is. The page pictures are the stored originals, byte for byte. The text is the recorded OCR, with
+ * [OcrText.PAGE_SEPARATOR] between pages.
+ *
+ * Trashed documents are not exported: the library's live list excludes them. The export is written in one pass and is not
+ * incremental. A document that cannot be written is left out and named in the outcome; the rest carry on.
+ */
+class LibraryExporter(
+    private val context: Context,
+    private val repository: DocumentRepository,
+    private val folders: FolderRepository,
+    private val tags: TagRepository,
+    private val fields: ExtractedFieldRepository,
+    private val ocr: OcrJob,
+    private val exports: ExportDocument,
+    private val dispatchers: AppDispatchers,
+) {
+    /** Exports the library into the folder [tree] names. [onProgress] is told `(documents done, documents in all)`. */
+    suspend fun export(tree: Uri, onProgress: suspend (Int, Int) -> Unit): LibraryExportOutcome = withContext(dispatchers.io) {
+        val resolver = context.contentResolver
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val documents = repository.observeLive().first().filterNot { it.isTrashed }
+        val json = createFile(root, "library.json", "application/json")
+            ?.let { resolver.openOutputStream(it) } ?: error("library.json could not be created")
+        val csv = createFile(root, "library.csv", "text/csv")?.let { resolver.openOutputStream(it) }
+            ?: error("library.csv could not be created")
+        val exportedOn = Clock.System.now().toString()
+        writeText(root, "README.txt", "text/plain", readme(documents.size, exportedOn))
+
+        val names = UniqueNames()
+        val failed = ArrayList<String>()
+        var written = 0
+        val jsonWriter = OutputStreamWriter(json, StandardCharsets.UTF_8)
+        val csvWriter = OutputStreamWriter(csv, StandardCharsets.UTF_8)
+        jsonWriter.use { jsonOut ->
+            csvWriter.use { csvOut ->
+                jsonOut.write("[\n")
+                csvOut.write(LibraryCsv.HEADER + "\r\n")
+                documents.forEachIndexed { index, document ->
+                    val record = writeDocument(root, document, names)
+                    if (record == null) {
+                        failed += document.title
+                    } else {
+                        if (written > 0) jsonOut.write(",\n")
+                        jsonOut.write(LibraryJson.element(record))
+                        csvOut.write(LibraryCsv.row(record))
+                        written++
+                    }
+                    onProgress(index + 1, documents.size)
+                }
+                jsonOut.write("\n]\n")
+            }
+        }
+        OsLog.i("Export", "library: $written documents written, ${failed.size} left out")
+        LibraryExportOutcome(documents = written, skipped = failed.size, names = failed.take(MAX_NAMES))
+    }
+
+    /** Writes one document's folder and returns its record, or null when its folder could not be made. */
+    private suspend fun writeDocument(root: Uri, document: Document, names: UniqueNames): LibraryRecord? {
+        val shortId = document.id.value.take(SHORT_ID)
+        val base = SafeFileNames.clean(document.title, fallback = DEFAULT_TITLE)
+        val folderName = names.unique(SafeFileNames.clean("$base ($shortId)"))
+        val dir = createDirectory(root, folderName) ?: return null
+
+        val pages = if (document.kind == DocumentKind.SCAN) repository.pages(document.id).sortedBy { it.index } else emptyList()
+
+        val pdfSource: File? = if (document.kind == DocumentKind.PDF) {
+            repository.pdfFile(document.id)
+        } else {
+            exports.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull()?.let { File(it.path) }
+        }
+        pdfSource?.let { copyFile(dir, SafeFileNames.withExtension(base, "pdf"), "application/pdf", it) }
+
+        if (pages.isNotEmpty()) {
+            val pageDir = createDirectory(dir, "pages")
+            if (pageDir != null) {
+                pages.forEachIndexed { index, page ->
+                    copyFile(pageDir, "page-%03d.jpg".format(index + 1), "image/jpeg", File(page.originalPath))
+                }
+            }
+        }
+
+        val results = pages.mapIndexedNotNull { index, page -> ocr.readRecorded(page)?.let { index to it } }
+        val text = OcrText.ofDocument(results.map { it.second })
+        writeText(dir, SafeFileNames.withExtension(base, "txt"), "text/plain", text)
+
+        val record = LibraryRecord(
+            id = document.id.value,
+            title = document.title,
+            created = document.createdAt.toString(),
+            updated = document.updatedAt.toString(),
+            folder = folderPath(document),
+            tags = tags.observeOf(document.id).first().map { it.name },
+            color = document.color?.name,
+            pinned = document.pinned,
+            kind = if (document.kind == DocumentKind.PDF) "pdf" else "scan",
+            pages = document.pageCount,
+            documentType = document.docType.id,
+            fields = fields.get(document.id).associate { it.field.name.lowercase() to it.value }.toSortedMap(),
+            ocr = results.map { (index, result) -> OcrPageText(page = index + 1, text = OcrText.of(result)) },
+        )
+        writeText(dir, "document.json", "application/json", LibraryJson.document(record))
+        return record
+    }
+
+    /** The folders the document sits in, from the top down, joined with `/`; null at the top level. */
+    private suspend fun folderPath(document: Document): String? {
+        val folder: FolderId = document.folder ?: return null
+        return folders.breadcrumb(folder).joinToString("/") { it.name }.ifEmpty { null }
+    }
+
+    private fun createDirectory(parent: Uri, name: String): Uri? = runCatching {
+        DocumentsContract.createDocument(context.contentResolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, name)
+    }.getOrNull()
+
+    private fun createFile(parent: Uri, name: String, mime: String): Uri? = runCatching {
+        DocumentsContract.createDocument(context.contentResolver, parent, mime, name)
+    }.getOrNull()
+
+    private fun copyFile(parent: Uri, name: String, mime: String, source: File): Boolean {
+        val uri = createFile(parent, name, mime) ?: return false
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out: OutputStream ->
+                source.inputStream().use { input -> input.copyTo(out) }
+            } != null
+        }.getOrDefault(false)
+    }
+
+    private fun writeText(parent: Uri, name: String, mime: String, text: String): Boolean {
+        val uri = createFile(parent, name, mime) ?: return false
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(text.toByteArray(StandardCharsets.UTF_8))
+            } != null
+        }.getOrDefault(false)
+    }
+
+    private fun readme(documents: Int, exportedOn: String): String =
+        context.getString(R.string.os_feature_migration_impl_readme, documents, exportedOn)
+
+    /** Names handed out in one folder, each different from the ones before it whatever the case. */
+    private class UniqueNames {
+        private val taken = HashSet<String>()
+
+        fun unique(name: String): String {
+            var candidate = name
+            var counter = 2
+            while (!taken.add(candidate.lowercase())) {
+                candidate = SafeFileNames.withCounter(name, counter++)
+            }
+            return candidate
+        }
+    }
+
+    private companion object {
+        const val SHORT_ID = 8
+        const val MAX_NAMES = 100
+        const val DEFAULT_TITLE = "Untitled"
+    }
+}

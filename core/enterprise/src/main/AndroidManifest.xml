@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      The managed-configuration schema (FR-INT-004, D13). An administrator's device-management tool reads this file to draw the
+      restrictions screen; the app reads the values back through RestrictionsManager (ManagedConfigSource). The keys are the
+      contract, so they are not renamed.
+    -->
+    <application>
+        <meta-data
+            android:name="android.content.APP_RESTRICTIONS"
+            android:resource="@xml/app_restrictions" />
+    </application>
+</manifest>

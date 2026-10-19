@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.common.OsResult
@@ -144,7 +145,7 @@ class ShareScreenshotTest(
                 SendTargetsViewModel(
                     uploads = emptySet(),
                     intents = emptySet(),
-                    queue = SendQueue(
+                    queue = sendQueueOf(
                         queue = UploadQueueRepository(FakeUploadJobDao(), dispatchers),
                         destinations = emptySet(),
                         source = FakeSendSource(java.io.File(System.getProperty("java.io.tmpdir").orEmpty())),
@@ -152,6 +153,8 @@ class ShareScreenshotTest(
                         scheduler = RecordingScheduler(),
                     ),
                     settings = sendSettings,
+                    policy = DestinationPolicy.ALLOW_ALL,
+                    profiles = profileStore(),
                 )
             },
         )

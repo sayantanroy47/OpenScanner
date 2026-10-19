@@ -54,7 +54,7 @@ class AutoExportCoordinatorTest {
     private fun coordinator(): AutoExportCoordinator = AutoExportCoordinator(
         documents = library,
         settings = settings,
-        sendQueue = SendQueue(
+        sendQueue = sendQueueOf(
             queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
             destinations = setOf(ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Stored("r", 18L)))),
             source = source,

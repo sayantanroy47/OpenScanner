@@ -217,7 +217,7 @@ fun ShareScreen(
                         onSelect = { viewModel.onAction(ShareAction.SetFormat(it)) },
                     )
 
-                    if (state.pageCount > 1) {
+                    if (state.pageCount > 1 && !state.isPdfDocument) {
                         RangeRow(
                             state = state,
                             onText = { viewModel.onAction(ShareAction.SetRangeText(it)) },

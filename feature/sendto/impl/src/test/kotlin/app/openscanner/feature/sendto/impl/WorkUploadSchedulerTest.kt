@@ -29,7 +29,7 @@ class WorkUploadSchedulerTest {
     @Before
     fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        scheduler = WorkUploadScheduler(context, settingsStore())
+        scheduler = WorkUploadScheduler(context, settingsStore(), profileStore())
     }
 
     // A cloud send, because it carries network constraints. WorkManager's test helper runs unconstrained work at once (and this
