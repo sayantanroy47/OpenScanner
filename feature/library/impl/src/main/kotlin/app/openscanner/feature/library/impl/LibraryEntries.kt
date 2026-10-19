@@ -1,18 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
-import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ExternalViewerRoute
+import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.KitRoute
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.PersonRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ShelfRoute
+import app.openscanner.core.navigation.SmartFolderRoute
+import app.openscanner.core.navigation.ToolsRoute
 import app.openscanner.core.navigation.TrashRoute
+import app.openscanner.core.navigation.listPaneMetadata
+import app.openscanner.core.navigation.openDetail
 import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.OsFileDropTarget
+import app.openscanner.feature.library.impl.importing.ImportScreen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -66,13 +86,55 @@ class LibraryEntries
         override val order: Int = 100
 
         override fun EntryProviderScope<NavKey>.install() {
-            entry<LibraryRoute> {
-                LibraryScreen(
-                    onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId.value)) },
-                    onOpenTrash = { navigator.goTo(TrashRoute) },
-                    onScan = { navigator.goTo(CameraRoute) },
-                    onSearch = { navigator.goTo(SearchRoute) },
-                    undoHost = LocalUndoHost.current,
+            // The list pane of the list-detail scene on a wide window (FR-UX-008); on a phone it is drawn alone, as
+            // before.
+            entry<LibraryRoute>(metadata = listPaneMetadata()) {
+                // Scoped so a card's cover can travel into the document screen (idea board 25).
+                NavScoped {
+                    Box(Modifier.fillMaxSize()) {
+                        // A PDF or picture dropped on the library starts an import of those files (FR-UX-014).
+                        OsFileDropTarget(
+                            onDrop = { uris -> navigator.goTo(ImportRoute(dropped = uris.map(Uri::toString))) },
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            LibraryScreen(
+                                onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
+                                onRunRecipe = { documentIds -> navigator.goTo(RecipesRoute(documentIds = documentIds.map { it.value })) },
+                                onOpenTrash = { navigator.goTo(TrashRoute) },
+                                onScan = { navigator.goTo(CameraRoute()) },
+                                onResumeDraft = { documentId ->
+                                    navigator.goTo(CameraRoute(documentId = documentId.value))
+                                },
+                                onSearch = { navigator.goTo(SearchRoute) },
+                                onOpenOutside = { uri -> navigator.goTo(ExternalViewerRoute(uri)) },
+                                onImport = { navigator.goTo(ImportRoute()) },
+                                onTools = { navigator.goTo(ToolsRoute) },
+                                undoHost = LocalUndoHost.current,
+                                onOpenShelf = { navigator.goTo(ShelfRoute) },
+                                onOpenKit = { id -> navigator.goTo(KitRoute(id.value)) },
+                                onOpenPerson = { id -> navigator.goTo(PersonRoute(id.value)) },
+                                onOpenSmartFolder = { id -> navigator.goTo(SmartFolderRoute(id)) },
+                            )
+                        }
+                        // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
+                        ReviewPromptHost(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = REVIEW_ABOVE_DOCK),
+                        )
+                    }
+                }
+            }
+            entry<ImportRoute> { route ->
+                ImportScreen(
+                    target = route.target?.let(::DocumentId),
+                    workId = route.workId,
+                    dropped = route.dropped,
+                    onBack = { navigator.back() },
+                    onOpenDocument = { documentId ->
+                        navigator.replaceAll(LibraryRoute, DocumentRoute(documentId.value))
+                    },
                 )
             }
             entry<TrashRoute> {
@@ -83,3 +145,6 @@ class LibraryEntries
             }
         }
     }
+
+/** The library's dock stands over the bottom of the screen; the card sits above it. */
+private val REVIEW_ABOVE_DOCK = 96.dp

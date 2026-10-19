@@ -75,6 +75,11 @@ class RenderPipeline(
     /** The steps that will actually run, in order. */
     fun activeSteps(): List<PipelineStep> = steps.filter { it.isAvailable }
 
+    /** The engine versions of the recipe operations [recipe] will run, for the render key (M1 1.17-01). */
+    fun opVersions(recipe: app.openscanner.core.model.Recipe): Map<String, String> =
+        steps.filterIsInstance<app.openscanner.core.domain.ops.RecipeOpStep>()
+            .fold(emptyMap()) { all, step -> all + step.versionsFor(recipe) }
+
     /** The engine version map for a recipe: what the render cache key is built from (ARD 7.4). */
     fun engineMap(): Map<String, String> = activeSteps().associate { step -> step.id to step.id }
 

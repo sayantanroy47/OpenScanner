@@ -20,6 +20,15 @@ interface AppNavigator {
 
     fun goTo(key: NavKey)
 
+    /**
+     * Swaps the top entry for [key]. A step that hands over to the next (camera to review, review to the
+     * saved document) uses this, so Back leaves the flow instead of walking through every stage of it —
+     * and the camera, once replaced, is unbound rather than left open under the review. If [key] is already
+     * the entry underneath (review opened the camera to add a page; the document opened review), the top is
+     * popped instead, so the flow returns to that screen rather than stacking a second copy of it.
+     */
+    fun replaceTop(key: NavKey)
+
     /** Replaces the whole stack; used by the Scan orb and the launcher shortcut (ARD 6). */
     fun replaceAll(vararg keys: NavKey)
 
@@ -48,6 +57,19 @@ class AppNavigatorImpl : AppNavigator {
         val stack = backStack ?: return
         if (stack.lastOrNull() == key) return
         stack.add(key)
+    }
+
+    override fun replaceTop(key: NavKey) {
+        val stack = backStack ?: return
+        if (stack.isEmpty()) {
+            stack.add(key)
+            return
+        }
+        if (stack.size > 1 && stack[stack.lastIndex - 1] == key) {
+            stack.removeAt(stack.lastIndex)
+        } else {
+            stack[stack.lastIndex] = key
+        }
     }
 
     override fun replaceAll(vararg keys: NavKey) {

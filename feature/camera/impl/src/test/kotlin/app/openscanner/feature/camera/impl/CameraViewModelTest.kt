@@ -1,0 +1,1261 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.camera.impl
+
+import app.openscanner.core.data.barcode.BarcodeHistory
+import app.openscanner.core.data.capture.CapturePersistence
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.imaging.StillGeometry
+import app.openscanner.core.domain.stack.SeparatorSheet
+import app.openscanner.core.model.CaptureModeInfo
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.core.model.SourceMode
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.testSealedText
+import app.openscanner.engine.barcode.BarcodeDecoder
+import app.openscanner.engine.barcode.BarcodeValue
+import app.openscanner.engine.barcode.Symbology
+import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionSource
+import app.openscanner.engine.imaging.DetectorRegistry
+import app.openscanner.engine.imaging.DocumentDetector
+import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.feature.camera.contract.CaptureContext
+import app.openscanner.feature.camera.contract.CaptureModeRegistry
+import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
+import app.openscanner.feature.camera.contract.TextGrabOutcome
+import app.openscanner.feature.camera.contract.TextGrabber
+import app.openscanner.feature.camera.impl.facade.CapturedStill
+import app.openscanner.feature.camera.impl.facade.LensOption
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The capture session with a real repository over fake tables and a fake camera (M1 1.3-02, 1.3-04).
+ *
+ * What is real: the view model, the persistence, the repository, the file store (a temporary directory) and
+ * the geometry. What is replaced: the camera, and the detector, which here reports a page at a known place
+ * so the test can say exactly where the saved quad must land.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CameraViewModelTest {
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    private val page = Quad(Point(0.2f, 0.1f), Point(0.8f, 0.1f), Point(0.8f, 0.9f), Point(0.2f, 0.9f))
+
+    /** What the mode saw when it was told about a capture: the page count and the last page's id. */
+    private val seenByMode = mutableListOf<Pair<Int, PageId>>()
+
+    private val mode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "document",
+            titleKey = "capture_mode_document",
+            defaultFilterId = "auto",
+            defaultDocType = DocumentType.DOCUMENT,
+            sourceMode = SourceMode.DOCUMENT,
+        ),
+    ) {
+        override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
+            seenByMode += context.pageCount to context.lastPageId()
+            return true
+        }
+    }
+
+    private val detector = object : DocumentDetector {
+        override val source = DetectionSource.ML
+        var answer: Detection = Detection(page, 0.9f, DetectionSource.ML)
+
+        /** How many frames the detector was asked about. */
+        var looked = 0
+
+        override suspend fun detect(frame: LumaImage): Detection {
+            looked++
+            return answer
+        }
+
+        /** When set, every page in the picture, for several-documents mode. */
+        var all: List<Detection>? = null
+
+        override suspend fun detectAll(frame: LumaImage): List<Detection> = all ?: super.detectAll(frame)
+    }
+
+    @Before
+    fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun resetMain() = Dispatchers.resetMain()
+
+    private class Rig(
+        val viewModel: CameraViewModel,
+        val facade: FakeCameraFacade,
+        val repository: DocumentRepository,
+        val store: FakeDocumentStore,
+    )
+
+    private val sharedStore = FakeDocumentStore()
+
+    private val receiptMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "receipt",
+            titleKey = "capture_mode_receipt",
+            defaultFilterId = "receipt",
+            defaultDocType = DocumentType.RECEIPT,
+            sourceMode = SourceMode.RECEIPT,
+        ),
+    ) {}
+
+    /** A mode that reads codes, as the barcode mode does. */
+    private val barcodeMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "barcode",
+            titleKey = "capture_mode_barcode",
+            defaultFilterId = "bw",
+            defaultDocType = DocumentType.BARCODE,
+            sourceMode = SourceMode.BARCODE,
+            supportsAutoCapture = false,
+        ),
+        readsBarcodes = true,
+    ) {}
+
+    /** A mode that reads a picture and keeps nothing, as Text grab does. */
+    private val textGrabMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "textgrab",
+            titleKey = "capture_mode_textgrab",
+            defaultFilterId = "original",
+            defaultDocType = DocumentType.UNKNOWN,
+            sourceMode = SourceMode.TEXT_GRAB,
+            supportsAutoCapture = false,
+        ),
+        createsDocument = false,
+    ) {}
+
+    /** A mode that asks for the evidence note on every page, as Evidence mode does; it keeps what it was told. */
+    private val evidenceMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "evidence",
+            titleKey = "capture_mode_evidence",
+            defaultFilterId = "original",
+            defaultDocType = DocumentType.EVIDENCE,
+            sourceMode = SourceMode.EVIDENCE,
+        ),
+    ) {
+        val stamps = mutableListOf<String?>()
+
+        override suspend fun onCaptured(
+            context: app.openscanner.feature.camera.contract.CaptureContext,
+            pageIndex: Int,
+        ): Boolean {
+            stamps += context.noteEvidence()
+            return true
+        }
+    }
+
+    /** What the reader finds in every frame; the test changes it to move a code in and out of view. */
+    private var inView: List<BarcodeValue> = emptyList()
+
+    private val reader = object : BarcodeDecoder {
+        override suspend fun isAvailable() = true
+
+        override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> = inView
+    }
+
+    private fun code(text: String) = BarcodeValue(
+        text = text,
+        bytes = text.toByteArray(),
+        symbology = Symbology.QR_CODE,
+        corners = floatArrayOf(0.3f, 0.3f, 0.7f, 0.3f, 0.7f, 0.7f, 0.3f, 0.7f),
+    )
+
+    private fun barcodeRig(history: BarcodeHistory? = null): Rig {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, barcodeMode), defaultId = "document"),
+            barcodes = reader,
+            history = history,
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("barcode"))
+        return rig
+    }
+
+    private fun rig(
+        resume: DocumentId? = null,
+        retake: PageId? = null,
+        registry: CaptureModeRegistry = CaptureModeRegistry(listOf(mode)),
+        barcodes: BarcodeDecoder? = null,
+        history: BarcodeHistory? = null,
+        textGrabber: TextGrabber? = null,
+        evidence: app.openscanner.feature.camera.contract.EvidenceCapture? = null,
+        analysisIntervalMillis: Long = 0,
+        loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
+        oneDocument: Boolean = false,
+        pageMoves: ((DocumentRepository) -> app.openscanner.core.domain.document.PageMoves)? = null,
+    ): Rig {
+        val store = sharedStore
+        val dispatchers = TestDispatchers(eager = true)
+        val repository = DocumentRepository(
+            documents = store.documents,
+            pages = store.pages,
+            versions = store.versions,
+            fileStore = temp.store,
+            dispatchers = dispatchers,
+        )
+        val facade = FakeCameraFacade()
+        val noLoader: suspend (String, Int) -> LumaImage? = { _, _ -> null }
+        val viewModel = CameraViewModel(
+            loadLuma = loadLuma ?: noLoader,
+            persistence = CapturePersistence(repository, temp.store, dispatchers),
+            repository = repository,
+            actions = DocumentActions(repository, dispatchers),
+            modes = registry,
+            facade = facade,
+            detectors = DetectorRegistry(listOf(detector), preferMl = true),
+            requestedModeId = null,
+            oneDocument = oneDocument,
+            resumeDocumentId = resume,
+            retakePageId = retake,
+            sessionTitle = "Test",
+            analysisContext = Dispatchers.Unconfined,
+            workContext = Dispatchers.Unconfined,
+            nowMillis = { now },
+            barcodes = barcodes,
+            barcodeHistory = history,
+            textGrabber = textGrabber,
+            evidence = evidence,
+            analysisIntervalMillis = analysisIntervalMillis,
+            pageMoves = pageMoves?.invoke(repository),
+        )
+        facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
+            cropLeft = 0, cropTop = 0, cropRight = 400, cropBottom = 300,
+        )
+        return Rig(viewModel, facade, repository, store)
+    }
+
+    @Test
+    fun choosing_a_mode_before_the_first_page_makes_the_draft_that_kind_of_document() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        rig.viewModel.onAction(CameraAction.SelectMode("receipt"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("receipt")
+        val stored = rig.repository.document(documentId)!!
+        assertThat(stored.sourceMode).isEqualTo(SourceMode.RECEIPT)
+        assertThat(stored.docType).isEqualTo(DocumentType.RECEIPT)
+    }
+
+    @Test
+    fun choosing_a_mode_after_a_page_keeps_what_the_document_already_is() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.SelectMode("receipt"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("receipt")
+        assertThat(rig.repository.document(documentId)!!.sourceMode).isEqualTo(SourceMode.DOCUMENT)
+    }
+
+    @Test
+    fun an_id_photo_finishes_on_the_shutter_and_names_its_picture_for_the_maker() = runTest {
+        val idPhoto = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "idphoto",
+                titleKey = "capture_mode_idphoto",
+                defaultFilterId = "original",
+                defaultDocType = DocumentType.PHOTO,
+                sourceMode = SourceMode.PHOTO,
+            ),
+        ) {
+            override val opensIdPhotoMaker: Boolean get() = true
+        }
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, idPhoto), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("idphoto"))
+
+        rig.shoot()
+
+        val state = rig.viewModel.uiState.value
+        val finished = state.finishedDocumentId!!
+        assertThat(state.finishedIdPhotoPageId).isEqualTo(rig.repository.pages(finished).single().id)
+    }
+
+    @Test
+    fun a_spread_copied_then_put_in_order_keeps_both_halves_in_the_tray() = runTest {
+        // What the book modes do with each shot: copy the page for the second half, then put the pages in order.
+        val splitting = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "book",
+                titleKey = "capture_mode_book",
+                defaultFilterId = "auto",
+                defaultDocType = DocumentType.BOOK,
+                sourceMode = SourceMode.BOOK,
+            ),
+        ) {
+            override suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean {
+                val spread = context.lastPageId()
+                val copy = context.duplicatePage(spread) ?: return true
+                context.reorderPages(context.pageIds().filter { it != copy } + copy)
+                return true
+            }
+        }
+        val rig = rig(registry = CaptureModeRegistry(listOf(splitting), defaultId = "book"))
+
+        rig.shoot()
+        rig.shoot()
+
+        val session = rig.viewModel.uiState.value.session!!
+        assertThat(session.pages).hasSize(4)
+        assertThat(rig.viewModel.uiState.value.addedCount).isEqualTo(4)
+        assertThat(rig.repository.pages(session.documentId).map { it.id }).isEqualTo(session.pages.map { it.id })
+    }
+
+    @Test
+    fun the_book_start_page_names_the_next_spread_whatever_was_taken_before() = runTest {
+        val rig = rig()
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.EditBookStart(true))
+        assertThat(rig.viewModel.uiState.value.editingBookStart).isTrue()
+        rig.viewModel.onAction(CameraAction.SetBookStart(34))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.editingBookStart).isFalse()
+        assertThat(BookCounter.nextSpread(state.bookStartPage, state.addedCount)).isEqualTo(34 to 35)
+    }
+
+    @Test
+    fun long_pieces_that_could_not_be_joined_are_kept_and_said_so() = runTest {
+        val joining = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "long",
+                titleKey = "capture_mode_long",
+                defaultFilterId = "receipt",
+                defaultDocType = DocumentType.RECEIPT,
+                sourceMode = SourceMode.LONG,
+            ),
+        ) {
+            override val joinsPieces: Boolean get() = true
+
+            override suspend fun onSessionFinished(context: CaptureContext) {
+                context.stitch(context.capturedThisSession())
+            }
+        }
+        val unreadable = object : app.openscanner.engine.imaging.PixelCodec {
+            override fun decode(jpeg: ByteArray): app.openscanner.engine.imaging.PixelImage? = null
+
+            override fun encode(image: app.openscanner.engine.imaging.PixelImage, quality: Int): ByteArray? = null
+        }
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(joining), defaultId = "long"),
+            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+        )
+        assertThat(rig.viewModel.uiState.value.joinsPieces).isTrue()
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.stitched).isFalse()
+        assertThat(rig.repository.pages(rig.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
+    }
+
+    @Test
+    fun shots_that_could_not_be_combined_are_said_so_when_the_session_finishes() = runTest {
+        val combining = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "photo",
+                titleKey = "capture_mode_photo",
+                defaultFilterId = "original",
+                defaultDocType = DocumentType.PHOTO,
+                sourceMode = SourceMode.PHOTO,
+            ),
+        ) {
+            override suspend fun onSessionFinished(context: CaptureContext) {
+                context.fuseGlare(context.capturedThisSession())
+            }
+        }
+        // A codec that reads nothing: the shots cannot be decoded, so they cannot be combined.
+        val unreadable = object : app.openscanner.engine.imaging.PixelCodec {
+            override fun decode(jpeg: ByteArray): app.openscanner.engine.imaging.PixelImage? = null
+
+            override fun encode(image: app.openscanner.engine.imaging.PixelImage, quality: Int): ByteArray? = null
+        }
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(combining), defaultId = "photo"),
+            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+        )
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.glareReduction).isEqualTo(GLARE_NOT_COMBINED)
+        assertThat(rig.repository.pages(rig.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
+    }
+
+    @Test
+    fun a_mode_nobody_registered_is_ignored() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, receiptMode), defaultId = "document"))
+
+        rig.viewModel.onAction(CameraAction.SelectMode("hologram"))
+
+        assertThat(rig.viewModel.uiState.value.activeModeId).isEqualTo("document")
+    }
+
+    @Test
+    fun a_code_seen_in_two_frames_opens_the_sheet_and_goes_in_the_history() = runTest {
+        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true), sealer = testSealedText(), now = { 1_000L })
+        val rig = barcodeRig(history)
+        inView = listOf(code("https://example.org"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+        now += 100
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.barcodeResult?.text).isEqualTo("https://example.org")
+        assertThat(state.readsBarcodes).isTrue()
+        assertThat(history.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun the_first_code_in_view_is_outlined() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("x"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        val quad = rig.viewModel.uiState.value.detectedQuad
+        assertThat(quad?.topLeft?.x).isEqualTo(0.3f)
+        assertThat(quad?.bottomRight?.y).isEqualTo(0.7f)
+    }
+
+    @Test
+    fun a_dismissed_code_is_not_offered_again_while_it_stays_in_view() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("same"))
+        repeat(2) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        rig.viewModel.onAction(CameraAction.DismissBarcode)
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+
+        repeat(5) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+    }
+
+    @Test
+    fun the_barcode_mode_takes_no_pages_and_runs_no_page_guidance() = runTest {
+        val rig = barcodeRig()
+        inView = emptyList()
+
+        rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.pageCount).isEqualTo(0)
+        assertThat(state.guidance.readyToCapture).isFalse()
+        assertThat(state.detectedQuad).isNull()
+    }
+
+    @Test
+    fun switching_away_from_the_barcode_mode_closes_the_sheet() = runTest {
+        val rig = barcodeRig()
+        inView = listOf(code("x"))
+        repeat(2) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNotNull()
+
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+        assertThat(rig.viewModel.uiState.value.readsBarcodes).isFalse()
+    }
+
+    @Test
+    fun a_reader_that_cannot_start_is_reported_not_ignored() = runTest {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, barcodeMode), defaultId = "document"),
+            barcodes = object : BarcodeDecoder {
+                override suspend fun isAvailable() = false
+
+                override suspend fun decode(luma: ByteArray, width: Int, height: Int) = emptyList<BarcodeValue>()
+            },
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("barcode"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        assertThat(rig.viewModel.uiState.value.barcodeUnavailable).isTrue()
+    }
+
+    @Test
+    fun text_grab_outlines_the_lines_in_the_viewfinder_and_a_tapped_one_is_offered() = runTest {
+        var reads = 0
+        val line = app.openscanner.feature.camera.contract.LiveTextLine("Platform 9", 0.1f, 0.4f, 0.6f, 0.45f)
+        val grabber = object : TextGrabber {
+            override suspend fun read(jpeg: ByteArray): TextGrabOutcome = TextGrabOutcome.Lines(emptyList())
+
+            override suspend fun readFrame(luminance: ByteArray, width: Int, height: Int) =
+                listOf(line).also { reads++ }
+        }
+        val rig = textGrabRig(grabber)
+
+        // Ten frames a tenth of a second apart: read once, then not again until a second and a half has gone by.
+        rig.feed(variant = 0, frames = 10)
+        assertThat(reads).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.liveText).containsExactly(line)
+        rig.feed(variant = 0, frames = 6)
+        assertThat(reads).isEqualTo(2)
+
+        rig.viewModel.onAction(CameraAction.PickLiveLine(line))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Lines(listOf("Platform 9")))
+
+        // Another mode shows none of it.
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+        assertThat(rig.viewModel.uiState.value.liveText).isEmpty()
+        assertThat(rig.viewModel.uiState.value.readsTextLive).isFalse()
+    }
+
+    private fun textGrabRig(grabber: TextGrabber?): Rig {
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(mode, textGrabMode), defaultId = "document"),
+            textGrabber = grabber,
+        )
+        rig.viewModel.onAction(CameraAction.SelectMode("textgrab"))
+        return rig
+    }
+
+    private fun Rig.shoot() = viewModel.onAction(CameraAction.Shutter)
+
+    /** A clock the test moves by hand. */
+    private var now = 0L
+
+    /** A frame with a page of text lines on a dark desk: sharp, well exposed, and identical every time. */
+    private fun sharpFrame(viewModel: CameraViewModel): LumaImage {
+        val w = 160
+        val h = 120
+        val plane = ByteArray(w * h) { index ->
+            val x = index % w
+            val y = index / w
+            val onPage = x in 16..144 && y in 12..108
+            when {
+                !onPage -> 70
+                y % 4 == 0 -> 30
+                else -> 200
+            }.toByte()
+        }
+        return app.openscanner.engine.imaging.LumaFrames.copyUpright(
+            plane = java.nio.ByteBuffer.wrap(plane), width = w, height = h, rowStride = w, pixelStride = 1,
+            crop = app.openscanner.engine.imaging.CropRect(0, 0, w, h), rotationDegrees = 0,
+            out = viewModel.framePool.acquire()!!,
+        )
+    }
+
+    private fun frame(viewModel: CameraViewModel): LumaImage {
+        val buffer = viewModel.framePool.acquire()!!
+        return app.openscanner.engine.imaging.LumaFrames.copyUpright(
+            plane = java.nio.ByteBuffer.wrap(ByteArray(64 * 48) { 128.toByte() }),
+            width = 64, height = 48, rowStride = 64, pixelStride = 1,
+            crop = app.openscanner.engine.imaging.CropRect(0, 0, 64, 48),
+            rotationDegrees = 0, out = buffer,
+        )
+    }
+
+    @Test
+    fun a_detected_page_becomes_the_outline() = runTest {
+        val rig = rig()
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.uiState.value.detectedQuad).isEqualTo(page)
+    }
+
+    @Test
+    fun the_outline_clears_after_the_page_stays_missing() = runTest {
+        val rig = rig()
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        detector.answer = Detection.fullFrame()
+        repeat(6) { rig.viewModel.onAnalysisFrame(frame(rig.viewModel)) }
+        assertThat(rig.viewModel.uiState.value.detectedQuad).isNull()
+    }
+
+    @Test
+    fun a_processed_frame_goes_back_to_the_pool() = runTest {
+        val rig = rig()
+        repeat(20) { rig.viewModel.onAnalysisFrame(frame(rig.viewModel)) }
+        // 20 frames through a pool of three: only possible if each one is released after it is used.
+        assertThat(rig.viewModel.framePool.acquire()).isNotNull()
+    }
+
+    @Test
+    fun the_shutter_saves_the_detected_page_as_the_crop_in_the_upright_still() = runTest {
+        val rig = rig()
+        rig.facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1, 2, 3), width = 4000, height = 3000, rotationDegrees = 90,
+            cropLeft = 500, cropTop = 0, cropRight = 3500, cropBottom = 3000,
+        )
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        rig.viewModel.onAction(CameraAction.Shutter)
+
+        val saved = rig.viewModel.uiState.value.session!!.pages.single()
+        val recipe = rig.repository.page(saved.id)!!.recipe
+        val viewport = StillGeometry.uprightViewport(4000, 3000, 500, 0, 3500, 3000, 90)
+        assertThat(recipe.quad).isEqualTo(StillGeometry.toStill(page, viewport))
+        // The page records the upright size: a quarter turn swaps the sensor's width and height.
+        assertThat(saved.width).isEqualTo(3000)
+        assertThat(saved.height).isEqualTo(4000)
+    }
+
+    @Test
+    fun with_no_page_found_the_crop_is_what_the_viewfinder_showed() = runTest {
+        val rig = rig()
+        detector.answer = Detection.fullFrame()
+        rig.facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1), width = 4000, height = 3000, rotationDegrees = 0,
+            cropLeft = 500, cropTop = 0, cropRight = 3500, cropBottom = 3000,
+        )
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        rig.viewModel.onAction(CameraAction.Shutter)
+
+        val saved = rig.viewModel.uiState.value.session!!.pages.single()
+        val quad = rig.repository.page(saved.id)!!.recipe.quad!!
+        assertThat(quad.topLeft.x).isWithin(1e-5f).of(0.125f)
+        assertThat(quad.bottomRight.x).isWithin(1e-5f).of(0.875f)
+    }
+
+    @Test
+    fun the_mode_is_told_about_a_capture_after_the_page_joined_the_session() = runTest {
+        val rig = rig()
+        rig.shoot()
+        rig.shoot()
+        // The count includes the page just taken, and the last page is that page: not the previous one.
+        assertThat(seenByMode.map { it.first }).containsExactly(1, 2).inOrder()
+        val pages = rig.viewModel.uiState.value.session!!.pages
+        assertThat(seenByMode.last().second).isEqualTo(pages.last().id)
+    }
+
+    @Test
+    fun finishing_promotes_the_draft_and_tells_the_screen_to_leave() = runTest {
+        val rig = rig()
+        rig.shoot()
+        assertThat(rig.repository.latestDraft()).isNotNull()
+        rig.viewModel.onAction(CameraAction.Finish)
+        assertThat(rig.repository.latestDraft()).isNull()
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNotNull()
+    }
+
+    @Test
+    fun a_reopened_draft_keeps_its_pages_and_carries_on() = runTest {
+        val first = rig()
+        first.shoot()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+
+        val again = rig(resume = documentId)
+        assertThat(again.viewModel.uiState.value.session!!.pages).hasSize(2)
+        assertThat(again.viewModel.uiState.value.addedCount).isEqualTo(0)
+        again.shoot()
+        assertThat(again.viewModel.uiState.value.session!!.pages).hasSize(3)
+        assertThat(again.viewModel.uiState.value.addedCount).isEqualTo(1)
+        assertThat(again.repository.pages(documentId)).hasSize(3)
+    }
+
+    @Test
+    fun discarding_while_adding_pages_removes_only_the_added_ones() = runTest {
+        val first = rig()
+        first.shoot()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        first.viewModel.onAction(CameraAction.Finish)
+
+        val again = rig(resume = documentId)
+        again.shoot()
+        again.viewModel.onAction(CameraAction.Discard)
+
+        assertThat(again.repository.pages(documentId)).hasSize(2)
+        assertThat(again.repository.document(documentId)).isNotNull()
+        assertThat(again.viewModel.uiState.value.session!!.pages).hasSize(2)
+    }
+
+    @Test
+    fun a_retake_puts_the_new_page_where_the_old_one_was() = runTest {
+        val first = rig()
+        first.shoot()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        val before = first.repository.pages(documentId).map { it.id }
+
+        val retake = rig(resume = documentId, retake = before[0])
+        retake.shoot()
+
+        val after = retake.repository.pages(documentId).map { it.id }
+        assertThat(after).hasSize(2)
+        assertThat(after[1]).isEqualTo(before[1])
+        assertThat(after[0]).isNotEqualTo(before[0])
+        assertThat(retake.viewModel.uiState.value.finishedDocumentId).isEqualTo(documentId)
+    }
+
+    @Test
+    fun auto_capture_waits_out_the_whole_window_before_it_fires() = runTest {
+        val rig = rig()
+        // The same locked, steady page every frame, 100 ms apart.
+        suspend fun frameAt(time: Long) {
+            now = time
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+        }
+        for (t in 0..2900 step 100) frameAt(t.toLong())
+        assertThat(rig.viewModel.uiState.value.guidance.readyToCapture).isTrue()
+        // Ready for well under the 3.2 s window: nothing has been captured.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+
+        for (t in 3000..3800 step 100) frameAt(t.toLong())
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun a_page_left_under_the_phone_is_captured_once() = runTest {
+        val rig = rig()
+        for (t in 0..12000 step 100) {
+            now = t.toLong()
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun turning_auto_capture_off_stops_it_firing_at_all() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleAutoCapture)
+        for (t in 0..8000 step 100) {
+            now = t.toLong()
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.autoCapture).isFalse()
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    @Test
+    fun a_tap_focuses_where_it_landed_and_a_long_press_locks_it() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.FocusAt(0.25f, 0.75f, lock = false))
+        assertThat(rig.facade.lastFocus).isEqualTo(Triple(0.25f, 0.75f, false))
+        assertThat(rig.viewModel.uiState.value.focusPoint!!.locked).isFalse()
+
+        rig.viewModel.onAction(CameraAction.FocusAt(0.5f, 0.5f, lock = true))
+        assertThat(rig.facade.lastFocus).isEqualTo(Triple(0.5f, 0.5f, true))
+        assertThat(rig.viewModel.uiState.value.focusPoint!!.locked).isTrue()
+    }
+
+    @Test
+    fun the_lens_control_cycles_through_the_lenses_and_asks_for_a_restart() = runTest {
+        val rig = rig()
+        rig.viewModel.onLenses(
+            listOf(LensOption("2", 13f, true), LensOption("0", 24f, true), LensOption("3", 70f, false)),
+            activeLensId = "0",
+        )
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isEqualTo("3")
+        assertThat(rig.viewModel.uiState.value.activeLensId).isEqualTo("3")
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isEqualTo("2")
+    }
+
+    @Test
+    fun a_single_lens_has_nothing_to_switch_to() = runTest {
+        val rig = rig()
+        rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.facade.selectedLens).isNull()
+    }
+
+    @Test
+    fun a_lite_phone_looks_at_a_frame_only_when_the_interval_has_passed() = runTest {
+        val rig = rig(analysisIntervalMillis = 150)
+        val before = detector.looked
+
+        // Frames offered 100 ms apart: the first is looked at, the next (100 ms on) is not, the one after (200 ms on) is.
+        repeat(5) {
+            rig.viewModel.onAnalysisFrame(variantFrame(rig.viewModel, 0))
+            now += 100
+        }
+
+        assertThat(detector.looked - before).isEqualTo(3)
+    }
+
+    @Test
+    fun with_no_interval_every_frame_offered_is_looked_at() = runTest {
+        val rig = rig()
+        val before = detector.looked
+
+        repeat(5) {
+            rig.viewModel.onAnalysisFrame(variantFrame(rig.viewModel, 0))
+            now += 10
+        }
+
+        assertThat(detector.looked - before).isEqualTo(5)
+    }
+
+    @Test
+    fun evidence_mode_asks_the_host_to_note_the_document_and_gets_the_stamp_text_back() = runTest {
+        val asked = mutableListOf<Pair<DocumentId, Boolean>>()
+        val host = object : app.openscanner.feature.camera.contract.EvidenceCapture {
+            override fun canLocate() = false
+
+            override suspend fun begin(documentId: DocumentId, stamp: Boolean): String? {
+                asked += documentId to stamp
+                return "2026-10-09 09:41:07 UTC"
+            }
+        }
+        val rig =
+            rig(registry = CaptureModeRegistry(listOf(mode, evidenceMode), defaultId = "document"), evidence = host)
+        rig.viewModel.onAction(CameraAction.SelectMode("evidence"))
+
+        rig.shoot()
+
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(asked).containsExactly(documentId to false)
+        assertThat(evidenceMode.stamps).containsExactly("2026-10-09 09:41:07 UTC")
+    }
+
+    @Test
+    fun a_build_with_no_evidence_support_gets_no_stamp_and_still_takes_the_page() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, evidenceMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("evidence"))
+
+        rig.shoot()
+
+        assertThat(evidenceMode.stamps).containsExactly(null)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun text_grab_reads_the_still_and_shows_its_lines_without_making_a_page() = runTest {
+        var seen: ByteArray? = null
+        val rig = textGrabRig { jpeg ->
+            seen = jpeg
+            TextGrabOutcome.Lines(listOf("Exit", "Platform 4"))
+        }
+
+        rig.shoot()
+
+        assertThat(seen).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Lines(listOf("Exit", "Platform 4")))
+        // Nothing was kept: no page in the session, none in the store, and the mode never heard of a capture.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+        assertThat(rig.viewModel.uiState.value.capturing).isFalse()
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(rig.repository.pages(documentId)).isEmpty()
+        assertThat(seenByMode).isEmpty()
+    }
+
+    @Test
+    fun text_grab_without_a_recogniser_says_so() = runTest {
+        val rig = textGrabRig(grabber = null)
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Unavailable)
+    }
+
+    @Test
+    fun a_picture_that_could_not_be_read_is_a_failure_not_an_empty_result() = runTest {
+        val rig = textGrabRig { TextGrabOutcome.Failed("textgrab_unreadable") }
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.Failed("textgrab_unreadable"))
+    }
+
+    @Test
+    fun closing_the_text_sheet_or_changing_mode_clears_it() = runTest {
+        val rig = textGrabRig { TextGrabOutcome.Lines(listOf("x")) }
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.DismissTextGrab)
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+
+        rig.shoot()
+        rig.viewModel.onAction(CameraAction.SelectMode("document"))
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+    }
+
+    @Test
+    fun a_document_mode_shutter_still_makes_a_page_when_a_grabber_is_present() = runTest {
+        val rig = rig(textGrabber = { TextGrabOutcome.Lines(listOf("never asked")) })
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.textGrab).isEqualTo(TextGrabState.None)
+    }
+
+    // ---- stacks (M1 1.16) -------------------------------------------------------------------------------------------
+
+    /** The camera's view of a page: a block of dark in a place that depends on [variant], so fingerprints differ. */
+    private fun variantFrame(viewModel: CameraViewModel, variant: Int): LumaImage {
+        val w = 160
+        val h = 120
+        val plane = ByteArray(w * h) { index ->
+            val x = index % w
+            val y = index / w
+            val onPage = x in 16..144 && y in 12..108
+            val block = when (variant) {
+                0 -> {
+                    false
+                }
+
+                1 -> {
+                    x in 20..70 && y in 16..60
+                }
+
+                2 -> {
+                    x in 90..140 && y in 60..104
+                }
+
+                else -> {
+                    // Any other page: a block in one of nine cells of the page, in an order that never puts two pages
+                    // within five of each other in the same cell, so no page looks like one just taken.
+                    val cell = intArrayOf(0, 4, 8, 2, 6, 1, 5, 3, 7)[variant % 9]
+                    val left = 18 + (cell % 3) * 42 + 2
+                    val top = 14 + (cell / 3) * 32 + 2
+                    x in left..(left + 34) && y in top..(top + 26)
+                }
+            }
+            when {
+                !onPage -> 70
+                block -> 10
+                y % 4 == 0 -> 30
+                else -> 200
+            }.toByte()
+        }
+        return app.openscanner.engine.imaging.LumaFrames.copyUpright(
+            plane = java.nio.ByteBuffer.wrap(plane), width = w, height = h, rowStride = w, pixelStride = 1,
+            crop = app.openscanner.engine.imaging.CropRect(0, 0, w, h), rotationDegrees = 0,
+            out = viewModel.framePool.acquire()!!,
+        )
+    }
+
+    private fun Rig.feed(variant: Int, frames: Int) {
+        repeat(frames) {
+            now += 100
+            viewModel.onAnalysisFrame(variantFrame(viewModel, variant))
+        }
+    }
+
+    private fun Rig.pageAway() {
+        detector.answer = Detection(page, 0f, DetectionSource.ML)
+        repeat(6) {
+            now += 100
+            viewModel.onAnalysisFrame(frame(viewModel))
+        }
+        detector.answer = Detection(page, 0.9f, DetectionSource.ML)
+    }
+
+    @Test
+    fun continuous_mode_takes_a_steady_page_without_the_dwell_and_skips_a_page_it_has_just_taken() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleContinuous)
+        assertThat(rig.viewModel.uiState.value.continuous).isTrue()
+
+        // A second of a steady page is far short of the 3.2 s window, and the page is taken.
+        rig.feed(variant = 0, frames = 14)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // The same page put back is not taken again, and the prompt says why.
+        rig.pageAway()
+        rig.feed(variant = 0, frames = 20)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        assertThat(rig.viewModel.uiState.value.promptKey).isEqualTo("duplicate_skipped")
+
+        // A different page is.
+        rig.pageAway()
+        rig.feed(variant = 1, frames = 14)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        assertThat(rig.viewModel.uiState.value.duplicateSkipped).isFalse()
+    }
+
+    @Test
+    fun without_continuous_mode_a_steady_page_still_waits_the_whole_window() = runTest {
+        val rig = rig()
+
+        rig.feed(variant = 0, frames = 14)
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    private val ink: LumaImage = run {
+        val w = 600
+        val h = 840
+        LumaImage(w, h, ByteArray(w * h) { i -> if ((i / w) % 20 < 3 && i % w in 60..540) 20 else -1 })
+    }
+    private val blank = LumaImage(600, 840, ByteArray(600 * 840) { -1 })
+    private val separator = LumaImage(600, 840, SeparatorSheet.render(600, 840))
+
+    /** The pictures a test files under each page's path; the camera is told to decode these instead of files. */
+    private class Pictures(val byPath: MutableMap<String, LumaImage> = mutableMapOf())
+
+    private fun picturesRig(
+        pictures: Pictures,
+        barcodes: BarcodeDecoder? = null,
+        oneDocument: Boolean = false,
+    ): Rig = rig(
+        barcodes = barcodes,
+        loadLuma = { path, _ -> pictures.byPath[path] },
+        oneDocument = oneDocument,
+    )
+
+    private fun Rig.shootPicture(pictures: Pictures, picture: LumaImage): PageId {
+        shoot()
+        val taken = viewModel.uiState.value.session!!.pages.last()
+        pictures.byPath[taken.originalPath] = picture
+        return taken.id
+    }
+
+    @Test
+    fun a_stack_with_separator_sheets_finishes_as_one_document_per_run_of_pages() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        val draft = rig.viewModel.uiState.value.session!!.documentId
+        val a1 = rig.shootPicture(pictures, ink)
+        val a2 = rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        val b1 = rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        val c1 = rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        val first = state.finishedDocumentId!!
+        assertThat(state.finishNotice!!.documents).isEqualTo(3)
+        assertThat(rig.repository.pages(first).map { it.id }).containsExactly(a1, a2).inOrder()
+        val all = rig.repository.observeLive().first().sortedBy { it.createdAt }
+        assertThat(all.map { it.pageCount }).containsExactly(2, 1, 1)
+        val later = all.drop(1).map { doc -> rig.repository.pages(doc.id).single().id }
+        assertThat(later).containsExactly(b1, c1).inOrder()
+        // The draft the session began as is gone, and so are the separator sheets.
+        assertThat(rig.repository.document(draft)).isNull()
+    }
+
+    @Test
+    fun a_separator_sheets_number_goes_to_the_document_after_it() = runTest {
+        val pictures = Pictures()
+        // The reader finds ASN00042 on pictures of one width and nothing on the others.
+        val labelled = LumaImage(601, 840, SeparatorSheet.render(601, 840))
+        val reader = object : BarcodeDecoder {
+            override suspend fun isAvailable() = true
+
+            override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> =
+                if (width == 601) listOf(code("ASN00042")) else emptyList()
+        }
+        val rig = picturesRig(pictures, reader)
+        rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, labelled)
+        rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val documents = rig.repository.observeLive().first().sortedBy { it.createdAt }
+        assertThat(documents.map { it.asn }).containsExactly(null, 42L).inOrder()
+    }
+
+    @Test
+    fun a_stack_another_app_asked_for_stays_one_document_with_its_separators_in_it() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures, oneDocument = true)
+        rig.shootPicture(pictures, ink)
+        rig.shootPicture(pictures, separator)
+        rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.canSplit).isFalse()
+        assertThat(state.finishNotice!!.documents).isEqualTo(1)
+        assertThat(rig.repository.pages(state.finishedDocumentId!!)).hasSize(3)
+    }
+
+    @Test
+    fun a_stack_with_no_separator_is_one_document() = runTest {
+        val pictures = Pictures()
+        val plain = picturesRig(pictures)
+        plain.shootPicture(pictures, ink)
+        plain.shootPicture(pictures, ink)
+
+        plain.viewModel.onAction(CameraAction.Finish)
+
+        assertThat(plain.viewModel.uiState.value.finishNotice!!.documents).isEqualTo(1)
+        assertThat(plain.repository.pages(plain.viewModel.uiState.value.finishedDocumentId!!)).hasSize(2)
+    }
+
+    @Test
+    fun a_two_sided_stack_is_interleaved_and_the_blank_backs_are_taken_out_with_a_way_back() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+        val f1 = rig.shootPicture(pictures, ink)
+        val f2 = rig.shootPicture(pictures, ink)
+        val f3 = rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+        // The stack was turned over, so the backs come last sheet first; the back of sheet 2 is blank.
+        val b3 = rig.shootPicture(pictures, ink)
+        val b2 = rig.shootPicture(pictures, blank)
+        val b1 = rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val documentId = rig.viewModel.uiState.value.finishedDocumentId!!
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, f3, b3).inOrder()
+        val removed = rig.viewModel.uiState.value.finishNotice!!.droppedBlanks
+        assertThat(removed.map { it.id }).containsExactly(b2)
+        // Undo puts it back where it was: after the second front.
+        DocumentActions(rig.repository, TestDispatchers(eager = true)).restorePages(removed)
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+    }
+
+    @Test
+    fun the_backs_pass_cannot_start_before_a_front_is_taken_and_two_sides_cannot_be_dropped_mid_stack() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+
+        rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+    }
+
+    /** A mode that is turned page by page, as the book modes are. */
+    private val bookMode = object : ConfigOnlyCaptureMode(
+        info = CaptureModeInfo(
+            id = "book",
+            titleKey = "capture_mode_book",
+            defaultFilterId = "auto",
+            defaultDocType = DocumentType.BOOK,
+            sourceMode = SourceMode.BOOK,
+        ),
+        pageTurnCapture = true,
+    ) {}
+
+    @Test
+    fun hands_free_takes_a_book_page_when_the_picture_settles_after_a_turn_and_not_before() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, bookMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("book"))
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+        assertThat(rig.viewModel.uiState.value.promptKey).isEqualTo("handsfree_turn")
+
+        // The first page needs only a steady picture.
+        rig.feed(variant = 0, frames = 10)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // The same page left in front of the camera is not taken again: no page was turned.
+        rig.feed(variant = 0, frames = 30)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+
+        // A hand, a turning page, and the next page settling.
+        rig.feed(variant = 1, frames = 1)
+        rig.feed(variant = 2, frames = 1)
+        rig.feed(variant = 1, frames = 1)
+        rig.feed(variant = 2, frames = 1)
+        rig.feed(variant = 1, frames = 10)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+    }
+
+    @Test
+    fun the_hands_free_switch_does_nothing_in_a_mode_that_is_not_turned_by_hand() = runTest {
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+
+        rig.feed(variant = 0, frames = 14)
+
+        // The ordinary window still applies: a second of steady frames is not enough.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+    }
+
+    @Test
+    fun a_hundred_page_book_is_taken_page_by_page_with_none_missed_or_doubled() = runTest {
+        val rig = rig(registry = CaptureModeRegistry(listOf(mode, bookMode), defaultId = "document"))
+        rig.viewModel.onAction(CameraAction.SelectMode("book"))
+        rig.viewModel.onAction(CameraAction.ToggleHandsFree)
+
+        // Each page: held, then a turn (three unsteady frames), then the next page settling. Every tenth page is held a long
+        // while, as a reader pauses on a plate; nothing is taken twice for it.
+        for (page in 3..102) {
+            val held = if (page % 10 == 0) 40 else 9
+            rig.feed(variant = page, frames = held)
+            rig.feed(variant = 0, frames = 1)
+            rig.feed(variant = page + 1000, frames = 1)
+            rig.feed(variant = 0, frames = 1)
+        }
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(100)
+    }
+
+    @Test
+    fun several_documents_mode_keeps_every_page_in_the_picture_and_makes_a_document_of_each() = runTest {
+        val left = Quad(Point(0.05f, 0.1f), Point(0.45f, 0.1f), Point(0.45f, 0.9f), Point(0.05f, 0.9f))
+        val right = Quad(Point(0.55f, 0.1f), Point(0.95f, 0.1f), Point(0.95f, 0.9f), Point(0.55f, 0.9f))
+        detector.all = listOf(Detection(left, 0.9f, DetectionSource.ML), Detection(right, 0.8f, DetectionSource.ML))
+        val pictures = Pictures()
+        val rig = picturesRig(pictures)
+        rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
+
+        rig.feed(variant = 0, frames = 2)
+        assertThat(rig.viewModel.uiState.value.detectedQuads).hasSize(2)
+        rig.shoot()
+
+        // One press, two pages, each with its own outline.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        val session = rig.viewModel.uiState.value.session!!
+        val quads = rig.repository.pages(session.documentId).map { it.recipe.quad!!.topLeft.x }
+        assertThat(quads[0]).isNotEqualTo(quads[1])
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val made = rig.repository.observeLive().first()
+        assertThat(made).hasSize(2)
+        assertThat(made.map { it.pageCount }).containsExactly(1, 1)
+        assertThat(rig.viewModel.uiState.value.finishNotice!!.documents).isEqualTo(2)
+    }
+
+    @Test
+    fun without_the_switch_one_press_is_one_page_however_many_pages_are_in_the_picture() = runTest {
+        val left = Quad(Point(0.05f, 0.1f), Point(0.45f, 0.1f), Point(0.45f, 0.9f), Point(0.05f, 0.9f))
+        detector.all = listOf(Detection(left, 0.9f, DetectionSource.ML), Detection(left, 0.8f, DetectionSource.ML))
+        val rig = rig()
+
+        rig.feed(variant = 0, frames = 2)
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+}

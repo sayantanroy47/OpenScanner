@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.sendto.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportPresets
+import app.openscanner.core.domain.pdf.PdfPasswords
+import app.openscanner.core.model.DestinationProfile
+import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.feature.sendto.api.UploadDestination
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** A profile as the editor holds it while the person types. The password is held here only while the editor is open. */
+data class ProfileDraft(
+    val id: Long = 0,
+    val name: String = "",
+    /** The upload destination the profile sends to, or null until one is chosen. */
+    val destinationId: String? = null,
+    val subfolder: String = "",
+    /** The export format, as `ExportFormat.id`. */
+    val format: String = ExportFormat.PDF.id,
+    val namingTemplate: String = "",
+    /** A compression preset id, or null for none. */
+    val compressionPresetId: String? = null,
+    /** True when the profile already has a password saved in the vault. */
+    val hasPassword: Boolean = false,
+    /** The password the person has typed for this save, or empty to keep the saved one. */
+    val password: String = "",
+    /** True when the person removed the saved password. */
+    val clearPassword: Boolean = false,
+    val conflict: ConflictPolicy = ConflictPolicy.KEEP_BOTH,
+)
+
+/** What the person has to put right before a profile can be saved (FR-SND-008). */
+enum class ProfileProblem {
+    /** The profile has no name. */
+    NAME,
+
+    /** No destination is chosen, or the one chosen is no longer available. */
+    DESTINATION,
+
+    /** The subfolder has a part that is empty-looking, relative or unsafe. */
+    SUBFOLDER,
+
+    /** The naming template has an unclosed brace. */
+    TEMPLATE,
+
+    /** The password is longer than a PDF password may be. */
+    PASSWORD,
+}
+
+/** The profile editor's state. */
+data class ProfileEditorState(
+    /** False until the profile has been read, so the form is not shown empty while it loads. */
+    val loaded: Boolean = false,
+    /** True for a profile not yet saved. */
+    val isNew: Boolean = true,
+    val draft: ProfileDraft = ProfileDraft(),
+    /** The upload destinations this build offers and the policy allows: the only ones a profile may send to. */
+    val destinations: List<UploadDestination> = emptyList(),
+    /** The single-file formats a profile may write, the same ones a send writes. */
+    val formats: List<ExportFormat> = DestinationsSettingsViewModel.SEND_FORMATS,
+    /** What is wrong with the draft. Shown once the person has tried to save, and live after that. */
+    val problems: Set<ProfileProblem> = emptySet(),
+    /** True after a save was attempted, so the problems are shown as the person types. */
+    val submitted: Boolean = false,
+    /** True once the profile is saved or deleted, and the screen should close. */
+    val done: Boolean = false,
+)
+
+/**
+ * The profile editor (M7 phase 7.1, FR-SND-008): one profile's choices, checked before it is saved.
+ *
+ * The destination list is the one the share sheet offers, so a profile can never name a destination the person cannot send to. A
+ * password is taken only for a PDF; for any other format a saved password is removed, because it would never be used.
+ */
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class ProfileEditorViewModel(
+    private val uploads: Set<UploadDestination>,
+    private val policy: DestinationPolicy,
+    private val profiles: ProfileStore,
+) : ViewModel() {
+    private val _state = MutableStateFlow(ProfileEditorState())
+    val state: StateFlow<ProfileEditorState> = _state.asStateFlow()
+
+    /** Reads profile [profileId], or starts a new one when it is null or no longer exists. Runs once per editor. */
+    fun load(profileId: Long?) {
+        if (_state.value.loaded) return
+        viewModelScope.launch {
+            val existing = profileId?.let { profiles.get(it) }
+            val destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order }
+            _state.value = ProfileEditorState(
+                loaded = true,
+                isNew = existing == null,
+                draft = existing?.let { draftOf(it) } ?: ProfileDraft(destinationId = destinations.firstOrNull()?.id),
+                destinations = destinations,
+            )
+        }
+    }
+
+    fun setName(value: String) = edit { it.copy(name = value) }
+
+    fun setDestination(destinationId: String) = edit { it.copy(destinationId = destinationId) }
+
+    fun setSubfolder(value: String) = edit { it.copy(subfolder = value) }
+
+    /** Chooses a format. A compression preset that does not make that format is dropped, so the profile never asks for one. */
+    fun setFormat(formatId: String) = edit { draft ->
+        val format = ExportFormat.fromId(formatId)
+        draft.copy(
+            format = format.id,
+            compressionPresetId = draft.compressionPresetId?.takeIf { id -> ExportPresets.forFormat(format).any { it.id == id } },
+        )
+    }
+
+    fun setNamingTemplate(value: String) = edit { it.copy(namingTemplate = value) }
+
+    fun setCompression(presetId: String?) = edit { it.copy(compressionPresetId = presetId) }
+
+    fun setPassword(value: String) = edit { it.copy(password = value, clearPassword = false) }
+
+    /** Removes the saved password when the profile is saved. */
+    fun removePassword() = edit { it.copy(password = "", clearPassword = true) }
+
+    fun setConflict(choice: ConflictPolicy) = edit { it.copy(conflict = choice) }
+
+    /** Saves the profile, or records what is wrong with it. */
+    fun save() {
+        val current = _state.value
+        val problems = problemsOf(current.draft, current.destinations)
+        if (problems.isNotEmpty()) {
+            _state.update { it.copy(submitted = true, problems = problems) }
+            return
+        }
+        val draft = current.draft
+        viewModelScope.launch {
+            val format = ExportFormat.fromId(draft.format)
+            val presetId = draft.compressionPresetId?.takeIf { id -> ExportPresets.forFormat(format).any { it.id == id } }
+            // Only a PDF is protected. For any other format a saved password is removed rather than left there to do nothing.
+            val passwordChange = when {
+                format != ExportFormat.PDF -> if (draft.hasPassword) PasswordChange.Clear else PasswordChange.Keep
+                draft.clearPassword -> PasswordChange.Clear
+                draft.password.isNotEmpty() -> PasswordChange.Set(draft.password)
+                else -> PasswordChange.Keep
+            }
+            profiles.save(
+                DestinationProfile(
+                    id = draft.id,
+                    name = draft.name.trim(),
+                    destinationId = draft.destinationId.orEmpty(),
+                    subfolder = draft.subfolder.trim().takeIf { it.isNotEmpty() },
+                    format = format.id,
+                    namingTemplate = draft.namingTemplate.trim().takeIf { it.isNotEmpty() },
+                    compressionPresetId = presetId,
+                    hasPassword = draft.hasPassword,
+                    conflict = draft.conflict.name,
+                    order = 0,
+                    createdAt = 0,
+                ),
+                passwordChange,
+            )
+            _state.update { it.copy(done = true) }
+        }
+    }
+
+    /** Deletes the profile and its password. A profile not yet saved has nothing to delete. */
+    fun delete() {
+        val id = _state.value.draft.id
+        if (id == 0L) return
+        viewModelScope.launch {
+            profiles.delete(id)
+            _state.update { it.copy(done = true) }
+        }
+    }
+
+    private fun edit(change: (ProfileDraft) -> ProfileDraft) {
+        _state.update { current ->
+            val draft = change(current.draft)
+            current.copy(
+                draft = draft,
+                problems = if (current.submitted) problemsOf(draft, current.destinations) else emptySet(),
+            )
+        }
+    }
+
+    private fun draftOf(profile: DestinationProfile) = ProfileDraft(
+        id = profile.id,
+        name = profile.name,
+        destinationId = profile.destinationId,
+        subfolder = profile.subfolder.orEmpty(),
+        format = profile.format,
+        namingTemplate = profile.namingTemplate.orEmpty(),
+        compressionPresetId = profile.compressionPresetId,
+        hasPassword = profile.hasPassword,
+        conflict = ProfileStore.conflictOf(profile),
+    )
+
+    companion object {
+        /** Characters a folder name may not carry at a document provider. */
+        private const val INVALID_NAME_CHARS = "\\:*?\"<>|"
+
+        /** What is wrong with [draft], given the destinations the person may choose from. */
+        fun problemsOf(draft: ProfileDraft, destinations: List<UploadDestination>): Set<ProfileProblem> {
+            val problems = mutableSetOf<ProfileProblem>()
+            if (draft.name.isBlank()) problems += ProfileProblem.NAME
+            if (destinations.none { it.id == draft.destinationId }) problems += ProfileProblem.DESTINATION
+            if (!subfolderIsSafe(draft.subfolder)) problems += ProfileProblem.SUBFOLDER
+            if (!templateIsClosed(draft.namingTemplate)) problems += ProfileProblem.TEMPLATE
+            val pdf = ExportFormat.fromId(draft.format) == ExportFormat.PDF
+            if (pdf && draft.password.isNotEmpty() && PdfPasswords.problem(draft.password, draft.password) != null) {
+                problems += ProfileProblem.PASSWORD
+            }
+            return problems
+        }
+
+        /** A subfolder is folders separated by a slash; none may be a dot-segment or carry a character a folder name may not. */
+        fun subfolderIsSafe(value: String): Boolean = value.split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .all { part -> part != "." && part != ".." && part.none { it in INVALID_NAME_CHARS } }
+
+        /** The braces of a naming template come in pairs. The tokens themselves are left to the name, which keeps an unknown one as typed. */
+        fun templateIsClosed(value: String): Boolean = value.isBlank() || value.count { it == '{' } == value.count { it == '}' }
+    }
+}

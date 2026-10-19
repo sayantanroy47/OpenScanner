@@ -28,6 +28,33 @@ enum class SourceMode(val id: String) {
     WHITEBOARD("whiteboard"),
     RECEIPT("receipt"),
     BARCODE("barcode"),
+    BUSINESS_CARD("businesscard"),
+    PASSPORT("passport"),
+
+    /** Text grab reads a picture and keeps nothing, so no stored document has this mode; the camera still needs an id. */
+    TEXT_GRAB("textgrab"),
+
+    /** Several shots of one glossy print, combined into one page without glare (M1 1.20-01). */
+    PHOTO("photo"),
+
+    /** A table photographed to become a spreadsheet (M1 1.22-02). */
+    TABLE("table"),
+
+    /** Pages that can later prove they were taken here, then, and unchanged (M1 1.23-02). */
+    EVIDENCE("evidence"),
+
+    /** A picture of a person taken to become a passport or visa photograph (M1 1.20-02). */
+    ID_PHOTO("idphoto"),
+
+    /** Overlapping pieces of something too long for one frame (a till roll), joined into one tall page (M1 1.18-02). */
+    LONG("long"),
+
+    /**
+     * Pages that were not captured here: a photograph from the gallery, a file from the Files app, a PDF opened as a scan
+     * (M1 1.12). Stored as text like the others, so adding it needs no schema change and an older build reads it as
+     * `document`.
+     */
+    IMPORT("import"),
     ;
 
     companion object {
@@ -82,6 +109,26 @@ data class Document(
     val updatedAt: Instant,
     /** When the document entered the trash; null while it is live (FR-LIB-006). */
     val trashedAt: Instant? = null,
+    /** The first page's thumbnail file, or null until one has been made; the library card draws it. */
+    val coverThumbPath: String? = null,
+    /** The archive serial number from an `ASN` label on the paper, when one was read (M1 1.16-03). */
+    val asn: Long? = null,
+    /** The first other code read on the document's pages, for `{barcode}` in a file name (M1 1.16-03). */
+    val barcode: String? = null,
+    /**
+     * True once the person has named the document, or it was named from its file: automatic naming (FR-AI-003) never renames
+     * it again. False while the title is the default the app gave it, and the pipeline may name it (M1 2.3-04).
+     */
+    val titleLocked: Boolean = false,
+    /** The folder the document sits in, or null for the top level (FR-LIB-002). */
+    val folder: FolderId? = null,
+    /**
+     * A card the person has marked sensitive (FR-LIB-016, schema 12). The shelf opens it only after the app lock has been
+     * passed again, so a card on a shared screen is not read at a glance.
+     */
+    val sensitive: Boolean = false,
+    /** The `Symbology` name the reader reported for [barcode], or null when it did not say (schema 21, FR-LIB-016). */
+    val barcodeFormat: String? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

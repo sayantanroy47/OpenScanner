@@ -10,6 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -77,7 +81,9 @@ fun GlassSurface(
             style = HazeBlurStyle {
                 blurRadius(resolved.blurRadius)
                 noiseFactor(resolved.grainAlpha)
-                backgroundColor(resolved.tint)
+                // The tint goes in with its alpha. Passing the opaque colour (as the first build did) turned every
+                // glass surface into a solid slab — a white dock in light mode, a brown one in dark.
+                backgroundColor(resolved.tint.copy(alpha = resolved.tintAlpha))
                 // Saturation is a colour-matrix effect; 1.0 leaves the blurred input untouched.
                 if (resolved.saturation != 1f) {
                     colorEffects(
@@ -96,14 +102,68 @@ fun GlassSurface(
         Modifier.background(resolved.tint.copy(alpha = resolved.tintAlpha))
     }
 
+    val tilt = LocalTiltLight.current
+    val dark = spec.dark
+    val start = resolved.sheenStart
+    val end = resolved.sheenEnd
+    val sheen = if (start != null && end != null) {
+        Modifier.background(Brush.linearGradient(listOf(start, end)))
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
+            // A floating surface casts the board's soft shadow; drawn before the clip so it falls outside the shape.
+            .shadow(elevation = 18.dp, shape = shape, ambientColor = resolved.shadow, spotColor = resolved.shadow)
             .clip(shape)
             .then(blurModifier)
-            .border(width = borderWidth, color = resolved.rim, shape = shape),
+            .then(sheen)
+            .border(width = borderWidth, color = resolved.rim, shape = shape)
+            // The inset highlight along the top edge (`inset 0 1px 0 var(--rimtop)`): light catching the rim.
+            .drawWithContent {
+                drawContent()
+                val inset = minOf(size.height, size.width) / 2f
+                drawLine(
+                    color = resolved.rimTop,
+                    start = Offset(inset, 1.dp.toPx()),
+                    end = Offset(size.width - inset, 1.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                // Light that follows tilt (idea board 07): a soft specular pool under the rim and a bright run of rim
+                // above it, both at the tilt light's position. Read here, in the draw phase, so tilting redraws the
+                // glass without recomposing what is on it.
+                val x = size.width * tilt.value
+                val reach = maxOf(size.width * 0.28f, 48.dp.toPx())
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) SPECULAR_DARK else SPECULAR_LIGHT),
+                            Color.Transparent,
+                        ),
+                        center = Offset(x, 0f),
+                        radius = reach,
+                    ),
+                )
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = if (dark) 0.75f else 1f),
+                        1f to Color.Transparent,
+                        startX = x - reach,
+                        endX = x + reach,
+                    ),
+                    start = Offset(maxOf(inset, x - reach), 1.dp.toPx()),
+                    end = Offset(minOf(size.width - inset, x + reach), 1.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+            },
         content = content,
     )
 }
+
+/** How bright the tilt light's pool is under the rim: faint on dark glass, a touch more on light. */
+private const val SPECULAR_DARK = 0.13f
+private const val SPECULAR_LIGHT = 0.4f
 
 /** The resolved tier, for a screen that must decide how many surfaces to draw (max 3–4). */
 @Composable

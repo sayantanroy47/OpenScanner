@@ -2,22 +2,46 @@
 package app.openscanner.app.shell
 
 import app.openscanner.app.AppContainer
+import app.openscanner.app.result.ReturnEntries
 import app.openscanner.capture.barcode.barcodeCaptureMode
 import app.openscanner.capture.book.bookCaptureMode
 import app.openscanner.capture.book.bookRtlCaptureMode
+import app.openscanner.capture.businesscard.businessCardCaptureMode
 import app.openscanner.capture.document.documentCaptureMode
+import app.openscanner.capture.evidence.evidenceCaptureMode
 import app.openscanner.capture.idcard.idCardCaptureMode
+import app.openscanner.capture.passport.passportCaptureMode
+import app.openscanner.capture.photo.idPhotoCaptureMode
+import app.openscanner.capture.photo.photoCaptureMode
+import app.openscanner.capture.receipt.longCaptureMode
 import app.openscanner.capture.receipt.receiptCaptureMode
+import app.openscanner.capture.table.tableCaptureMode
+import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
+import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.InboxRoute
+import app.openscanner.core.navigation.BackupRoute
+import app.openscanner.feature.backup.impl.BackupSection
+import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.core.navigation.LicensesRoute
+import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.core.enterprise.EnterpriseSection
+import app.openscanner.feature.automation.impl.AutomationSection
+import app.openscanner.feature.applock.impl.AppLockSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.settings.ScanningSection
 import app.openscanner.feature.document.impl.settings.RecognitionSection
+import app.openscanner.feature.history.impl.VersionRetentionSection
+import app.openscanner.feature.rules.impl.RulesSection
+import app.openscanner.feature.sendto.impl.DestinationsSection
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
+import app.openscanner.feature.settings.impl.NamingSection
+import app.openscanner.feature.settings.impl.PerformanceSection
+import app.openscanner.feature.settings.impl.StorageSection
 import app.openscanner.feature.settings.impl.PrivacySection
 
 /**
@@ -50,7 +74,8 @@ fun appContainerEntryInstallers(
     contributedInstallers: List<EntryInstaller>,
 ): List<EntryInstaller> {
     requireContributed(contributedInstallers, "the contributed installers")
-    return contributedInstallers.sortedBy { it.order }
+    // The return screen needs the scan request this activity is serving, which only the container holds (1.13-05).
+    return (contributedInstallers + ReturnEntries(container)).sortedBy { it.order }
 }
 
 /**
@@ -76,22 +101,30 @@ private fun requireContributed(installers: List<EntryInstaller>, name: String) {
  * more entries and five more modules.
  */
 fun captureModes(): List<CaptureMode> = listOf(
+    idCardCaptureMode,
     documentCaptureMode,
     bookCaptureMode,
     bookRtlCaptureMode,
-    idCardCaptureMode,
     whiteboardCaptureMode,
     receiptCaptureMode,
+    longCaptureMode,
+    businessCardCaptureMode,
+    passportCaptureMode,
     barcodeCaptureMode,
+    textGrabCaptureMode,
+    photoCaptureMode,
+    idPhotoCaptureMode,
+    tableCaptureMode,
+    evidenceCaptureMode,
 )
 
 /** The registry the camera reads; built once per container. */
-fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes())
+fun captureModeRegistry(): CaptureModeRegistry = CaptureModeRegistry(captureModes(), defaultId = "document")
 
 /** The settings sections the Settings screen renders, in the order each one asks for. */
-fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
+fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOfNotNull(
     // Ordered by each section's own `order`: Appearance 10, Scanning 100, Text recognition 150, Privacy 210,
-    // About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
+    // Privacy and security 220 (the app lock, FR-SEC-004), About 900. The list is unsorted because the screen sorts it — that is what `SettingsSection.order` is
     // for, and what lets a feature module contribute a section without `app` knowing where it goes.
     //
     // **Two are contributed by feature modules** (1.2-07), each because it owns the behaviour those rows
@@ -102,6 +135,34 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOf(
     AppearanceSection(),
     ScanningSection(),
     RecognitionSection(),
+    NamingSection(),
+    // The review inbox's row (M6 6.1): the count of suggestions waiting, and the way into the inbox.
+    InboxSettingsSection(
+        pendingCount = container.suggestionRepository.observePendingCount(),
+        onOpen = { container.navigator.goTo(InboxRoute) },
+    ),
+    RulesSection(),
+    DestinationsSection(),
+    // Encrypted backup and restore, now or on a schedule (M7 7.3, FR-SND-013).
+    BackupSection(
+        onBackUp = { container.navigator.goTo(BackupRoute(restore = false)) },
+        onRestore = { container.navigator.goTo(BackupRoute(restore = true)) },
+    ),
+    // What the organisation enforces (M7 7.6, FR-INT-004): only on a managed device or in a work profile.
+    EnterpriseSection(container.enterprisePolicy, container.workProfile, container.egressAuditLog)
+        .takeIf { EnterpriseSection.isShown(container.enterprisePolicy.value, container.workProfile) },
     PrivacySection(),
-    AboutSection(onOpenLicenses = { container.navigator.goTo(LicensesRoute) }),
+    // The automation API's switch and key (M7 7.5, FR-WFL-004).
+    AutomationSection(),
+    AppLockSection(),
+    PerformanceSection(),
+    StorageSection(
+        onOpenStorage = { container.navigator.goTo(StorageRoute) },
+    ),
+    // The "Keep versions" choice for the version history (FR-LIB-012), beside the storage it saves.
+    VersionRetentionSection(),
+    AboutSection(
+        onOpenLicenses = { container.navigator.goTo(LicensesRoute) },
+        onOpenDiagnostics = { container.navigator.goTo(DiagnosticsRoute) },
+    ),
 )

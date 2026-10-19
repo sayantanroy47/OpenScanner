@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.shelves.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.domain.kit.KitExport
+import app.openscanner.core.domain.kit.KitExportMode
+import app.openscanner.core.domain.kit.KitExporter
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.HomeTileKind
+import app.openscanner.core.model.Kit
+import app.openscanner.core.model.KitId
+import app.openscanner.core.model.KitItem
+import app.openscanner.core.model.KitItemId
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * One kit's state: its checklist, the document on each line, and the live documents that could fill one.
+ *
+ * [export] is the archive just made, for the screen to hand to the share sheet; the screen clears it once shared. [deleted] becomes
+ * true after the kit is removed, so the screen can leave.
+ */
+data class KitUiState(
+    val loaded: Boolean = false,
+    val kit: Kit? = null,
+    val items: List<KitItem> = emptyList(),
+    val documents: List<Document> = emptyList(),
+    val pinned: Boolean = false,
+    val exporting: Boolean = false,
+    val export: KitExport? = null,
+    /** The format the next export is made in: one PDF, unless the person chose separate files. */
+    val exportMode: KitExportMode = KitExportMode.MERGED_PDF,
+    val deleted: Boolean = false,
+    val failed: Boolean = false,
+) {
+    /** The live document a line is answered with, or null when the line is empty or its document is gone. */
+    fun documentFor(item: KitItem): Document? = item.documentId?.let { id -> documents.firstOrNull { it.id == id } }
+}
+
+/** What the person can do on a kit. */
+sealed interface KitAction {
+    data class AddLine(val label: String) : KitAction
+
+    /** Answers a line with a document, or empties it with null. */
+    data class SetDocument(val item: KitItemId, val document: DocumentId?) : KitAction
+
+    /** Sets a line's own size cap, or clears it so the kit's cap applies. */
+    data class SetLineCap(val item: KitItemId, val capBytes: Long?) : KitAction
+
+    data class RemoveLine(val item: KitItemId) : KitAction
+
+    data class Move(val item: KitItemId, val delta: Int) : KitAction
+
+    data class SetKitCap(val capBytes: Long?) : KitAction
+
+    data class Rename(val name: String) : KitAction
+
+    /** Chooses the format the next export is made in: one PDF, or separate files in a ZIP. */
+    data class ChooseExportMode(val mode: KitExportMode) : KitAction
+
+    /** Builds the kit in the chosen format. The result lands in [KitUiState.export]. */
+    data object Export : KitAction
+
+    /** The share sheet has the archive; forget it so it is not offered twice. */
+    data object ExportHandled : KitAction
+
+    data object TogglePinned : KitAction
+
+    data object Delete : KitAction
+
+    data object DismissError : KitAction
+}
+
+/**
+ * One application kit (M2 6.6, FR-LIB-017): the checklist, its documents, and the one-tap export.
+ *
+ * The export is made by [KitExporter], which fits each document under its own cap through the same "Fit under X" the share sheet uses. A line
+ * with no document is left out of the archive and named in the notice, rather than failing the whole export.
+ */
+@AssistedInject
+class KitViewModel(
+    @Assisted private val kitId: KitId,
+    private val kits: KitRepository,
+    private val documents: DocumentRepository,
+    private val tiles: HomeTileRepository,
+    private val exporter: KitExporter,
+) : ViewModel() {
+    /** The extras key the kit's id travels under. */
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(KitViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): KitViewModel =
+            create(extras.get(KIT_ID) ?: error("KitViewModel needs $KIT_ID"))
+
+        fun create(@Assisted kitId: KitId): KitViewModel
+    }
+
+    private val failed = MutableStateFlow(false)
+    private val exporting = MutableStateFlow(false)
+    private val export = MutableStateFlow<KitExport?>(null)
+    private val exportMode = MutableStateFlow(KitExportMode.MERGED_PDF)
+    private val deleted = MutableStateFlow(false)
+
+    /** The flags that are about the screen's own work rather than the kit's contents. */
+    private data class Flags(
+        val failed: Boolean,
+        val exporting: Boolean,
+        val export: KitExport?,
+        val exportMode: KitExportMode,
+        val deleted: Boolean,
+    )
+
+    private val flags: kotlinx.coroutines.flow.Flow<Flags> =
+        combine(failed, exporting, export, exportMode, deleted) { broken, busy, archive, mode, gone ->
+            Flags(failed = broken, exporting = busy, export = archive, exportMode = mode, deleted = gone)
+        }
+
+    val state: StateFlow<KitUiState> = combine(
+        kits.observeKit(kitId),
+        kits.observeItems(kitId),
+        documents.observeLive(),
+        tiles.observeTiles(),
+        flags,
+    ) { kit, items, live, pins, own ->
+        KitUiState(
+            loaded = true,
+            kit = kit,
+            items = items,
+            documents = live,
+            pinned = pins.any { it.kind == HomeTileKind.KIT && it.targetId == kitId.value },
+            exporting = own.exporting,
+            export = own.export,
+            exportMode = own.exportMode,
+            deleted = own.deleted,
+            failed = own.failed,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = KitUiState(),
+    )
+
+    fun onAction(action: KitAction) {
+        viewModelScope.launch {
+            val result: OsResult<*> = when (action) {
+                is KitAction.AddLine -> kits.addItem(kitId, action.label)
+                is KitAction.SetDocument -> kits.setItemDocument(action.item, action.document)
+                is KitAction.SetLineCap -> kits.setItemCap(action.item, action.capBytes)
+                is KitAction.RemoveLine -> kits.removeItem(action.item)
+                is KitAction.Move -> kits.moveItem(action.item, action.delta)
+                is KitAction.SetKitCap -> kits.setSizeCap(kitId, action.capBytes)
+                is KitAction.Rename -> kits.rename(kitId, action.name)
+                KitAction.Export -> {
+                    exporting.value = true
+                    val built = exporter.export(
+                        kitId,
+                        state.value.kit?.name.orEmpty(),
+                        state.value.kit?.sizeCapBytes,
+                        exportMode.value,
+                    )
+                    exporting.value = false
+                    export.value = built.getOrNull()
+                    failed.value = !built.isSuccess
+                    return@launch
+                }
+
+                is KitAction.ChooseExportMode -> {
+                    exportMode.value = action.mode
+                    return@launch
+                }
+
+                KitAction.ExportHandled -> {
+                    export.value = null
+                    return@launch
+                }
+
+                KitAction.TogglePinned -> if (state.value.pinned) {
+                    tiles.unpin(HomeTileKind.KIT, kitId.value)
+                } else {
+                    tiles.pin(HomeTileKind.KIT, kitId.value)
+                }
+
+                KitAction.Delete -> kits.delete(kitId).also { if (it.isSuccess) deleted.value = true }
+                KitAction.DismissError -> {
+                    failed.value = false
+                    return@launch
+                }
+            }
+            failed.value = !result.isSuccess
+        }
+    }
+
+    companion object {
+        /** The extras key the kit's id travels under. */
+        val KIT_ID: CreationExtras.Key<KitId> = object : CreationExtras.Key<KitId> {}
+
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+    }
+}

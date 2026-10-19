@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          Where Dropbox's consent page sends the browser back to (FR-SND-009). It records the reply and closes; the exchange
+          itself happens in DropboxDestination.finishConnect, never here. Exported because a browser starts it.
+        -->
+        <activity
+            android:name=".DropboxRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="${dropboxRedirectScheme}"
+                    android:host="auth" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

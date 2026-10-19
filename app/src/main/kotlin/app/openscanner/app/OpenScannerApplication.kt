@@ -6,6 +6,12 @@ import androidx.work.Configuration
 import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.domain.work.WorkerRegistry
 import app.openscanner.core.flags.BuildFlags
+import app.openscanner.feature.applock.impl.observeProcessLifecycle
+import app.openscanner.feature.automation.impl.AutomationHost
+import app.openscanner.feature.automation.impl.AutomationService
+import app.openscanner.feature.provider.impl.LibraryProviderHost
+import app.openscanner.feature.provider.impl.LibraryReadService
+import kotlinx.coroutines.launch
 
 /**
  * The application object.
@@ -18,7 +24,7 @@ import app.openscanner.core.flags.BuildFlags
  * manifest (ARD 12.5): the app supplies the configuration when WorkManager is first *needed*, which is why
  * a cold start that runs no background work never constructs WorkManager at all.
  */
-class OpenScannerApplication : Application(), Configuration.Provider {
+class OpenScannerApplication : Application(), Configuration.Provider, AutomationHost, LibraryProviderHost {
     /**
      * The composition root, created on first use. Every accessor is reached from the main thread
      * during activity creation, so the cost is one-time and tiny.
@@ -36,7 +42,33 @@ class OpenScannerApplication : Application(), Configuration.Provider {
      * Lazy, per ADR-0008: the graph is created when something first needs it, which keeps its cost off the
      * cold-start path (NFR-PERF-001).
      */
-    val graph: AppGraph by lazy { createAppGraph(container) }
+    val graph: AppGraph by lazy { createAppGraph(container).also(::startSendTo) }
+
+    /**
+     * Starts the send work that must run whenever the graph exists (phase 2.4): sends that had not finished are resumed, and
+     * auto-export starts watching the library. It runs with the graph rather than at process start, so a process that never
+     * reaches a screen still never builds a graph (ADR-0008). Both steps are idempotent.
+     */
+    private fun startSendTo(graph: AppGraph) {
+        container.applicationScope.launch {
+            runCatching { graph.sendQueueAccessor.resumeUnfinished() }
+            runCatching { graph.autoExportAccessor.start(container.applicationScope) }
+            // The library in the system's search (M7 7.5, FR-INT-006): after the first screen, never on the cold-start path.
+            runCatching { graph.libraryAppSearch.start() }
+            // The organisation's "email to myself" address, when the person has set none of their own (M7 7.6, FR-INT-004).
+            runCatching {
+                container.enterprisePolicy.value.defaultEmailRecipient?.let { address ->
+                    graph.sendToSettingsAccessor.update { if (it.emailSelfAddress.isBlank()) it.copy(emailSelfAddress = address) else it }
+                }
+            }
+        }
+    }
+
+    /** The automation API's receivers and scan activity reach the app through this (M7 7.5). */
+    override val automationService: AutomationService get() = graph.automationService
+
+    /** The Files app's provider reads the library through this (M7 7.5, FR-INT-003). */
+    override val libraryReadService: LibraryReadService get() = graph.libraryReadService
 
     /**
      * The graph, or null when it cannot be built yet.
@@ -72,10 +104,18 @@ class OpenScannerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // The PDF parser runs in its own isolated process (FR-SEC-013), and that process runs this class too. It holds none of the
+        // app's data, so it skips everything below: the graph, the crash reporter, the app lock and the flags stay in the app.
+        if (app.openscanner.engine.pdf.isolated.PdfParseProcess.isWorkerProcess(currentProcessName()) || isIsolatedProcess()) return
+        // A restore the person confirmed is swapped into place before anything opens the database (M7 7.3, FR-SND-013).
+        app.openscanner.feature.backup.impl.PendingRestore.applyIfAny(this)
         app.openscanner.core.flags.BuildFlags.init(this)
-        // The platform's own answer about the network, rather than an assumption: the `foss` flavour
-        // declares no INTERNET permission, so a request in it fails in the platform and the privacy
-        // screen can say which situation the user is in.
+        app.openscanner.core.common.OsLog.i("App", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        // A crash leaves a scrubbed report on the phone only if the person turned that on (M1 1.25-03); nothing is ever sent.
+        installCrashReporter()
+        // The platform's own answer about the network, rather than an assumption. Every flavour holds
+        // INTERNET for consented language-pack downloads (see the manifest), so the privacy screen reads
+        // the grant instead of trusting a flavour name, and says which situation the user is in.
         app.openscanner.core.security.EgressPermissions.init(
             declaresInternet = packageManager.checkPermission(
                 android.Manifest.permission.INTERNET,
@@ -87,6 +127,49 @@ class OpenScannerApplication : Application(), Configuration.Provider {
         container
         if (app.openscanner.core.flags.BuildFlags.isDebug) enableStrictMode()
         container.prime()
+        // A restored library that opens is kept, and the one it replaced is forgotten (M7 7.3).
+        container.applicationScope.launch {
+            runCatching { app.openscanner.feature.backup.impl.PendingRestore.confirmStarted(this@OpenScannerApplication) { container.database } }
+        }
+        // The app lock follows the whole process going to the background and coming back (FR-SEC-004).
+        container.appLockController.observeProcessLifecycle()
+    }
+
+    /** True in any isolated process: it can reach no storage, so none of the app's startup can run there (API 28+). */
+    private fun isIsolatedProcess(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && android.os.Process.isIsolated()
+
+    /**
+     * The name of the process this object runs in. `getProcessName()` is API 28; below that the name is the start of the kernel's command
+     * line, which the process name prefixes.
+     */
+    private fun currentProcessName(): String? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            getProcessName()
+        } else {
+            runCatching {
+                java.io.File("/proc/self/cmdline").readBytes().takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)
+            }.getOrNull()
+        }
+
+    private fun installCrashReporter() {
+        val reporter = app.openscanner.core.common.CrashReporter(
+            directory = app.openscanner.core.common.CrashReporter.directoryOf(this),
+            consent = { app.openscanner.core.common.CrashConsent.isOn(this) },
+            describe = {
+                listOf(
+                    "App: OpenScanner ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), ${BuildConfig.BUILD_TYPE}",
+                    "Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                    "Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                    "Tier: ${app.openscanner.core.common.DeviceTierDetector.detect(this)}",
+                )
+            },
+        )
+        reporter.install()
+        // Native crashes and ANRs never reach the handler; Android says afterwards how the last process ended. Off the main
+        // thread, because an ANR's trace is a file to read.
+        val consent = app.openscanner.core.common.CrashConsent.isOn(this)
+        Thread({ app.openscanner.core.common.ExitReports.collect(this, reporter, consent) }, "exit-reports").start()
     }
 
     /**

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.security.SecretVault
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.Serializable
+
+/** How often a scheduled backup runs (FR-SND-013). */
+enum class BackupSchedule(val days: Long) {
+    OFF(0),
+    DAILY(1),
+    WEEKLY(7),
+}
+
+/**
+ * The backup's settings, in `settings/backup.json` (FR-SND-013).
+ *
+ * The scheduled backup's passphrase is not here: it is in the [SecretVault] under [BackupStore.PASSPHRASE_KEY]. The last result
+ * is here so Settings can show it after the worker that made it is gone.
+ */
+@Serializable
+data class BackupSettings(
+    /** A [BackupSchedule] name. */
+    val schedule: String = BackupSchedule.OFF.name,
+    /** The folder scheduled backups go to, as a persisted SAF tree URI; used when [destinationId] is null. */
+    val folderUri: String? = null,
+    /** An upload destination's id (or a profile's) that scheduled backups go to instead of a folder. */
+    val destinationId: String? = null,
+    /** When the last backup finished, in epoch milliseconds, whether it worked or not. */
+    val lastAt: Long? = null,
+    /** Whether the last backup worked. */
+    val lastOk: Boolean? = null,
+    /** Why the last backup failed, as a reason key ([BackupReasons]), or null when it worked. */
+    val lastReason: String? = null,
+    /** The last good backup's size in bytes and its document count, for the Settings row. */
+    val lastBytes: Long? = null,
+    val lastDocuments: Long? = null,
+    /**
+     * A scheduled backup that was built and is part way to a cloud destination: the file in the cache, its SHA-256 and the
+     * destination's resume token. A retry sends the same file, so a resumable upload continues rather than starts again.
+     */
+    val pendingFile: String? = null,
+    val pendingHash: String? = null,
+    val pendingResume: String? = null,
+) {
+    val scheduleValue: BackupSchedule get() = BackupSchedule.entries.firstOrNull { it.name == schedule } ?: BackupSchedule.OFF
+
+    companion object {
+        val Default = BackupSettings()
+    }
+}
+
+/** The reason keys a backup records when it fails; Settings and the notification turn each into words. */
+object BackupReasons {
+    const val NO_PASSPHRASE = "no_passphrase"
+    const val NO_TARGET = "no_target"
+    const val FOLDER_LOST = "folder_lost"
+    const val NO_SPACE = "no_space"
+    const val WRITE_FAILED = "write_failed"
+    const val NOT_ALLOWED = "not_allowed"
+    const val DESTINATION_GONE = "destination_gone"
+    const val SIGN_IN = "sign_in"
+    const val UPLOAD_FAILED = "upload_failed"
+    const val GAVE_UP = "gave_up"
+}
+
+/** The backup's settings and its passphrase, in one place (FR-SND-013). */
+@SingleIn(AppScope::class)
+@Inject
+class BackupStore(
+    factory: SettingsStoreFactory,
+    private val vault: SecretVault,
+) {
+    val settings: TypedSettingsStore<BackupSettings> = factory.create(STORE, BackupSettings.serializer(), BackupSettings.Default)
+
+    /** The scheduled backups' passphrase, or null when none is set (or the Keystore key is gone, which reads the same). */
+    fun passphrase(): String? = vault.read(PASSPHRASE_KEY)
+
+    fun setPassphrase(passphrase: String) = vault.write(PASSPHRASE_KEY, passphrase)
+
+    fun clearPassphrase() = vault.delete(PASSPHRASE_KEY)
+
+    suspend fun recordSuccess(at: Long, bytes: Long, documents: Long) = settings.update {
+        it.copy(lastAt = at, lastOk = true, lastReason = null, lastBytes = bytes, lastDocuments = documents)
+    }
+
+    suspend fun recordFailure(at: Long, reason: String) = settings.update { it.copy(lastAt = at, lastOk = false, lastReason = reason) }
+
+    companion object {
+        const val STORE = "backup"
+        const val PASSPHRASE_KEY = "backup.passphrase"
+    }
+}

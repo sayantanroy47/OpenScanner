@@ -19,6 +19,7 @@ dependencies {
     // (1.2-07), and the schema lives in `core:datastore` so the capture pipeline can read it without depending
     // on a feature module.
     implementation(project(":core:datastore"))
+    implementation(project(":engine:barcode:api"))
     implementation(project(":engine:imaging:api"))
     implementation(project(":engine:imaging:native"))
     implementation(project(":engine:ocr:api"))
@@ -32,6 +33,7 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)

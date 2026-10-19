@@ -48,42 +48,78 @@ class ClassicDocumentDetector(
 
     override suspend fun detect(frame: LumaImage): Detection {
         val startedAt = System.nanoTime()
-        val sampled = frame.downscaledTo(maxAnalysisEdge)
-        val width = sampled.width
-        val height = sampled.height
-        if (width < MIN_FRAME_EDGE || height < MIN_FRAME_EDGE) return Detection.fullFrame()
-
-        val gradient = GradientField.of(sampled)
-        if (gradient.peak <= 1f) return Detection.fullFrame()
-
-        ensureScratch(width * height)
-        val edgeCount = gradient.buildEdgeMap(scratchEdges)
-        // A frame with almost no edges is a blank wall or a lens cap, and a frame with edges
-        // everywhere is noise: neither has a page in it.
-        val edgeFraction = edgeCount.toFloat() / (width * height)
-        if (edgeFraction < MIN_EDGE_FRACTION || edgeFraction > MAX_EDGE_FRACTION) {
-            return Detection.fullFrame()
-        }
-
-        val components = labelComponents(scratchEdges, scratchLabels, width, height)
-        var best: ScoredQuad? = null
-        val minimumSize = minComponentSize(width, height)
-        components.forEach { component ->
-            if (component.size < minimumSize) return@forEach
-            val quad = gradient.fitQuadTo(component, width, height) ?: return@forEach
-            val normalised = quad.normalisedTo(width, height) ?: return@forEach
-            val score = scoreQuad(normalised, gradient, width, height)
-            if (score > (best?.score ?: 0f)) best = ScoredQuad(normalised, score)
-        }
-
+        val scored = scoredQuads(frame, MIN_AREA_FRACTION) ?: return Detection.fullFrame()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000
-        val winner = best ?: return Detection.fullFrame()
+        val winner = scored.maxByOrNull { it.score } ?: return Detection.fullFrame()
         return Detection(
             quad = winner.quad,
             confidence = winner.score,
             source = DetectionSource.CLASSIC,
             elapsedMillis = elapsed,
         )
+    }
+
+    /**
+     * Every page in the frame (M1 1.18-01): each connected outline that fits a convincing quad, best first, with the ones that
+     * lie on top of a better one dropped. A page may be smaller than for [detect] (a receipt among four on a table is a few
+     * per cent of the picture), and at most [MAX_PAGES] are returned.
+     */
+    override suspend fun detectAll(frame: LumaImage): List<Detection> {
+        val startedAt = System.nanoTime()
+        val scored =
+            scoredQuads(frame, MIN_AREA_FRACTION_MANY)?.filter { it.score >= Detection.DETECTION_CONFIDENCE_FLOOR }
+                ?: return emptyList()
+        val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+        val kept = ArrayList<ScoredQuad>()
+        for (candidate in scored.sortedByDescending { it.score }) {
+            if (kept.none { overlaps(it.quad, candidate.quad) }) kept += candidate
+            if (kept.size == MAX_PAGES) break
+        }
+        return kept.map { Detection(it.quad, it.score, DetectionSource.CLASSIC, elapsed) }
+    }
+
+    /** True when two quads cover much of the same picture: the smaller one is more than a third inside the other's box. */
+    private fun overlaps(a: Quad, b: Quad): Boolean {
+        fun box(q: Quad) = floatArrayOf(
+            q.points.minOf { it.x }, q.points.minOf { it.y }, q.points.maxOf { it.x }, q.points.maxOf { it.y },
+        )
+        val x = box(a)
+        val y = box(b)
+        val w = min(x[2], y[2]) - max(x[0], y[0])
+        val h = min(x[3], y[3]) - max(x[1], y[1])
+        if (w <= 0f || h <= 0f) return false
+        val smaller = min((x[2] - x[0]) * (x[3] - x[1]), (y[2] - y[0]) * (y[3] - y[1]))
+        return smaller > 0f && w * h / smaller > OVERLAP_SHARE
+    }
+
+    /** The quads the frame's outlines fit, scored; null when the frame has no outlines worth looking at. */
+    private fun scoredQuads(frame: LumaImage, minArea: Float): List<ScoredQuad>? {
+        val sampled = frame.downscaledTo(maxAnalysisEdge)
+        val width = sampled.width
+        val height = sampled.height
+        if (width < MIN_FRAME_EDGE || height < MIN_FRAME_EDGE) return null
+
+        val gradient = GradientField.of(sampled)
+        if (gradient.peak <= 1f) return null
+
+        ensureScratch(width * height)
+        val edgeCount = gradient.buildEdgeMap(scratchEdges)
+        // A frame with almost no edges is a blank wall or a lens cap, and a frame with edges
+        // everywhere is noise: neither has a page in it.
+        val edgeFraction = edgeCount.toFloat() / (width * height)
+        if (edgeFraction < MIN_EDGE_FRACTION || edgeFraction > MAX_EDGE_FRACTION) return null
+
+        val components = labelComponents(scratchEdges, scratchLabels, width, height)
+        val minimumSize = minComponentSize(width, height)
+        val found = ArrayList<ScoredQuad>()
+        components.forEach { component ->
+            if (component.size < minimumSize) return@forEach
+            val quad = gradient.fitQuadTo(component, width, height) ?: return@forEach
+            val normalised = quad.normalisedTo(width, height) ?: return@forEach
+            val score = scoreQuad(normalised, gradient, width, height, minArea)
+            if (score > 0f) found += ScoredQuad(normalised, score)
+        }
+        return found
     }
 
     private fun ensureScratch(size: Int) {
@@ -111,12 +147,18 @@ class ClassicDocumentDetector(
      *   from unrelated edges;
      * - **aspect ratio**: a page is between roughly 1:3 and 3:1, which rejects a sliver.
      */
-    internal fun scoreQuad(quad: Quad, gradient: GradientField, width: Int, height: Int): Float {
+    internal fun scoreQuad(
+        quad: Quad,
+        gradient: GradientField,
+        width: Int,
+        height: Int,
+        minArea: Float = MIN_AREA_FRACTION,
+    ): Float {
         val coverage = gradient.supportAlong(quad, width, height)
         if (coverage < MIN_EDGE_SUPPORT) return 0f
 
         val area = polygonArea(quad)
-        if (area < MIN_AREA_FRACTION) return 0f
+        if (area < minArea) return 0f
 
         val cornerScore = quad.corners()
             .map { (corner, previous, next) -> cornerAngleScore(corner, previous, next) }
@@ -183,6 +225,9 @@ class ClassicDocumentDetector(
         const val MAX_EDGE_FRACTION = 0.22f
         const val MIN_EDGE_SUPPORT = 0.55f
         const val MIN_AREA_FRACTION = 0.10f
+        const val MIN_AREA_FRACTION_MANY = 0.03f
+        const val MAX_PAGES = 8
+        const val OVERLAP_SHARE = 0.35f
         const val COMFORTABLE_AREA = 0.45f
         const val MIN_CORNER_SCORE = 0.62f
         const val MIN_ASPECT = 0.30f

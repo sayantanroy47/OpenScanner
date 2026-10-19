@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <string name="os_feature_search_impl_title">Search</string>
     <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>
     <string name="os_feature_search_impl_cd_clear">Clear</string>
     <string name="os_feature_search_impl_cd_delete">Delete document</string>
+    <string name="os_feature_search_impl_delete_title">Move this document to the trash?</string>
+    <string name="os_feature_search_impl_delete_message">You can restore it from the trash later.</string>
+    <string name="os_feature_search_impl_delete_confirm">Move to trash</string>
+    <string name="os_feature_search_impl_delete_cancel">Cancel</string>
     <string name="os_feature_search_impl_prompt">Search your scans</string>
     <string name="os_feature_search_impl_prompt_subtitle">Find a document by any word on its pages. Text is recognised on the device and never leaves it.</string>
     <string name="os_feature_search_impl_no_results">Nothing found</string>
@@ -15,12 +18,36 @@
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
     </plurals>
-    <string name="os_feature_search_impl_badge_title">Title</string>
-    <string name="os_feature_search_impl_badge_text">Text</string>
-    <string name="os_feature_search_impl_badge_contains">Contains</string>
     <string name="os_feature_search_impl_filter_all">All</string>
     <string name="os_feature_search_impl_filter_titles">Titles</string>
     <string name="os_feature_search_impl_filter_text">Text</string>
     <string name="os_feature_search_impl_in_titles">In titles</string>
     <string name="os_feature_search_impl_in_text">In text</string>
+    <string name="os_feature_search_impl_cd_back">Back</string>
+    <string name="os_feature_search_impl_page_number">Page %1$d</string>
+    <string name="os_feature_search_impl_today">today</string>
+    <!-- The narrowing chips (M2 2.1, FR-LIB-007). -->
+    <string name="os_feature_search_impl_any_tag">Any tag</string>
+    <string name="os_feature_search_impl_any_folder">Any folder</string>
+    <string name="os_feature_search_impl_understood">Read as %1$s</string>
+    <string name="os_feature_search_impl_answer">Answer</string>
+    <string name="os_feature_search_impl_answer_cite">Page %1$d · %2$s</string>
+    <string name="os_feature_search_impl_timeline">Timeline</string>
+    <string name="os_feature_search_impl_folder_chip">%1$s · %2$d</string>
+    <string name="os_feature_search_impl_save_folder">Save as smart folder</string>
+    <string name="os_feature_search_impl_remove_folder">Remove smart folder</string>
+    <string name="os_feature_search_impl_pin_home">Pin to Home</string>
+    <string name="os_feature_search_impl_unpin_home">Unpin from Home</string>
+    <string name="os_feature_search_impl_saved_folder">Smart folder</string>
+    <string name="os_feature_search_impl_timeline_title">Timeline</string>
+    <string name="os_feature_search_impl_timeline_empty">Nothing scanned yet</string>
+    <string name="os_feature_search_impl_timeline_empty_subtitle">Documents appear here by the month they were scanned.</string>
+    <plurals name="os_feature_search_impl_timeline_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_search_impl_timeline_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
 </resources>

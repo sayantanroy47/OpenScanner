@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
  */
 sealed interface AppearanceAction {
     data class SetThemeMode(val mode: ThemeMode) : AppearanceAction
+    data class SetThemeFamily(val familyId: String) : AppearanceAction
     data class SetGlassTier(val tier: GlassTierPreference) : AppearanceAction
     data class SetReduceMotion(val reduce: Boolean) : AppearanceAction
     data class SetHaptics(val enabled: Boolean) : AppearanceAction
@@ -55,6 +56,7 @@ class AppearanceViewModel(
             store.update { current ->
                 when (action) {
                     is AppearanceAction.SetThemeMode -> current.copy(themeMode = action.mode.id)
+                    is AppearanceAction.SetThemeFamily -> current.copy(themeFamily = action.familyId)
                     is AppearanceAction.SetGlassTier -> current.copy(glassTier = action.tier.id)
                     is AppearanceAction.SetReduceMotion -> current.copy(reduceMotion = action.reduce)
                     is AppearanceAction.SetHaptics -> current.copy(hapticsEnabled = action.enabled)

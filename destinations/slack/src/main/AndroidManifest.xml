@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          Where the person pastes the Slack bot token and the channel (FR-SND-014). Not exported: only the destinations settings
+          start it, and it writes what it was given to the SecretVault before it finishes.
+        -->
+        <activity
+            android:name=".SlackSetupActivity"
+            android:exported="false" />
+    </application>
+</manifest>

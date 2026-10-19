@@ -1,0 +1,548 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.R as DesignSystemR
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.engine.pdf.viewer.RenderedTile
+import java.nio.ByteBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** The font sizes the text tool offers, in points. */
+private val TEXT_SIZE_CHOICES: List<Float> = listOf(9f, 12f, 18f, 24f)
+
+/**
+ * The content editor (phase 5.5, FR-PDF-012): a page of the PDF, with its lines of text and its pictures outlined. The person taps a
+ * line to replace it, a picture to replace it, or a place to add text or a picture, queues the changes, and saves them together.
+ * The font for new text is the Mona Sans font the design system ships.
+ */
+@Composable
+fun ContentEditScreen(
+    documentId: DocumentId,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel = osAssistedViewModel<ContentEditViewModel>(
+        key = "pdf-content-edit-${documentId.value}",
+        extras = ContentEditViewModel.documentIdExtras(documentId),
+    )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fontBytes by produceState<ByteArray?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) {
+            context.resources.openRawResource(DesignSystemR.font.mona_sans_variable).use { it.readBytes() }
+        }
+    }
+    // The photo picker: the system's own picker, so the app never reads the library. A cancelled pick changes nothing.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val picture = withContext(Dispatchers.IO) { decodePicture(context.contentResolver, uri) }
+                viewModel.onAction(if (picture != null) ContentEditAction.PickImage(picture) else ContentEditAction.PictureUnreadable)
+            }
+        }
+    }
+    val closeLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_close)
+    // Changes waiting to be saved are asked about before they go: a back press (or the close button) dropped them without a word.
+    var confirmLeave by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (state.queued.isNotEmpty()) {
+            confirmLeave = true
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(enabled = state.queued.isNotEmpty()) { confirmLeave = true }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text(stringResource(R.string.os_feature_viewer_impl_content_edit_discard_title)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.os_feature_viewer_impl_content_edit_discard_message,
+                        state.queued.size,
+                        state.queued.size,
+                    ),
+                )
+            },
+            confirmButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_discard),
+                    onClick = {
+                        confirmLeave = false
+                        onBack()
+                    },
+                )
+            },
+            dismissButton = {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_keep_editing),
+                    onClick = { confirmLeave = false },
+                )
+            },
+        )
+    }
+
+    OsScreen(
+        title = stringResource(R.string.os_feature_viewer_impl_content_edit_title),
+        subtitle = state.title.ifEmpty { null },
+        modifier = modifier,
+        trailing = { OsIconButton(icon = OsIcons.Close, contentDescription = closeLabel, onClick = leave) },
+    ) { contentModifier ->
+        Column(contentModifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            when (state.status) {
+                ContentEditStatus.LOADING -> ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_busy))
+
+                ContentEditStatus.PASSWORD_REQUIRED, ContentEditStatus.WRONG_PASSWORD -> ContentPasswordGate(
+                    status = state.status,
+                    onOpen = { viewModel.onAction(ContentEditAction.Unlock(it)) },
+                )
+
+                ContentEditStatus.FAILED -> ContentErrorLine(reasonKey = state.errorKey.orEmpty())
+
+                ContentEditStatus.READY -> ContentEditBody(
+                    state = state,
+                    fontBytes = fontBytes,
+                    onAction = viewModel::onAction,
+                    onPickPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContentEditBody(
+    state: ContentEditUiState,
+    fontBytes: ByteArray?,
+    onAction: (ContentEditAction) -> Unit,
+    onPickPicture: () -> Unit,
+) {
+    val locked = state.busy
+    ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_intro))
+    PageSwitcher(state = state, enabled = !locked, onShow = { onAction(ContentEditAction.ShowPage(it)) })
+    PageCanvas(state = state, onTap = { x, y -> onAction(ContentEditAction.Tap(x, y)) })
+    ModeChips(mode = state.mode, enabled = !locked, onMode = { onAction(ContentEditAction.SetMode(it)) })
+    ContentIntro(stringResource(modeHintRes(state.mode)))
+    ModePanel(state = state, enabled = !locked, onAction = onAction, onPickPicture = onPickPicture)
+    QueueList(state = state, enabled = !locked, onAction = onAction)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        OsPrimaryButton(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_save),
+            onClick = { fontBytes?.let { onAction(ContentEditAction.Save(it)) } },
+            enabled = !locked && state.queued.isNotEmpty() && fontBytes != null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (state.canUndo) {
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_undo),
+                onClick = { onAction(ContentEditAction.Undo) },
+                enabled = !locked,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
+    }
+    if (state.applied) {
+        ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_saved))
+    }
+    state.missingGlyph?.let { character ->
+        ContentErrorLine(text = stringResource(R.string.os_feature_viewer_impl_content_edit_missing_glyph, character))
+    }
+    state.errorKey?.let { ContentErrorLine(reasonKey = it) }
+}
+
+@Composable
+private fun PageSwitcher(state: ContentEditUiState, enabled: Boolean, onShow: (Int) -> Unit) {
+    if (state.pageCount <= 0) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OsTextButton(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_previous),
+            onClick = { onShow(state.pageIndex - 1) },
+            enabled = enabled && state.pageIndex > 0,
+        )
+        Text(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_page_of, state.pageIndex + 1, state.pageCount),
+            style = MaterialTheme.typography.bodyMedium,
+            color = OsTheme.colors.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        OsTextButton(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_next),
+            onClick = { onShow(state.pageIndex + 1) },
+            enabled = enabled && state.pageIndex + 1 < state.pageCount,
+        )
+    }
+}
+
+/** The page as drawn, with its text lines and pictures outlined and the chosen ones filled. A tap is reported in page points. */
+@Composable
+private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit) {
+    val pageWidth = state.pageWidthPt
+    val pageHeight = state.pageHeightPt
+    if (pageWidth <= 0f || pageHeight <= 0f) return
+    val tile: RenderedTile? = state.page
+    val bitmap: ImageBitmap? = remember(tile) { tile?.toImageBitmap() }
+    var widthPx by remember { mutableIntStateOf(0) }
+    val accent = OsTheme.colors.accent
+    val ink = OsTheme.colors.ink
+    val description = stringResource(R.string.os_feature_viewer_impl_content_edit_page_cd, state.pageIndex + 1)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .aspectRatio(pageWidth / pageHeight)
+            .onSizeChanged { widthPx = it.width }
+            .pointerInput(pageWidth, pageHeight) {
+                detectTapGestures { offset ->
+                    val scale = widthPx.toFloat() / pageWidth
+                    if (scale > 0f) onTap(offset.x / scale, offset.y / scale)
+                }
+            },
+    ) {
+        if (bitmap != null) {
+            Image(bitmap = bitmap, contentDescription = description, modifier = Modifier.fillMaxSize())
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            drawPageOverlay(state = state, accent = accent, ink = ink, pageWidthPt = pageWidth)
+        }
+    }
+}
+
+private fun DrawScope.drawPageOverlay(state: ContentEditUiState, accent: Color, ink: Color, pageWidthPt: Float) {
+    val scale = size.width / pageWidthPt
+    val strokeWidth = 1.dp.toPx()
+    state.lines.forEachIndexed { index, line ->
+        val topLeft = Offset(line.left * scale, line.top * scale)
+        val box = Size((line.right - line.left) * scale, (line.bottom - line.top) * scale)
+        if (index == state.selectedLine) {
+            drawRect(color = accent.copy(alpha = 0.22f), topLeft = topLeft, size = box)
+            drawRect(color = accent, topLeft = topLeft, size = box, style = Stroke(width = 2.dp.toPx()))
+        } else {
+            drawRect(color = ink.copy(alpha = 0.22f), topLeft = topLeft, size = box, style = Stroke(width = strokeWidth))
+        }
+    }
+    state.images.forEach { image ->
+        val topLeft = Offset(image.leftPt * scale, image.topPt * scale)
+        val box = Size(image.displayWidthPt * scale, image.displayHeightPt * scale)
+        if (image.resourceName == state.selectedImage) {
+            drawRect(color = accent.copy(alpha = 0.22f), topLeft = topLeft, size = box)
+            drawRect(color = accent, topLeft = topLeft, size = box, style = Stroke(width = 2.dp.toPx()))
+        } else {
+            drawRect(color = accent.copy(alpha = 0.6f), topLeft = topLeft, size = box, style = Stroke(width = strokeWidth))
+        }
+    }
+    val x = state.placeX
+    val y = state.placeY
+    if (x != null && y != null) {
+        drawCircle(color = accent, radius = 6.dp.toPx(), center = Offset(x * scale, y * scale))
+    }
+}
+
+@Composable
+private fun ModeChips(mode: ContentEditMode, enabled: Boolean, onMode: (ContentEditMode) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ContentEditMode.entries.forEach { candidate ->
+            OsChip(
+                text = stringResource(modeLabelRes(candidate)),
+                onClick = { onMode(candidate) },
+                selected = mode == candidate,
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModePanel(
+    state: ContentEditUiState,
+    enabled: Boolean,
+    onAction: (ContentEditAction) -> Unit,
+    onPickPicture: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        when (state.mode) {
+            ContentEditMode.ADD_TEXT -> {
+                TextDraft(state = state, enabled = enabled, onAction = onAction)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TEXT_SIZE_CHOICES.forEach { sizePt ->
+                        OsChip(
+                            text = stringResource(R.string.os_feature_viewer_impl_content_edit_size_chip, sizePt.roundToInt()),
+                            onClick = { onAction(ContentEditAction.SetDraftSize(sizePt)) },
+                            selected = state.draftSizePt == sizePt,
+                            enabled = enabled,
+                        )
+                    }
+                }
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_queue),
+                    onClick = { onAction(ContentEditAction.QueueText) },
+                    enabled = enabled && state.draftText.isNotBlank() && state.placeX != null,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+
+            ContentEditMode.EDIT_TEXT -> {
+                if (state.selectedLine != null) {
+                    TextDraft(state = state, enabled = enabled, onAction = onAction)
+                    Text(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_run_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OsTheme.colors.inkMuted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_queue),
+                        onClick = { onAction(ContentEditAction.QueueText) },
+                        enabled = enabled && state.draftText.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            }
+
+            ContentEditMode.ADD_IMAGE -> OsPrimaryButton(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_choose_picture),
+                onClick = onPickPicture,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            ContentEditMode.REPLACE_IMAGE -> {
+                if (state.selectedImage != null) {
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_choose_picture),
+                        onClick = onPickPicture,
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextDraft(state: ContentEditUiState, enabled: Boolean, onAction: (ContentEditAction) -> Unit) {
+    OsTextField(
+        value = state.draftText,
+        onValueChange = { onAction(ContentEditAction.SetDraftText(it)) },
+        label = stringResource(R.string.os_feature_viewer_impl_content_edit_text_label),
+        enabled = enabled,
+        singleLine = false,
+    )
+}
+
+@Composable
+private fun QueueList(state: ContentEditUiState, enabled: Boolean, onAction: (ContentEditAction) -> Unit) {
+    if (state.queued.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_queued_title, state.queued.size),
+            style = MaterialTheme.typography.titleSmall,
+            color = OsTheme.colors.ink,
+        )
+        state.queued.forEachIndexed { index, edit ->
+            OsListRow(
+                title = queuedTitle(edit),
+                trailing = {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_remove),
+                        onClick = { onAction(ContentEditAction.RemoveQueued(index)) },
+                        enabled = enabled,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun queuedTitle(edit: PendingEdit): String = when (edit) {
+    is PendingEdit.AddText -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_text, edit.pageIndex + 1, edit.text)
+    is PendingEdit.ReplaceRun -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_run, edit.pageIndex + 1)
+    is PendingEdit.AddImage -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_image, edit.pageIndex + 1)
+    is PendingEdit.ReplaceImage -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_replace, edit.pageIndex + 1)
+}
+
+@Composable
+private fun ContentPasswordGate(status: ContentEditStatus, onOpen: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_password_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = OsTheme.colors.ink,
+        )
+        if (status == ContentEditStatus.WRONG_PASSWORD) {
+            Text(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_password_wrong),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.error,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        BasicTextField(
+            value = password,
+            onValueChange = { password = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = OsTheme.colors.ink),
+            cursorBrush = SolidColor(OsTheme.colors.ink),
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(OsTheme.colors.field)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        OsPrimaryButton(
+            text = stringResource(R.string.os_feature_viewer_impl_content_edit_password_open),
+            onClick = {
+                onOpen(password)
+                password = ""
+            },
+            enabled = password.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun ContentIntro(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = OsTheme.colors.inkMuted,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+    )
+}
+
+/** A failure in the error colour: the domain's reason key, or a line of text the screen already has. */
+@Composable
+private fun ContentErrorLine(reasonKey: String? = null, text: String? = null) {
+    Text(
+        text = text ?: stringResource(contentEditErrorRes(reasonKey.orEmpty())),
+        style = MaterialTheme.typography.bodySmall,
+        color = OsTheme.colors.error,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+    )
+}
+
+private fun modeLabelRes(mode: ContentEditMode): Int = when (mode) {
+    ContentEditMode.ADD_TEXT -> R.string.os_feature_viewer_impl_content_edit_mode_add_text
+    ContentEditMode.EDIT_TEXT -> R.string.os_feature_viewer_impl_content_edit_mode_edit_text
+    ContentEditMode.ADD_IMAGE -> R.string.os_feature_viewer_impl_content_edit_mode_add_image
+    ContentEditMode.REPLACE_IMAGE -> R.string.os_feature_viewer_impl_content_edit_mode_replace_image
+}
+
+private fun modeHintRes(mode: ContentEditMode): Int = when (mode) {
+    ContentEditMode.ADD_TEXT -> R.string.os_feature_viewer_impl_content_edit_hint_add_text
+    ContentEditMode.EDIT_TEXT -> R.string.os_feature_viewer_impl_content_edit_hint_edit_text
+    ContentEditMode.ADD_IMAGE -> R.string.os_feature_viewer_impl_content_edit_hint_add_image
+    ContentEditMode.REPLACE_IMAGE -> R.string.os_feature_viewer_impl_content_edit_hint_replace_image
+}
+
+/** The string for a reason the domain gives. An unknown key reads as a failure, so a new reason still says something. */
+internal fun contentEditErrorRes(reasonKey: String): Int = when (reasonKey) {
+    "pdf_missing" -> R.string.os_feature_viewer_impl_content_edit_error_missing
+    "pdf_unreadable" -> R.string.os_feature_viewer_impl_content_edit_error_unreadable
+    "pdf_password_required" -> R.string.os_feature_viewer_impl_content_edit_error_password_required
+    "pdf_wrong_password" -> R.string.os_feature_viewer_impl_content_edit_password_wrong
+    "pdf_edit_invalid" -> R.string.os_feature_viewer_impl_content_edit_error_invalid
+    "pdf_snapshot_failed" -> R.string.os_feature_viewer_impl_content_edit_error_snapshot
+    "pdf_write_failed" -> R.string.os_feature_viewer_impl_content_edit_error_write
+    "pdf_restore_failed" -> R.string.os_feature_viewer_impl_content_edit_error_restore
+    "pdf_edit_encrypted_rewrite" -> R.string.os_feature_viewer_impl_content_edit_error_encrypted
+    ContentEditViewModel.REASON_NO_POINT -> R.string.os_feature_viewer_impl_content_edit_error_no_point
+    ContentEditViewModel.REASON_EMPTY_TEXT -> R.string.os_feature_viewer_impl_content_edit_error_empty_text
+    ContentEditViewModel.REASON_NO_TARGET -> R.string.os_feature_viewer_impl_content_edit_error_no_target
+    ContentEditViewModel.REASON_NO_ROOM -> R.string.os_feature_viewer_impl_content_edit_error_no_room
+    ContentEditViewModel.REASON_PICTURE -> R.string.os_feature_viewer_impl_content_edit_error_picture
+    else -> R.string.os_feature_viewer_impl_content_edit_error_generic
+}
+
+/** The page's pixels as a bitmap the screen draws. The tile is over white paper, four bytes a pixel, rows from the top. */
+private fun RenderedTile.toImageBitmap(): ImageBitmap =
+    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+        it.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+    }.asImageBitmap()

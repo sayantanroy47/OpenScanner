@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,17 +23,22 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
 
 /**
  * The design system's display components: empty state, page-stack thumbnail, status badge,
@@ -49,13 +55,23 @@ fun OsEmptyState(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     action: (@Composable () -> Unit)? = null,
+    /** A drawn scene in place of [icon] (idea board 06); the library, search and trash each have one. */
+    scene: EmptyScene? = null,
+    /** A paper-cut picture in place of [icon] (idea board 04), for an empty state without a scene of its own. */
+    art: PaperCutArt? = null,
 ) {
     Column(
         modifier = modifier.padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (icon != null) {
+        if (scene != null) {
+            EmptySceneArt(scene)
+            Spacer(Modifier.height(18.dp))
+        } else if (art != null) {
+            PaperCutIcon(art, size = 104.dp, float = true)
+            Spacer(Modifier.height(18.dp))
+        } else if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
@@ -64,7 +80,19 @@ fun OsEmptyState(
             )
             Spacer(Modifier.height(16.dp))
         }
-        Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+        // A picture above gets the wide heading; either way the lines are balanced, so a two-line heading never
+        // leaves one word on its own.
+        val headline = if (scene != null || art != null) {
+            MaterialTheme.typography.titleLarge
+        } else {
+            MaterialTheme.typography.titleMedium
+        }
+        Text(
+            title,
+            color = OsTheme.colors.ink,
+            style = headline.copy(lineBreak = LineBreak.Heading),
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             text = message,
@@ -108,48 +136,125 @@ fun PageStackThumbnail(
     interaction: InteractionSource? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
-    val sheets = pageCount.coerceIn(1, 3)
+    PaperStack(
+        pageCount = pageCount,
+        modifier = modifier.padding(top = 8.dp, end = 8.dp).size(width, height),
+        interaction = interaction,
+        content = content,
+    )
+}
+
+/**
+ * A document as the board draws it (`thumb()` in `gen.js`): the first page on top, and for longer documents one or
+ * two sheets showing behind it, each nudged up and right and tilted (1.5 and 3 degrees), the furthest a little
+ * faded. It fills whatever size [modifier] gives it, so the library's 186dp cards and a 38dp resume thumbnail are the
+ * same component.
+ *
+ * ## Living stacks (idea board 12)
+ *
+ * - [tilt] gives each stack its own slight lean, so a library reads as paper set down by hand rather than a grid of
+ *   tiles. Callers seed it from the document's id, so a stack keeps its lean between visits.
+ * - Held (through [interaction]), the sheets fan apart to either side, the back one left and the middle one right,
+ *   and the top page lifts, so you can see there is more inside before opening it.
+ * - [count] adds the page count as a small ink tab on the corner.
+ *
+ * Under reduce motion the stack stays at rest; the number of sheets is information and is always shown.
+ *
+ * @param coverModifier goes on the top page only; the library uses it to hand the cover to the document screen.
+ */
+@Composable
+fun PaperStack(
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    interaction: InteractionSource? = null,
+    tilt: Float = 0f,
+    count: Int? = null,
+    coverModifier: Modifier = Modifier,
+    content: (@Composable () -> Unit)? = null,
+) {
     val motion = OsTheme.motion
-    val pressed = interaction?.let { source ->
-        source.collectIsPressedAsState().value
-    } ?: false
+    val pressed = interaction?.collectIsPressedAsState()?.value ?: false
     val spread by animateFloatAsState(
         targetValue = if (pressed && motion.animationsEnabled) 1f else 0f,
         animationSpec = motion.expressive,
-        label = "pageStackSpread",
+        label = "paperStackSpread",
     )
-
-    Box(modifier = modifier.size(width = width + 12.dp, height = height + 8.dp)) {
-        // Back sheets first, so the front one paints last.
-        for (index in sheets - 1 downTo 0) {
-            val depth = index
-            // Each sheet starts offset by its depth and opens a further step when held. The front sheet
-            // (depth 0) never moves, so the stack opens out from under it rather than sliding as a whole.
-            val startOffset = depth * 5f
-            val openOffset = startOffset + depth * FAN_OPEN_DP * spread
+    val dark = OsTheme.spec.dark
+    val sheet = if (dark) Color(0xFFEDEBE6) else Color(0xFFEAE6DE)
+    val shadow = if (dark) Color.Black.copy(alpha = 0.5f) else Color(0xFF3C2D14).copy(alpha = 0.32f)
+    val shape = RoundedCornerShape(3.dp)
+    Box(modifier.graphicsLayer { rotationZ = tilt }) {
+        if (pageCount > 2) {
             Box(
                 Modifier
-                    .padding(start = openOffset.dp, top = (depth * 3).dp)
-                    .size(width, height)
-                    .rotate(if (depth == 0) 0f else depth * (1.6f + 1.4f * spread))
-                    .shadow(elevation = if (depth == 0) 6.dp else 1.dp, shape = RoundedCornerShape(OsTheme.shape.page))
-                    .clip(RoundedCornerShape(OsTheme.shape.page))
-                    .background(if (depth == 0) OsTheme.colors.paper else OsTheme.colors.surfaceRaised),
-            ) {
-                if (depth == 0 && content != null) content()
-            }
+                    .matchParentSize()
+                    .graphicsLayer {
+                        // At rest up and to the right of the top page; held, it swings out to the left.
+                        translationX = (8f - 30f * spread).dp.toPx()
+                        translationY = -(8f + 2f * spread).dp.toPx()
+                        rotationZ = 3f - 14f * spread
+                        alpha = 0.8f + 0.2f * spread
+                    }
+                    .shadow(8.dp, shape, ambientColor = shadow, spotColor = shadow)
+                    .background(sheet, shape),
+            )
+        }
+        if (pageCount > 1) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        translationX = (4f + 18f * spread).dp.toPx()
+                        translationY = -(4f + 3f * spread).dp.toPx()
+                        rotationZ = 1.5f + 9f * spread
+                    }
+                    .shadow(8.dp, shape, ambientColor = shadow, spotColor = shadow)
+                    .background(sheet, shape),
+            )
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .then(coverModifier)
+                .graphicsLayer {
+                    translationY = -(8f * spread).dp.toPx()
+                    rotationZ = -1.5f * spread
+                }
+                .shadow((10f + 8f * spread).dp, shape, ambientColor = shadow, spotColor = shadow)
+                .clip(shape)
+                .background(Color.White),
+        ) {
+            CompositionLocalProvider(LocalOnWhitePaper provides true) { content?.invoke() }
+        }
+        if (count != null && count > 1) {
+            Text(
+                text = count.toString(),
+                color = OsTheme.colors.paper,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 6.dp, y = 6.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(OsTheme.colors.ink)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
         }
     }
 }
 
+/** A stack's lean, in degrees, seeded from [key] so it never changes for the same document: within ±1.4 degrees. */
+fun stackTilt(key: String): Float {
+    val bucket = (key.hashCode() and 0x7fffffff) % TILT_STEPS
+    return (bucket - TILT_STEPS / 2) * 0.35f
+}
+
+private const val TILT_STEPS = 9
+
 /**
- * How far each sheet travels when the stack is held open, in dp per depth step.
- *
- * Small on purpose: the stack is 76 dp wide, so a large spread would push the back sheets off the row. What
- * the gesture communicates is "there are more pages under this one", and 4 dp a step at up to two steps is
- * enough to see without the row reflowing.
+ * True inside a [PaperStack]'s page: what is drawn there sits on white paper, so a placeholder should let the white
+ * show rather than paint the theme's paper colour (near-black in dark mode) over it.
  */
-private const val FAN_OPEN_DP = 4f
+val LocalOnWhitePaper = staticCompositionLocalOf { false }
 
 /** The per-document status badge (FR-LIB-008). */
 @Composable
@@ -197,11 +302,13 @@ fun OsSwitchRow(
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = OsTheme.colors.onAccent,
+                    // The board's switch: a white knob on both sides, saffron track when on, a hairline track when off.
+                    checkedThumbColor = Color.White,
                     checkedTrackColor = OsTheme.colors.accent,
-                    uncheckedThumbColor = OsTheme.colors.inkMuted,
-                    uncheckedTrackColor = OsTheme.colors.surfaceRaised,
-                    uncheckedBorderColor = OsTheme.colors.outline,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = OsTheme.colors.outline,
+                    uncheckedBorderColor = Color.Transparent,
                 ),
             )
         },
@@ -219,9 +326,11 @@ fun <T> OsSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     Row(
+        // The board's segmented control: a field-coloured track, and the chosen option lifted onto a paper pill.
+        // Ink on paper, not saffron: choosing a theme is not the screen's primary action.
         modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(OsTheme.colors.surfaceRaised)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OsTheme.colors.field)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -230,15 +339,23 @@ fun <T> OsSegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f, fill = true)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .then(if (isSelected) Modifier.background(OsTheme.colors.accent) else Modifier)
+                    .then(
+                        if (isSelected) {
+                            Modifier
+                                .shadow(1.dp, RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(OsTheme.colors.paper)
+                        } else {
+                            Modifier.clip(RoundedCornerShape(11.dp))
+                        },
+                    )
                     .clickable(enabled = !isSelected) { onSelect(option) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label(option),
-                    color = if (isSelected) OsTheme.colors.onAccent else OsTheme.colors.inkMuted,
+                    color = if (isSelected) OsTheme.colors.ink else OsTheme.colors.inkFaint,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }

@@ -92,4 +92,136 @@ class RecipeCodecTest {
             .isNotEqualTo(base.copy(adjust = Adjustments(contrast = 0.1f)).contentHash())
         assertThat(base.contentHash()).isEqualTo(Recipe().contentHash())
     }
+
+    @Test
+    fun `a custom paper size survives the codec and names a sheet`() {
+        val recipe = Recipe(
+            pageSize = PageSize(preset = PaperPreset.CUSTOM, customWidthMm = 100f, customHeightMm = 150f),
+        )
+
+        val decoded = RecipeCodec.decode(RecipeCodec.encode(recipe))
+
+        assertThat(decoded.pageSize.preset).isEqualTo(PaperPreset.CUSTOM)
+        assertThat(decoded.pageSize.widthMm).isEqualTo(100f)
+        assertThat(decoded.pageSize.heightMm).isEqualTo(150f)
+        assertThat(decoded.pageSize.hasSheet).isTrue()
+        // A custom size with a zero side is not a sheet, so it composes like Auto instead of dividing by zero.
+        assertThat(PageSize(preset = PaperPreset.CUSTOM, customWidthMm = 100f).hasSheet).isFalse()
+        assertThat(PageSize().hasSheet).isFalse()
+    }
+
+    @Test
+    fun `a recipe written before custom sizes existed still decodes with the capture quad empty`() {
+        val old = """{"recipeVersion":1,"rotation":90}"""
+        val decoded = RecipeCodec.decode(old)
+        assertThat(decoded.rotation).isEqualTo(90)
+        assertThat(decoded.capturedQuad).isNull()
+        assertThat(decoded.pageSize.isDefault).isTrue()
+    }
+
+    @Test
+    fun `a recipe at its captured crop and nothing else is still pristine`() {
+        val quad = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
+        assertThat(Recipe(quad = quad, capturedQuad = quad).isPristine).isTrue()
+        assertThat(Recipe(quad = Quad.FULL, capturedQuad = quad).isPristine).isFalse()
+    }
+
+    @Test
+    fun `the blur op is stored under its stable id`() {
+        assertThat(RecipeOpIds.BLUR).isEqualTo("blur")
+        assertThat(RecipeCodec.encode(Recipe(ops = listOf(RecipeOp(RecipeOpIds.BLUR))))).contains("\"op\":\"blur\"")
+    }
+
+    @Test
+    fun `a blur op keeps its mode, strength and strokes through the codec`() {
+        val paths = "30:200,300 600,340;12:100,100"
+        val recipe = Recipe(
+            ops = listOf(
+                RecipeOp(RecipeOpIds.BLUR, 1, mapOf("mode" to "blur", "strength" to "0.75", "paths" to paths)),
+            ),
+        )
+
+        val decoded = RecipeCodec.decode(RecipeCodec.encode(recipe))
+
+        val blur = decoded.ops.single()
+        assertThat(blur.op).isEqualTo(RecipeOpIds.BLUR)
+        assertThat(blur.version).isEqualTo(1)
+        assertThat(blur.parameters).containsEntry("mode", "blur")
+        assertThat(blur.parameters).containsEntry("strength", "0.75")
+        assertThat(blur.parameters).containsEntry("paths", paths)
+        assertThat(decoded.unknownOps).isEmpty()
+    }
+
+    @Test
+    fun `a blur op with no parameters round-trips as an empty op`() {
+        val recipe = Recipe(ops = listOf(RecipeOp(RecipeOpIds.BLUR)))
+
+        val decoded = RecipeCodec.decode(RecipeCodec.encode(recipe))
+
+        assertThat(decoded.ops.single()).isEqualTo(RecipeOp(RecipeOpIds.BLUR))
+        assertThat(decoded.isPristine).isFalse()
+    }
+
+    @Test
+    fun `a recipe written before the blur brush existed decodes with no blur and keeps its eraser strokes`() {
+        val old = """{"recipeVersion":1,"rotation":0,"ops":[{"op":"inpaint","version":1,"parameters":{"paths":"20:100,100"}}]}"""
+
+        val decoded = RecipeCodec.decode(old)
+
+        assertThat(decoded.ops.map { it.op }).containsExactly(RecipeOpIds.INPAINT)
+        assertThat(decoded.ops.none { it.op == RecipeOpIds.BLUR }).isTrue()
+        assertThat(decoded.unknownOps).isEmpty()
+        assertThat(decoded.ops.single().parameters).containsEntry("paths", "20:100,100")
+    }
+
+    @Test
+    fun `a blur strength written as a number reads as the text it spells`() {
+        val numeric = """{"recipeVersion":1,"ops":[{"op":"blur","version":1,"parameters":{"strength":0.75,"mode":"blur"}}]}"""
+
+        val blur = RecipeCodec.decode(numeric).ops.single()
+
+        assertThat(blur.parameters).containsEntry("strength", "0.75")
+        assertThat(blur.parameters).containsEntry("mode", "blur")
+    }
+
+    @Test
+    fun `a blur op written by a newer version keeps its version and parameters`() {
+        val newer = """{"recipeVersion":1,"ops":[{"op":"blur","version":2,"parameters":{"mode":"pixelate","radius":"9"}}]}"""
+
+        val decoded = RecipeCodec.decode(newer)
+        val again = RecipeCodec.decode(RecipeCodec.encode(decoded))
+
+        assertThat(decoded.ops.single().version).isEqualTo(2)
+        assertThat(again.ops.single().version).isEqualTo(2)
+        assertThat(again.ops.single().parameters).containsEntry("radius", "9")
+        assertThat(again.unknownOps).isEmpty()
+    }
+
+    @Test
+    fun `a blur and an eraser on one page are both kept, in order`() {
+        val recipe = Recipe(
+            ops = listOf(
+                RecipeOp(RecipeOpIds.INPAINT, 1, mapOf("paths" to "20:100,100")),
+                RecipeOp(RecipeOpIds.BLUR, 1, mapOf("mode" to "blur")),
+            ),
+        )
+
+        val decoded = RecipeCodec.decode(RecipeCodec.encode(recipe))
+
+        assertThat(decoded.ops.map { it.op }).containsExactly(RecipeOpIds.INPAINT, RecipeOpIds.BLUR).inOrder()
+    }
+
+    @Test
+    fun `the content hash changes when a blur is added, moved or made stronger`() {
+        val base = Recipe()
+        val blur = RecipeOp(RecipeOpIds.BLUR, 1, mapOf("mode" to "pixelate", "strength" to "0.5", "paths" to "20:100,100"))
+        val added = base.copy(ops = listOf(blur))
+        val stronger = added.copy(ops = listOf(blur.copy(parameters = blur.parameters + ("strength" to "1"))))
+        val blurred = added.copy(ops = listOf(blur.copy(parameters = blur.parameters + ("mode" to "blur"))))
+
+        assertThat(added.contentHash()).isNotEqualTo(base.contentHash())
+        assertThat(stronger.contentHash()).isNotEqualTo(added.contentHash())
+        assertThat(blurred.contentHash()).isNotEqualTo(added.contentHash())
+        assertThat(added.copy().contentHash()).isEqualTo(added.contentHash())
+    }
 }

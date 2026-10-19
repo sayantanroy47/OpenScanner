@@ -12,6 +12,7 @@ import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.designsystem.theme.ThemeRegistry
+import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.core.ui.SettingsSection
 import org.junit.Rule
@@ -51,27 +52,32 @@ import kotlin.test.assertTrue
  * re-record for every theme change.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [android.os.Build.VERSION_CODES.O])
+@Config(sdk = [android.os.Build.VERSION_CODES.O], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsSectionsTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val graph: AppGraph by lazy {
-        createAppGraph(AppContainer(ApplicationProvider.getApplicationContext<Application>()))
+    // One container, shared by the graph and the sections: a second would open the same DataStore files twice, which
+    // DataStore refuses. The ledger is in memory because Room's bundled SQLite has no host-JVM library.
+    private val container: AppContainer by lazy {
+        AppContainer(ApplicationProvider.getApplicationContext<Application>(), InMemoryEgressAuditLog())
     }
 
+    private val graph: AppGraph by lazy { createAppGraph(container) }
+
     private fun sections(): List<SettingsSection> =
-        settingsSectionsOf(AppContainer(ApplicationProvider.getApplicationContext()))
+        settingsSectionsOf(container)
 
     @Test
     fun `the app contributes the sections the design board lists`() {
         val ids = sections().map { it.id }
 
-        // The board's Settings screen, in order: Appearance, Scanning, Text recognition, Privacy, About.
+        // The board's Settings screen, in order: Appearance, Scanning, Text recognition, Privacy, About - and, from M1 1.24,
+        // Performance between Privacy and About.
         // Asserted as a set rather than a list because the *order* is each section's `order` field and is
         // checked separately below — here the question is only whether each one is present at all.
-        listOf("appearance", "scanning", "recognition", "privacy", "about").forEach { expected ->
+        listOf("appearance", "scanning", "recognition", "privacy", "performance", "about").forEach { expected ->
             assertTrue(
                 expected in ids,
                 "Settings must contribute a `$expected` section. Present: $ids. Scanning (1.2-07) comes from " +
@@ -93,10 +99,12 @@ class SettingsSectionsTest {
                 "change when a module is added. Orders: ${all.map { "${it.id}=${it.order}" }}",
         )
         assertEquals(
-            listOf(10, 100, 150, 210, 900),
+            listOf(100, 150, 170, 175, 177, 180, 190, 200, 210, 220, 230, 235, 240, 250, 900),
             orders.sorted(),
-            "The board's own order is Appearance, Scanning, Text recognition, Privacy, About. The shell " +
-                "reserves 0-99 for itself, which is why Appearance is 10 and not 0.",
+            "The board's own order (SettingsLight, `gen.js`) is Scanning, Text recognition, Appearance, Privacy, Privacy and security, " +
+                "This phone, About; M2-M6 add Naming (170), the review inbox (175), Rules (177), Destinations (180), Storage (230) " +
+                "and Versions (235) between them; M7 adds Backup (190) and Automation (240), and the managed-device section (205) " +
+                "shows only on a managed device. The shell reserves 0-99 for itself.",
         )
     }
 
@@ -108,7 +116,10 @@ class SettingsSectionsTest {
         // All sections go into **one** composition rather than a loop of `setContent` calls, because
         // `setContent` may only be called once per rule (`has already set content`). One composition is also
         // the honest model: this is what the Settings screen does.
-        val all = sections()
+        // Destinations, Rules and the review inbox's row read from Room as they open, and the app's database needs the bundled SQLite (FTS5),
+        // which has no host-JVM library: their flows throw here and nowhere else. Their view models are built by their own modules'
+        // tests (DestinationsSettingsViewModel, RuleRepository), and the device lane renders them.
+        val all = sections().filterNot { it.id in NEEDS_THE_DATABASE }
         assertTrue(all.isNotEmpty(), "no sections to render, so this test measures nothing")
 
         compose.setContent {
@@ -143,3 +154,6 @@ class SettingsSectionsTest {
         section.Content(Modifier)
     }
 }
+
+/** The sections whose content reads the database as it opens; see `every section renders its content without throwing`. */
+private val NEEDS_THE_DATABASE = setOf("destinations", "rules", "suggestions")

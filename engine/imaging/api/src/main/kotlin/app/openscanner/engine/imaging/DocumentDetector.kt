@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.imaging
 
+import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
 
 /**
  * A frame the detector can look at (ARD 8).
@@ -17,6 +21,8 @@ class LumaImage(
     val width: Int,
     val height: Int,
     val luminance: ByteArray,
+    /** The pooled buffer this frame's bytes live in, so whoever finishes with it can hand it back. */
+    val owner: LumaBuffer? = null,
 ) {
     init {
         require(luminance.size >= width * height) {
@@ -74,10 +80,10 @@ enum class DetectionSource {
 /**
  * Page detection (ARD 8, FR-CAP-002).
  *
- * Two implementations exist for the two states of the project: [DetectionSource.CLASSIC] ships today,
- * [DetectionSource.ML] arrives with its model in Phase 6. The camera asks the registry for whichever
- * is enabled by the `ml_detection` flag and falls back automatically, so a missing model degrades
- * rather than fails - which is the plan's own cut line for the learned detector.
+ * Two implementations exist, for two situations: the learned detector ([DetectionSource.ML]) is the default on
+ * every device, and the classic one ([DetectionSource.CLASSIC]) answers only when the learned one cannot run
+ * (a model that fails its hash, a session the runtime refuses). The registry falls back automatically, so a
+ * missing or broken model degrades the camera rather than stopping it.
  */
 interface DocumentDetector {
     val source: DetectionSource
@@ -92,6 +98,84 @@ interface DocumentDetector {
      * analysis thread, where a garbage collection pause is a dropped frame (NFR-PERF-002).
      */
     suspend fun detect(frame: LumaImage): Detection
+
+    /**
+     * Every page in the frame, best first (M1 1.18-01): several receipts on a table, a pile of cards. The default is the
+     * one page [detect] finds, when it is usable; a detector that can tell pages apart overrides it.
+     */
+    suspend fun detectAll(frame: LumaImage): List<Detection> =
+        detect(frame).takeIf { it.isUsable }?.let(::listOf).orEmpty()
+
+    /** Forgets whatever the detector remembers between frames; called when the viewfinder restarts. */
+    fun reset() = Unit
+}
+
+/**
+ * What the current capture mode knows about the page it is looking for (M1 1.3-10).
+ *
+ * A detector looks at pixels and knows nothing about intent. The capture mode does: a business card is 1.586
+ * times wider than it is tall, a receipt is a tall strip, a whiteboard fills the frame. That knowledge cannot
+ * change what the model sees, but it can change how much a result is believed, and that is all a hint does.
+ */
+data class DetectionHints(
+    /** Long side over short side of the expected page, or null for "any rectangle". */
+    val aspectPrior: Float? = null,
+    /**
+     * How far from [aspectPrior] a shape may be before it counts against the page, as a factor: with a prior of 3 and a
+     * spread of 2, anything from 1.5 to 6 is a match. A receipt is as long as the shop made it, so a single ratio
+     * would punish most of them; a business card has one ratio, and a spread near 1 says so.
+     */
+    val aspectSpread: Float = 1f,
+    /** True for pages expected to fill the frame edge to edge in bright, glossy light (whiteboards, slides). */
+    val toleratesGlare: Boolean = false,
+) {
+    /**
+     * Re-scores [detection] against these hints.
+     *
+     * The aspect check measures the quad's own sides in pixels, so it does not need the page to be square-on:
+     * the average of opposite sides is a fair estimate of the page's width and height under mild perspective.
+     * A match leaves the confidence alone; a page twice the prior's shape keeps only part of it. The scale is
+     * deliberately gentle - a hint is a prior, and a clearly detected page of an unexpected shape is still a page.
+     */
+    fun rescore(detection: Detection, frameWidth: Int, frameHeight: Int): Detection {
+        if (!detection.isUsable) return detection
+        var confidence = detection.confidence
+        val prior = aspectPrior
+        if (prior != null && prior > 0f) {
+            val p = detection.quad.points
+            fun px(a: Point, b: Point): Float =
+                hypot((a.x - b.x) * frameWidth, (a.y - b.y) * frameHeight)
+            val w = (px(p[0], p[1]) + px(p[3], p[2])) / 2f
+            val h = (px(p[0], p[3]) + px(p[1], p[2])) / 2f
+            if (w > 1f && h > 1f) {
+                val long = maxOf(w, h)
+                val short = minOf(w, h)
+                val gap = (abs(ln(long / short / maxOf(prior, 1f))) - ln(maxOf(aspectSpread, 1f))).coerceAtLeast(0f)
+                // 0 at a perfect match, 1 once the shapes differ by a factor of e (about 2.7).
+                val mismatch = (gap / 1f).coerceIn(0f, 1f)
+                confidence *= 1f - ASPECT_PENALTY * mismatch
+            }
+        }
+        if (toleratesGlare) {
+            val p = detection.quad.points
+            var sum = 0f
+            for (i in 0 until 4) {
+                val a = p[i]
+                val b = p[(i + 1) % 4]
+                sum += a.x * b.y - b.x * a.y
+            }
+            // A whiteboard or slide that covers most of the frame is the normal case, not a suspicious one.
+            if (abs(sum) / 2f > FULL_FRAME_COVERAGE) confidence = maxOf(confidence, GLARE_FLOOR)
+        }
+        return if (confidence == detection.confidence) detection else detection.copy(confidence = confidence)
+    }
+
+    companion object {
+        val NONE = DetectionHints()
+        private const val ASPECT_PENALTY = 0.5f
+        private const val FULL_FRAME_COVERAGE = 0.85f
+        private const val GLARE_FLOOR = 0.5f
+    }
 }
 
 /** Chooses between the available detectors (ADR-0014). */
@@ -110,16 +194,32 @@ class DetectorRegistry(
      * Runs the preferred detector and falls back when it is unavailable or reports nothing usable.
      *
      * The fallback is the important part: FR-CAP-002 says a detection failure means the full frame is
-     * used, not that the camera stops working.
+     * used, not that the camera stops working. [hints] re-score every candidate, so a mode's prior can
+     * make the second detector's answer the better one.
      */
-    suspend fun detect(frame: LumaImage): Detection {
+    suspend fun detect(frame: LumaImage, hints: DetectionHints = DetectionHints.NONE): Detection {
         val ordered = detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
         ordered.forEach { detector ->
-            val result = detector.detect(frame)
+            val result = hints.rescore(detector.detect(frame), frame.width, frame.height)
             if (result.isUsable) return result
         }
         return Detection.fullFrame(source = preferredSource())
     }
+
+    /**
+     * Every page in [frame], from whichever detector finds the most (M1 1.18-01). The learned detector finds one page; the classic
+     * one can find several, so the camera's several-documents mode gets its answer from there when it finds more.
+     */
+    suspend fun detectAll(frame: LumaImage, hints: DetectionHints = DetectionHints.NONE): List<Detection> {
+        val ordered = detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
+        val found = ordered.map { detector ->
+            detector.detectAll(frame).map { hints.rescore(it, frame.width, frame.height) }.filter { it.isUsable }
+        }
+        return found.maxByOrNull { it.size }.orEmpty()
+    }
+
+    /** Forgets every detector's frame-to-frame memory; the camera calls this whenever the viewfinder restarts. */
+    fun reset() = detectors.forEach { it.reset() }
 
     /** True when the learned detector is the one in use, for the diagnostics screen. */
     val isUsingMl: Boolean
@@ -128,3 +228,21 @@ class DetectorRegistry(
     private fun preferredSource(): DetectionSource =
         if (preferMl) DetectionSource.ML else DetectionSource.CLASSIC
 }
+
+/** [this] turned clockwise by [quarters] quarter turns; 0 returns the same picture. */
+fun LumaImage.turnedClockwise(quarters: Int): LumaImage {
+    var current = this
+    repeat(((quarters % QUARTER_TURNS) + QUARTER_TURNS) % QUARTER_TURNS) {
+        val w = current.width
+        val h = current.height
+        val out = ByteArray(w * h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) out[x * h + (h - 1 - y)] = current.luminance[row + x]
+        }
+        current = LumaImage(h, w, out)
+    }
+    return current
+}
+
+private const val QUARTER_TURNS = 4

@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Started** | 2026-10-07 |
-| **Current phase** | **1.1 complete (24 of 24). 1.2 Quiet glass complete (9 of 9).** Next: 1.3 Detection |
+| **Current phase** | **1.1, 1.2 complete. 1.3-1.14 built and committed, 1.15 partly (text grab only), 1.16, 1.17, 1.18, 1.19 (classic operations and the eraser; the learned ones are not built) 1.20 (glare removal and the ID photo maker, without the learned detector and segmenter) and 1.21 (page grade, proofreading, background re-reading) built** (see the per-phase status under each phase in [M1-scanning.md](M1-scanning.md); unmet items are listed there and in DEFERRALS). Next: 1.22 Tables (1.15-02..05, translation, is open) |
 | **Last verified** | `./gradlew verifyAll` → BUILD SUCCESSFUL, **186 gates**; `check` green; `[checkModuleGraph] 62 projects, 268 dependency edges, no violation`; `[checkFossClasspath] 503 components, none proprietary`; **324 screenshot comparisons**, 0 failures; `./gradlew designFidelity` → 7 artboards, 324 baselines indexed |
 | **Owned decisions** | Full Metro migration (D2, owner's choice) · whole of M1 in scope (owner's choice) |
 | **Waiting on** | Two *Done when* criteria that are not engineering gates. 1.2's asks for the **owner's sign-off on the fidelity report** — open `build/design-fidelity/index.html`. 1.1's asks for **a fresh clone with only JDK 24 installed**, which has never been run: everything below is verified on one machine |
@@ -14,6 +14,169 @@
 Each verified step is committed, so `git log` is the record of what actually passed.
 
 ---
+
+## 0. Recovery pass (2026-10-12/13): what using the app found
+
+M1 was marked complete, but on a phone the app crashed, ignored the Quiet glass design, and much of the
+scan flow did nothing. The gates above were green throughout: they test parts, and nothing drove the app.
+This pass drove the real APK on the emulator (`OpenScanner_API36`, camera set to `virtualscene` with a
+document on the wall poster) and fixed what it found. Branch `fix/m1-recovery`.
+
+**Broken, now fixed and seen working on the emulator**
+
+| Found | Cause | Fix |
+|---|---|---|
+| Crash when the app went to the background on onboarding (and five other screens) | Six `NavKey`s missing from `AppRouteSerializers` | Registered |
+| No page outline, no auto-capture, every shot a full-frame crop | `CameraEntries.detectors` was `DetectorRegistry? = null`; Metro passed the default | Required parameter |
+| Dock over every screen, hiding Review's tools and the document's Share | Shown unless the route was the camera | Library and Settings only |
+| Back bounced into Review; camera stayed bound under Review; Back from a document pushed another Library | `goTo` used for hand-overs and for Back | `AppNavigator.replaceTop`, `back()` |
+| Scans never rendered, read or indexed; search found nothing, not even titles | Camera finished through `CapturePersistence`, which cannot reach the pipeline | Camera requests processing; blank pages indexed by title |
+| Settings rows drawn on top of each other | `OsSettingsSectionFrame` content in a `Box` | `Column` |
+| Granting the camera in system settings did nothing until the screen was rebuilt | Permission read once | Re-read on resume |
+| "Unfinished scan · 0 pages" after opening and closing the camera | Any draft offered | Drafts with pages only |
+| Barcode mode said "Hold still" | Page guidance shown in a mode that reads codes | Mode prompt |
+
+**The design.** The root causes were in the design system, not the screens: the variable font declared
+one weight (titles hairline, bold synthetic), glass lost its tint alpha (solid slabs), Material defaults
+everywhere (filled icons, saffron on every control, text-only dock). Type, glass, components, icons
+(`OsIcons`, generated from the prototype's own paths), dock and orb were rebuilt to the board's values,
+then Library, Camera, Review, Document, Share, Search and Settings to their artboards, and the screens the
+board does not draw were brought into the same language. Screenshot baselines were re-recorded.
+
+**The page detector does not hold on real photographs** (measured, not fixed — the owner's call to keep it
+for now). On 6,652 test images of `DocCornerDataset` (evaluation only, research licence): IoU ≥ 0.90 on
+44% of ordinary page photos against 89% on the synthetic set; 96% on SmartDoc-style photos (n = 75); and a
+confident page on **89% of photos with no page** (the emulator's living room produces one). An edge-support
+gate on the predicted quad was measured and rejected: at 3–5% loss of good detections it removes only
+10–17% of false ones. The fix needs real photographs and negatives in training (task 1.3-13) or a
+presence model trained with negatives. See DEFERRALS §8.
+
+**OCR is sound.** PP-OCRv5 read a 3264×2448 receipt photo at 0.92 mean confidence, € signs included; a
+reference Python pipeline reproduced the app's output exactly on a weak (640 px) photo.
+
+## 0b. Finishing M1's engineering (2026-10-13)
+
+The owner asked for everything in M1 except training models and gathering data. What was still open as
+engineering was built, each piece tested on the host and, where it shows on screen, looked at on the
+emulator. Each line is a commit on `fix/m1-recovery`; what stays open is in DEFERRALS with its reason.
+
+| Item | What was built |
+|---|---|
+| 1.19-02 eraser | A magic wand (a tap selects a mark by its colour; undo takes back the whole tap); strokes turn with the page when it is rotated |
+| 1.16 scan for result | A stack another app asked for comes back as one document, never cut at separators |
+| 1.16-04 separators | Cutting a saved document at its separator sheets now has one Undo; the document stays as its first part |
+| 1.20-02 ID photo | A camera mode: one whole picture, then the maker, over the picture's document |
+| 1.22-01 tables | Every table on a page is read (separate grids, row blocks) and picked between on the table screen; a device test reads two |
+| 1.7-04 book | A "pp. 34–35" counter of the next spread, first in the controls, with the start page typed on an opaque sheet |
+| 1.20-01 glare | Finishing says how much glare went, or that the shots did not line up |
+| 1.14 passport | A shot whose machine-readable zone is not in view is pointed out at once |
+| 1.18-02 long pages | Where the pixels fit at several places the pieces' text names the join; a Long mode takes overlapping pieces with the last one's bottom shown faint, and joins them on Done |
+| 1.15-01 live text | Text grab reads the viewfinder every 1.5 s and outlines the lines to tap |
+| baselines | Text grab, live text, barcode result, book start, eraser, two tables, contact and passport sheets, word sheet, import, selection bar and move picker |
+
+**Found while using it, and fixed.** A camera photo's turn is in its EXIF tag, and an untouched page's
+render *is* its original: the pixel codec, the ID photo frame and the eraser wand read it lying on its
+side (the codec now applies the turn; anything it wrote has no tag). A book spread's second half dropped
+out of the camera's tray, because the reorder rebuilt the session from a stale copy. Leaving the ID photo
+maker left the app. The rotate chip said "this page" over a selection. Text grab showed page guidance and
+an auto-capture switch it has no use for.
+
+**Measured.** The Lite lane with 300 pages: every page processed and read in 618 s on the 2.5 GB
+emulator, timeline 280–310 MB, peak 424 MB (the 300 MB budget is not met; 1.24-02).
+
+## 0c. M1–M6 driven on the emulator (2026-10-18)
+
+The owner asked for everything from M1 to M6 to be verified. The merged `feature/m2-m6` APK was driven on the light AOSP
+emulator (`OpenScanner_Dev`, `tools/emulator/start-dev.ps1 -Install`) in seven rounds, one milestone (or half of one) per
+round, each by a tester agent with a checklist from this ROADMAP. Every defect a round reported was checked by hand before it
+was fixed; several were the emulator's own (its synthetic camera scene, GPU stalls) or a tester's mistake, and are not listed.
+The host unit tests went from about 550 failures to none outside the two modules below, in one serial pass at the end.
+
+**Broken, now fixed** (each seen working again on the emulator, unless marked *host test only*)
+
+| Found | Cause | Fix |
+|---|---|---|
+| Import sheet reopened on the last import; a discarded scan came back in the camera; Retake and Add pages from Review did nothing | `NavDisplay` had no ViewModel store per entry, so every screen's ViewModel lived as long as the activity | `rememberViewModelStoreNavEntryDecorator` in `OpenScannerNavHost`; the document's trash no longer cancellable when its screen closes |
+| A rotate or filter never showed in any thumbnail | Thumbnails rewritten under one path, which Coil keeps showing | `thumb_<crc>.webp`, the old one removed; page tiles fit rather than crop, so a turned page looks turned |
+| A turn tapped just before Save was lost; Back right after a filter dropped it | Commits wrote the screen's copy of the recipe; Back did not commit | `PageOperations` serialises recipe writes and commits a change onto the stored recipe (`updateRecipe`); Back commits |
+| PDF viewer: top bar under the status bar (could not be tapped), bottom bar, Merge and every tool screen's last button under the navigation bar | The shell gives screens no insets and these never asked for them | `OsScreen` pads the navigation bar (opt-out for six screens that pad themselves); viewer, History, PDF structure, snackbar, lock screen, landscape side bar |
+| Annotate showed a black page | The wet-ink `SurfaceView` sat behind the window (media overlay) | On top and translucent; its multi-buffered layer cleared |
+| Annotate and Go to were off the right edge; signatures could not be made | The viewer's bottom row overflowed at 360 dp; the signature sheets were drawn under the viewer's controls | View modes scroll in their slot; the sheets sit above the controls; the signature bar's count on its own line |
+| Fill and sign opened as the plain viewer | The tool asked for the mode before the document had opened, and the request was dropped | Held until the session starts |
+| ZIP export never wrote a file | `fd.sync()` after the zip had closed the file | Synced inside |
+| Sharing an expense report (CSV, XLSX) or a claim pack crashed the app | `FileStore.writeShared` returned the file's SHA-256, not its path | Returns the path |
+| PDFs could not be found by name; "invoice" found nothing | PDF documents have no page rows, so nothing indexed them; a query of filter words only left no words | A title row per PDF (`pdf:<id>`, back-filled at start); a filter-only query that finds nothing is searched as words |
+| Library order ignored Sort by name, size or pages | The list re-sorted by date for its headings | Headings follow the chosen date; other orders are one list |
+| IDs and cards, People and Kits could not be reached | Reachable only from a Home tile that is pinned from inside the shelf | Three entries in the Tools hub |
+| Page workbench: every Run failed | A blank watermark read as a form error | *Host test found*; Run, interleave, halves, stamps, N-up, booklet, rasterize seen writing |
+| Drive upload could leave two copies | A buffered POST is resent by `HttpURLConnection` when the reply is lost | Bodies stream unless the call is `repeatable` (the token request) *(host test only)* |
+| Smaller: lock screen Unlock below the fold; title clipped to "Librar" in a narrow pane; viewer sheets in the system face; "Edit first" dropped what was read; missing receipt values said "Does not add up"; EPUB said saved without saving; an empty ZIP from Extract images; no undo after deleting a document; edits dropped by Back in Edit content; the active-content banner could not be closed; "1 pages", "1 documents" and similar | — | Fixed |
+| No proactive section on the insurance letter: no dates, chips, phone or e-mail (6.3) | The Details sheet did not scroll, so everything below the values read from the text (notes, storage, the proactive section, Merge, Delete) was cut off; and a phone number with a 7-digit subscriber part (`+49 30 1234567`) never matched | The sheet scrolls; a phone group may have up to 8 digits; a row of prices (`24.90 49.80`) is not a phone; an amount or a phone does not run across a line break. `InsuranceLetterTest` replays the letter's recorded OCR |
+| Read a receipt missed the vendor and the total on receipt.jpg, and the date, total and VAT on invoice.jpg (6.2) | PP-OCR gives a printed row as separate pieces (`Subtotal` / `14.00`, `TOTAL` / `EUR` / amount), and the reader took each piece as a line; a shop name with no company word and no larger letters was never a vendor; `Invoice date: … Due date: …` on one line capped both dates as due dates | Pieces of one row are joined (`rowsOf`); the first plain name at the head of a receipt is its vendor; a date is judged by its own label; a price column before the amount gives the quantity and unit price. `RecordedReceiptsTest` replays both recorded pages, word boxes included. receipt.jpg's total runs off the paper (OCR reads `14`): it is read as printed and flagged "Does not add up"; a corrected fixture (`receipt-whole.jpg`) adds up |
+| No duplicate warning after re-importing receipt.jpg (6.3) | No page fingerprint was ever kept: the stage decoded the WebP thumbnail with the JPEG-only codec, got nothing, and so `duplicatesOf` always found nothing, for scans and imports alike | `PagePixels` decodes the thumbnail with the platform decoder; documents with no fingerprint are read once at start (`ProactiveStage.backfill`); a trashed copy is not offered; a duplicate is not repeated under "See also". The warning shows in the re-imported document's Details |
+
+**Not verified, or still open**
+
+- *Not reached by a round:* Drive, email and auto-export (2.4); keyboard shortcuts (2.5); the form designer's placement and
+  field detection (4.2); most review tools (4.3); expert compression, version restore and recipes (5.5); a rule running on an
+  import (6.5); kits, notes and people beyond opening them (6.6); share-safe masking (6.7). Each has host tests.
+- *Open:* 6.2's ≥ 90 % receipt target is still unmeasured on real receipts (the corpus and the two fixtures are written for
+  the tests); "invoices over 100" needs the deferred classifier; review-inbox cards do not name their
+  document; colour labels have no colour to draw (no palette tokens yet); the OCR PDF text layer has no spaces between words;
+  the share sheet's formats sit in a short scrolling area on an 800 dp phone.
+- *Host tests:* all pass except `engine:imaging:ml` and `engine:ocr:paddle`, whose test JVM exits at start on this machine
+  (ONNX Runtime needs the patched JDK). Screenshot baselines were not re-recorded, so pixel changes are not checked.
+
+## 0d. M7 Connected built and driven on the emulator (2026-10-19/20)
+
+The owner asked for Milestone 7 to be built and then tested on the AOSP emulator. 7.2 Self-hosted was deferred by the owner.
+Ten packages were built in the main checkout (decisions D1–D13 and the package table in [M7-connected.md](M7-connected.md),
+one note per phase under `phases/7.*`). The APK was driven on `OpenScanner_Dev` in three tester rounds plus checks by hand, from
+the checklists M7a (profiles, apps, migration, backup) and M7b (Wi-Fi transfer, automation, Files app, enterprise).
+Nothing is committed yet.
+
+**Seen working on the emulator**
+
+| Phase | What was checked |
+|---|---|
+| 7.1 Profiles | Make, edit, validate; share chip; Sending list; "already sent"; a password profile writes an encrypted PDF; profiles offered as rule actions by name |
+| 7.1 Cloud drives | OneDrive, SharePoint, OneNote, Dropbox, Box, Google Docs/Sheets hidden (no client ids in this build) |
+| 7.3 Migration | Folder with CamScanner, Adobe Scan and Lens exports, and a Genius Scan ZIP: dates and titles from the names, a non-scan left out, filed in a folder |
+| 7.3 Export | 39 document folders plus `library.json`, `library.csv`, `README.txt` |
+| 7.3 Backup | Encrypted `.osbackup` saved; wrong passphrase refused; preview and warning; restore brought a deleted document back |
+| 7.4 Notion, Slack | Token fields masked; a refused token is said on the Settings row |
+| 7.4 Obsidian | Scan note with frontmatter, embed and recognised text; PDF document note with its attachment |
+| 7.4 Wi-Fi transfer | Login page, PIN, list, PDF download; stops after 5 wrong PINs and says why; stops when the screen is left |
+| 7.5 Automation | QUERY and EXPORT replies with the key (seen through the test DPC's echo receiver); none with a wrong key or with the switch off; SCAN opens Receipt mode |
+| 7.5 Files app | OpenScanner root with folders and PDFs; a PDF opens |
+| 7.6 Enterprise | Test DPC as device owner: "Managed by your organisation" lists four rules; only Folder and email offered; cloud rows gone; screenshots black; Wi-Fi transfer gone from Tools; a Folder profile still sends. Owner removed afterwards |
+| 7.6 Offline | `fossOffline` APK has no `INTERNET` (merged-manifest gate and `aapt2 dump permissions`) |
+
+**Broken, now fixed**
+
+| Found | Cause | Fix |
+|---|---|---|
+| An imported or migrated PDF could not be shared or sent anywhere | A PDF document has no page rows: export failed with `export_no_pages`, the share sheet counted 0 pages and disabled every target, and the PDF viewer had no Share | Export sends the PDF document's own file; the sheet and the queue use the PDF's page count; "Share or send" leads the viewer's page tools (`ShareDocumentAction`) |
+| Box: a dropped part made the whole upload fail at the commit | The part loop moved on after a lost part, leaving a hole | The same part is sent again |
+| Box: a refused client id showed as a generic refusal | A streamed 401 has no readable body | A 401 from the token endpoint means the client |
+| Migration: dates read from names with no time threw | A lookup of a group the pattern does not have throws | Absent group reads as no time |
+| Migration: three apps' scans filed as "Adobe Scan import", titles "Adobe Scan scan …" | Ties went to the first app; the title added "scan" after a name ending in Scan | A tie is "Imported scans" with "Exported from several apps: …"; "Adobe Scan 2025-10-12" |
+| Long press on a search result trashed the document at once | Comment promised an undo nobody gave | Asks first |
+| Notion's first refusal said nothing; setup screens were dark text on a dark window | The check runs after the form closes; the activities used the system's dark theme with no paper | `connectProblem()` on the Settings row; setup screens on `PaperSurface` |
+| PDF documents had blank tiles in the library and in search | Tool results are made without a cover; search looked for a page row | Covers drawn in the background for any PDF without one; search uses the cover |
+| Library header stayed at "35 documents" | It counted the top level only, beside the whole library's size | The whole library at the top level |
+| Settings: Automation and Storage shared an order; opening Settings built the OCR, export and key-store engines | Order 230 twice; destinations and the automation service took them eagerly | Automation 240; those dependencies are `Lazy` |
+| Smaller: rule actions showed `notion`/`slack`; the profile form did not say where Folder files go; Format chips flush with the card edge; Automation said "Off" while on; vault reads on the main thread; a race could drop the share sheet's privacy offer | — | Fixed |
+
+**Not verified, or still open**
+
+- *Emulator limits:* "Share as calendar file" opens Bluetooth directly (the only app on the AOSP image that takes `text/calendar`);
+  no business-card document to check the vCard; events (`SCAN_FINISHED`, `OCR_DONE`) were not checked on the device, because
+  the events list offers known automation apps only.
+- *Not reached:* the Files app's search and its locked state; the App Actions voice shortcut; scheduled backups.
+- *Deferred:* see [DEFERRALS.md §9](../DEFERRALS.md); new there: a PDF document is shared as PDF only.
+- *Host tests:* the final serial run on 2026-10-20 passed: every M7 module, the modules changed by these fixes (domain, search,
+  library, viewer, sendto, the app), Konsist, and `checkOfflineManifest`. The whole-project `verifyAll` was not run.
 
 ## 1. Verified green
 

@@ -2,6 +2,7 @@
 import app.openscanner.buildlogic.AndroidConfig
 import app.openscanner.buildlogic.applyJvmToolchain
 import app.openscanner.buildlogic.catalog
+import app.openscanner.buildlogic.limitConcurrentTestJvms
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.withType
@@ -24,6 +25,7 @@ java {
 tasks.withType<Test>().configureEach {
     useJUnit()
     maxHeapSize = "2g"
+    limitConcurrentTestJvms(this)
 }
 
 /**

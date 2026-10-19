@@ -11,6 +11,7 @@ import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ShareRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -32,25 +33,32 @@ import dev.zacsweers.metro.SingleIn
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
-class EditorEntries
-    @Inject
-    constructor(
-        private val navigator: AppNavigator,
-        /** The filters the review screen's strip offers. */
-        private val filters: List<FilterSpec>,
-    ) : EntryInstaller {
-        override val order: Int = 80
+@Inject
+class EditorEntries(
+    private val navigator: AppNavigator,
+    /** The filters the review screen's strip offers. */
+    private val filters: List<FilterSpec>,
+) : EntryInstaller {
+    override val order: Int = 80
 
-        override fun EntryProviderScope<NavKey>.install() {
-            entry<EditorRoute> { route ->
-                ReviewScreen(
-                    documentId = DocumentId(route.documentId),
-                    startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
-                    filters = filters,
-                    onDone = { navigator.goTo(DocumentRoute(route.documentId)) },
-                    onAddPages = { navigator.goTo(CameraRoute) },
-                    onRetake = { navigator.goTo(CameraRoute) },
-                )
-            }
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<EditorRoute> { route ->
+            ReviewScreen(
+                documentId = DocumentId(route.documentId),
+                startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
+                filters = filters,
+                onDone = { navigator.replaceTop(DocumentRoute(route.documentId)) },
+                onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                onRetake = { pageId ->
+                    navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
+                },
+                onBack = { navigator.back() },
+                // Saved, then shared: the document is what the back button finds after the share (FR-UX-003).
+                onShare = {
+                    navigator.replaceTop(DocumentRoute(route.documentId))
+                    navigator.goTo(ShareRoute(route.documentId, quick = true))
+                },
+            )
         }
     }
+}

@@ -32,9 +32,21 @@ object FilenameTemplate {
         pageCount: Int,
         counter: Int = 1,
         now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
+    ): String = sanitise(expand(template, document, pageCount, counter, now))
+
+    /**
+     * [resolve] without the file-name rules: the tokens are filled in and the text is otherwise kept as written. An email's
+     * subject and body use this, because a body has line breaks and is longer than a file name may be (FR-SND-005).
+     */
+    fun expand(
+        template: String,
+        document: Document,
+        pageCount: Int,
+        counter: Int = 1,
+        now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
     ): String {
         val base = if (template.isBlank()) DEFAULT else template
-        val resolved = TOKEN.replace(base) { match ->
+        return TOKEN.replace(base) { match ->
             val body = match.groupValues[1]
             when {
                 body.equals("title", true) -> {
@@ -51,6 +63,15 @@ object FilenameTemplate {
 
                 body.equals("pages", true) -> {
                     pageCount.toString()
+                }
+
+                // What was read off the paper (M1 1.16-03): nothing when nothing was, so a name never says "null".
+                body.equals("barcode", true) -> {
+                    document.barcode.orEmpty()
+                }
+
+                body.equals("asn", true) -> {
+                    document.asn?.toString().orEmpty()
                 }
 
                 body.equals("date", true) -> {
@@ -79,7 +100,6 @@ object FilenameTemplate {
                 }
             }
         }
-        return sanitise(resolved)
     }
 
     /** A user-written pattern that turns out not to be legal falls back to the plain date. */
@@ -127,7 +147,9 @@ object FilenameTemplate {
     private const val MAX_LENGTH = 120
     private const val DATE_PATTERN = "yyyy-MM-dd"
     private const val TIME_PATTERN = "HHmmss"
-    private val TOKEN = Regex("""\{([^{}]+)}""")
+    // The closing brace is escaped: Android's regex engine (ICU) rejects a bare `}`, which the JVM's accepts, and a pattern that
+    // fails to compile here fails the first export on a device (found by `ScanForResultTest`, not by any host test).
+    private val TOKEN = Regex("""\{([^{}]+)\}""")
     private val RESERVED = setOf(
         "CON", "PRN", "AUX", "NUL",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",

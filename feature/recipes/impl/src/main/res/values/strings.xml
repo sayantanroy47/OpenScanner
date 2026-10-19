@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the PDF recipes (FR-WFL-003, phase 5.5): the recipe list, the editor, the run setup and a run's progress. A recipe is a saved
+  chain of PDF tools run on many documents at once, imported and exported as JSON.
+-->
+<resources>
+    <string name="os_feature_recipes_impl_cd_back">Back</string>
+    <string name="os_feature_recipes_impl_tool_title">Recipes</string>
+    <string name="os_feature_recipes_impl_tool_subtitle">Save a chain of PDF tools and run it on many documents</string>
+
+    <string name="os_feature_recipes_impl_title">Recipes</string>
+    <plurals name="os_feature_recipes_impl_documents_chosen">
+        <item quantity="one">%1$d document chosen. Pick a recipe to run on it.</item>
+        <item quantity="other">%1$d documents chosen. Pick a recipe to run on them.</item>
+    </plurals>
+    <string name="os_feature_recipes_impl_choose_hint">Tap a recipe to run it on the documents you chose.</string>
+    <string name="os_feature_recipes_impl_new">New recipe</string>
+    <string name="os_feature_recipes_impl_import">Import</string>
+    <string name="os_feature_recipes_impl_saved">Saved recipes</string>
+    <string name="os_feature_recipes_impl_empty_title">No recipes yet</string>
+    <string name="os_feature_recipes_impl_empty_message">A recipe chains PDF tools, such as compress, rename and protect, and runs them on each document in turn.</string>
+    <string name="os_feature_recipes_impl_run_hint">Run on the chosen documents</string>
+    <string name="os_feature_recipes_impl_cd_edit">Edit %1$s</string>
+    <string name="os_feature_recipes_impl_cd_export">Export %1$s as JSON</string>
+    <string name="os_feature_recipes_impl_cd_delete">Delete %1$s</string>
+    <string name="os_feature_recipes_impl_runs">Recent runs</string>
+    <string name="os_feature_recipes_impl_no_runs">No runs yet.</string>
+    <string name="os_feature_recipes_impl_unknown_recipe">Recipe</string>
+    <string name="os_feature_recipes_impl_run_finished">Finished %1$s</string>
+    <string name="os_feature_recipes_impl_run_working">Started %1$s</string>
+    <string name="os_feature_recipes_impl_undo">Undo</string>
+    <string name="os_feature_recipes_impl_deleted">Recipe deleted</string>
+    <string name="os_feature_recipes_impl_dismiss">Dismiss</string>
+    <string name="os_feature_recipes_impl_msg_imported">Recipe imported</string>
+    <string name="os_feature_recipes_impl_msg_import_rejected">This file is not a recipe this app can use. See the reasons below.</string>
+    <string name="os_feature_recipes_impl_msg_import_unreadable">The file could not be read, or it is too large to be a recipe.</string>
+    <string name="os_feature_recipes_impl_msg_restored">Recipe restored</string>
+    <string name="os_feature_recipes_impl_msg_deleted">Recipe removed</string>
+    <string name="os_feature_recipes_impl_msg_exported">Recipe exported</string>
+    <string name="os_feature_recipes_impl_msg_export_failed">The recipe could not be exported.</string>
+
+    <string name="os_feature_recipes_impl_edit_title">Edit recipe</string>
+    <string name="os_feature_recipes_impl_edit_new">New recipe</string>
+    <string name="os_feature_recipes_impl_name">Name</string>
+    <string name="os_feature_recipes_impl_steps">Steps</string>
+    <string name="os_feature_recipes_impl_no_steps_yet">No steps yet. Add one below; each runs in turn on every document.</string>
+    <string name="os_feature_recipes_impl_add_step">Add a step</string>
+    <string name="os_feature_recipes_impl_step_limit">A recipe can have at most %1$d steps.</string>
+    <string name="os_feature_recipes_impl_save">Save recipe</string>
+    <string name="os_feature_recipes_impl_step_number">%1$d. %2$s</string>
+    <string name="os_feature_recipes_impl_cd_move_up">Move step %1$d up</string>
+    <string name="os_feature_recipes_impl_cd_move_down">Move step %1$d down</string>
+    <string name="os_feature_recipes_impl_cd_remove_step">Remove step %1$d</string>
+    <string name="os_feature_recipes_impl_missing_title">Recipe not found</string>
+    <string name="os_feature_recipes_impl_missing_message">This recipe is no longer saved.</string>
+
+    <string name="os_feature_recipes_impl_setup_title">Run recipe</string>
+    <string name="os_feature_recipes_impl_setup_summary">%1$d steps, %2$d documents to process.</string>
+    <plurals name="os_feature_recipes_impl_setup_skipped">
+        <item quantity="one">%1$d document has no PDF file and is left out.</item>
+        <item quantity="other">%1$d documents have no PDF file and are left out.</item>
+    </plurals>
+    <string name="os_feature_recipes_impl_setup_no_documents">Choose at least one PDF document to run the recipe on.</string>
+    <string name="os_feature_recipes_impl_setup_password_hint">A step of this recipe protects the output. Enter the password it will use. The password is not saved.</string>
+    <string name="os_feature_recipes_impl_setup_password">Password</string>
+    <string name="os_feature_recipes_impl_setup_password_required">Enter a password for the protected files.</string>
+    <string name="os_feature_recipes_impl_setup_start">Start run</string>
+
+    <string name="os_feature_recipes_impl_run_title">Recipe run</string>
+    <string name="os_feature_recipes_impl_run_progress">%1$d of %2$d documents handled</string>
+    <string name="os_feature_recipes_impl_run_result">%1$d succeeded, %2$d failed</string>
+    <string name="os_feature_recipes_impl_run_missing_title">Run not found</string>
+    <string name="os_feature_recipes_impl_run_missing_message">This run is no longer recorded.</string>
+    <string name="os_feature_recipes_impl_item_waiting">Waiting</string>
+    <string name="os_feature_recipes_impl_item_working">Working on it</string>
+    <string name="os_feature_recipes_impl_item_done">Done</string>
+
+    <string name="os_feature_recipes_impl_problem_not_json">This file is not a recipe. It is not valid JSON.</string>
+    <string name="os_feature_recipes_impl_problem_wrong_schema">This is not an OpenScanner recipe file.</string>
+    <string name="os_feature_recipes_impl_problem_version">This recipe was made by a newer version of the app (format %1$d).</string>
+    <string name="os_feature_recipes_impl_problem_no_name">Give the recipe a name.</string>
+    <string name="os_feature_recipes_impl_problem_name_long">The name is %1$d characters long. The limit is %2$d.</string>
+    <string name="os_feature_recipes_impl_problem_no_steps">Add at least one step.</string>
+    <string name="os_feature_recipes_impl_problem_too_many">A recipe can have at most %1$d steps. This one has %2$d.</string>
+    <string name="os_feature_recipes_impl_problem_unknown_step">Step %1$d uses a step this app does not have: %2$s.</string>
+    <string name="os_feature_recipes_impl_problem_bad_params">Step %1$d (%2$s): %3$s.</string>
+
+    <string name="os_feature_recipes_impl_reason_unreadable">The file could not be read.</string>
+    <string name="os_feature_recipes_impl_reason_password">This step needs a password, and none was given.</string>
+    <string name="os_feature_recipes_impl_reason_failed">A step could not finish on this document.</string>
+    <string name="os_feature_recipes_impl_reason_ocr">Text recognition is not available on this device.</string>
+    <string name="os_feature_recipes_impl_reason_glyph">The text uses a character the font does not have.</string>
+    <string name="os_feature_recipes_impl_reason_font">The app font could not be read.</string>
+    <string name="os_feature_recipes_impl_reason_send">The document could not be sent.</string>
+    <string name="os_feature_recipes_impl_reason_rename">The name template gave no name.</string>
+    <string name="os_feature_recipes_impl_reason_settings">A setting of this step is not valid.</string>
+    <string name="os_feature_recipes_impl_reason_unknown_step">This app does not have a step the recipe uses.</string>
+    <string name="os_feature_recipes_impl_reason_work_missing">The working copy was lost. The original document is unchanged.</string>
+    <string name="os_feature_recipes_impl_reason_other">The document could not be processed.</string>
+
+    <string name="os_feature_recipes_impl_step_compress">Compress</string>
+    <string name="os_feature_recipes_impl_step_rename">Rename</string>
+    <string name="os_feature_recipes_impl_step_protect">Protect with a password</string>
+    <string name="os_feature_recipes_impl_step_make_searchable">Make searchable</string>
+    <string name="os_feature_recipes_impl_step_page_numbers">Page numbers</string>
+    <string name="os_feature_recipes_impl_step_watermark">Watermark</string>
+    <string name="os_feature_recipes_impl_step_send">Send to a destination</string>
+
+    <string name="os_feature_recipes_impl_param_max_dpi">Largest image resolution (dpi)</string>
+    <string name="os_feature_recipes_impl_param_jpeg_quality">JPEG quality (1 to 100)</string>
+    <string name="os_feature_recipes_impl_param_color_mode">Colours</string>
+    <string name="os_feature_recipes_impl_param_subset_fonts">Keep only the font characters used</string>
+    <string name="os_feature_recipes_impl_param_object_streams">Pack small objects</string>
+    <string name="os_feature_recipes_impl_param_drop_thumbnails">Remove page thumbnails</string>
+    <string name="os_feature_recipes_impl_param_print">Allow printing</string>
+    <string name="os_feature_recipes_impl_param_copy">Allow copying text</string>
+    <string name="os_feature_recipes_impl_param_modify">Allow changes</string>
+    <string name="os_feature_recipes_impl_param_annotate">Allow comments</string>
+    <string name="os_feature_recipes_impl_param_template">Name template</string>
+    <string name="os_feature_recipes_impl_param_mode">Pages to read</string>
+    <string name="os_feature_recipes_impl_param_format">Page number format</string>
+    <string name="os_feature_recipes_impl_param_position">Position</string>
+    <string name="os_feature_recipes_impl_param_start_at">First number</string>
+    <string name="os_feature_recipes_impl_param_size">Size in points</string>
+    <string name="os_feature_recipes_impl_param_skip_first">Leave the first page unnumbered</string>
+    <string name="os_feature_recipes_impl_param_text">Watermark text</string>
+    <string name="os_feature_recipes_impl_param_strength">Strength</string>
+    <string name="os_feature_recipes_impl_param_destination">Destination</string>
+
+    <string name="os_feature_recipes_impl_choice_keep">Keep colour</string>
+    <string name="os_feature_recipes_impl_choice_grayscale">Grey</string>
+    <string name="os_feature_recipes_impl_choice_black_and_white">Black and white</string>
+    <string name="os_feature_recipes_impl_choice_skip_text">Only pages with no text</string>
+    <string name="os_feature_recipes_impl_choice_redo_bad">Pages with no or unusable text</string>
+    <string name="os_feature_recipes_impl_choice_force">Every page, read again</string>
+    <string name="os_feature_recipes_impl_choice_bottom_center">Bottom centre</string>
+    <string name="os_feature_recipes_impl_choice_bottom_left">Bottom left</string>
+    <string name="os_feature_recipes_impl_choice_bottom_right">Bottom right</string>
+    <string name="os_feature_recipes_impl_choice_top_center">Top centre</string>
+    <string name="os_feature_recipes_impl_choice_top_left">Top left</string>
+    <string name="os_feature_recipes_impl_choice_top_right">Top right</string>
+    <string name="os_feature_recipes_impl_choice_light">Light</string>
+    <string name="os_feature_recipes_impl_choice_medium">Medium</string>
+    <string name="os_feature_recipes_impl_choice_dark">Dark</string>
+</resources>

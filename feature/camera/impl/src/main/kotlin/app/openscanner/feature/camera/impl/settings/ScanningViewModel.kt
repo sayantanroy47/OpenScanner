@@ -28,8 +28,17 @@ sealed interface ScanningAction {
     data class SetShutterSound(val enabled: Boolean) : ScanningAction
     data class SetRememberTorch(val enabled: Boolean) : ScanningAction
     data class SetContinuationMillis(val millis: Int) : ScanningAction
+    data class SetHandsFreeIntervalMillis(val millis: Int) : ScanningAction
     data class SetDefaultMode(val modeId: String) : ScanningAction
     data class SetDefaultFilter(val filterId: String) : ScanningAction
+    data class SetContinuousMode(val enabled: Boolean) : ScanningAction
+    data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
+    data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
+    data class SetEvidenceStamp(val enabled: Boolean) : ScanningAction
+    data class SetBarcodeHistory(val enabled: Boolean) : ScanningAction
+
+    /** A sheet of [count] ASN labels was printed: the next one starts after it. */
+    data class AsnLabelsPrinted(val count: Int) : ScanningAction
 }
 
 @ViewModelKey
@@ -68,6 +77,30 @@ class ScanningViewModel(
                         current.copy(shutterSound = action.enabled)
                     }
 
+                    is ScanningAction.SetContinuousMode -> {
+                        current.copy(continuousMode = action.enabled)
+                    }
+
+                    is ScanningAction.SetSplitAtSeparators -> {
+                        current.copy(splitAtSeparators = action.enabled)
+                    }
+
+                    is ScanningAction.SetDropBlankBacks -> {
+                        current.copy(dropBlankBacks = action.enabled)
+                    }
+
+                    is ScanningAction.SetEvidenceStamp -> {
+                        current.copy(evidenceStamp = action.enabled)
+                    }
+
+                    is ScanningAction.SetBarcodeHistory -> {
+                        current.copy(barcodeHistory = action.enabled)
+                    }
+
+                    is ScanningAction.AsnLabelsPrinted -> {
+                        current.copy(nextAsnLabel = current.nextAsnLabel + action.count)
+                    }
+
                     is ScanningAction.SetRememberTorch -> {
                         current.copy(rememberTorch = action.enabled)
                     }
@@ -75,6 +108,12 @@ class ScanningViewModel(
                     is ScanningAction.SetContinuationMillis -> {
                         current.copy(
                             continuationMillis = action.millis.coerceIn(ScanningSettings.CONTINUATION_RANGE),
+                        )
+                    }
+
+                    is ScanningAction.SetHandsFreeIntervalMillis -> {
+                        current.copy(
+                            handsFreeIntervalMillis = action.millis.coerceIn(ScanningSettings.HANDS_FREE_RANGE),
                         )
                     }
 

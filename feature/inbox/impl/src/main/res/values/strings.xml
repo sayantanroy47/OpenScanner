@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="os_feature_inbox_impl_title">Review inbox</string>
+    <string name="os_feature_inbox_impl_subtitle">The app\'s suggestions wait here until you decide. Anything it is not sure of is never applied on its own.</string>
+
+    <string name="os_feature_inbox_impl_tab_review">To review</string>
+    <string name="os_feature_inbox_impl_tab_history">History</string>
+    <string name="os_feature_inbox_impl_tab_people">People</string>
+    <string name="os_feature_inbox_impl_tab_fields">Fields</string>
+
+    <string name="os_feature_inbox_impl_review_empty_title">Nothing to review</string>
+    <string name="os_feature_inbox_impl_review_empty_message">Suggestions appear here when the app is less sure than it needs to be. Each one shows the part of the page it came from.</string>
+    <string name="os_feature_inbox_impl_crop_description">The part of the page this was read from</string>
+    <string name="os_feature_inbox_impl_confidence">Sure: %1$d %%</string>
+    <string name="os_feature_inbox_impl_document">Document: %1$s</string>
+
+    <string name="os_feature_inbox_impl_kind_name">Name</string>
+    <string name="os_feature_inbox_impl_kind_date">Date</string>
+    <string name="os_feature_inbox_impl_kind_title">Title</string>
+    <string name="os_feature_inbox_impl_kind_correspondent">Correspondent</string>
+    <string name="os_feature_inbox_impl_kind_folder">Folder</string>
+    <string name="os_feature_inbox_impl_kind_tag">Tag</string>
+    <string name="os_feature_inbox_impl_kind_type">Type</string>
+    <string name="os_feature_inbox_impl_kind_field">Field</string>
+    <string name="os_feature_inbox_impl_kind_other">Suggestion</string>
+
+    <string name="os_feature_inbox_impl_why_date_unlabelled">Read as the date from “%1$s”. No label says it is the document date.</string>
+    <string name="os_feature_inbox_impl_why_title_line">Read as the title from “%1$s”.</string>
+    <string name="os_feature_inbox_impl_why_name_from_text">The name would change because of “%1$s”, which the app is not sure of.</string>
+    <string name="os_feature_inbox_impl_why_identifier_iban">The bank account %1$s belongs to this correspondent already.</string>
+    <string name="os_feature_inbox_impl_why_identifier_tax">The tax number %1$s belongs to this correspondent already.</string>
+    <string name="os_feature_inbox_impl_why_letterhead">Named at the top of the first page: “%1$s”.</string>
+    <string name="os_feature_inbox_impl_why_repeated_issuer">The same name is on %1$s other documents.</string>
+    <string name="os_feature_inbox_impl_why_learned">Filed like your other documents with these words.</string>
+    <string name="os_feature_inbox_impl_why_rule_held">The rule “%1$s” matched, but the app was not sure enough to run it. Apply runs it; Dismiss drops it.</string>
+    <string name="os_feature_inbox_impl_kind_rule">Rule match</string>
+    <string name="os_feature_inbox_impl_action_apply">Apply</string>
+    <string name="os_feature_inbox_impl_action_dismiss">Dismiss</string>
+    <string name="os_feature_inbox_impl_why_logo">The letterhead looks like this correspondent\'s other documents, with %1$s of 64 bits different.</string>
+    <string name="os_feature_inbox_impl_why_custom_labelled">Found next to “%1$s” on the page.</string>
+    <string name="os_feature_inbox_impl_why_custom_from_date">Taken from the document date for “%1$s”.</string>
+    <string name="os_feature_inbox_impl_why_generic">Read from the text.</string>
+
+    <string name="os_feature_inbox_impl_action_accept">Accept</string>
+    <string name="os_feature_inbox_impl_action_edit">Edit</string>
+    <string name="os_feature_inbox_impl_action_reject">Reject</string>
+    <string name="os_feature_inbox_impl_action_undo">Undo</string>
+    <string name="os_feature_inbox_impl_action_save">Save</string>
+    <string name="os_feature_inbox_impl_action_cancel">Cancel</string>
+    <string name="os_feature_inbox_impl_edit_title">Change the suggestion</string>
+    <string name="os_feature_inbox_impl_edit_value">Value</string>
+
+    <string name="os_feature_inbox_impl_notice_accepted">Accepted. You can undo it in History.</string>
+    <string name="os_feature_inbox_impl_notice_rejected">Rejected. It will not come back for this document.</string>
+    <string name="os_feature_inbox_impl_notice_undone">Undone.</string>
+    <string name="os_feature_inbox_impl_notice_dismiss">Dismiss</string>
+    <string name="os_feature_inbox_impl_alternatives">Or file it under</string>
+    <string name="os_feature_inbox_impl_choose_another">Choose another</string>
+    <string name="os_feature_inbox_impl_notice_refused">That could not be applied. It may already be done, or the value is not valid.</string>
+
+    <string name="os_feature_inbox_impl_history_empty_title">No AI changes yet</string>
+    <string name="os_feature_inbox_impl_history_empty_message">Names, dates and filings the app applies, and the ones you accept, are listed here with undo.</string>
+    <string name="os_feature_inbox_impl_history_auto">Applied by the app</string>
+    <string name="os_feature_inbox_impl_history_accepted">You accepted this</string>
+    <string name="os_feature_inbox_impl_history_person">You changed this</string>
+    <string name="os_feature_inbox_impl_history_undone">Undone</string>
+    <string name="os_feature_inbox_impl_history_change">From “%1$s” to “%2$s”</string>
+    <string name="os_feature_inbox_impl_history_change_empty">Nothing before this change</string>
+
+    <string name="os_feature_inbox_impl_people_empty_title">No correspondents yet</string>
+    <string name="os_feature_inbox_impl_people_empty_message">Correspondents appear from letterheads, tax numbers and bank accounts that the app reads.</string>
+    <plurals name="os_feature_inbox_impl_people_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <string name="os_feature_inbox_impl_people_show">Show documents</string>
+    <string name="os_feature_inbox_impl_people_hide">Hide documents</string>
+    <string name="os_feature_inbox_impl_people_no_documents">No documents from this correspondent yet.</string>
+
+    <string name="os_feature_inbox_impl_fields_type">Document type</string>
+    <string name="os_feature_inbox_impl_fields_empty_title">No custom fields for this type</string>
+    <string name="os_feature_inbox_impl_fields_empty_message">A field such as a policy number is filled from the text when the app finds it next to its name.</string>
+    <string name="os_feature_inbox_impl_fields_name">Field name</string>
+    <string name="os_feature_inbox_impl_fields_kind">Kind</string>
+    <string name="os_feature_inbox_impl_fields_choices">Options, one per line</string>
+    <string name="os_feature_inbox_impl_fields_add">Add field</string>
+    <string name="os_feature_inbox_impl_fields_remove">Remove</string>
+    <string name="os_feature_inbox_impl_fields_invalid">Enter a name that is not already used for this type, and at least two options for a choice.</string>
+    <string name="os_feature_inbox_impl_kind_text">Text</string>
+    <string name="os_feature_inbox_impl_kind_number">Number</string>
+    <string name="os_feature_inbox_impl_kind_date_field">Date</string>
+    <string name="os_feature_inbox_impl_kind_money">Money</string>
+    <string name="os_feature_inbox_impl_kind_choice">Choice</string>
+
+    <string name="os_feature_inbox_impl_settings_title">Suggestions</string>
+    <string name="os_feature_inbox_impl_settings_subtitle">Suggestions the app is not sure of, the changes it made, the people it found, and your custom fields.</string>
+    <string name="os_feature_inbox_impl_settings_waiting">%1$d waiting for you</string>
+    <string name="os_feature_inbox_impl_settings_open">Open the inbox</string>
+</resources>

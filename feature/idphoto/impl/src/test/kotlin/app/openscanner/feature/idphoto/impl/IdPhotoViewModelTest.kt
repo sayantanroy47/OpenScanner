@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.idphoto.impl
+
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.idphoto.IdPhotoExporter
+import app.openscanner.core.domain.idphoto.IdPhotoMaker
+import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.PipelineStep
+import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.imaging.StepInput
+import app.openscanner.core.domain.imaging.StepOutput
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Ids
+import app.openscanner.core.model.PageId
+import app.openscanner.core.presets.IdPhotoPresets
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.imaging.PixelCodec
+import app.openscanner.engine.imaging.PixelImage
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.nio.ByteBuffer
+
+/** The ID photo screen's rules with the real maker, repository and view model over fake tables (M1 1.20-02). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class IdPhotoViewModelTest {
+    @get:Rule
+    val temp = TemporaryFileStoreRule()
+
+    private val store = FakeDocumentStore()
+    private val dispatchers = TestDispatchers(eager = true)
+    private val repository by lazy {
+        DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
+    }
+
+    private object RawCodec : PixelCodec {
+        override fun decode(jpeg: ByteArray): PixelImage? {
+            if (jpeg.size < 8) return null
+            val buffer = ByteBuffer.wrap(jpeg)
+            val w = buffer.int
+            val h = buffer.int
+            return runCatching { PixelImage(w, h, jpeg.copyOfRange(8, jpeg.size)) }.getOrNull()
+        }
+
+        override fun encode(image: PixelImage, quality: Int): ByteArray {
+            val buffer = ByteBuffer.allocate(8 + image.rgb.size).putInt(image.width).putInt(image.height)
+            return buffer.put(image.rgb).array()
+        }
+    }
+
+    private val identity = object : PipelineStep {
+        override val id = "warp"
+
+        override suspend fun process(input: StepInput): OsResult<StepOutput> {
+            val image = RawCodec.decode(input.jpeg)!!
+            return OsResult.success(StepOutput(input.jpeg, image.width, image.height))
+        }
+    }
+
+    private val maker by lazy {
+        IdPhotoMaker(
+            repository,
+            PageRenderer(temp.store, RenderPipeline(listOf(identity)), dispatchers),
+            RawCodec,
+            IdPhotoExporter(RawCodec, dispatchers),
+            temp.store,
+            dispatchers,
+        )
+    }
+
+    @Before
+    fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun resetMain() = Dispatchers.resetMain()
+
+    private suspend fun page(): Pair<DocumentId, PageId> {
+        val document = repository.create(title = "Selfie", isDraft = false)
+        val id = Ids.page()
+        val image = PixelImage.filled(600, 800, 230, 232, 236)
+        for (y in 200 until 460) for (x in 220 until 380) image.set(x, y, 224, 172, 140)
+        val file = temp.store.originalFile(document.id, id).apply {
+            parentFile?.mkdirs()
+            writeBytes(RawCodec.encode(image, 95))
+        }
+        repository.addPage(document.id, file.absolutePath, "h", "capture", pageId = id, width = 600, height = 800)
+        return document.id to id
+    }
+
+    private suspend fun viewModel(): IdPhotoViewModel {
+        val (document, id) = page()
+        return IdPhotoViewModel(document, id, maker)
+    }
+
+    @Test
+    fun it_opens_on_the_first_preset_with_the_picture_loaded_and_a_frame_in_the_picture() = runTest {
+        val vm = viewModel()
+        val state = vm.uiState.value
+
+        assertThat(state.loading).isFalse()
+        assertThat(state.sourceWidth).isEqualTo(600)
+        assertThat(state.preset).isEqualTo(IdPhotoPresets.all.first())
+        val crop = state.crop!!
+        assertThat(crop.width / crop.height).isWithin(1e-3f).of(state.preset!!.aspect)
+        assertThat(state.step).isEqualTo(IdPhotoStep.FRAME)
+    }
+
+    @Test
+    fun moving_zooming_and_choosing_a_preset_change_the_frame_and_stay_inside_their_limits() = runTest {
+        val vm = viewModel()
+        val before = vm.uiState.value.crop!!
+
+        vm.onAction(IdPhotoAction.Zoom(2f))
+        assertThat(vm.uiState.value.crop!!.height).isWithin(1e-2f).of(before.height / 2f)
+
+        vm.onAction(IdPhotoAction.Move(5f, -5f))
+        assertThat(vm.uiState.value.centreX).isEqualTo(1f)
+        assertThat(vm.uiState.value.centreY).isEqualTo(0f)
+
+        repeat(40) { vm.onAction(IdPhotoAction.Zoom(2f)) }
+        assertThat(vm.uiState.value.zoom).isAtMost(8f)
+
+        vm.onAction(IdPhotoAction.SelectPreset("canada_passport"))
+        assertThat(vm.uiState.value.preset!!.id).isEqualTo("canada_passport")
+        vm.onAction(IdPhotoAction.SelectPreset("no_such_preset"))
+        assertThat(vm.uiState.value.preset!!.id).isEqualTo("canada_passport")
+    }
+
+    @Test
+    fun making_the_photo_moves_to_the_result_with_its_size_and_the_sheet() = runTest {
+        val vm = viewModel()
+        vm.onAction(IdPhotoAction.SelectPreset("uk_passport"))
+        vm.onAction(IdPhotoAction.SetSheet(SheetOption.FOUR_BY_SIX))
+        vm.onAction(IdPhotoAction.SetBackground(BackgroundOption.KEEP))
+
+        vm.onAction(IdPhotoAction.Make)
+
+        val state = vm.uiState.value
+        assertThat(state.step).isEqualTo(IdPhotoStep.RESULT)
+        val outcome = state.outcome!!
+        assertThat(outcome.widthPx).isEqualTo(413)
+        assertThat(outcome.heightPx).isEqualTo(531)
+        assertThat(outcome.copies).isEqualTo(8)
+        assertThat(outcome.sheetPath).isNotNull()
+        assertThat(outcome.backgroundReplaced).isFalse()
+        assertThat(java.io.File(outcome.photoPath).isFile).isTrue()
+
+        vm.onAction(IdPhotoAction.BackToFrame)
+        assertThat(vm.uiState.value.step).isEqualTo(IdPhotoStep.FRAME)
+    }
+
+    @Test
+    fun no_sheet_means_no_sheet_file() = runTest {
+        val vm = viewModel()
+        vm.onAction(IdPhotoAction.SetSheet(SheetOption.NONE))
+
+        vm.onAction(IdPhotoAction.Make)
+
+        assertThat(vm.uiState.value.outcome!!.sheetPath).isNull()
+    }
+
+    @Test
+    fun saving_files_a_document_once() = runTest {
+        val vm = viewModel()
+        vm.onAction(IdPhotoAction.Make)
+
+        vm.onAction(IdPhotoAction.SaveToLibrary("ID photo"))
+        val saved = vm.uiState.value.savedDocument
+
+        assertThat(saved).isNotNull()
+        assertThat(vm.uiState.value.message).isEqualTo(IdPhotoMessage.SAVED)
+        assertThat(repository.pages(saved!!)).isNotEmpty()
+        val count = repository.pages(saved).size
+
+        vm.onAction(IdPhotoAction.SaveToLibrary("ID photo"))
+        assertThat(repository.pages(saved)).hasSize(count)
+        vm.onAction(IdPhotoAction.MessageShown)
+        assertThat(vm.uiState.value.message).isNull()
+    }
+
+    @Test
+    fun a_page_that_cannot_be_read_says_so() = runTest {
+        val document = repository.create(title = "Gone", isDraft = false)
+        val vm = IdPhotoViewModel(document.id, Ids.page(), maker)
+
+        assertThat(vm.uiState.value.loading).isFalse()
+        assertThat(vm.uiState.value.message).isEqualTo(IdPhotoMessage.COULD_NOT_READ)
+        assertThat(vm.uiState.value.crop).isNull()
+    }
+}

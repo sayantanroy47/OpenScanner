@@ -211,30 +211,10 @@ class SizeOptimizer(
      * The model is that bytes scale with pixels and roughly exponentially with quality, which is the
      * shape every JPEG encoder has.
      */
-    fun estimateBytes(base: ExportSpec, spec: ExportSpec, knownBytes: Long): Long {
-        if (base.maxLongEdgePx <= 0) return knownBytes
-        val pixelRatio = (spec.maxLongEdgePx.toDouble() / base.maxLongEdgePx).let { it * it }
-        val qualityRatio = qualityFactor(spec.quality) / qualityFactor(base.quality)
-        val oneBitRatio = if (spec.oneBit && !base.oneBit) BILEVEL_RATIO else 1.0
-        return (knownBytes * pixelRatio * qualityRatio * oneBitRatio).toLong().coerceAtLeast(1L)
-    }
+    fun estimateBytes(base: ExportSpec, spec: ExportSpec, knownBytes: Long): Long =
+        SizeModel.estimate(base, spec, knownBytes)
 
-    /**
-     * A JPEG's size against its quality setting.
-     *
-     * Fitted to the shape encoders actually have: roughly flat above 90, steeply falling below 60. The
-     * constants are a curve fit rather than a derivation, and they are the one place in this class where
-     * a number is a guess - which is why the search verifies rather than trusts.
-     */
-    private fun qualityFactor(quality: Int): Double {
-        val q = quality.coerceIn(1, 100) / 100.0
-        return 0.06 + 1.5 * q * q * q
-    }
-
-    /** How much smaller a bilevel page is than the same page in colour. */
     private companion object {
-        const val BILEVEL_RATIO = 0.22
-
         /**
          * The attempts the resolution axis is guaranteed, and the bilevel axis.
          *
@@ -263,6 +243,8 @@ object ExportPresets {
         val maxBytes: Long?,
         val spec: ExportSpec,
         val isBuiltIn: Boolean = true,
+        /** The name a person gave their own preset; null for a built-in one, whose name is [nameKey]'s string. */
+        val displayName: String? = null,
     ) {
         /** The spec this preset should actually export with, taking the cap into account. */
         fun specFor(): ExportSpec = if (maxBytes == null) spec else spec.copy(maxBytes = maxBytes)
@@ -339,4 +321,39 @@ object ExportPresets {
             String.format(java.util.Locale.US, "%.1f MB", megabytes)
         }
     }
+}
+
+/** The model of how big an export comes out, without building it: bytes follow pixels, and quality roughly cubed. */
+object SizeModel {
+    /**
+     * What a preset is likely to come to for this document (M1 1.11-09): the current export's real size moved by the model
+     * above, and never more than the preset's own cap, which the search would meet or say it missed.
+     */
+    fun predict(current: ExportSpec, currentBytes: Long, preset: ExportPresets.Preset): Long {
+        val guess = estimate(current, preset.spec, currentBytes)
+        return preset.maxBytes?.let { minOf(it, guess) } ?: guess
+    }
+
+    fun estimate(base: ExportSpec, spec: ExportSpec, knownBytes: Long): Long {
+        if (base.maxLongEdgePx <= 0) return knownBytes
+        val pixelRatio = (spec.maxLongEdgePx.toDouble() / base.maxLongEdgePx).let { it * it }
+        val qualityRatio = qualityFactor(spec.quality) / qualityFactor(base.quality)
+        val oneBitRatio = if (spec.oneBit && !base.oneBit) BILEVEL_RATIO else 1.0
+        return (knownBytes * pixelRatio * qualityRatio * oneBitRatio).toLong().coerceAtLeast(1L)
+    }
+
+    /**
+     * A JPEG's size against its quality setting.
+     *
+     * Fitted to the shape encoders actually have: roughly flat above 90, steeply falling below 60. The
+     * constants are a curve fit rather than a derivation, and they are the one place in this class where
+     * a number is a guess - which is why the search verifies rather than trusts.
+     */
+    private fun qualityFactor(quality: Int): Double {
+        val q = quality.coerceIn(1, 100) / 100.0
+        return 0.06 + 1.5 * q * q * q
+    }
+
+    /** How much smaller a bilevel page is than the same page in colour. */
+    private const val BILEVEL_RATIO = 0.22
 }

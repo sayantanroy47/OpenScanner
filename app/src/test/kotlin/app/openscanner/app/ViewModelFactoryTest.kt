@@ -5,12 +5,19 @@ import android.app.Application
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.test.core.app.ApplicationProvider
+import app.openscanner.core.evidence.CounterSigner
+import app.openscanner.core.evidence.EvidenceSigner
+import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.feature.camera.impl.settings.ScanningViewModel
 import app.openscanner.feature.document.impl.settings.RecognitionViewModel
 import app.openscanner.feature.library.impl.LibraryViewModel
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertSame
@@ -39,12 +46,31 @@ import kotlin.test.assertTrue
  * this is the application graph, so it needs an Android environment. That is also why the graph is built
  * once here rather than per test: constructing it is the expensive part, and the factory's behaviour is
  * what is under test, not the container.
+ *
+ * ## The container is the test's own, with software keys
+ *
+ * The evidence service takes the phone's Keystore keys, and the Android Keystore is not on the host JVM:
+ * building it fails with `KeyStoreException: AndroidKeyStore not found`. The container is therefore built
+ * here over a plain `Application` (not `OpenScannerApplication`, whose own container would use the real
+ * keys), with software keys standing in, as the evidence tests in `core:domain` do. The factory under test
+ * is the same one the app builds.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class ViewModelFactoryTest {
-    private val graph: AppGraph by lazy {
-        createAppGraph(AppContainer(ApplicationProvider.getApplicationContext<Application>()))
+    // One container, shared by the graph and the tests in this instance. The ledger is in memory because Room's bundled SQLite
+    // has no host-JVM library.
+    private val container: AppContainer by lazy {
+        val key = SoftwareEvidenceKey()
+        AppContainer(
+            ApplicationProvider.getApplicationContext<Application>(),
+            InMemoryEgressAuditLog(),
+            signer = key,
+            counterSigner = key,
+        )
     }
+
+    private val graph: AppGraph by lazy { createAppGraph(container) }
 
     @Test
     fun `the factory creates a ViewModel contributed by a feature module`() {
@@ -152,4 +178,27 @@ class ViewModelFactoryTest {
             "The factory must be the graph's own, not a new instance per read",
         )
     }
+}
+
+/**
+ * An ECDSA P-256 key in software, standing in for the phone's Keystore key in both roles: the evidence signature and the
+ * counter-signature. The arithmetic is the same as the phone's; only where the private key lives differs.
+ */
+private class SoftwareEvidenceKey : EvidenceSigner, CounterSigner {
+    private val pair = KeyPairGenerator.getInstance("EC")
+        .apply { initialize(ECGenParameterSpec("secp256r1")) }
+        .generateKeyPair()
+
+    override fun sign(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+        initSign(pair.private)
+        update(data)
+        sign()
+    }
+
+    override fun publicKeyDer(): ByteArray = pair.public.encoded
+
+    override fun attestationChainPem(): String = ""
+
+    /** The test's device has no screen lock to wait for, so a counter-signature is never asked for here. */
+    override fun unavailable(): CounterSigner.Unavailable? = null
 }

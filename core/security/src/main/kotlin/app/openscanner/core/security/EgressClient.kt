@@ -33,6 +33,15 @@ class EgressClient(
     /** The region the app is in, which decides whether Google Play services are even reachable. */
     private val consent: () -> EgressConsent = { EgressConsent.None },
 ) {
+    /** Records [entry] in the ledger and in the diagnostics log (M1 1.25-02): the purpose, the outcome and the host, no more. */
+    private suspend fun note(entry: EgressEntry) {
+        app.openscanner.core.common.OsLog.i(
+            "Egress",
+            "${entry.purpose} ${entry.outcome} ${entry.destination} sent=${entry.bytesSent} received=${entry.bytesReceived}",
+        )
+        auditLog.record(entry)
+    }
+
     private val inFlight = MutableStateFlow(0)
 
     /** How many requests are waiting for consent, so the UI can show a badge. */
@@ -44,19 +53,23 @@ class EgressClient(
      * @param purpose what the request is for. It is required rather than optional: a request whose
      *   purpose cannot be named is a request that should not be made, and making the parameter
      *   mandatory means that thought happens at the call site.
-     * @param perform the work. It is not called at all when consent is absent, which is the strongest
-     *   form of "the bytes never leave": there is no code path that could send them.
+     * @param perform the work, given the [EgressMeter] it reports the bytes it moves to. It is not called at all
+     *   when consent is absent, which is the strongest form of "the bytes never leave": there is no code path
+     *   that could send them. The ledger's byte counts are what the meter says, which is what makes them true
+     *   (M1 1.9-01): a request that counted nothing would record a zero that nobody could tell from a real one.
      */
     suspend fun <T> request(
         purpose: EgressPurpose,
         url: String,
-        perform: suspend () -> T,
+        personApproved: Boolean = false,
+        perform: suspend (EgressMeter) -> T,
     ): EgressResult<T> = withContext(dispatchers.io) {
         val current = consent()
         val host = hostOf(url)
 
-        if (!current.allows(purpose)) {
-            auditLog.record(
+        val approvedNow = personApproved && purpose.personApproved
+        if (!current.allows(purpose) && !approvedNow) {
+            note(
                 EgressEntry(
                     purpose = purpose,
                     // The destination of a forbidden request is itself information the user did not
@@ -71,26 +84,41 @@ class EgressClient(
         }
 
         inFlight.value += 1
+        val meter = EgressMeter()
         try {
-            val value = perform()
-            auditLog.record(
+            val value = perform(meter)
+            note(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
                     outcome = EgressOutcome.ALLOWED,
-                    bytesSent = 0,
-                    bytesReceived = 0,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
                 ),
             )
             EgressResult.Sent(value)
-        } catch (throwable: Throwable) {
-            auditLog.record(
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
+            // left the device and belong in the ledger.
+            note(
                 EgressEntry(
                     purpose = purpose,
                     destination = host,
                     outcome = EgressOutcome.FAILED,
-                    bytesSent = 0,
-                    bytesReceived = 0,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
+                    errorKey = "error_egress_cancelled",
+                ),
+            )
+            throw cancelled
+        } catch (throwable: Throwable) {
+            note(
+                EgressEntry(
+                    purpose = purpose,
+                    destination = host,
+                    outcome = EgressOutcome.FAILED,
+                    bytesSent = meter.sent,
+                    bytesReceived = meter.received,
                     errorKey = "error_egress_failed",
                 ),
             )
@@ -103,10 +131,9 @@ class EgressClient(
     /**
      * True when this build can reach the network at all.
      *
-     * The `foss` flavour's manifest declares no `INTERNET` permission, so every request in it fails at
-     * the platform rather than in this class - which is a *stronger* guarantee than a flag, because
-     * there is no code path that could be wrong. This property reports which of the two situations the
-     * build is in, and the zero-egress test asserts on the manifest rather than on this.
+     * Every flavour declares `INTERNET`, for language-pack downloads the person asks for (1.9-01); without
+     * consent this class refuses before anything is opened. This property reports what the platform says
+     * the build holds, and the zero-egress tests assert on the manifests rather than on this.
      */
     val declaresInternetPermission: Boolean
         get() = EgressPermissions.isDeclared
@@ -115,8 +142,37 @@ class EgressClient(
         runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
 }
 
+/**
+ * What one request moved, as its own code counted it.
+ *
+ * The only two writers are the HTTPS fetcher (bytes read and written on the socket) and a test. The numbers are plain
+ * `Long`s behind atomics because a download reports from its own coroutine while the ledger reads when it finishes.
+ */
+class EgressMeter {
+    private val sentBytes = java.util.concurrent.atomic.AtomicLong()
+    private val receivedBytes = java.util.concurrent.atomic.AtomicLong()
+
+    val sent: Long get() = sentBytes.get()
+    val received: Long get() = receivedBytes.get()
+
+    fun addSent(bytes: Long) {
+        sentBytes.addAndGet(bytes)
+    }
+
+    fun addReceived(bytes: Long) {
+        receivedBytes.addAndGet(bytes)
+    }
+}
+
 /** What a request was for (ARD 14's table). */
-enum class EgressPurpose {
+enum class EgressPurpose(
+    /**
+     * True for a request the person starts one at a time and approves on the spot, such as importing a web page they typed the address
+     * of. Such a request is made only when the caller says the person approved it for this request ([EgressClient.request]); the
+     * standing consent does not cover it, and a background job can never pass that approval.
+     */
+    val personApproved: Boolean = false,
+) {
     /** Fetching a language pack's model files from the project's own release host. */
     LANGUAGE_PACK_DOWNLOAD,
 
@@ -128,6 +184,30 @@ enum class EgressPurpose {
 
     /** The Play flavour's install-referrer or licensing check. Never present in `foss`. */
     LICENSING,
+
+    /** Sending a finished document to a destination the person set up (FR-SND-006, FR-SND-007). */
+    DESTINATION_UPLOAD,
+
+    /** Signing in to, or refreshing the sign-in of, a destination the person set up (FR-SND-006). */
+    DESTINATION_AUTH,
+
+    /**
+     * Fetching a web page the person asked to import as a PDF, and the pictures it names (FR-CNV-011). Each request is one the person
+     * started and approved at the moment it is made, so it is allowed by that approval alone and by no standing consent.
+     */
+    WEB_PAGE_IMPORT(personApproved = true),
+
+    /**
+     * A file the person offered to a computer on the same Wi-Fi, fetched by that computer's browser from the app's own local server
+     * (FR-SND-016, `lan.LanTransferServer`). The traffic is inbound and stays on the local network: nothing is sent to the internet,
+     * and the server answers only peers on the Wi-Fi subnet that typed the PIN shown on the phone.
+     *
+     * It needs approval for each session, never a standing consent, so no [EgressConsent] allows it, not even
+     * [EgressConsent.DownloadsAndReports]: the approval is the person pressing *Start* on the transfer screen, which is also what
+     * starts the server, and the server stops when that screen leaves. The server writes its own rows (one per request it answers)
+     * through [EgressAuditLog], because a request it receives does not pass through [EgressClient.request].
+     */
+    LOCAL_TRANSFER(personApproved = true),
 }
 
 /** How much of the network the user has allowed. */
@@ -143,6 +223,12 @@ enum class EgressConsent {
     /** Only the user's own model and language downloads. */
     DownloadsOnly,
 
+    /**
+     * Downloads, plus the destinations the person set up (FR-SND-006). Set when a destination is connected, so a Drive
+     * upload is not refused by a switch that was never turned on for it. A diagnostic report is still not allowed.
+     */
+    Destinations,
+
     /** Downloads and an explicitly-sent diagnostic report. */
     DownloadsAndReports,
     ;
@@ -157,8 +243,17 @@ enum class EgressConsent {
                 purpose == EgressPurpose.MODEL_DOWNLOAD
         }
 
+        Destinations -> {
+            purpose == EgressPurpose.LANGUAGE_PACK_DOWNLOAD ||
+                purpose == EgressPurpose.MODEL_DOWNLOAD ||
+                purpose == EgressPurpose.DESTINATION_UPLOAD ||
+                purpose == EgressPurpose.DESTINATION_AUTH
+        }
+
         DownloadsAndReports -> {
-            true
+            // Every standing consent covers the purposes the person starts; a purpose that needs approval for each request does not
+            // inherit it.
+            !purpose.personApproved
         }
     }
 }
@@ -250,10 +345,10 @@ class InMemoryEgressAuditLog : EgressAuditLog {
  * Whether this build can reach the network.
  *
  * It is a mutable global because it is set once by the application from the platform's own answer, and
- * read by the privacy screen. The *authority* is the manifest, not this flag: the `foss` flavour
- * declares no `INTERNET` permission, so a request in it fails in the platform. This exists so the
- * privacy screen can say which situation the user is in, and so a test can assert the flag is derived
- * rather than assumed.
+ * read by the privacy screen. The *authority* is the manifest, not this flag: every flavour declares
+ * `INTERNET` for consented pack downloads, and `EgressClient` refuses without consent. This exists so the
+ * privacy screen can say what the platform granted, and so a test can assert the flag is derived rather
+ * than assumed.
  */
 object EgressPermissions {
     @Volatile

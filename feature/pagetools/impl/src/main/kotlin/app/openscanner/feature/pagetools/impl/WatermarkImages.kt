@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.pagetools.impl
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+
+/**
+ * Reads a picture the person chose for an image watermark (FR-PDF-013) as a JPEG with its pixel size. The picture is decoded at a size
+ * that keeps its longer edge within [MAX_EDGE_PX], so a camera photo does not fill memory, then flattened onto white (a transparent
+ * area would otherwise turn black in a JPEG) and encoded at [JPEG_QUALITY].
+ */
+object WatermarkImages {
+    const val MAX_EDGE_PX = 2000
+    private const val JPEG_QUALITY = 90
+
+    /**
+     * The power-of-two sample size that brings a [width] by [height] picture's longer edge to no more than [maxEdge] pixels, or 1 when
+     * it is already that small.
+     */
+    fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
+        require(maxEdge > 0) { "a size limit is positive" }
+        var sample = 1
+        val longer = max(width, height)
+        while (longer / (sample * 2) >= maxEdge) sample *= 2
+        return sample
+    }
+
+    /** The picture at [uri] as a JPEG with its size, or null when it cannot be read as an image. */
+    fun load(context: Context, uri: Uri): WatermarkImageSource? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val decode = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
+        }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decode) } ?: return null
+        val flat = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+        Canvas(flat).apply {
+            drawColor(android.graphics.Color.WHITE)
+            drawBitmap(decoded, 0f, 0f, null)
+        }
+        val width = flat.width
+        val height = flat.height
+        decoded.recycle()
+        val out = ByteArrayOutputStream()
+        val encoded = flat.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        flat.recycle()
+        return if (encoded) WatermarkImageSource(out.toByteArray(), width, height) else null
+    }
+}

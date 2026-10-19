@@ -49,39 +49,68 @@ data class GlassTokens(
     val grainAlpha: Float = 0f,
     /** FULL keeps a progressively stronger blur towards the edges. */
     val progressive: Boolean = false,
+    /**
+     * The board's glass is a diagonal white sheen over the blur (`--glass`, 140deg), not a flat tint: strongest at
+     * the top-left, fading toward the bottom-right. Null on the frosted tier, which is a flat fill.
+     */
+    val sheenStart: Color? = null,
+    val sheenEnd: Color? = null,
+    /** The brighter top edge of the rim (`--rimtop`), drawn as an inset highlight. */
+    val rimTop: Color = rim,
+    /** The drop shadow under a floating surface (`--gshadow`). */
+    val shadow: Color = Color.Black.copy(alpha = 0.4f),
 ) {
     /** True when this tier blurs. FROSTED is a tint, a rim and baked grain, with no blur pass. */
     val blurs: Boolean get() = tier.blurs
 
     companion object {
+        private fun rimFor(dark: Boolean) = Color.White.copy(alpha = if (dark) 0.11f else 0.95f)
+
+        private fun rimTopFor(dark: Boolean) = if (dark) Color.White.copy(alpha = 0.16f) else Color.White
+
+        private fun shadowFor(dark: Boolean) =
+            if (dark) Color.Black.copy(alpha = 0.4f) else Color(0xFF46371E).copy(alpha = 0.15f)
+
         fun forTier(tier: GlassTier, colors: ColorTokens, dark: Boolean): GlassTokens = when (tier) {
+            // Values are the board's (`gen.js` CSS): blur 22px saturate 150% (reduced: 10px, 120%), the white sheen
+            // 12%→3.5% in dark and 82%→38% in light, rim 11%/95% white, a brighter top rim, and the shadow.
             GlassTier.FULL -> GlassTokens(
                 tier = tier,
                 blurRadius = 22.dp,
-                tintAlpha = if (dark) 0.20f else 0.28f,
-                tint = if (dark) Color(0xFF241F17) else Color(0xFFFFFFFF),
-                rim = colors.rim,
+                tintAlpha = 0f,
+                tint = Color.White,
+                rim = rimFor(dark),
                 saturation = 1.5f,
                 progressive = true,
+                sheenStart = Color.White.copy(alpha = if (dark) 0.12f else 0.82f),
+                sheenEnd = Color.White.copy(alpha = if (dark) 0.035f else 0.38f),
+                rimTop = rimTopFor(dark),
+                shadow = shadowFor(dark),
             )
 
             GlassTier.REDUCED -> GlassTokens(
                 tier = tier,
-                blurRadius = 14.dp,
-                tintAlpha = if (dark) 0.26f else 0.34f,
-                tint = if (dark) Color(0xFF241F17) else Color(0xFFFFFFFF),
-                rim = colors.rim,
+                blurRadius = 10.dp,
+                tintAlpha = 0f,
+                tint = Color.White,
+                rim = rimFor(dark),
                 saturation = 1.2f,
+                sheenStart = Color.White.copy(alpha = if (dark) 0.12f else 0.82f),
+                sheenEnd = Color.White.copy(alpha = if (dark) 0.035f else 0.38f),
+                rimTop = rimTopFor(dark),
+                shadow = shadowFor(dark),
             )
 
             GlassTier.FROSTED -> GlassTokens(
                 tier = tier,
                 blurRadius = 0.dp,
-                tintAlpha = 0.95f,
-                tint = if (dark) Color(0xFF1D1A15) else Color(0xFFF6F2EA),
-                rim = colors.rim,
+                tintAlpha = if (dark) 0.95f else 0.96f,
+                tint = if (dark) Color(0xFF282420) else Color(0xFFFCFAF6),
+                rim = rimFor(dark),
                 saturation = 1f,
                 grainAlpha = if (dark) 0.05f else 0.035f,
+                rimTop = rimTopFor(dark),
+                shadow = shadowFor(dark),
             )
         }
     }
@@ -126,12 +155,45 @@ data class PaperTokens(
     val textureAlpha: Float = 1f,
     /** Warm cast applied over the tile, or null to use the tile's own tint. */
     val warmTint: Color? = null,
+    /**
+     * Red, green and blue multipliers for the tile, or null for the tile as it is.
+     *
+     * How a second family gets its own paper from the same two tiles (idea board 29): a multiply keeps the grain,
+     * where [warmTint]'s tint would flatten it to one colour.
+     */
+    val channelScale: FloatArray? = null,
+    /**
+     * The desk lamp (idea board 27): a very faint warm light falling from the top left, as if a lamp sat over the
+     * desk. It is drawn once with the paper and never moves. 0 turns it off.
+     */
+    val lampAlpha: Float = 0f,
+    /** The lamp's colour: a warm incandescent white. */
+    val lampColor: Color = Color(0xFFFFC27A),
 ) {
-    companion object {
-        /** The light variant: warm off-white stock. */
-        fun light() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_light)
+    // `channelScale` is an array, so equality has to look inside it or every recomposition would see a new theme.
+    override fun equals(other: Any?): Boolean = other is PaperTokens &&
+        textureRes == other.textureRes &&
+        textureAlpha == other.textureAlpha &&
+        warmTint == other.warmTint &&
+        channelScale.contentEquals(other.channelScale) &&
+        lampAlpha == other.lampAlpha &&
+        lampColor == other.lampColor
 
-        /** The dark variant: warm graphite. */
-        fun dark() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_dark)
+    override fun hashCode(): Int {
+        var result = textureRes ?: 0
+        result = 31 * result + textureAlpha.hashCode()
+        result = 31 * result + (warmTint?.hashCode() ?: 0)
+        result = 31 * result + (channelScale?.contentHashCode() ?: 0)
+        result = 31 * result + lampAlpha.hashCode()
+        result = 31 * result + lampColor.hashCode()
+        return result
+    }
+
+    companion object {
+        /** The light variant: warm off-white stock, with the lamp a shade stronger to read on a light page. */
+        fun light() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_light, lampAlpha = 0.09f)
+
+        /** The dark variant: warm graphite under a faint lamp. */
+        fun dark() = PaperTokens(textureRes = R.drawable.os_core_designsystem_paper_dark, lampAlpha = 0.085f)
     }
 }

@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.model.VersionId
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -22,7 +23,7 @@ import java.security.MessageDigest
  *   docs/{docId}/
  *     pages/{pageId}/original.jpg       # immutable capture
  *     pages/{pageId}/render_{hash}.webp # cache, keyed by recipe hash + engine version
- *     pages/{pageId}/thumb.webp         # cache
+ *     pages/{pageId}/thumb_{rev}.webp   # cache
  *     pages/{pageId}/ocr.json
  *     versions/{versionId}.json
  *   shared/                             # FileProvider's only exposed directory
@@ -46,6 +47,15 @@ class FileStore(
     /** The directory that holds one document's files. */
     fun documentDir(documentId: DocumentId): File = File(docsRoot, documentId.value)
 
+    /**
+     * The PDF a PDF document was imported from, kept exactly as it was given (M3 3.1, FR-CAP-012). The viewer reads this file;
+     * a PDF document has no page files.
+     */
+    fun pdfOriginal(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf")
+
+    /** The first page of a PDF document, as the small picture the library card shows (M3 3.1). */
+    fun pdfCover(documentId: DocumentId): File = File(documentDir(documentId), "cover.jpg")
+
     /** The directory that holds one page's files. */
     fun pageDir(documentId: DocumentId, pageId: PageId): File =
         File(File(documentDir(documentId), "pages"), pageId.value)
@@ -62,9 +72,16 @@ class FileStore(
         extension: String = "webp",
     ): File = File(pageDir(documentId, pageId), "render_${revision.sanitised()}.$extension")
 
-    /** The cached thumbnail of a page. */
-    fun thumbFile(documentId: DocumentId, pageId: PageId): File =
-        File(pageDir(documentId, pageId), "thumb.webp")
+    /**
+     * The cached thumbnail of a page. Each new thumbnail gets its own [revision] in the name: screens load a thumbnail by its path,
+     * so one rewritten in place under the same name kept showing the old picture after a rotate or a filter.
+     */
+    fun thumbFile(documentId: DocumentId, pageId: PageId, revision: String? = null): File =
+        File(pageDir(documentId, pageId), if (revision == null) "thumb.webp" else "thumb_${revision.sanitised()}.webp")
+
+    /** A page's table, as the cells the person last saw (M1 1.22). */
+    fun tableFile(documentId: DocumentId, pageId: PageId): File =
+        File(pageDir(documentId, pageId), "table.json")
 
     /** A page's OCR result, kept as a file because a page's words can be large (ARD §7.2). */
     fun ocrFile(documentId: DocumentId, pageId: PageId): File =
@@ -74,12 +91,70 @@ class FileStore(
     fun versionFile(documentId: DocumentId, versionId: VersionId): File =
         File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
 
+    /** Where a PDF tool writes its result before the result replaces [pdfOriginal]. It sits beside that file, so the rename stays on one volume. */
+    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf.work")
+
+    /** A version snapshot of a PDF document: a copy of its file as it was before a change (FR-PDF-008). */
+    fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File =
+        File(File(documentDir(documentId), "versions"), "${versionId.value}.pdf")
+
+    /**
+     * Copies [source] to [target], or moves it when [keepSource] is false, and returns the target's size. The copy is streamed and
+     * flushed to storage before it is renamed over [target], so the target is the old file or the whole new one: PDFs can be
+     * large, and a half-copied file must never replace a good one (FR-PDF-008).
+     */
+    suspend fun adoptPdf(source: File, target: File, keepSource: Boolean): OsResult<Long> =
+        withContext(dispatchers.io) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val temp = temporaryFor(target)
+                source.inputStream().use { input ->
+                    FileOutputStream(temp).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                commit(temp, target)
+                if (!keepSource) source.delete()
+                target.length()
+            }.fold(
+                onSuccess = { OsResult.success(it) },
+                onFailure = { throwable -> throwable.toOsErrorResult() },
+            )
+        }
+
     /** The export cache entry for a spec hash (ARD §13.1). */
     fun exportFile(specHash: String, extension: String): File =
         File(exportRoot, "${specHash.sanitised()}.$extension")
 
     /** The only directory `FileProvider` exposes, for sharing an export (ARD §7.3). */
     fun sharedFile(name: String): File = File(sharedRoot, name)
+
+    /** The absolute path of the file [name] in the share folder, for an engine that writes to a path (M2 6.2). */
+    fun sharedPath(name: String): String = sharedFile(name).absolutePath
+
+    /** Writes [bytes] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
+    suspend fun writeShared(name: String, bytes: ByteArray): OsResult<String> {
+        // writeAtomically answers with the content's SHA-256; the caller needs the path (a share of the hash crashed the app).
+        val file = sharedFile(name)
+        return writeAtomically(file, bytes).map { file.absolutePath }
+    }
+
+    /** Writes the stream [source] to the share folder as [name] and returns the file's absolute path (M2 6.2). */
+    suspend fun writeSharedStream(name: String, source: InputStream): OsResult<String> {
+        val file = sharedFile(name)
+        return writeAtomically(file, source).map { file.absolutePath }
+    }
+
+    /**
+     * The bytes of the file at [path], when it is a file of at most [maxBytes]; null when it is missing, larger, or unreadable. A caller that
+     * reads a file the person chose, or one an engine wrote, reads it here (M2 6.2).
+     */
+    suspend fun readBytesAt(path: String, maxBytes: Long): ByteArray? = withContext(dispatchers.io) {
+        val file = File(path)
+        if (!file.isFile || file.length() > maxBytes) null else runCatching { file.readBytes() }.getOrNull()
+    }
 
     /**
      * Writes [bytes] to [target] atomically and returns the file's SHA-256, so the caller gets the
@@ -89,7 +164,7 @@ class FileStore(
         withContext(dispatchers.io) {
             runCatching {
                 target.parentFile?.mkdirs()
-                val temp = File(target.parentFile, "${target.name}.tmp")
+                val temp = temporaryFor(target)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileOutputStream(temp).use { stream ->
                     digest.update(bytes)
@@ -115,7 +190,7 @@ class FileStore(
         withContext(dispatchers.io) {
             runCatching {
                 target.parentFile?.mkdirs()
-                val temp = File(target.parentFile, "${target.name}.tmp")
+                val temp = temporaryFor(target)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileOutputStream(temp).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -135,6 +210,17 @@ class FileStore(
                 onFailure = { throwable -> throwable.toOsErrorResult() },
             )
         }
+
+    /**
+     * A scratch file beside [target] that no other write is using.
+     *
+     * Two renders of one page can run at once (the pipeline's worker and a person opening the page), and they write the same
+     * target. With one shared scratch name the second would truncate the first's half-written bytes and both would commit a
+     * damaged file or fail; with a name of its own each writes its own copy and the last rename wins whole. The suffix stays
+     * `.tmp`, which is what the start-up sweep looks for.
+     */
+    private fun temporaryFor(target: File): File =
+        File(target.parentFile, "${target.name}.${java.util.UUID.randomUUID().toString().take(UNIQUE_CHARS)}.tmp")
 
     /** Writes text atomically; used by OCR results, version manifests and recipes. */
     suspend fun writeText(target: File, text: String): OsResult<String> =
@@ -188,7 +274,7 @@ class FileStore(
     /** Removes a document's cached renders and thumbnails but keeps originals and recipes. */
     suspend fun clearRenderCache(documentId: DocumentId): Unit = withContext(dispatchers.io) {
         documentDir(documentId).walkTopDown()
-            .filter { it.isFile && (it.name.startsWith("render_") || it.name == "thumb.webp") }
+            .filter { it.isFile && (it.name.startsWith("render_") || isThumbName(it.name)) }
             .forEach { it.delete() }
     }
 
@@ -220,7 +306,58 @@ class FileStore(
         exportRoot.listFiles()?.forEach { it.delete() }
     }
 
+    /** The file a voice note's recording is kept in, under its document's own folder (FR-LIB-014). */
+    fun voiceNoteFile(documentId: DocumentId, noteId: String): File =
+        File(File(documentDir(documentId), "notes"), "$noteId.m4a")
+
+    /** The bytes one document takes on disk, by kind (FR-LIB-013). */
+    suspend fun breakdownOf(documentId: DocumentId): StorageBreakdown = withContext(dispatchers.io) {
+        StorageClassifier.tally(documentDir(documentId))
+    }
+
+    /** The bytes the whole library and the export cache take, by kind (FR-LIB-013). */
+    suspend fun libraryBreakdown(): StorageBreakdown = withContext(dispatchers.io) {
+        val documents = documentDirectories().fold(StorageBreakdown.Empty) { acc, dir ->
+            acc + StorageClassifier.tally(dir)
+        }
+        documents + StorageBreakdown(exportBytes = StorageClassifier.bytesIn(exportRoot))
+    }
+
+    /**
+     * Deletes the render-cache files of one document and keeps its thumbnails, which the library's cards read. Returns the bytes
+     * freed. Renders are made again on the next view, so nothing is lost.
+     */
+    suspend fun clearRenders(documentId: DocumentId): Long = withContext(dispatchers.io) {
+        documentDir(documentId).walkTopDown()
+            .filter { StorageClassifier.isRenderCache(it) }
+            .sumOf { file ->
+                val size = file.length()
+                if (file.delete()) size else 0L
+            }
+    }
+
+    /** Deletes one file by its path, if it exists. Returns true when a file was removed. */
+    suspend fun deleteFile(path: String): Boolean = withContext(dispatchers.io) {
+        File(path).let { it.isFile && it.delete() }
+    }
+
     private fun commit(temp: File, target: File) {
+        // A move that replaces what is there in one step, which is what a rename does on Android and what `renameTo` does
+        // not do everywhere: two writers committing to one target must each leave a whole file, never a gap between a
+        // delete and a rename for the other to fall into.
+        repeat(COMMIT_ATTEMPTS) { attempt ->
+            try {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                return
+            } catch (_: UnsupportedOperationException) {
+                // The filesystem has no atomic move: the plain rename below is all there is.
+                return@repeat
+            } catch (_: IOException) {
+                // Another writer is replacing the same file at this instant (Windows refuses a second replace while the
+                // first is in flight). Android's rename does not, so this is a pause that is almost never taken.
+                Thread.sleep((attempt + 1) * COMMIT_PAUSE_MILLIS)
+            }
+        }
         if (temp.renameTo(target)) return
         // Some filesystems refuse a rename over an existing file; replace explicitly.
         target.delete()
@@ -249,3 +386,12 @@ private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
         OsResult.failure(OsError.Failed("error_unexpected", this))
     }
 }
+
+/** Characters of a random id that make a scratch file's name its own. */
+private const val UNIQUE_CHARS = 8
+
+private const val COMMIT_ATTEMPTS = 12
+private const val COMMIT_PAUSE_MILLIS = 3L
+
+/** True for a page's thumbnail file, whichever revision it carries (see [FileStore.thumbFile]). */
+fun isThumbName(name: String): Boolean = name == "thumb.webp" || (name.startsWith("thumb_") && name.endsWith(".webp"))

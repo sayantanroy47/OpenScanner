@@ -52,6 +52,64 @@ class ClassicDocumentDetectorTest {
         return LumaImage(width, height, pixels)
     }
 
+    /** Several pages on one table: lighter rectangles, each given as left, top, right, bottom fractions. */
+    private fun frameWithPages(
+        boxes: List<FloatArray>,
+        width: Int = 480,
+        height: Int = 640,
+        background: Int = 85,
+        page: Int = 220,
+    ): LumaImage {
+        val pixels = ByteArray(width * height) { background.toByte() }
+        for (box in boxes) {
+            for (y in (box[1] * height).toInt()..(box[3] * height).toInt()) {
+                for (x in (box[0] * width).toInt()..(box[2] * width).toInt()) pixels[y * width + x] = page.toByte()
+            }
+        }
+        return LumaImage(width, height, pixels)
+    }
+
+    @Test
+    fun `finds every receipt on a table, each where it is`() = runTest {
+        val boxes = listOf(
+            floatArrayOf(0.08f, 0.06f, 0.40f, 0.44f),
+            floatArrayOf(0.58f, 0.06f, 0.90f, 0.44f),
+            floatArrayOf(0.08f, 0.54f, 0.40f, 0.92f),
+            floatArrayOf(0.58f, 0.54f, 0.90f, 0.92f),
+        )
+
+        val found = ClassicDocumentDetector().detectAll(frameWithPages(boxes))
+
+        assertThat(found).hasSize(4)
+        assertThat(found.all { it.source == DetectionSource.CLASSIC && it.isUsable }).isTrue()
+        // Each of the four boxes is the one of the quads, to within a few per cent of the frame.
+        for (box in boxes) {
+            val matches = found.count { d ->
+                val xs = d.quad.points.map { it.x }
+                val ys = d.quad.points.map { it.y }
+                abs(xs.min() - box[0]) < 0.06f && abs(ys.min() - box[1]) < 0.06f &&
+                    abs(xs.max() - box[2]) < 0.06f && abs(ys.max() - box[3]) < 0.06f
+            }
+            assertThat(matches).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `one page in the frame is one detection and a frame with none is none`() = runTest {
+        val detector = ClassicDocumentDetector()
+
+        assertThat(detector.detectAll(frameWithPage())).hasSize(1)
+        assertThat(detector.detectAll(noiseFrame())).isEmpty()
+    }
+
+    @Test
+    fun `the registry takes the answer of whichever detector finds the most`() = runTest {
+        val boxes = listOf(floatArrayOf(0.08f, 0.1f, 0.42f, 0.9f), floatArrayOf(0.58f, 0.1f, 0.92f, 0.9f))
+        val registry = DetectorRegistry(listOf(ClassicDocumentDetector()), preferMl = false)
+
+        assertThat(registry.detectAll(frameWithPages(boxes))).hasSize(2)
+    }
+
     /** A frame of pure noise: there is no page, and the detector must say so. */
     private fun noiseFrame(width: Int = 320, height: Int = 240): LumaImage {
         val random = java.util.Random(11)

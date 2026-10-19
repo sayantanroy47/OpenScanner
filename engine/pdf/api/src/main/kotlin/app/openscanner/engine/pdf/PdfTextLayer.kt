@@ -3,7 +3,7 @@ package app.openscanner.engine.pdf
 
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
-import kotlin.math.abs
+import app.openscanner.engine.ocr.OcrWord
 
 /**
  * Turning recognised words into the PDF's invisible text layer (FR-OCR-004).
@@ -91,27 +91,23 @@ object PdfTextLayer {
     }
 
     /**
-     * How closely a drawn run matches the word it stands for (FR-OCR-004's `IoU >= 0.8`).
+     * How closely a placed run matches the word it stands for: the intersection over union of the run's rectangle and the
+     * word's own box (FR-OCR-004's `IoU >= 0.8`, M1 1.8-13).
      *
-     * Exposed because it is the acceptance criterion and a test needs to assert on it. The drawn run's
-     * extent is estimated the way the PDF writer lays it out: a Helvetica advance of about half an em
-     * per character at the box's own height.
-     *
-     * **This is wrong and is fixed in 1.8-13.** `heightAgreement` compares the word's height with
-     * itself, so it is always 1 and the measure is only the width term. It is left as it is here
-     * because this change is a move and nothing else; 1.8-13 replaces it with a true IoU against the
-     * source word's box, and the test beside it asserts the corrected number.
+     * An earlier version of this measure compared the run's height with itself, so that term was always 1 and the number
+     * said nothing about the box; it also let the vertical growth in [of] through unchecked. Measured against the source
+     * box, the growth has a price - a word grown by [VERTICAL_PADDING] on each side has an IoU of `1 / (1 + 2 * padding)` -
+     * and the padding is set so that price stays above 0.8.
      */
-    fun overlapOf(word: PdfWord): Float {
-        val height = word.bottom - word.top
-        val drawnWidth = 0.5f * height * word.text.length
-        val boxWidth = (word.right - word.left).coerceAtLeast(1e-6f)
-        // The writer stretches the run to the box with Tz, so the widths agree and the height is what
-        // can differ. The measure is therefore the height agreement, capped by the width agreement in
-        // the case where a single character cannot be stretched without distortion.
-        val heightAgreement = 1f - abs(height - (word.bottom - word.top)) / height
-        val widthAgreement = if (drawnWidth <= boxWidth) 1f else boxWidth / drawnWidth
-        return (heightAgreement * widthAgreement).coerceIn(0f, 1f)
+    fun overlapOf(placed: PdfWord, source: OcrWord): Float {
+        val box = source.bounds
+        val overlapWidth = minOf(placed.right, box[2]) - maxOf(placed.left, box[0])
+        val overlapHeight = minOf(placed.bottom, box[3]) - maxOf(placed.top, box[1])
+        if (overlapWidth <= 0f || overlapHeight <= 0f) return 0f
+        val intersection = overlapWidth * overlapHeight
+        val union = (placed.right - placed.left) * (placed.bottom - placed.top) +
+            (box[2] - box[0]) * (box[3] - box[1]) - intersection
+        return if (union <= 0f) 0f else (intersection / union).coerceIn(0f, 1f)
     }
 
     /** Words a PDF viewer could not select usefully, which the diagnostics screen counts. */
@@ -121,6 +117,7 @@ object PdfTextLayer {
     /** The default floor; a recogniser below this is guessing. */
     const val DEFAULT_MINIMUM_CONFIDENCE = 0.30f
 
-    private const val VERTICAL_PADDING = 0.15f
+    /** Each side; small enough that a grown box still overlaps its word by more than 0.8 (see [overlapOf]). */
+    private const val VERTICAL_PADDING = 0.08f
     private const val MINIMUM_HEIGHT = 1e-3f
 }

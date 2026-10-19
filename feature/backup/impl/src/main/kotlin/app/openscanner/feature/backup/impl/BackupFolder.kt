@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
+import java.io.IOException
+import java.io.OutputStream
+
+/**
+ * The folder scheduled backups go to (FR-SND-013), as the few things a backup does there: make a file, list the backups, delete
+ * one. The real one is a Storage Access Framework tree the person picked ([SafBackupFolder]).
+ */
+interface BackupFolder {
+    /** True while the app still holds a persisted write grant on the folder. */
+    fun isWritable(): Boolean
+
+    /** Creates [name] and returns its id and a stream to fill, or null when the provider refused. */
+    fun create(name: String): Pair<String, OutputStream>?
+
+    /** The files in the folder, with their modified times. */
+    fun list(): List<BackupFile>
+
+    /** Removes [id]. A file that is already gone is not an error. */
+    fun delete(id: String)
+}
+
+/** A folder picked with ACTION_OPEN_DOCUMENT_TREE, whose grant the picker persisted. */
+class SafBackupFolder(
+    private val resolver: ContentResolver,
+    private val treeUri: Uri,
+) : BackupFolder {
+    private val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
+    private val root: Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+
+    override fun isWritable(): Boolean =
+        resolver.persistedUriPermissions.any { it.uri == treeUri && it.isWritePermission }
+
+    override fun create(name: String): Pair<String, OutputStream>? {
+        val created = DocumentsContract.createDocument(resolver, root, MIME, name) ?: return null
+        val output = resolver.openOutputStream(created) ?: run {
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            throw IOException("The provider would not open $name")
+        }
+        return DocumentsContract.getDocumentId(created) to output
+    }
+
+    override fun list(): List<BackupFile> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        val found = mutableListOf<BackupFile>()
+        resolver.query(children, columns, Bundle(), null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0) ?: continue
+                val name = cursor.getString(1) ?: continue
+                found += BackupFile(id = id, name = name, lastModified = if (cursor.isNull(2)) 0L else cursor.getLong(2))
+            }
+        }
+        return found
+    }
+
+    override fun delete(id: String) {
+        runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, id)) }
+    }
+
+    companion object {
+        /** A plain binary type, so no provider adds an extension of its own to the name. */
+        const val MIME = "application/octet-stream"
+    }
+}

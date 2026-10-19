@@ -53,6 +53,8 @@ data class ScanningSettings(
      * for, and the camera is the one screen where they cannot see the settings.
      */
     val rememberTorch: Boolean = false,
+    /** Whether the torch was on when the camera last closed; only read when [rememberTorch] is on. */
+    val lastTorchOn: Boolean = false,
     /**
      * How long a finished session waits for another page before it ends.
      *
@@ -76,6 +78,23 @@ data class ScanningSettings(
      * reason as [defaultModeId].
      */
     val defaultFilterId: String = "auto",
+    /** Continuous mode (M1 1.16-01): the next page is taken at its sharpest, with no dwell, and repeats are skipped. */
+    val continuousMode: Boolean = false,
+    /** Finishing a session cuts it into documents at separator sheets (M1 1.16-04). */
+    val splitAtSeparators: Boolean = true,
+    /** Finishing a two-sided stack takes out the backs with nothing on them (M1 1.16-02). */
+    val dropBlankBacks: Boolean = true,
+    /** Evidence mode writes the time and place on the pages it shares; the originals stay as taken (M1 1.23-02). */
+    val evidenceStamp: Boolean = false,
+    /**
+     * Hands-free book scanning: the longest wait for a page turn before a steady page is taken anyway (M1 1.17-02). The
+     * duplicate guard catches a page that did not change, so a short interval cannot fill a document with copies.
+     */
+    val handsFreeIntervalMillis: Int = DEFAULT_HANDS_FREE_MILLIS,
+    /** The barcode mode keeps a list of the codes it read (M1 1.7-09); off, nothing is written to it. */
+    val barcodeHistory: Boolean = true,
+    /** The first number on the next sheet of ASN labels printed (M1 1.16-03), so no two labels share a number. */
+    val nextAsnLabel: Long = 1,
 ) {
     companion object {
         val Default = ScanningSettings()
@@ -99,5 +118,11 @@ data class ScanningSettings(
 
         /** The continuation window's bounds. */
         val CONTINUATION_RANGE: IntRange = 1_000..15_000
+
+        /** The same 7 s as `PageTurnPolicy.DEFAULT_INTERVAL_MILLIS`, which this module cannot see. */
+        const val DEFAULT_HANDS_FREE_MILLIS: Int = 7000
+
+        /** Shorter than 3 s is a page taken mid-turn; longer than 20 s is not hands-free. */
+        val HANDS_FREE_RANGE: IntRange = 3_000..20_000
     }
 }

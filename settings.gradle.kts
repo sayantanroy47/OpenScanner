@@ -53,6 +53,6 @@ fun registerModules(rootName: String) {
 moduleRoots.forEach(::registerModules)
 
 // Standalone modules.
-listOf("app", "benchmarks", "baselineprofile", "tools/konsist", "tools/eval").forEach { name ->
+listOf("app", "benchmarks", "baselineprofile", "tools/konsist", "tools/eval", "tools/scan-caller", "tools/test-dpc").forEach { name ->
     if (file("$name/build.gradle.kts").isFile) include(":" + name.replace('/', ':'))
 }

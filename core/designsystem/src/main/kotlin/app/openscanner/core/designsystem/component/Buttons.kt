@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 
@@ -82,7 +86,9 @@ fun OsPrimaryButton(
 ) {
     val motion = OsTheme.motion
     val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val scale = if (!motion.animationsEnabled) {
         1f
     } else {
@@ -109,22 +115,28 @@ fun OsPrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .defaultMinSize(minHeight = 52.dp)
+            // The board's primary action is a pill (Save, Share, Next), not a rounded rectangle.
+            .clip(RoundedCornerShape(percent = 50))
             .background(background)
+            .osHoverTint(hovered)
+            .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+            OsIcon(icon, contentDescription = null, tint = contentColor, play = taps, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(text = text, color = contentColor, style = MaterialTheme.typography.labelLarge)
@@ -141,26 +153,38 @@ fun OsSecondaryButton(
     icon: ImageVector? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
-            .border(1.dp, OsTheme.colors.outline, RoundedCornerShape(OsTheme.shape.chip))
+            .defaultMinSize(minHeight = 50.dp)
+            // The board's secondary action (Save to device, Print) is a soft field fill with no outline.
+            .clip(RoundedCornerShape(18.dp))
+            .background(OsTheme.colors.field)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = OsTheme.colors.ink, modifier = Modifier.size(18.dp))
+            OsIcon(
+                icon,
+                contentDescription = null,
+                tint = OsTheme.colors.ink,
+                play = taps,
+                modifier = Modifier.size(19.dp),
+            )
             Spacer(Modifier.width(8.dp))
         }
-        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.labelLarge)
+        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -176,8 +200,10 @@ fun OsTextButton(
     val interaction = remember { MutableInteractionSource() }
     Text(
         text = text,
-        color = color ?: OsTheme.colors.accent,
-        style = MaterialTheme.typography.labelLarge,
+        // Ink, not saffron: the board spends its one accent on the primary action, and quiet actions
+        // (Reset, Edit, Copy all) are secondary ink.
+        color = color ?: OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.titleSmall,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
@@ -206,27 +232,36 @@ fun OsIconButton(
     selected: Boolean = false,
     size: Dp = 48.dp,
     tint: Color? = null,
+    /** Lights the icon's saffron detail (the Fold family's active state), e.g. the torch while it is on. */
+    active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val effective = tint ?: if (selected) OsTheme.colors.accent else OsTheme.colors.ink
+    val effective = tint ?: OsTheme.colors.ink
+    // Each tap plays the icon's own moment (idea board 02).
+    var taps by remember { mutableIntStateOf(0) }
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) OsTheme.colors.accentSoft else Color.Transparent)
+            .background(if (selected) OsTheme.colors.field else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
+        OsIcon(
+            icon = icon,
             contentDescription = contentDescription,
             tint = if (enabled) effective else OsTheme.colors.inkFaint,
+            active = active && enabled,
+            play = taps,
             modifier = Modifier.size(size * 0.48f),
         )
     }
@@ -265,17 +300,10 @@ fun OsChip(
     tone: ChipTone = ChipTone.ACCENT,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val inkTone = tone == ChipTone.INK
-    val background = when {
-        !selected -> Color.Transparent
-        inkTone -> OsTheme.colors.ink
-        else -> OsTheme.colors.accentSoft
-    }
-    val border = when {
-        !selected -> OsTheme.colors.outline
-        inkTone -> OsTheme.colors.ink
-        else -> OsTheme.colors.accent
-    }
+    var taps by remember { mutableIntStateOf(0) }
+    // The board has one chip: a soft field fill, and an ink fill with paper text when chosen. [tone] is kept for
+    // callers but no longer changes the look — saffron selection spent the screen's one accent on a filter.
+    val background = if (selected) OsTheme.colors.ink else OsTheme.colors.field
     // **The two tones differ in the unselected case as well, and that is not an oversight.** An unselected
     // accent chip's label has always been `inkMuted` — a de-emphasised peer beside an accent-filled one. The ink
     // tone uses `ink` for unselected, because on a filter row where *selection is the ink fill*, a label that
@@ -286,9 +314,7 @@ fun OsChip(
     // nobody would have seen in review.
     val contentColor = when {
         !enabled -> OsTheme.colors.inkFaint
-        selected && inkTone -> OsTheme.colors.paper
-        selected -> OsTheme.colors.accent
-        inkTone -> OsTheme.colors.ink
+        selected -> OsTheme.colors.paper
         else -> OsTheme.colors.inkMuted
     }
     Row(
@@ -296,23 +322,27 @@ fun OsChip(
             .defaultMinSize(minHeight = 36.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(background)
-            .border(
-                width = 1.dp,
-                color = border,
-                shape = RoundedCornerShape(percent = 50),
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    taps++
+                    onClick()
+                },
             )
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
-            Icon(leading, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+            OsIcon(
+                leading,
+                contentDescription = null,
+                tint = contentColor,
+                play = taps,
+                modifier = Modifier.size(16.dp),
+            )
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -327,10 +357,10 @@ fun OsChip(
 @Composable
 fun OsSectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
+        text = text,
         style = AppType.sectionHeader,
         color = OsTheme.colors.inkFaint,
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 12.dp),
     )
 }
 
@@ -345,22 +375,26 @@ fun OsListRow(
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
+                    Modifier
+                        .osHoverTint(hovered)
+                        .osPointer(interaction)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
                 } else {
                     Modifier
                 },
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -368,9 +402,14 @@ fun OsListRow(
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.bodyLarge)
+            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
             if (subtitle != null) {
-                Text(subtitle, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
             }
         }
         if (trailing != null) {

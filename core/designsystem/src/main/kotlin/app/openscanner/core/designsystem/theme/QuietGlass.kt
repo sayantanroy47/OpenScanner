@@ -104,6 +104,9 @@ internal object QuietGlassLight {
  */
 object ThemeRegistry {
     const val QUIET_GLASS = "quiet_glass"
+    const val LAMPLIGHT = "lamplight"
+    const val INK = "ink"
+    const val LINEN = "linen"
 
     private val families: List<ThemeFamily> = listOf(
         ThemeFamily(
@@ -112,6 +115,35 @@ object ThemeRegistry {
             light = QuietGlassLight.colors,
             dark = QuietGlassDark.colors,
             isDefault = true,
+        ),
+        // Idea board 29. The paper is the same two tiles, shifted channel by channel: warmer and dimmer for Lamplight,
+        // cooler for Linen. Ink draws no texture at all, so its black is the panel's own black.
+        ThemeFamily(
+            id = LAMPLIGHT,
+            displayNameKey = "theme_lamplight",
+            light = LamplightLight.colors,
+            dark = LamplightDark.colors,
+            lightPaper = PaperTokens.light().copy(channelScale = floatArrayOf(1.0f, 0.955f, 0.86f), lampAlpha = 0.12f),
+            darkPaper = PaperTokens.dark().copy(channelScale = floatArrayOf(0.82f, 0.7f, 0.56f), lampAlpha = 0.16f),
+        ),
+        ThemeFamily(
+            id = INK,
+            displayNameKey = "theme_ink",
+            light = InkLight.colors,
+            dark = InkDark.colors,
+            lightPaper = PaperTokens(),
+            darkPaper = PaperTokens(),
+        ),
+        ThemeFamily(
+            id = LINEN,
+            displayNameKey = "theme_linen",
+            light = LinenLight.colors,
+            dark = LinenDark.colors,
+            lightPaper = PaperTokens.light().copy(
+                channelScale = floatArrayOf(0.985f, 1.025f, 1.065f),
+                lampAlpha = 0.06f,
+            ),
+            darkPaper = PaperTokens.dark().copy(channelScale = floatArrayOf(0.88f, 1.05f, 1.22f), lampAlpha = 0.06f),
         ),
     )
 

@@ -4,10 +4,10 @@ package app.openscanner.feature.settings.impl
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingsSection
 
@@ -32,6 +34,7 @@ import app.openscanner.core.ui.SettingsSection
  */
 class AboutSection(
     private val onOpenLicenses: () -> Unit = {},
+    private val onOpenDiagnostics: () -> Unit = {},
 ) : SettingsSection {
     override val id: String = "about"
     override val order: Int = 900
@@ -46,27 +49,33 @@ class AboutSection(
         val context = LocalContext.current
         val version = rememberVersionName(context)
 
-        Column(modifier.fillMaxWidth()) {
+        // The board's rows carry no icons; a chevron marks the ones that go somewhere.
+        OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.ABOUT) {
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_version_title),
-                subtitle = version,
-                leading = Icons.Filled.Info,
+                trailing = { Text(version, style = MaterialTheme.typography.bodyMedium) },
             )
             OsDivider()
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_source_title),
                 subtitle = stringResource(R.string.os_feature_settings_impl_source_subtitle),
-                leading = Icons.Filled.Refresh,
+                trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = { openSourceLink(context) },
             )
             OsDivider()
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_licenses_title),
                 subtitle = stringResource(R.string.os_feature_settings_impl_licenses_subtitle),
-                leading = Icons.Filled.Lock,
+                trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = onOpenLicenses,
             )
             OsDivider()
+            OsListRow(
+                title = stringResource(R.string.os_feature_settings_impl_diagnostics_title),
+                subtitle = stringResource(R.string.os_feature_settings_impl_diagnostics_row),
+                trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = onOpenDiagnostics,
+            )
         }
     }
 }

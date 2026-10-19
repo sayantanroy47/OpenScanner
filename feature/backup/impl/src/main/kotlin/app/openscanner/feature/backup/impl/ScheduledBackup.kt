@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import android.content.Context
+import android.net.Uri
+import app.openscanner.core.common.sha256Hex
+import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.DestinationConnection
+import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.feature.sendto.api.UploadDestination
+import app.openscanner.feature.sendto.api.UploadRequest
+import app.openscanner.feature.sendto.api.UploadResult
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import java.io.File
+import java.io.IOException
+
+/** What one scheduled run came to, which the worker turns into WorkManager's answer and, on a failure, a notification. */
+sealed interface BackupRun {
+    /** A backup was made and is where it should be. */
+    data object Done : BackupRun
+
+    /** Nothing to do: scheduling is off. */
+    data object Skipped : BackupRun
+
+    /** Try again under WorkManager's backoff: the destination asked for it, or the upload stopped part way. */
+    data object Retry : BackupRun
+
+    /** It cannot work until the person changes something. [reason] is a [BackupReasons] key. */
+    data class Failed(val reason: String) : BackupRun
+}
+
+/**
+ * A scheduled backup (FR-SND-013): one run, to the folder or the upload destination the person chose.
+ *
+ * A folder gets the backup written straight into a new file, and then keeps only the newest [BackupRetention.KEEP] backups. An
+ * upload destination gets a file built in the cache and sent with [UploadDestination.upload] directly, under `Backups`, never
+ * replacing an older backup. Its answers are handled as the upload queue handles them: a retry waits, a partial upload keeps
+ * its file and resume token for the next attempt, a lost sign-in or a refusal ends the run and says why.
+ */
+@SingleIn(AppScope::class)
+@Inject
+class ScheduledBackup(
+    private val context: Context,
+    private val store: BackupStore,
+    private val maker: BackupMaker,
+    private val destinations: Set<UploadDestination>,
+    private val policy: DestinationPolicy,
+) {
+    /** The name an upload destination shows for itself, for the notification; its id when this build does not have it. */
+    fun labelFor(destinationId: String?): String? =
+        destinationId?.let { id -> destinations.firstOrNull { it.id == id }?.label(context) ?: id }
+
+    /** Runs once. [attempt] is WorkManager's count of earlier attempts of this period's run. */
+    suspend fun run(attempt: Int, progress: (done: Long, total: Long) -> Unit = { _, _ -> }): BackupRun {
+        val current = store.settings.get()
+        if (current.scheduleValue == BackupSchedule.OFF) return BackupRun.Skipped
+        val passphrase = store.passphrase() ?: return fail(BackupReasons.NO_PASSPHRASE)
+        val destinationId = current.destinationId
+        return try {
+            if (destinationId == null) {
+                val folder = current.folderUri ?: return fail(BackupReasons.NO_TARGET)
+                toFolder(SafBackupFolder(context.contentResolver, Uri.parse(folder)), passphrase, progress)
+            } else {
+                toDestination(destinationId, passphrase, current, attempt, progress)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: BackupException) {
+            fail(if (failure.error == BackupError.NO_SPACE) BackupReasons.NO_SPACE else BackupReasons.WRITE_FAILED)
+        } catch (_: SecurityException) {
+            fail(BackupReasons.FOLDER_LOST)
+        } catch (_: IOException) {
+            fail(BackupReasons.WRITE_FAILED)
+        }
+    }
+
+    private suspend fun toFolder(folder: BackupFolder, passphrase: String, progress: (Long, Long) -> Unit): BackupRun {
+        if (!folder.isWritable()) return fail(BackupReasons.FOLDER_LOST)
+        val now = System.currentTimeMillis()
+        val (id, output) = folder.create(BackupRetention.fileName(now)) ?: return fail(BackupReasons.WRITE_FAILED)
+        val manifest = try {
+            maker.write(output, passphrase.toCharArray(), progress)
+        } catch (failure: Throwable) {
+            // A half-written backup is worse than none: it looks like one and does not open.
+            folder.delete(id)
+            throw failure
+        }
+        BackupRetention.toDelete(folder.list()).forEach { folder.delete(it.id) }
+        store.recordSuccess(System.currentTimeMillis(), manifest.totalBytes, manifest.documents)
+        return BackupRun.Done
+    }
+
+    private suspend fun toDestination(
+        destinationId: String,
+        passphrase: String,
+        current: BackupSettings,
+        attempt: Int,
+        progress: (Long, Long) -> Unit,
+    ): BackupRun {
+        if (!policy.allows(destinationId)) return fail(BackupReasons.NOT_ALLOWED, clearPending = true)
+        val destination = destinations.firstOrNull { it.id == destinationId && it.id != DestinationIds.FOLDER && it.isOffered() }
+            ?: return fail(BackupReasons.DESTINATION_GONE, clearPending = true)
+        when (destination.connection()) {
+            DestinationConnection.NotConnected, DestinationConnection.SignInAgain -> return fail(BackupReasons.SIGN_IN, clearPending = true)
+            else -> Unit
+        }
+
+        // An upload that stopped part way sends the same file again, so its resume token still means something.
+        val kept = current.pendingFile?.let(::File)?.takeIf { it.isFile && current.pendingHash != null }
+        val file: File
+        val hash: String
+        val resume: String?
+        var documents = current.lastDocuments ?: 0L
+        if (kept != null && current.pendingHash != null) {
+            file = kept
+            hash = current.pendingHash
+            resume = current.pendingResume
+        } else {
+            if (!maker.hasRoomForUpload()) return fail(BackupReasons.NO_SPACE)
+            file = maker.uploadFile(BackupRetention.fileName(System.currentTimeMillis()))
+            file.parentFile?.mkdirs()
+            val manifest = try {
+                maker.write(file.outputStream(), passphrase.toCharArray(), progress)
+            } catch (failure: Throwable) {
+                file.delete()
+                throw failure
+            }
+            documents = manifest.documents
+            hash = file.sha256Hex()
+            resume = null
+            store.settings.update { it.copy(pendingFile = file.path, pendingHash = hash, pendingResume = null) }
+        }
+
+        val request = UploadRequest(
+            file = file,
+            displayName = file.name,
+            mimeType = SafBackupFolder.MIME,
+            contentHash = hash,
+            resumeToken = resume,
+            subfolder = SUBFOLDER,
+            conflict = ConflictPolicy.KEEP_BOTH,
+            documentId = null,
+            onProgress = { sent -> progress(sent, file.length()) },
+        )
+        return when (val result = destination.upload(request)) {
+            is UploadResult.Stored -> {
+                val size = file.length()
+                clearPending()
+                store.recordSuccess(System.currentTimeMillis(), size, documents)
+                BackupRun.Done
+            }
+
+            is UploadResult.Partial -> {
+                store.settings.update { it.copy(pendingResume = result.resumeToken) }
+                BackupRun.Retry
+            }
+
+            is UploadResult.Retry ->
+                if (attempt + 1 >= MAX_ATTEMPTS) fail(BackupReasons.GAVE_UP, clearPending = true) else BackupRun.Retry
+
+            is UploadResult.NeedsSignIn -> fail(BackupReasons.SIGN_IN, clearPending = true)
+
+            is UploadResult.Failed -> fail(BackupReasons.UPLOAD_FAILED, clearPending = true)
+        }
+    }
+
+    private suspend fun fail(reason: String, clearPending: Boolean = false): BackupRun {
+        if (clearPending) clearPending()
+        store.recordFailure(System.currentTimeMillis(), reason)
+        return BackupRun.Failed(reason)
+    }
+
+    private suspend fun clearPending() {
+        store.settings.get().pendingFile?.let { File(it).delete() }
+        store.settings.update { it.copy(pendingFile = null, pendingHash = null, pendingResume = null) }
+    }
+
+    companion object {
+        /** The folder under the destination's root that backups go to. */
+        const val SUBFOLDER = "Backups"
+
+        /** The queue's own cap (`SendQueue.MAX_ATTEMPTS`): after this many attempts the run is failed and the next period tries anew. */
+        const val MAX_ATTEMPTS = 8
+    }
+}

@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.convert.impl
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.domain.convert.ConversionException
+import app.openscanner.core.domain.convert.ConversionFailure
+import app.openscanner.core.domain.convert.PdfToImages
+import app.openscanner.core.domain.convert.PdfToImagesOptions
+import app.openscanner.core.domain.convert.PictureFormat
+import app.openscanner.core.domain.convert.PictureSink
+import app.openscanner.core.domain.export.PageRange
+import app.openscanner.core.domain.importing.StagedFile
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.OutputStream
+
+/** What the PDF to pictures screen shows. */
+data class PdfToImagesUiState(
+    /** The PDF the person chose, copied into the app. Null until one is chosen. */
+    val source: StagedFile? = null,
+    val pageCount: Int = 0,
+    val options: PdfToImagesOptions = PdfToImagesOptions(),
+    /** What the person typed for the pages: empty or "all", or a range such as "2-5". */
+    val pagesText: String = "",
+    /** False when [pagesText] is not a range inside the document; saving is then not offered. */
+    val pagesValid: Boolean = true,
+    val phase: ConvertPhase = ConvertPhase.Choosing,
+    /** How many pictures were saved, once [phase] is [ConvertPhase.Done]. */
+    val saved: Int = 0,
+    /** Page progress while saving: how many pages are done out of how many. */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
+)
+
+/** Everything the PDF to pictures screen can ask for. */
+sealed interface PdfToImagesAction {
+    data class Picked(val uri: Uri) : PdfToImagesAction
+
+    data class SetFormat(val format: PictureFormat) : PdfToImagesAction
+
+    data class SetDpi(val dpi: Int) : PdfToImagesAction
+
+    data class SetQuality(val quality: Int) : PdfToImagesAction
+
+    data class SetPages(val text: String) : PdfToImagesAction
+
+    data class SetAsZip(val asZip: Boolean) : PdfToImagesAction
+
+    /** Saves every selected page into one ZIP written to [output]. */
+    data class SaveZip(val output: OutputStream) : PdfToImagesAction
+
+    /** Saves one picture per selected page into the folder [sink] writes to. */
+    data class SaveFolder(val sink: PictureSink) : PdfToImagesAction
+
+    data object Reset : PdfToImagesAction
+}
+
+/**
+ * The page range the person typed, read against a document of [pageCount] pages (FR-CNV-002).
+ *
+ * Empty or "all" is every page. "5" is one page and "2-5" is an inclusive range, in either order. Anything else, or a page
+ * the document does not have, is null, so the screen can say why saving is not offered. Internal so a test can pin it.
+ */
+internal fun parsePageRange(text: String, pageCount: Int): PageRange? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty() || trimmed.equals("all", ignoreCase = true)) return PageRange.All
+    val match = Regex("""(\d+)(?:\s*-\s*(\d+))?""").matchEntire(trimmed) ?: return null
+    val from = match.groupValues[1].toIntOrNull() ?: return null
+    val to = match.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: from
+    if (from < 1 || to < 1 || from > pageCount || to > pageCount) return null
+    return if (from == to) PageRange.Single(from - 1) else PageRange.Span(from, to)
+}
+
+/**
+ * The PDF to pictures tool (FR-CNV-002): a PDF in, its pages out as pictures in a ZIP or as one file per page.
+ *
+ * The PDF is copied when it is picked and its pages are drawn by the document engine on a background dispatcher. The
+ * screen supplies where the pictures go (a ZIP stream or a folder sink), because only the screen holds the content
+ * resolver that opens them.
+ */
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class PdfToImagesViewModel
+    @Inject
+    constructor(
+        private val picks: PickedFiles,
+        private val pdfToImages: PdfToImages,
+        private val dispatchers: AppDispatchers,
+    ) : ViewModel() {
+        private val state = MutableStateFlow(PdfToImagesUiState())
+
+        val uiState: StateFlow<PdfToImagesUiState> = state.asStateFlow()
+
+        fun onAction(action: PdfToImagesAction) {
+            when (action) {
+                is PdfToImagesAction.Picked -> pick(action.uri)
+                is PdfToImagesAction.SetFormat -> options { it.copy(format = action.format) }
+                is PdfToImagesAction.SetDpi -> options { it.copy(dpi = action.dpi) }
+                is PdfToImagesAction.SetQuality -> options { it.copy(quality = action.quality) }
+                is PdfToImagesAction.SetPages -> setPages(action.text)
+                is PdfToImagesAction.SetAsZip -> options { it.copy(asZip = action.asZip) }
+                is PdfToImagesAction.SaveZip -> saveZip(action.output)
+                is PdfToImagesAction.SaveFolder -> saveFolder(action.sink)
+                PdfToImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0) }
+            }
+        }
+
+        private fun options(change: (PdfToImagesOptions) -> PdfToImagesOptions) {
+            state.update { it.copy(options = change(it.options)) }
+        }
+
+        private fun pick(uri: Uri) {
+            val previous = state.value.source
+            viewModelScope.launch {
+                val staged = picks.copy(listOf(uri)).firstOrNull()
+                if (staged == null) {
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.UNREADABLE_FILE)) }
+                    return@launch
+                }
+                val count = pdfToImages.pageCount(staged.file)
+                if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
+                val phase = if (count > 0) {
+                    ConvertPhase.Choosing
+                } else {
+                    ConvertPhase.Failed(ConversionFailure.NO_PAGES)
+                }
+                state.update {
+                    it.copy(
+                        source = staged,
+                        pageCount = count,
+                        options = it.options.copy(pages = PageRange.All),
+                        pagesText = "",
+                        pagesValid = true,
+                        phase = phase,
+                        saved = 0,
+                    )
+                }
+            }
+        }
+
+        private fun setPages(text: String) {
+            state.update { current ->
+                val parsed = parsePageRange(text, current.pageCount)
+                current.copy(
+                    pagesText = text,
+                    pagesValid = parsed != null,
+                    options = if (parsed != null) current.options.copy(pages = parsed) else current.options,
+                )
+            }
+        }
+
+        private fun saveZip(output: OutputStream) {
+            save { source, options ->
+                val zipped = options.copy(asZip = true)
+                pdfToImages.exportZip(source.file, baseNameOf(source), zipped, output, ::reportProgress)
+            }
+        }
+
+        private fun saveFolder(sink: PictureSink) {
+            save { source, options ->
+                val perPage = options.copy(asZip = false)
+                pdfToImages.exportFiles(source.file, baseNameOf(source), perPage, sink, ::reportProgress)
+            }
+        }
+
+        /** Runs one save, once at a time, and reports how it ended. */
+        private fun save(write: suspend (StagedFile, PdfToImagesOptions) -> Int) {
+            val current = state.value
+            val source = current.source ?: return
+            if (!current.pagesValid || current.phase == ConvertPhase.Working) return
+            state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0) }
+            viewModelScope.launch {
+                try {
+                    val written = write(source, current.options)
+                    state.update { it.copy(phase = ConvertPhase.Done, saved = written) }
+                } catch (failure: ConversionException) {
+                    state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (unexpected: Exception) {
+                    // Anything else must not leave the screen on Working: it is reported as a failed write.
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
+                }
+            }
+        }
+
+        private fun reportProgress(done: Int, total: Int) {
+            state.update { it.copy(progressDone = done, progressTotal = total) }
+        }
+
+        /** The document's name without its extension, which names each picture. */
+        private fun baseNameOf(source: StagedFile): String =
+            source.displayName.substringBeforeLast('.').ifBlank { source.displayName }
+    }

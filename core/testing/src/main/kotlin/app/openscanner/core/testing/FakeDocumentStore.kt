@@ -1,10 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.testing
 
+import app.openscanner.core.database.BarcodeScanDao
+import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.DocumentFieldsDao
+import app.openscanner.core.database.DocumentFieldsEntity
+import app.openscanner.core.database.DocumentLabelRow
+import app.openscanner.core.database.DocumentTagEntity
+import app.openscanner.core.database.EgressEntryDao
+import app.openscanner.core.database.ExtractedFieldDao
+import app.openscanner.core.database.ExtractedFieldEntity
+import app.openscanner.core.database.EgressEntryEntity
+import app.openscanner.core.database.ExportPresetDao
+import app.openscanner.core.database.ExportPresetEntity
+import app.openscanner.core.database.FolderDao
+import app.openscanner.core.database.FolderEntity
+import app.openscanner.core.database.FolderRow
+import app.openscanner.core.database.OcrResultDao
+import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.ScanHitRow
+import app.openscanner.core.database.SearchDao
+import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.TagDao
+import app.openscanner.core.database.TagEntity
+import app.openscanner.core.database.TagRow
+import app.openscanner.core.database.UnindexedRow
 import app.openscanner.core.database.VersionDao
 import app.openscanner.core.database.VersionEntity
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +87,19 @@ class FakeDocumentStore {
     private val documentRows = LinkedHashMap<String, DocumentEntity>()
     private val pageRows = LinkedHashMap<String, PageEntity>()
     private val versionEntities = LinkedHashMap<String, VersionEntity>()
+    private val barcodeScanRows = LinkedHashMap<String, BarcodeScanEntity>()
+    private val searchRows = ArrayList<IndexedRow>()
+    private val egressRows = ArrayList<EgressEntryEntity>()
+    private val ocrRows = LinkedHashMap<String, OcrResultEntity>()
+    private val presetRows = LinkedHashMap<String, ExportPresetEntity>()
+    private val presetsFlow = MutableStateFlow<List<ExportPresetEntity>>(emptyList())
+
+    private companion object {
+        const val EXCERPT = 96
+    }
+
+    private data class IndexedRow(val pageId: String, val documentId: String, val text: String, val title: String)
+    private val barcodeScansFlow = MutableStateFlow<List<BarcodeScanEntity>>(emptyList())
 
     private val documentsFlow = MutableStateFlow<List<DocumentEntity>>(emptyList())
     private val pagesFlow = MutableStateFlow<List<PageEntity>>(emptyList())
@@ -75,6 +112,33 @@ class FakeDocumentStore {
 
     /** The `version` table. */
     val versions: VersionDao = FakeVersionDao()
+
+    /** The search index: the rows `OcrStore` and `DocumentRepository` write, readable by a test. */
+    val search: SearchDao = FakeSearchDao()
+
+    /** The `ocr_result` table. */
+    val ocrResults: OcrResultDao = FakeOcrResultDao()
+
+    /** The rows of the fake search index, as `(pageId, documentId, text, title)`, in insertion order. */
+    val indexedRows: List<List<String>> get() = searchRows.map { listOf(it.pageId, it.documentId, it.text, it.title) }
+
+    /** The `barcode_scan` table. */
+    val barcodeScans: BarcodeScanDao = FakeBarcodeScanDao()
+
+    /** The `export_preset` table. */
+    val exportPresets: ExportPresetDao = FakeExportPresetDao()
+
+    /** The `document_fields` table. */
+    val documentFields: DocumentFieldsDao = FakeDocumentFieldsDao()
+
+    /** The `extracted_field` table (M1 2.3-02). */
+    val extractedFields: ExtractedFieldDao = FakeExtractedFieldDao()
+
+    private val extractedRows = mutableMapOf<String, MutableList<ExtractedFieldEntity>>()
+    private val extractedFlow = MutableStateFlow<Map<String, List<ExtractedFieldEntity>>>(emptyMap())
+
+    /** The `egress_entry` table. */
+    val egressEntries: EgressEntryDao = FakeEgressEntryDao()
 
     // ---------------------------------------------------------------- seeding and inspection
 
@@ -122,6 +186,102 @@ class FakeDocumentStore {
     private fun publish() {
         documentsFlow.update { documentRows.values.toList() }
         pagesFlow.update { pageRows.values.toList() }
+        revision.update { it + 1 }
+    }
+
+    // ---------------------------------------------------------------- organising tables (M2 2.1)
+
+    private val folderRows = LinkedHashMap<String, FolderEntity>()
+    private val tagRows = LinkedHashMap<String, TagEntity>()
+    private val linkRows = LinkedHashMap<Pair<String, String>, DocumentTagEntity>()
+
+    /** Bumped by every write, so the organising flows (which read several tables) re-emit when any of them changes. */
+    private val revision = MutableStateFlow(0)
+
+    /** The `folder` table. */
+    val folders: FolderDao = FakeFolderDao()
+
+    /** The `tag` and `document_tag` tables. */
+    val tags: TagDao = FakeTagDao()
+
+    /** The library's rows, as the SQL in `DocumentDao.observeLibrary*` selects them: live, not a draft, pinned or not. */
+    private fun libraryRows(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        ocrStatus: String?,
+        pinned: Boolean,
+    ): List<DocumentEntity> = documentRows.values.filter { d ->
+        d.trashedAt == null && !d.isDraft && d.pinned == pinned &&
+            (scopeAll || d.folderId == folderId) &&
+            (tagId == null || linkRows.containsKey(d.id to tagId)) &&
+            (color == null || d.color == color) &&
+            (docType == null || d.docType == docType) &&
+            ocrMatches(d, ocrStatus)
+    }
+
+    /**
+     * The OCR filter, as `LibraryFilterSql` states it: DONE when every page has an OCR record, PENDING when not and the pipeline
+     * is queued or working, NONE when not and nothing is reading the document. A document with no pages is never DONE.
+     */
+    private fun ocrMatches(document: DocumentEntity, status: String?): Boolean {
+        if (status == null) return true
+        val pages = pageRows.values.filter { it.documentId == document.id }
+        val done = pages.isNotEmpty() && pages.all { ocrRows.containsKey(it.id) }
+        val busy = document.processingState == "QUEUED" || document.processingState == "PROCESSING"
+        return when (status) {
+            "DONE" -> done
+            "PENDING" -> !done && busy
+            "NONE" -> !done && !busy
+            else -> true
+        }
+    }
+
+    /**
+     * The `ORDER BY` of `LibraryOrder.CLAUSE`: the key and its direction, then the newest change, then the id.
+     *
+     * Names compare without regard to case, as `COLLATE NOCASE` does. The fake sorts in memory, which is fine for the sizes a host
+     * test uses; the cost of the real statement is measured on the device.
+     */
+    private fun libraryOrder(sortKey: String, descending: Boolean): Comparator<DocumentEntity> {
+        val primary: Comparator<DocumentEntity> = when (sortKey) {
+            "NAME" -> Comparator { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+            "CREATED" -> compareBy { it.createdAt }
+            "SIZE" -> compareBy { it.sizeBytes }
+            "PAGES" -> compareBy { it.pageCount }
+            else -> compareBy { it.updatedAt }
+        }
+        val ordered = if (descending) primary.reversed() else primary
+        return ordered.thenByDescending { it.updatedAt }.thenBy { it.id }
+    }
+
+    /** The live documents directly in a folder, as the folder tile's count reads them. */
+    private fun liveCount(folderId: String): Int =
+        documentRows.values.count { it.trashedAt == null && !it.isDraft && it.folderId == folderId }
+
+    private fun folderRow(row: FolderEntity): FolderRow = FolderRow(
+        id = row.id,
+        parentId = row.parentId,
+        name = row.name,
+        color = row.color,
+        createdAt = row.createdAt,
+        updatedAt = row.updatedAt,
+        documentCount = liveCount(row.id),
+    )
+
+    private fun tagRow(row: TagEntity): TagRow = TagRow(
+        id = row.id,
+        name = row.name,
+        documentCount = linkRows.keys.count { (document, tag) ->
+            tag == row.id && documentRows[document]?.let { it.trashedAt == null && !it.isDraft } == true
+        },
+    )
+
+    /** Removes a document's tag links, as the cascading foreign key does when the document goes. */
+    private fun cascadeDocument(id: String) {
+        linkRows.keys.removeAll { it.first == id }
     }
 
     /**
@@ -155,6 +315,12 @@ class FakeDocumentStore {
         }
 
         override fun observeLiveCount(): Flow<Int> = observeLive().map { it.size }
+
+        override suspend fun countLive(): Int = documentsFlow.value.count { it.trashedAt == null && !it.isDraft }
+
+        override suspend fun countDrafts(): Int = documentsFlow.value.count { it.isDraft }
+
+        override suspend fun countTrashed(): Int = documentsFlow.value.count { it.trashedAt != null }
 
         override fun observeTotalBytes(): Flow<Long> = documentsFlow.map { all -> all.sumOf { it.sizeBytes } }
 
@@ -195,9 +361,19 @@ class FakeDocumentStore {
         }
 
         override suspend fun rename(id: String, title: String, updatedAt: Long) {
-            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt) }
+            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt, titleLocked = true) }
             publish()
         }
+
+        override suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int {
+            val current = documentRows[id]?.takeIf { !it.titleLocked } ?: return 0
+            documentRows[id] = current.copy(title = title, updatedAt = updatedAt)
+            publish()
+            return 1
+        }
+
+        override suspend fun liveTitlesExcept(id: String): List<String> =
+            documentRows.values.filter { it.id != id && it.trashedAt == null }.map { it.title }
 
         override suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long) {
             documentRows[id]?.let { documentRows[id] = it.copy(trashedAt = trashedAt, updatedAt = updatedAt) }
@@ -223,9 +399,34 @@ class FakeDocumentStore {
          */
         override suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long) {
             val counted = pageRows.values.count { it.documentId == id }
+            val cover = pageRows.values.filter { it.documentId == id }.minByOrNull { it.pageIndex }?.thumbPath
             documentRows[id]?.let {
-                documentRows[id] = it.copy(pageCount = counted, sizeBytes = sizeBytes, updatedAt = updatedAt)
+                // A PDF document has no page rows: its count and cover are the ones it was imported with.
+                val pdf = it.kind == "PDF"
+                documentRows[id] = it.copy(
+                    pageCount = if (pdf) it.pageCount else counted,
+                    sizeBytes = sizeBytes,
+                    coverThumb = if (pdf) it.coverThumb else cover,
+                    updatedAt = updatedAt,
+                )
             }
+            publish()
+        }
+
+        override suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long) {
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, coverThumb = coverThumb, updatedAt = updatedAt)
+            }
+            publish()
+        }
+
+        override suspend fun setCreatedAt(id: String, createdAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(createdAt = createdAt) }
+            publish()
+        }
+
+        override suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, updatedAt = updatedAt) }
             publish()
         }
 
@@ -233,10 +434,196 @@ class FakeDocumentStore {
         override suspend fun delete(id: String) {
             documentRows.remove(id)
             pageRows.entries.removeIf { it.value.documentId == id }
+            cascadeDocument(id)
             publish()
         }
 
         override suspend fun allIdsIncludingTrashed(): List<String> = documentRows.keys.toList()
+
+        override fun observeLibraryPinned(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            ocrStatus: String?,
+            sortKey: String,
+            descending: Boolean,
+        ): Flow<List<DocumentEntity>> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = true)
+                .sortedWith(libraryOrder(sortKey, descending))
+        }
+
+        override fun observeLibraryWindow(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            ocrStatus: String?,
+            sortKey: String,
+            descending: Boolean,
+            limit: Int,
+            offset: Int,
+        ): Flow<List<DocumentEntity>> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = false)
+                .sortedWith(libraryOrder(sortKey, descending))
+                .drop(offset)
+                .take(limit)
+        }
+
+        override fun observeLibraryCount(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            ocrStatus: String?,
+        ): Flow<Int> = revision.map {
+            libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = false).size
+        }
+
+        override suspend fun labelsOf(ids: List<String>): List<DocumentLabelRow> = ids.mapNotNull { id ->
+            documentRows[id]?.let { DocumentLabelRow(it.id, it.folderId, it.color, it.pinned) }
+        }
+
+        /** Organising does not touch `updatedAt`; the real statement sets only `folderId`. */
+        override suspend fun setFolder(ids: List<String>, folderId: String?) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(folderId = folderId) } }
+            publish()
+        }
+
+        override suspend fun clearFolder(folderId: String) {
+            documentRows.replaceAll { _, row -> if (row.folderId == folderId) row.copy(folderId = null) else row }
+            publish()
+        }
+
+        override suspend fun idsInFolders(folderIds: List<String>): List<String> =
+            documentRows.values.filter { it.folderId in folderIds }.map { it.id }
+
+        override suspend fun liveIdsInFolders(folderIds: List<String>): List<String> =
+            documentRows.values.filter { it.folderId in folderIds && it.trashedAt == null && !it.isDraft }.map { it.id }
+
+        override suspend fun setPinnedAll(ids: List<String>, pinned: Boolean) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(pinned = pinned) } }
+            publish()
+        }
+
+        override suspend fun setColorAll(ids: List<String>, color: String?) {
+            ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(color = color) } }
+            publish()
+        }
+
+        override suspend fun idsMatching(filterFolder: Boolean, folderIds: List<String>, tagId: String?): List<String> =
+            documentRows.values.filter { d ->
+                (!filterFolder || d.folderId in folderIds) && (tagId == null || linkRows.containsKey(d.id to tagId))
+            }.map { it.id }
+    }
+
+    private inner class FakeFolderDao : FolderDao {
+        private fun sorted(rows: Collection<FolderEntity>): List<FolderRow> = rows
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .map(::folderRow)
+
+        override fun observeChildren(parentId: String?): Flow<List<FolderRow>> = revision.map {
+            sorted(folderRows.values.filter { it.parentId == parentId })
+        }
+
+        override fun observeAll(): Flow<List<FolderRow>> = revision.map { sorted(folderRows.values) }
+
+        override suspend fun byId(id: String): FolderEntity? = folderRows[id]
+
+        override suspend fun children(parentId: String?): List<FolderEntity> =
+            folderRows.values.filter { it.parentId == parentId }
+
+        override suspend fun all(): List<FolderEntity> = folderRows.values.toList()
+
+        override suspend fun insert(folder: FolderEntity) {
+            check(folderRows.putIfAbsent(folder.id, folder) == null) {
+                "A folder with id '${folder.id}' already exists. The real primary key rejects this insert."
+            }
+            publish()
+        }
+
+        override suspend fun update(folder: FolderEntity) {
+            check(folderRows.containsKey(folder.id)) { "No folder with id '${folder.id}' to update." }
+            folderRows[folder.id] = folder
+            publish()
+        }
+
+        override suspend fun setParent(id: String, parentId: String?) {
+            folderRows[id]?.let { folderRows[id] = it.copy(parentId = parentId) }
+            publish()
+        }
+
+        /** The real foreign key is `ON DELETE CASCADE`, so a folder's subfolders go with it, recursively. */
+        override suspend fun delete(id: String) {
+            folderRows.remove(id)
+            folderRows.values.filter { it.parentId == id }.map { it.id }.forEach { delete(it) }
+            publish()
+        }
+
+        override suspend fun count(): Int = folderRows.size
+    }
+
+    private inner class FakeTagDao : TagDao {
+        private fun sortedTags(rows: Collection<TagEntity>): List<TagRow> = rows
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .map(::tagRow)
+
+        override fun observeAll(): Flow<List<TagRow>> = revision.map { sortedTags(tagRows.values) }
+
+        override fun observeOfDocument(documentId: String): Flow<List<TagRow>> = revision.map {
+            sortedTags(tagRows.values.filter { linkRows.containsKey(documentId to it.id) })
+        }
+
+        override suspend fun byId(id: String): TagEntity? = tagRows[id]
+
+        override suspend fun byName(name: String): TagEntity? =
+            tagRows.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+        /** The real `name` index is unique, so a second insert of a name the table holds throws. */
+        override suspend fun insert(tag: TagEntity) {
+            check(tagRows.values.none { it.name.equals(tag.name, ignoreCase = true) }) {
+                "A tag named '${tag.name}' already exists. The real unique index rejects this insert."
+            }
+            check(tagRows.putIfAbsent(tag.id, tag) == null) { "A tag with id '${tag.id}' already exists." }
+            publish()
+        }
+
+        override suspend fun rename(id: String, name: String) {
+            tagRows[id]?.let { tagRows[id] = it.copy(name = name) }
+            publish()
+        }
+
+        override suspend fun delete(id: String) {
+            tagRows.remove(id)
+            linkRows.keys.removeAll { it.second == id }
+            publish()
+        }
+
+        /** `INSERT OR IGNORE`: a pair that is already there is left alone. */
+        override suspend fun link(links: List<DocumentTagEntity>) {
+            links.forEach { link ->
+                check(documentRows.containsKey(link.documentId)) { "No document '${link.documentId}' to tag." }
+                check(tagRows.containsKey(link.tagId)) { "No tag '${link.tagId}' to apply." }
+                linkRows.putIfAbsent(link.documentId to link.tagId, link)
+            }
+            publish()
+        }
+
+        override suspend fun unlink(documentId: String, tagId: String) {
+            linkRows.remove(documentId to tagId)
+            publish()
+        }
+
+        override suspend fun linksOf(documentIds: List<String>): List<DocumentTagEntity> =
+            linkRows.values.filter { it.documentId in documentIds }
+
+        override suspend fun linksOfTag(tagId: String): List<DocumentTagEntity> =
+            linkRows.values.filter { it.tagId == tagId }
+
+        override suspend fun count(): Int = tagRows.size
     }
 
     private inner class FakePageDao : PageDao {
@@ -248,8 +635,32 @@ class FakeDocumentStore {
 
         override suspend fun byId(id: String): PageEntity? = pageRows[id]
 
+        private fun needing(engineVersion: String, checkLanguage: Boolean, languages: List<String>): List<String> =
+            pageRows.values.filter { page ->
+                val document = documentRows[page.documentId]
+                if (document == null || document.trashedAt != null || document.isDraft) return@filter false
+                val row = ocrRows[page.id] ?: return@filter true
+                !row.userEdited && (row.engineVersion != engineVersion || (checkLanguage && row.lang !in languages))
+            }.map { it.id }.sorted()
+
+        override suspend fun needingText(
+            after: String,
+            engineVersion: String,
+            checkLanguage: Boolean,
+            languages: List<String>,
+            limit: Int,
+        ): List<String> = needing(engineVersion, checkLanguage, languages).filter { it > after }.take(limit)
+
+        override suspend fun countNeedingText(
+            engineVersion: String,
+            checkLanguage: Boolean,
+            languages: List<String>,
+        ): Int = needing(engineVersion, checkLanguage, languages).size
+
         override fun observeById(id: String): Flow<PageEntity?> =
             pagesFlow.map { all -> all.firstOrNull { it.id == id } }
+
+        override suspend fun countAll(): Int = pagesFlow.value.size
 
         override suspend fun count(documentId: String): Int =
             pageRows.values.count { it.documentId == documentId }
@@ -307,6 +718,18 @@ class FakeDocumentStore {
             publish()
         }
 
+        override suspend fun setQuality(id: String, flags: Int) {
+            val page = pageRows[id] ?: error("No page with id '$id' to write a quality result to.")
+            pageRows[id] = page.copy(qualityFlags = flags, qualityDismissed = false)
+            publish()
+        }
+
+        override suspend fun dismissQuality(id: String) {
+            val page = pageRows[id] ?: error("No page with id '$id' to dismiss a quality result on.")
+            pageRows[id] = page.copy(qualityDismissed = true)
+            publish()
+        }
+
         override suspend fun setThumbnail(id: String, path: String) {
             val page = pageRows[id] ?: error("No page with id '$id' to write a thumbnail to.")
             pageRows[id] = page.copy(thumbPath = path)
@@ -322,12 +745,235 @@ class FakeDocumentStore {
         override suspend fun forDocument(documentId: String): List<VersionEntity> =
             versionEntities.values.filter { it.documentId == documentId }.sortedByDescending { it.createdAt }
 
+        override suspend fun get(id: String): VersionEntity? = versionEntities[id]
+
+        override suspend fun all(): List<VersionEntity> = versionEntities.values.sortedBy { it.createdAt }
+
         override suspend fun insert(version: VersionEntity) {
             versionEntities[version.id] = version
         }
 
         override suspend fun delete(id: String) {
             versionEntities.remove(id)
+        }
+    }
+
+    private inner class FakeExportPresetDao : ExportPresetDao {
+        override fun observeAll(): Flow<List<ExportPresetEntity>> = presetsFlow
+
+        override suspend fun upsert(preset: ExportPresetEntity) {
+            // The real table has a unique index on the name; a fake that let a duplicate in would hide the bug it guards.
+            check(presetRows.values.none { it.name == preset.name && it.id != preset.id }) { "duplicate preset name" }
+            presetRows[preset.id] = preset
+            val order = compareByDescending<ExportPresetEntity> { it.isBuiltIn }.thenBy { it.name }
+            presetsFlow.value = presetRows.values.sortedWith(order)
+        }
+
+        override suspend fun deleteUserPreset(id: String) {
+            if (presetRows[id]?.isBuiltIn == false) presetRows.remove(id)
+            presetsFlow.value = presetRows.values.toList()
+        }
+    }
+
+    private val fieldRows = mutableMapOf<String, DocumentFieldsEntity>()
+    private val fieldsFlow = MutableStateFlow<Map<String, DocumentFieldsEntity>>(emptyMap())
+
+    private inner class FakeDocumentFieldsDao : DocumentFieldsDao {
+        override fun observe(documentId: String): Flow<DocumentFieldsEntity?> = fieldsFlow.map { it[documentId] }
+
+        override suspend fun get(documentId: String): DocumentFieldsEntity? = fieldRows[documentId]
+
+        override suspend fun upsert(row: DocumentFieldsEntity) {
+            fieldRows[row.documentId] = row
+            fieldsFlow.value = fieldRows.toMap()
+        }
+
+        override suspend fun delete(documentId: String) {
+            fieldRows.remove(documentId)
+            fieldsFlow.value = fieldRows.toMap()
+        }
+    }
+
+    private inner class FakeExtractedFieldDao : ExtractedFieldDao {
+        override fun observe(documentId: String): Flow<List<ExtractedFieldEntity>> =
+            extractedFlow.map { it[documentId].orEmpty().sortedBy { row -> row.field } }
+
+        override suspend fun get(documentId: String): List<ExtractedFieldEntity> =
+            extractedRows[documentId].orEmpty().sortedBy { it.field }
+
+        override suspend fun deleteFor(documentId: String) {
+            extractedRows.remove(documentId)
+            extractedFlow.value = extractedRows.toMap()
+        }
+
+        override suspend fun insertAll(rows: List<ExtractedFieldEntity>) {
+            rows.forEach { row ->
+                val list = extractedRows.getOrPut(row.documentId) { mutableListOf() }
+                require(list.none { it.field == row.field }) { "document ${row.documentId} already has ${row.field}" }
+                list.add(row)
+            }
+            extractedFlow.value = extractedRows.toMap()
+        }
+
+        override suspend fun setValue(documentId: String, field: String, value: String, confidence: Float) {
+            val list = extractedRows[documentId] ?: return
+            val index = list.indexOfFirst { it.field == field }
+            if (index < 0) return
+            list[index] = list[index].copy(value = value, confidence = confidence)
+            extractedFlow.value = extractedRows.toMap()
+        }
+    }
+
+    private inner class FakeBarcodeScanDao : BarcodeScanDao {
+        private fun publishScans() {
+            barcodeScansFlow.value = barcodeScanRows.values.sortedByDescending { it.scannedAt }
+        }
+
+        override fun observeRecent(limit: Int): Flow<List<BarcodeScanEntity>> =
+            barcodeScansFlow.map { it.take(limit) }
+
+        override suspend fun latest(): BarcodeScanEntity? = barcodeScanRows.values.maxByOrNull { it.scannedAt }
+
+        override suspend fun all(): List<BarcodeScanEntity> = barcodeScanRows.values.toList()
+
+        override suspend fun upsert(scan: BarcodeScanEntity) {
+            barcodeScanRows[scan.id] = scan
+            publishScans()
+        }
+
+        override suspend fun delete(id: String) {
+            barcodeScanRows.remove(id)
+            publishScans()
+        }
+
+        override suspend fun clear() {
+            barcodeScanRows.clear()
+            publishScans()
+        }
+
+        override suspend fun count(): Int = barcodeScanRows.size
+
+        override suspend fun trimTo(keep: Int) {
+            val surplus = barcodeScanRows.values.sortedByDescending { it.scannedAt }.drop(keep)
+            surplus.forEach { barcodeScanRows.remove(it.id) }
+            publishScans()
+        }
+    }
+
+    private inner class FakeSearchDao : SearchDao {
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) {
+            searchRows += IndexedRow(pageId, documentId, text, title)
+        }
+
+        override suspend fun retitle(documentId: String, title: String) {
+            searchRows.replaceAll { if (it.documentId == documentId) it.copy(title = title) else it }
+        }
+
+        override suspend fun unindexPage(pageId: String) {
+            searchRows.removeAll { it.pageId == pageId }
+        }
+
+        override suspend fun unindexDocument(documentId: String) {
+            searchRows.removeAll { it.documentId == documentId }
+        }
+
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> = error("The fake index does not rank; a test about ranking runs on the device")
+
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = error("The fake index has no trigrams; a test about substrings runs on the device")
+
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> =
+            searchRows.asReversed().take(scanned)
+                .filter { !filtered || it.documentId in docIds }
+                .filter { it.text.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true) }
+                .take(limit)
+                .map {
+                    val inTitle = it.title.contains(query, ignoreCase = true)
+                    ScanHitRow(it.pageId, it.documentId, it.title, it.text.take(EXCERPT), inTitle, 0L)
+                }
+
+        override suspend fun indexedPageCount(): Int = searchRows.size
+
+        override suspend fun indexedDocumentCount(): Int = searchRows.map { it.documentId }.toSet().size
+
+        override suspend fun clear() {
+            searchRows.clear()
+        }
+
+        override suspend fun indexedTextOf(pageId: String): String? =
+            searchRows.firstOrNull { it.pageId == pageId }?.text
+
+        override suspend fun hasPage(pageId: String): Int = searchRows.count { it.pageId == pageId }
+
+        override suspend fun unindexed(after: String, limit: Int): List<UnindexedRow> = ocrRows.values
+            .filter { it.pageId > after && searchRows.none { row -> row.pageId == it.pageId } }
+            .sortedBy { it.pageId }
+            .take(limit)
+            .mapNotNull { result ->
+                val page = pageRows[result.pageId] ?: return@mapNotNull null
+                val title = documentRows[page.documentId]?.title.orEmpty()
+                UnindexedRow(result.pageId, page.documentId, title, result.resultPath)
+            }
+
+        override suspend fun rebuildWords() = Unit
+
+        override suspend fun rebuildSubstrings() = Unit
+    }
+
+    private inner class FakeOcrResultDao : OcrResultDao {
+        override suspend fun forPage(pageId: String): OcrResultEntity? = ocrRows[pageId]
+
+        override fun observeForPage(pageId: String): Flow<OcrResultEntity?> = MutableStateFlow(ocrRows[pageId])
+
+        /** Publishes, so the library's OCR filter re-reads: a page's record changes which documents the filter lets through. */
+        override suspend fun upsert(result: OcrResultEntity) {
+            ocrRows[result.pageId] = result
+            publish()
+        }
+
+        override suspend fun deleteForPage(pageId: String) {
+            ocrRows.remove(pageId)
+            publish()
+        }
+    }
+
+    private inner class FakeEgressEntryDao : EgressEntryDao {
+        private var nextId = 1L
+
+        override suspend fun insert(entry: EgressEntryEntity) {
+            egressRows += entry.copy(id = nextId++)
+        }
+
+        override suspend fun recent(limit: Int): List<EgressEntryEntity> =
+            egressRows
+                .sortedWith(compareByDescending<EgressEntryEntity> { it.at }.thenByDescending { it.id })
+                .take(limit)
+
+        override suspend fun countOf(outcome: String): Int = egressRows.count { it.outcome == outcome }
+
+        override suspend fun clear() {
+            egressRows.clear()
+        }
+
+        override suspend fun trimTo(keep: Int) {
+            val surplus = recent(Int.MAX_VALUE).drop(keep).map { it.id }.toSet()
+            egressRows.removeAll { it.id in surplus }
         }
     }
 }

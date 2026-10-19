@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="os_feature_idphoto_impl_title">ID photo</string>
+    <string name="os_feature_idphoto_impl_cd_close">Close</string>
+    <string name="os_feature_idphoto_impl_opening">Opening the picture…</string>
+
+    <!-- What a preset is called: the country is named by the system, then what the photograph is for. -->
+    <string name="os_feature_idphoto_impl_preset_name">%1$s · %2$s</string>
+    <string name="os_feature_idphoto_impl_preset_name_generic">%1$s · %2$s</string>
+    <string name="os_feature_idphoto_impl_kind_passport">Passport</string>
+    <string name="os_feature_idphoto_impl_kind_visa">Visa</string>
+    <string name="os_feature_idphoto_impl_kind_id">ID card</string>
+    <string name="os_feature_idphoto_impl_kind_generic">Photo</string>
+    <string name="os_feature_idphoto_impl_size_mm">%1$s × %2$s mm</string>
+    <string name="os_feature_idphoto_impl_preset_rule">%1$s. The head, crown to chin, fills %2$d to %3$d%% of the height.</string>
+
+    <string name="os_feature_idphoto_impl_guide_hint">Drag and pinch the picture, or use the arrows, until the head fills the oval: the top of the head on the top line, the chin on the bottom line, the eyes on the dashed line.</string>
+    <string name="os_feature_idphoto_impl_cd_frame">The photograph as it will be cut, with a guide for the head. Drag to move, pinch to zoom.</string>
+    <string name="os_feature_idphoto_impl_cd_left">Move the frame left</string>
+    <string name="os_feature_idphoto_impl_cd_right">Move the frame right</string>
+    <string name="os_feature_idphoto_impl_cd_up">Move the frame up</string>
+    <string name="os_feature_idphoto_impl_cd_down">Move the frame down</string>
+    <string name="os_feature_idphoto_impl_cd_bigger_head">Make the head bigger</string>
+    <string name="os_feature_idphoto_impl_cd_smaller_head">Make the head smaller</string>
+
+    <string name="os_feature_idphoto_impl_background">Background</string>
+    <string name="os_feature_idphoto_impl_background_preset">The country\'s colour</string>
+    <string name="os_feature_idphoto_impl_background_white">White</string>
+    <string name="os_feature_idphoto_impl_background_grey">Light grey</string>
+    <string name="os_feature_idphoto_impl_background_blue">Light blue</string>
+    <string name="os_feature_idphoto_impl_background_keep">Keep mine</string>
+    <string name="os_feature_idphoto_impl_sheet">Print sheet</string>
+    <string name="os_feature_idphoto_impl_sheet_none">No sheet</string>
+    <string name="os_feature_idphoto_impl_sheet_4x6">4 × 6 in</string>
+    <string name="os_feature_idphoto_impl_sheet_a4">A4</string>
+    <string name="os_feature_idphoto_impl_sheet_5x7">5 × 7 in</string>
+    <string name="os_feature_idphoto_impl_sheet_letter">Letter</string>
+    <string name="os_feature_idphoto_impl_print_sheet">Print the sheet</string>
+    <string name="os_feature_idphoto_impl_print_name">ID photo sheet</string>
+    <string name="os_feature_idphoto_impl_make">Make photo</string>
+    <string name="os_feature_idphoto_impl_making">Making…</string>
+
+    <string name="os_feature_idphoto_impl_cd_photo">The finished photograph</string>
+    <string name="os_feature_idphoto_impl_cd_sheet">The print sheet</string>
+    <string name="os_feature_idphoto_impl_result_size">%1$d × %2$d px · %3$d KB</string>
+    <string name="os_feature_idphoto_impl_result_fits">Within the %1$d KB the form allows</string>
+    <string name="os_feature_idphoto_impl_result_too_big">%1$d KB at the lowest quality, and the form allows %2$d KB. Frame the head closer so there is less to compress, or use a plainer picture.</string>
+    <string name="os_feature_idphoto_impl_result_too_small">Smaller than the %1$d KB the form asks for.</string>
+    <string name="os_feature_idphoto_impl_background_replaced">The background was replaced.</string>
+    <string name="os_feature_idphoto_impl_background_busy">The background is not plain enough to replace, so it was kept. Photograph the person against a plain wall.</string>
+    <string name="os_feature_idphoto_impl_background_no_subject">The person fills the picture, so the background was kept.</string>
+    <plurals name="os_feature_idphoto_impl_result_copies">
+        <item quantity="one">%1$d copy on the sheet</item>
+        <item quantity="other">%1$d copies on the sheet</item>
+    </plurals>
+    <string name="os_feature_idphoto_impl_check_rules">The head size follows the guide you set. Check the finished photograph against the issuing office\'s rules before you send it.</string>
+    <string name="os_feature_idphoto_impl_share_photo">Share the photo</string>
+    <string name="os_feature_idphoto_impl_share_sheet">Share the print sheet</string>
+    <string name="os_feature_idphoto_impl_save">Save to library</string>
+    <string name="os_feature_idphoto_impl_open_saved">Open the saved document</string>
+    <string name="os_feature_idphoto_impl_back_to_frame">Back to framing</string>
+    <string name="os_feature_idphoto_impl_document_title">ID photo · %1$s</string>
+
+    <string name="os_feature_idphoto_impl_could_not_read">This picture could not be opened.</string>
+    <string name="os_feature_idphoto_impl_could_not_make">The photo could not be made. Try again.</string>
+    <string name="os_feature_idphoto_impl_saved">Saved to your library</string>
+    <string name="os_feature_idphoto_impl_could_not_save">The photo could not be saved.</string>
+</resources>

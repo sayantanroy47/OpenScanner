@@ -2,7 +2,9 @@
 package app.openscanner.feature.editor.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,31 +16,39 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.filter.AdjustmentLimits
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.Adjustments
+import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.RecipeOpIds
+import app.openscanner.core.ui.PageThumbnail
 
 /**
  * The filter strip and the adjustment sliders (FR-EDT-004, FR-EDT-005).
@@ -48,10 +58,8 @@ import app.openscanner.core.model.Adjustments
  * do the work twice.
  *
  * The strip is built from [FilterSpec] values rather than from a hard-coded row of names, which is what
- * makes a filter a module rather than an edit here. Each swatch is the filter's *tone* drawn as a pair of
- * colours rather than a rendered thumbnail: rendering nine thumbnails would mean nine image passes on
- * every recomposition, and a swatch that says "this one is grey" and "this one is black and white" is
- * what the user is actually choosing between.
+ * makes a filter a module rather than an edit here. Each swatch is the page itself with the filter on it: the view model
+ * makes them once per crop, off the main thread, and this panel only draws the files (M1 1.6-06).
  *
  * The sliders are clamped by [AdjustmentLimits], the same object the recipe is clamped by, so the UI
  * cannot produce a value the model would reject.
@@ -61,9 +69,23 @@ fun EnhancePanel(
     filters: List<FilterSpec>,
     selectedFilterId: String,
     adjustments: Adjustments,
+    swatches: Map<String, String>,
     onFilterSelected: (String) -> Unit,
     onAdjustmentsChange: (Adjustments) -> Unit,
     modifier: Modifier = Modifier,
+    /** The clean-up operations the page has on, by id, with the parameters each carries (M1 1.17, 1.19). */
+    ops: Map<String, Map<String, String>> = emptyMap(),
+    onOpChange: (opId: String, parameters: Map<String, String>?) -> Unit = { _, _ -> },
+    onErase: () -> Unit = {},
+    onBlur: () -> Unit = {},
+    /** The page's own thumbnail, shown on a tile until that filter's swatch has been made. */
+    placeholder: String? = null,
+    /** The rendered page while Auto is its look, so the Auto tile shows what Auto chose rather than the raw capture. */
+    autoPreview: String? = null,
+    /** The filter Auto picked for the page, named on the Auto tile ("Auto (B&W)", FR-EDT-004). */
+    autoChoice: String? = null,
+    /** The adjustments and clean-up tools; the board's review shows only the filters, so these wait behind More. */
+    showTools: Boolean = true,
 ) {
     var showAdjustments by remember { mutableStateOf(false) }
 
@@ -73,13 +95,24 @@ fun EnhancePanel(
             .padding(vertical = 4.dp),
     ) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The board's first tile: Auto, the per-page choice the pipeline makes from the page's histogram.
+            item(key = FilterIds.AUTO) {
+                FilterSwatch(
+                    id = FilterIds.AUTO,
+                    swatch = swatches[FilterIds.AUTO] ?: autoPreview ?: placeholder,
+                    selected = selectedFilterId == FilterIds.AUTO,
+                    autoChoice = autoChoice,
+                    onClick = { onFilterSelected(FilterIds.AUTO) },
+                )
+            }
             items(filters, key = { it.id }) { filter ->
                 FilterSwatch(
-                    spec = filter,
+                    id = filter.id,
+                    swatch = swatches[filter.id] ?: placeholder,
                     selected = filter.id == selectedFilterId,
                     onClick = {
                         // Picking a filter applies the adjustments it implies, so a user who chooses
@@ -96,6 +129,8 @@ fun EnhancePanel(
             }
         }
 
+        if (!showTools) return@Column
+
         Spacer(Modifier.height(6.dp))
 
         Row(
@@ -105,6 +140,7 @@ fun EnhancePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OsTextButton(
+                color = OsTheme.colors.ink,
                 text = stringResource(
                     if (showAdjustments) {
                         R.string.os_feature_editor_impl_hide_sliders
@@ -119,10 +155,16 @@ fun EnhancePanel(
             // having to open the sliders to check.
             if (!adjustments.isDefault) {
                 OsTextButton(
+                    color = OsTheme.colors.ink,
                     text = stringResource(R.string.os_feature_editor_impl_reset_adjustments),
                     onClick = { onAdjustmentsChange(Adjustments()) },
                 )
             }
+        }
+
+        CleanUpChips(ops = ops, onOpChange = onOpChange, onErase = onErase, onBlur = onBlur)
+        ops[RecipeOpIds.DEWARP]?.let { dewarp ->
+            CurveControls(parameters = dewarp, onChange = { onOpChange(RecipeOpIds.DEWARP, it) })
         }
 
         if (showAdjustments) {
@@ -131,71 +173,46 @@ fun EnhancePanel(
     }
 }
 
-/** One filter's swatch: a two-colour tile that says what the filter does. */
+/**
+ * One filter's tile, as the board draws it: the page itself with the filter on it (made by the engine the export uses), a
+ * small sheet with an ink ring when chosen, and the filter's name under it.
+ */
 @Composable
 private fun FilterSwatch(
-    spec: FilterSpec,
+    id: String,
+    swatch: String?,
     selected: Boolean,
     onClick: () -> Unit,
+    autoChoice: String? = null,
 ) {
-    val (top, bottom) = swatchColours(spec)
+    val filterName = filterLabel(id, autoChoice)
+    val shape = RoundedCornerShape(10.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(64.dp)
+            .widthIn(min = 60.dp, max = 84.dp)
+            .clip(shape)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = spec.id }
-            .padding(vertical = 4.dp),
+            .semantics { contentDescription = filterName },
     ) {
         Box(
             Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(if (selected) OsTheme.colors.accent else OsTheme.colors.surfaceRaised),
-            contentAlignment = Alignment.Center,
+                .size(width = 56.dp, height = 72.dp)
+                .border(width = if (selected) 2.dp else 0.dp, color = OsTheme.colors.ink, shape = shape)
+                .padding(if (selected) 4.dp else 0.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(OsTheme.colors.field),
         ) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(top),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .background(bottom),
-                )
-            }
+            PageThumbnail(path = swatch, contentDescription = null, modifier = Modifier.matchParentSize())
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = spec.id.replace('_', ' '),
-            color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelSmall,
+            text = filterName,
+            color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
             maxLines = 1,
         )
     }
-}
-
-/**
- * The two colours that stand for a filter.
- *
- * A pair rather than a rendered thumbnail: nine image passes on every recomposition would be visible
- * jank, and what a user is choosing between is a direction - "grey", "black and white", "brighter" -
- * which two colours say exactly.
- */
-private fun swatchColours(spec: FilterSpec): Pair<Color, Color> = when (spec.tone) {
-    app.openscanner.core.domain.filter.Tone.IDENTITY -> Color(0xFFE8E4DC) to Color(0xFF4A4A4A)
-    app.openscanner.core.domain.filter.Tone.MAGIC_COLOR -> Color(0xFFFDFCF8) to Color(0xFF3A3A3A)
-    app.openscanner.core.domain.filter.Tone.GRAYSCALE -> Color(0xFFD8D8D8) to Color(0xFF5A5A5A)
-    app.openscanner.core.domain.filter.Tone.BLACK_AND_WHITE -> Color(0xFFFFFFFF) to Color(0xFF000000)
-    app.openscanner.core.domain.filter.Tone.LIGHTEN -> Color(0xFFFFFDF4) to Color(0xFF6A6A6A)
-    app.openscanner.core.domain.filter.Tone.ECO -> Color(0xFFEFF3E8) to Color(0xFF46503C)
-    app.openscanner.core.domain.filter.Tone.WHITEBOARD -> Color(0xFFFFFFFF) to Color(0xFF2F2F2F)
-    app.openscanner.core.domain.filter.Tone.RECEIPT -> Color(0xFFF2EDE2) to Color(0xFF2A2A2A)
-    app.openscanner.core.domain.filter.Tone.ID_CARD -> Color(0xFFEAF0FA) to Color(0xFF35406B)
 }
 
 /** The three sliders, plus the three switches that are not amounts. */
@@ -275,3 +292,219 @@ private fun AdjustmentSlider(
         )
     }
 }
+
+/** A filter's name as the strip shows it: Auto names what it chose for the page ("Auto (B&W)") once a render has said. */
+@Composable
+internal fun filterLabel(id: String, autoChoice: String?): String =
+    if (id == FilterIds.AUTO && autoChoice != null && autoChoice != FilterIds.AUTO) {
+        stringResource(R.string.os_feature_editor_impl_filter_auto_chose, stringResource(filterTitle(autoChoice)))
+    } else {
+        stringResource(filterTitle(id))
+    }
+
+/** The label of a filter, from its id; a filter this build has no name for shows a generic one rather than nothing. */
+internal fun filterTitle(id: String): Int = when (id) {
+    FilterIds.ORIGINAL -> R.string.os_feature_editor_impl_filter_original
+    FilterIds.AUTO -> R.string.os_feature_editor_impl_filter_auto
+    FilterIds.MAGIC_COLOR -> R.string.os_feature_editor_impl_filter_magic_color
+    FilterIds.GRAYSCALE -> R.string.os_feature_editor_impl_filter_grayscale
+    FilterIds.BLACK_AND_WHITE -> R.string.os_feature_editor_impl_filter_black_and_white
+    FilterIds.LIGHTEN -> R.string.os_feature_editor_impl_filter_lighten
+    FilterIds.ECO -> R.string.os_feature_editor_impl_filter_eco
+    FilterIds.WHITEBOARD -> R.string.os_feature_editor_impl_filter_whiteboard
+    FilterIds.RECEIPT -> R.string.os_feature_editor_impl_filter_receipt
+    FilterIds.ID_CARD -> R.string.os_feature_editor_impl_filter_id_card
+    else -> R.string.os_feature_editor_impl_filter_other
+}
+
+/**
+ * The curve of a bowed book page, set by hand (M1 1.17-03): Auto finds the bow of the first and last full line of text; Manual
+ * lets the person set how far the top and the bottom bow and where the bow is deepest. Each slider renders when it is let go,
+ * because a dewarp is a full pass over the page.
+ */
+@Composable
+private fun CurveControls(parameters: Map<String, String>, onChange: (Map<String, String>) -> Unit) {
+    val manual = parameters["mode"] == "manual"
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_curve_auto),
+                selected = !manual,
+                onClick = { onChange(mapOf("mode" to "auto")) },
+            )
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_curve_manual),
+                selected = manual,
+                onClick = {
+                    onChange(
+                        mapOf(
+                            "mode" to "manual",
+                            "top" to (parameters["top"] ?: "0"),
+                            "bottom" to (parameters["bottom"] ?: "0"),
+                            "apex" to (parameters["apex"] ?: "0.5"),
+                        ),
+                    )
+                },
+            )
+        }
+        if (!manual) return@Column
+        fun set(key: String, value: Float) = onChange(parameters + (key to "%.3f".format(java.util.Locale.ROOT, value)))
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_top),
+            value = parameters["top"]?.toFloatOrNull() ?: 0f,
+            range = -MAX_BOW..MAX_BOW,
+            onCommit = { set("top", it) },
+        )
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_bottom),
+            value = parameters["bottom"]?.toFloatOrNull() ?: 0f,
+            range = -MAX_BOW..MAX_BOW,
+            onCommit = { set("bottom", it) },
+        )
+        CurveSlider(
+            label = stringResource(R.string.os_feature_editor_impl_curve_apex),
+            value = parameters["apex"]?.toFloatOrNull() ?: 0.5f,
+            range = MIN_APEX..MAX_APEX,
+            onCommit = { set("apex", it) },
+        )
+    }
+}
+
+@Composable
+private fun CurveSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onCommit: (Float) -> Unit,
+) {
+    var moving by remember(value) { mutableFloatStateOf(value) }
+    Text(
+        text = label,
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Slider(
+        value = moving,
+        onValueChange = { moving = it },
+        onValueChangeFinished = { onCommit(moving) },
+        valueRange = range,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** The bounds `DewarpOp` accepts: a bow of a fifth of the page's height either way, an apex kept off the edges. */
+private const val MAX_BOW = 0.2f
+private const val MIN_APEX = 0.15f
+private const val MAX_APEX = 0.85f
+
+/**
+ * The clean-up tools (M1 1.17, 1.19-02), one chip each, lit while the page has the operation.
+ *
+ * A chip that is a plain switch toggles its operation. The two that have a choice - which colour to drop, and how to fit the
+ * page - step through their choices on each tap and then off, and say which they are on. The eraser opens its own screen.
+ */
+@Composable
+private fun CleanUpChips(
+    ops: Map<String, Map<String, String>>,
+    onOpChange: (String, Map<String, String>?) -> Unit,
+    onErase: () -> Unit,
+    onBlur: () -> Unit,
+) {
+    fun toggle(id: String, on: Map<String, String> = emptyMap()) = onOpChange(id, if (id in ops) null else on)
+
+    val colour = ops[RecipeOpIds.COLOR_DROPOUT]?.get("color")
+    val fit = ops[RecipeOpIds.NORMALIZE_PAGE]
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_straighten_lines),
+            selected = RecipeOpIds.DEWARP in ops,
+            onClick = { toggle(RecipeOpIds.DEWARP, mapOf("mode" to "auto")) },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_remove_fingers),
+            selected = RecipeOpIds.FINGER_REMOVAL in ops,
+            onClick = { toggle(RecipeOpIds.FINGER_REMOVAL) },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_restore_faded),
+            selected = RecipeOpIds.FADED_RESTORE in ops,
+            onClick = { toggle(RecipeOpIds.FADED_RESTORE) },
+        )
+        OsChip(
+            text = when (colour) {
+                null -> stringResource(R.string.os_feature_editor_impl_drop_colour)
+                else -> stringResource(R.string.os_feature_editor_impl_drop_colour_named, colourName(colour))
+            },
+            selected = colour != null,
+            onClick = {
+                // off -> auto -> red -> green -> blue -> off
+                val next = COLOUR_CYCLE.getOrNull(COLOUR_CYCLE.indexOf(colour) + 1)
+                onOpChange(RecipeOpIds.COLOR_DROPOUT, next?.let { mapOf("color" to it) })
+            },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_remove_grid),
+            selected = RecipeOpIds.GRID_REMOVAL in ops,
+            onClick = { toggle(RecipeOpIds.GRID_REMOVAL) },
+        )
+        OsChip(
+            text = stringResource(
+                when {
+                    fit == null -> R.string.os_feature_editor_impl_fit_page
+                    fit["aspect"] == "a4" -> R.string.os_feature_editor_impl_fit_page_a4
+                    else -> R.string.os_feature_editor_impl_fit_page_crop
+                },
+            ),
+            selected = fit != null,
+            onClick = {
+                // off -> crop to content -> crop and fit an A4 sheet -> off
+                when {
+                    fit == null -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, mapOf("aspect" to "keep"))
+                    fit["aspect"] != "a4" -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, mapOf("aspect" to "a4"))
+                    else -> onOpChange(RecipeOpIds.NORMALIZE_PAGE, null)
+                }
+            },
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_erase),
+            selected = RecipeOpIds.INPAINT in ops,
+            onClick = onErase,
+        )
+        if (RecipeOpIds.INPAINT in ops) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_erase_undo_all),
+                onClick = { onOpChange(RecipeOpIds.INPAINT, null) },
+            )
+        }
+        OsChip(
+            text = stringResource(R.string.os_feature_editor_impl_blur),
+            selected = RecipeOpIds.BLUR in ops,
+            onClick = onBlur,
+        )
+        if (RecipeOpIds.BLUR in ops) {
+            OsChip(
+                text = stringResource(R.string.os_feature_editor_impl_blur_undo_all),
+                onClick = { onOpChange(RecipeOpIds.BLUR, null) },
+            )
+        }
+    }
+}
+
+private val COLOUR_CYCLE = listOf("auto", "red", "green", "blue")
+
+@Composable
+private fun colourName(colour: String): String = stringResource(
+    when (colour) {
+        "red" -> R.string.os_feature_editor_impl_colour_red
+        "green" -> R.string.os_feature_editor_impl_colour_green
+        "blue" -> R.string.os_feature_editor_impl_colour_blue
+        else -> R.string.os_feature_editor_impl_colour_auto
+    },
+)

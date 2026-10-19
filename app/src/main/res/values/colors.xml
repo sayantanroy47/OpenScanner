@@ -7,4 +7,15 @@
       in-app colour, so this file holds no other values.
     -->
     <color name="os_window_background">#0F0E0D</color>
+
+    <!--
+      The widgets' colours (M1 1.13-02). A widget is drawn by the launcher, outside the app's theme, so it cannot read the design
+      system; these are the Quiet glass light tokens (`QuietGlassLight`) and `values-night` has the dark ones. The values are
+      repeated here on purpose and `WidgetColorsTest` keeps them equal to the tokens.
+    -->
+    <color name="widget_paper">#F3EFE7</color>
+    <color name="widget_ink">#221C14</color>
+    <color name="widget_ink_muted">#4B4234</color>
+    <color name="widget_accent">#955A09</color>
+    <color name="widget_surface">#FDFBF7</color>
 </resources>

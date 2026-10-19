@@ -217,7 +217,7 @@ flowchart TD
   serializable keys, persisted with `rememberSaveable`. Per-entry ViewModels come from
   `lifecycle-viewmodel-navigation3`. The Scan orb and the launcher shortcut start with a back stack of
   `[Camera]`, so nothing else composes on the way to the viewfinder. Scenes provide list-detail and
-  supporting-pane layouts on medium/expanded windows (v1.1+, `material3-adaptive`). Predictive back is
+  supporting-pane layouts on medium/expanded windows (`material3-adaptive`, M2 phase 2.5). Predictive back is
   wired for every destination.
 - **UDF per screen:** `ViewModel` exposes `StateFlow<UiState>` (immutable, `@Immutable`/`@Stable`),
   accepts `onAction(Action)`, and emits one-shot `Effect`s via a `Channel`. Long work never runs in
@@ -472,7 +472,11 @@ Decided in [ADR-0010](adr/0010-room3-fts5-search.md).
   `androidx.sqlite:sqlite-bundled` 2.7.1. The bundled SQLite gives one SQLite version, with FTS5 compiled
   in, on all API levels. A test asserts `sqlite_version()` and `pragma compile_options`, because the
   released artifact's SQLite version isn't documented (spike S5).
-- **Two `@Fts5` tables:**
+- **Built as** (M1 1.10): `page_text` is a Room entity; the two FTS5 tables are external-content tables over it, created
+  by `SearchSchema` (raw SQL, because Room cannot verify the tokenizers at build time) and fed by triggers. Queries that
+  name them carry `@SkipQueryVerification` and are run against the shipped SQLite by `SearchDaoDeviceTest`. Index size:
+  26.8 MB for 9.7 MB of text on 10,000 pages ([database.md section 6](database.md)).
+- **Two FTS5 tables:**
   - **Words:** `unicode61 remove_diacritics 2` (the only mode that removes all Latin diacritics) with
     prefix indexes, ranked with `bm25()`, for word and prefix search.
   - **Substrings:** the `trigram` tokenizer (`TOKENIZER_TRIGRAM`) for partial-word and CJK matching.
@@ -684,6 +688,10 @@ it only **writes scan PDFs**. Reading, viewing and editing PDFs arrive in v1.1+ 
     (`limitedParallelism(1)`) for all mutations and object access.
   - **Rendering** uses per-page `DisplayList`s created on the actor and rendered **in parallel** on a
     render pool (display lists are safe to render concurrently with cloned contexts).
+    *Amended in phase 3.1:* the first viewer build renders on the document actor itself, in order, with no
+    render pool. Tiles are cancelled through a MuPDF cookie, so a scrolled-away tile stops without a second
+    thread. The render pool stays the next step if the 120 Hz criterion fails on the reference device; see
+    [the phase note](implementation/phases/3.1-pdf-viewer.md).
 - **Viewer:** viewport-driven tiles (256/512 px) with a low-res placeholder → hi-res refinement, an LRU
   tile cache with a `Bitmap` reuse pool, prefetch of the next pages in the scroll direction, and
   cancellation of off-screen work.
@@ -746,6 +754,14 @@ cycle of a CVE fix. Features we plan to use arrived across releases (verify at e
 **Untrusted-input hardening (P1):** parsing documents from external sources (VIEW intents, imports) can
 run in an `isolatedProcess` service that returns rendered tiles and extracted text, so a MuPDF crash or
 exploit can't touch app data. MuPDF updates are tracked against CVEs (NFR-SEC).
+
+*Realised in phase 4.5 (FR-SEC-013), with these decisions:* the worker is `isolatedProcess` in process `:pdfparse`
+(the name lets the app skip its startup in that process). The app passes a read-only `ParcelFileDescriptor` and nothing
+else; the worker reads it as a `PdfSource.Descriptor`, so it never takes a path, and the password travels in the same open request. Calls travel over a Messenger, and rendered
+tiles and page text travel in `SharedMemory` because a Binder transaction is capped near 1 MB. The client is
+`engine:pdf:isolated`, which holds the connection, the watchdogs (open 15 s, render 10 s, query 5 s) and the restart rule;
+a dead worker makes the file `UNSAFE`, and the next open starts a new one. Imports rasterize PDFs through the worker. Module
+layout and the open questions for the device are in `docs/implementation/phases/4.5.md`.
 
 ---
 
@@ -1201,6 +1217,7 @@ each re-pin is a reviewed change.
 | UI | Material 3 | 1.4.0 (stable) | Both | `@OptIn` Expressive for `MotionScheme` only; revisit at 1.5.0 stable |
 | UI | androidx.graphics:graphics-shapes | 1.1.0 (22 Oct 2025) | Both | Orb morph |
 | UI | Navigation 3 | 1.2.0 (23 Sep 2026) | Both | `[Camera]` initial back stack for fast entry |
+| UI | `material3-adaptive` (`adaptive`, `adaptive-layout`, `adaptive-navigation3`) | 1.3.0 (stable; release date not checked) | Both | Window size and posture (FR-UX-008); list-detail scenes in the Navigation 3 host; adopted in M2 phase 2.5 |
 | UI | Lifecycle (+ `lifecycle-viewmodel-navigation3`) | 2.11.0 (17 Jun 2026) | Both | Per-entry ViewModels |
 | UI | Activity / Core | 1.13.0 (11 Mar 2026) / 1.19.1 (23 Sep 2026) | Both | Drop `core-ktx` (merged into `core`) |
 | UI | Haze (`haze-blur`) | 2.0.1 (29 Sep 2026) | Both | Behind in-house `GlassSurface`; no `haze-glass` ([ADR-0011](adr/0011-haze-glass-tiers.md)) |
@@ -1227,7 +1244,7 @@ each re-pin is a reviewed change.
 | Perf | JankStats (`metrics-performance`) | 1.0.0 (8 Oct 2025) | Both | Production frame monitoring |
 | Test | Roborazzi / ktlint / Dependency Analysis plugin | 1.76.0 / 1.8.0 / 3.19.2 | Build only | detekt 2.0.0-alpha.6 optional |
 | `play` extras | None required | n/a | `play` | ML Kit Document Scanner, ML Kit barcode/text and the LiteRT GPU accelerator are not used in v1.0 |
-| Deferred | sqlite-vec; UVDoc dewarp; Tink, Keystore, SQLCipher; material3-adaptive; libtiff | 0.1.9; n/a; pinned at adoption; 1.3.0; 4.7.2 | Both, later | Semantic search, book dewarp, app lock / cloud tokens / vault, large screens, TIFF export (also the fallback G4 encoder if S11 rejects MuPDF's) |
+| Deferred | sqlite-vec; UVDoc dewarp; Tink, Keystore, SQLCipher; libtiff | 0.1.9; n/a; pinned at adoption; 4.7.2 | Both, later | Semantic search, book dewarp, app lock / cloud tokens / vault, TIFF export (also the fallback G4 encoder if S11 rejects MuPDF's) |
 
 ---
 

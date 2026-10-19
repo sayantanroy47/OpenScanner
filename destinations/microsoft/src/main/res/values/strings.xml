@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destinations' names in the share sheet and in Settings (FR-SND-009, FR-SND-014). Product names: not translated. -->
+    <string name="os_destinations_microsoft_onedrive_label" translatable="false">OneDrive</string>
+    <string name="os_destinations_microsoft_sharepoint_label" translatable="false">SharePoint</string>
+    <string name="os_destinations_microsoft_onenote_label" translatable="false">OneNote</string>
+
+    <!-- The SharePoint library picker (FR-SND-009). -->
+    <string name="os_destinations_microsoft_library_title">SharePoint library</string>
+    <string name="os_destinations_microsoft_library_subtitle">Choose the site and document library scans are saved to.</string>
+    <string name="os_destinations_microsoft_library_search_hint">Search for a site</string>
+    <string name="os_destinations_microsoft_library_search">Search</string>
+    <string name="os_destinations_microsoft_library_sites">Sites</string>
+    <string name="os_destinations_microsoft_library_none_found">No sites match that search.</string>
+    <string name="os_destinations_microsoft_library_libraries">Document libraries in %1$s</string>
+    <string name="os_destinations_microsoft_library_no_libraries">That site has no document libraries.</string>
+    <string name="os_destinations_microsoft_library_back_to_sites">Choose another site</string>
+
+    <!-- The OneNote section picker (FR-SND-014). -->
+    <string name="os_destinations_microsoft_section_title">OneNote section</string>
+    <string name="os_destinations_microsoft_section_subtitle">Choose the section scanned pages are added to.</string>
+    <string name="os_destinations_microsoft_section_default">OpenScanner notebook, Scans section</string>
+    <string name="os_destinations_microsoft_section_default_subtitle">Created in your OneNote if it does not exist yet.</string>
+    <string name="os_destinations_microsoft_section_none">No sections were found in your OneNote.</string>
+
+    <!-- Shared by both pickers. -->
+    <string name="os_destinations_microsoft_picker_loading">Loading from Microsoft</string>
+    <string name="os_destinations_microsoft_picker_sign_in">Sign in to Microsoft in Settings, Destinations, then choose again.</string>
+    <string name="os_destinations_microsoft_picker_blocked">Sending to a cloud account is off. Turn it on in Settings, Privacy.</string>
+    <string name="os_destinations_microsoft_picker_failed">Microsoft could not be reached. Try again when the connection is better.</string>
+    <string name="os_destinations_microsoft_picker_chosen">Chosen: %1$s</string>
+</resources>

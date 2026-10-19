@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.pdf
+
+import java.io.File
+
+/**
+ * Turns the pages of a PDF, or of a multi-page image such as a TIFF, into pictures (M1 1.12-03, 1.12-04).
+ *
+ * This is how a file becomes a scan: each page is drawn at a resolution a scanner would have used and handed back as a JPEG,
+ * and from there it is an ordinary page that the pipeline can crop, enhance and read. Text the PDF carries is ignored on
+ * purpose - the page is treated as the picture it is, and OCR reads it the same way it reads a photograph.
+ */
+interface DocumentRasterizer {
+    /** The number of pages in [file], or 0 when it cannot be opened. */
+    suspend fun pageCount(file: File): Int
+
+    /**
+     * Page [index] of [file] drawn at [dpi], and no larger than [maxLongEdgePx] on its long side, as a JPEG.
+     *
+     * The cap wins over the resolution: a poster-sized page at 300 dpi would be a bitmap no phone can hold.
+     */
+    suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage?
+}
+
+/** A page drawn to a picture. */
+class RasterizedPage(
+    val jpeg: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RasterizedPage) return false
+        return jpeg.contentEquals(other.jpeg) && widthPx == other.widthPx && heightPx == other.heightPx
+    }
+
+    override fun hashCode(): Int {
+        var result = jpeg.contentHashCode()
+        result = 31 * result + widthPx
+        result = 31 * result + heightPx
+        return result
+    }
+}

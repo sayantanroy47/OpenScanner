@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      The fossOffline flavour (D12, FR-SEC-014): an offline build that cannot reach the network. The main manifest asks for INTERNET
+      for consented pack downloads, and this file takes it back. tools:node="remove" applies to the merged result, so a library that
+      declares the permission is covered too.
+
+      The network-state permissions go as well: an offline build has no use for them. The build's `checkOfflineManifest` gate reads
+      the merged manifest of each fossOffline variant and fails if any of the three is still in it, so this list cannot drift silently.
+    -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_WIFI_STATE"
+        tools:node="remove" />
+</manifest>

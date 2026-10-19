@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for the conversion tools (FR-CNV-001, FR-CNV-002). The tools' names are the descriptors' titles in the Tools hub;
+  the screens use the rest. Every user-visible string lives here (lint treats hard-coded text as an error).
+-->
+<resources>
+    <string name="os_feature_convert_impl_tool_images_to_pdf_title">Images to PDF</string>
+    <string name="os_feature_convert_impl_tool_images_to_pdf_subtitle">Put pictures in order and make one PDF</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_images_title">PDF to pictures</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_images_subtitle">Save each page as JPG, PNG or WebP</string>
+    <string name="os_feature_convert_impl_tool_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_tool_archival_subtitle">Keep every pixel: lossless PNG or a multi-page TIFF</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_office_title">PDF to document</string>
+    <string name="os_feature_convert_impl_tool_pdf_to_office_subtitle">Word, slides, web page, Markdown, JSON or EPUB, with the layout kept</string>
+
+    <string name="os_feature_convert_impl_cd_back">Back</string>
+
+    <!-- Shared failure sentences, one per ConversionFailure. -->
+    <string name="os_feature_convert_impl_failure_no_images">Add at least one picture first.</string>
+    <string name="os_feature_convert_impl_failure_no_readable">None of these pictures could be read.</string>
+    <string name="os_feature_convert_impl_failure_no_pages">This PDF has no pages to save.</string>
+    <string name="os_feature_convert_impl_failure_unreadable">This file could not be opened.</string>
+    <string name="os_feature_convert_impl_failure_render">A page could not be drawn from this PDF.</string>
+    <string name="os_feature_convert_impl_failure_write">The file could not be written. Check the free space on this phone.</string>
+    <string name="os_feature_convert_impl_failure_queue">The PDF was made, but it could not be added to the library. Try again.</string>
+    <string name="os_feature_convert_impl_failure_too_large">This file is too large to convert at once.</string>
+    <string name="os_feature_convert_impl_failure_web_unavailable">This page could not be fetched. Check the address starts with https:// and that the page is there.</string>
+    <string name="os_feature_convert_impl_failure_web_refused">The page was not fetched, because it was not approved.</string>
+    <string name="os_feature_convert_impl_failure_no_text">This PDF has no text to convert. Make it searchable first.</string>
+    <string name="os_feature_convert_impl_failure_encrypted">This book is protected by DRM or a password, so it cannot be converted. Only DRM-free books can be.</string>
+    <string name="os_feature_convert_impl_failure_unsupported_compression">This Kindle book uses a compression this app cannot read yet.</string>
+
+    <!-- Images to PDF -->
+    <string name="os_feature_convert_impl_images_title">Images to PDF</string>
+    <string name="os_feature_convert_impl_images_subtitle">Pictures become pages, in the order shown</string>
+    <string name="os_feature_convert_impl_images_add">Add pictures</string>
+    <string name="os_feature_convert_impl_images_empty">No pictures yet. Add some to begin.</string>
+    <plurals name="os_feature_convert_impl_images_count">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <string name="os_feature_convert_impl_images_move_up">Move up</string>
+    <string name="os_feature_convert_impl_images_move_down">Move down</string>
+    <string name="os_feature_convert_impl_images_remove">Remove</string>
+    <string name="os_feature_convert_impl_images_section_size">Page size</string>
+    <string name="os_feature_convert_impl_size_original">Original</string>
+    <string name="os_feature_convert_impl_size_a4">A4</string>
+    <string name="os_feature_convert_impl_size_letter">Letter</string>
+    <string name="os_feature_convert_impl_images_section_orientation">Orientation</string>
+    <string name="os_feature_convert_impl_orientation_auto">Automatic</string>
+    <string name="os_feature_convert_impl_orientation_portrait">Portrait</string>
+    <string name="os_feature_convert_impl_orientation_landscape">Landscape</string>
+    <string name="os_feature_convert_impl_images_section_margin">Margin</string>
+    <string name="os_feature_convert_impl_margin_none">None</string>
+    <string name="os_feature_convert_impl_margin_small">Small</string>
+    <string name="os_feature_convert_impl_margin_large">Large</string>
+    <string name="os_feature_convert_impl_images_section_quality">Quality</string>
+    <string name="os_feature_convert_impl_quality_smaller">Smaller file</string>
+    <string name="os_feature_convert_impl_quality_balanced">Balanced</string>
+    <string name="os_feature_convert_impl_quality_sharper">Sharpest</string>
+    <string name="os_feature_convert_impl_images_create">Make PDF</string>
+    <string name="os_feature_convert_impl_images_working">Making your PDF</string>
+    <string name="os_feature_convert_impl_images_queued">Added to your library. It appears there once it is ready.</string>
+    <plurals name="os_feature_convert_impl_images_skipped">
+        <item quantity="one">%d picture could not be read and was left out.</item>
+        <item quantity="other">%d pictures could not be read and were left out.</item>
+    </plurals>
+    <string name="os_feature_convert_impl_done">Done</string>
+
+    <!-- PDF to pictures -->
+    <string name="os_feature_convert_impl_pdf_title">PDF to pictures</string>
+    <string name="os_feature_convert_impl_source_pdf">The PDF</string>
+    <string name="os_feature_convert_impl_pdf_subtitle">Each page becomes one picture</string>
+    <string name="os_feature_convert_impl_pdf_choose">Choose a PDF</string>
+    <string name="os_feature_convert_impl_pdf_change">Choose another PDF</string>
+    <plurals name="os_feature_convert_impl_pdf_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="os_feature_convert_impl_pdf_section_format">Format</string>
+    <string name="os_feature_convert_impl_format_jpg">JPG</string>
+    <string name="os_feature_convert_impl_format_png">PNG</string>
+    <string name="os_feature_convert_impl_format_webp">WebP</string>
+    <string name="os_feature_convert_impl_pdf_section_dpi">Resolution</string>
+    <string name="os_feature_convert_impl_pdf_dpi_value">%d DPI</string>
+    <string name="os_feature_convert_impl_pdf_section_quality">Quality</string>
+    <string name="os_feature_convert_impl_pdf_pages_label">Pages</string>
+    <string name="os_feature_convert_impl_pdf_pages_hint">All, or a range such as 2-5</string>
+    <string name="os_feature_convert_impl_pdf_pages_error">Enter All or a range of pages in this PDF, such as 2-5.</string>
+    <string name="os_feature_convert_impl_pdf_section_output">Output</string>
+    <string name="os_feature_convert_impl_pdf_output_per_page">One file per page</string>
+    <string name="os_feature_convert_impl_pdf_output_zip">One ZIP</string>
+    <string name="os_feature_convert_impl_pdf_save">Save pictures</string>
+    <string name="os_feature_convert_impl_pdf_saving">Saving page %1$d of %2$d</string>
+    <plurals name="os_feature_convert_impl_pdf_saved">
+        <item quantity="one">Saved %d picture.</item>
+        <item quantity="other">Saved %d pictures.</item>
+    </plurals>
+
+    <!-- PDF to document (M5 5.3, FR-CNV-006, 008, 009, 010). The pages, the page range and the choosing are the PDF to pictures strings. -->
+    <string name="os_feature_convert_impl_office_title">PDF to document</string>
+    <string name="os_feature_convert_impl_office_subtitle">The text, headings, lists, tables and pictures, in another format</string>
+    <string name="os_feature_convert_impl_office_format_docx">Word (DOCX)</string>
+    <string name="os_feature_convert_impl_office_format_pptx">Slides (PPTX)</string>
+    <string name="os_feature_convert_impl_office_format_html">Web page (HTML)</string>
+    <string name="os_feature_convert_impl_office_format_markdown">Markdown for Obsidian</string>
+    <string name="os_feature_convert_impl_office_format_json">Structured text (JSON)</string>
+    <string name="os_feature_convert_impl_office_format_epub">E-book (EPUB)</string>
+    <string name="os_feature_convert_impl_office_note_markdown">A ZIP with the note and its pictures. Unzip it into your vault.</string>
+    <string name="os_feature_convert_impl_office_note_text">Only the text layer of the PDF is read. Pages that are only pictures have no text, so make them searchable first.</string>
+    <string name="os_feature_convert_impl_office_save">Save document</string>
+    <string name="os_feature_convert_impl_office_saving">Making the document</string>
+    <string name="os_feature_convert_impl_office_saved">Document saved.</string>
+
+    <!-- Archival images (FR-CNV-013) -->
+    <string name="os_feature_convert_impl_archival_title">Archival images</string>
+    <string name="os_feature_convert_impl_archival_subtitle">Save pages without losing detail</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_colour">TIFF, colour</string>
+    <string name="os_feature_convert_impl_archival_format_tiff_bilevel">TIFF, black and white</string>
+    <string name="os_feature_convert_impl_archival_note_png">Each page is one PNG file, saved exactly as it is drawn.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_colour">All pages go into one TIFF with LZW compression. Nothing is lost.</string>
+    <string name="os_feature_convert_impl_archival_note_tiff_bilevel">All pages go into one TIFF with CCITT Group 4 compression. Each page is made black and white.</string>
+    <string name="os_feature_convert_impl_archival_save_png">Save PNG files</string>
+    <string name="os_feature_convert_impl_archival_save_tiff">Save TIFF</string>
+    <plurals name="os_feature_convert_impl_archival_saved_png">
+        <item quantity="one">Saved %d PNG file.</item>
+        <item quantity="other">Saved %d PNG files.</item>
+    </plurals>
+    <plurals name="os_feature_convert_impl_archival_saved_tiff">
+        <item quantity="one">Saved a TIFF of %d page.</item>
+        <item quantity="other">Saved a TIFF of %d pages.</item>
+    </plurals>
+
+    <!-- Flowed text, books and web pages to PDF (FR-CNV-011). The tools' names are the descriptors' titles in the Tools hub. -->
+    <string name="os_feature_convert_impl_tool_text_title">Text to PDF</string>
+    <string name="os_feature_convert_impl_tool_text_subtitle">Plain text, in whatever encoding it was saved</string>
+    <string name="os_feature_convert_impl_tool_markdown_title">Markdown to PDF</string>
+    <string name="os_feature_convert_impl_tool_markdown_subtitle">Headings, lists, code and links, set as a document</string>
+    <string name="os_feature_convert_impl_tool_html_title">HTML to PDF</string>
+    <string name="os_feature_convert_impl_tool_html_subtitle">A saved web page or HTML file, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_epub_title">EPUB to PDF</string>
+    <string name="os_feature_convert_impl_tool_epub_subtitle">An e-book, chapter by chapter, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_fb2_title">FB2 to PDF</string>
+    <string name="os_feature_convert_impl_tool_fb2_subtitle">A FictionBook e-book, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_web_title">Web page to PDF</string>
+    <string name="os_feature_convert_impl_tool_web_subtitle">Fetch one https page you name, and make it a PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_title">Comic to PDF</string>
+    <string name="os_feature_convert_impl_tool_comic_subtitle">A CBZ comic, one page per picture</string>
+    <string name="os_feature_convert_impl_tool_mobi_title">MOBI to PDF</string>
+    <string name="os_feature_convert_impl_tool_mobi_subtitle">A DRM-free Kindle book (MOBI, AZW or PRC), chapter by chapter, with its pictures</string>
+    <string name="os_feature_convert_impl_tool_xps_title">XPS to PDF</string>
+    <string name="os_feature_convert_impl_tool_xps_subtitle">An XPS document, page for page, with its bookmarks</string>
+
+    <string name="os_feature_convert_impl_flow_choose_text">Choose a text file</string>
+    <string name="os_feature_convert_impl_flow_choose_markdown">Choose a Markdown file</string>
+    <string name="os_feature_convert_impl_flow_choose_html">Choose an HTML file</string>
+    <string name="os_feature_convert_impl_flow_choose_epub">Choose an EPUB</string>
+    <string name="os_feature_convert_impl_flow_choose_fb2">Choose an FB2 book</string>
+    <string name="os_feature_convert_impl_flow_choose_comic">Choose a CBZ comic</string>
+    <string name="os_feature_convert_impl_flow_choose_mobi">Choose a MOBI, AZW or PRC book</string>
+    <string name="os_feature_convert_impl_flow_choose_xps">Choose an XPS document</string>
+    <string name="os_feature_convert_impl_flow_address_label">Web address</string>
+    <string name="os_feature_convert_impl_flow_address_hint">Must start with https://. The page and its pictures are fetched when you make the PDF.</string>
+    <string name="os_feature_convert_impl_flow_section_paper">Paper</string>
+    <string name="os_feature_convert_impl_flow_section_margin">Margins</string>
+    <string name="os_feature_convert_impl_flow_section_text_size">Text size</string>
+    <string name="os_feature_convert_impl_flow_margin_narrow">Narrow</string>
+    <string name="os_feature_convert_impl_flow_margin_normal">Normal</string>
+    <string name="os_feature_convert_impl_flow_margin_wide">Wide</string>
+    <string name="os_feature_convert_impl_flow_size_value">%1$d pt</string>
+</resources>

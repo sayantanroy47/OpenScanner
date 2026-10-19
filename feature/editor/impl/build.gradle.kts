@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:navigation"))
     implementation(project(":engine:imaging:api"))
+    implementation(project(":engine:ocr:api"))
     implementation(project(":feature:camera:api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -25,6 +26,8 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)
+    // BackHandler: leaving Review by the system back commits what is still pending, as the header's back does.
+    implementation(libs.androidx.activity.compose)
     // AsyncImage itself lives in coil-compose-core; coil-compose only adds the singleton loader.
     implementation(libs.coil.compose.core)
 

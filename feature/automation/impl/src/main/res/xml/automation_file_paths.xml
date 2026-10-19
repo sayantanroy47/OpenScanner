@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The only folder an automation reply is served from: a copy of an export, in the app's cache (M7 7.5, decision D10). -->
+<paths>
+    <cache-path
+        name="automation"
+        path="automation/" />
+</paths>

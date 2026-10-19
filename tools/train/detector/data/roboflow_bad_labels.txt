@@ -1,0 +1,19 @@
+# Roboflow Universe photos whose page outline was found wrong by eye on contact sheets (2026-10-15): the outline
+# misses the page, or what it outlines is not a page (a screen, a photo of people). convert_roboflow.py skips them.
+# One per line: <project stem as in PROJECTS> <original file name, without Roboflow's .rf.<hash> suffix>
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 20230918_160151-1-_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 20230918_160128_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 2023_09_18_11_09_IMG_4351_JPG
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 93_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 94_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 2023_09_18_11_09_IMG_4349_JPG
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 2023_09_18_15_00_IMG_4514_JPG
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 178zzM_2_png_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 20230918_151226_jpg
+dty-opi9m__blank-sheet-segmentation-rvorv__v1 20230918_160131_jpg
+askes__documents-p1pbb__v6 IMG_2213_jpeg
+askes__documents-p1pbb__v6 IMG_0320_jpeg
+askes__documents-p1pbb__v6 IMG_2544_jpeg
+askes__documents-p1pbb__v6 IMG_2545_jpeg
+askes__documents-p1pbb__v6 IMG_1951-1_jpeg
+askes__documents-p1pbb__v6 IMG_2543-1_jpeg

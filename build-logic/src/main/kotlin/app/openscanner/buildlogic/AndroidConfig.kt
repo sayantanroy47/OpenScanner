@@ -23,6 +23,12 @@ internal object AndroidConfig {
     const val FLAVOR_DIMENSION = "store"
 
     /**
+     * The third flavour (D12, FR-SEC-014): `foss` with no `INTERNET` permission at all, so the merged manifest cannot reach the
+     * network. Its name is the one `checkOfflineManifest` and the classpath gate look for, so it is declared once here.
+     */
+    const val OFFLINE_FLAVOR = "fossOffline"
+
+    /**
      * The NDK every native module builds with (ADR-0013).
      *
      * Pinned rather than inherited from AGP, because this is the first release that emits

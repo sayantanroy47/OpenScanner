@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** A backup file in the folder scheduled backups go to. */
+data class BackupFile(val id: String, val name: String, val lastModified: Long)
+
+/**
+ * Which backups a folder keeps (FR-SND-013): the newest [KEEP] whose names are `OpenScanner-*.osbackup`. Anything else in the
+ * folder is the person's and is never touched, whatever its name.
+ */
+object BackupRetention {
+    const val KEEP = 5
+    const val PREFIX = "OpenScanner-"
+    const val EXTENSION = ".osbackup"
+
+    fun isBackupName(name: String): Boolean = name.startsWith(PREFIX) && name.endsWith(EXTENSION)
+
+    /** The backups to delete from [files]: every backup but the newest [keep], newest by modified time and then by name. */
+    fun toDelete(files: List<BackupFile>, keep: Int = KEEP): List<BackupFile> =
+        files.filter { isBackupName(it.name) }
+            .sortedWith(compareByDescending<BackupFile> { it.lastModified }.thenByDescending { it.name })
+            .drop(keep)
+
+    /** `OpenScanner-2026-10-19.osbackup`, in the phone's own time zone. */
+    fun fileName(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        PREFIX + DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(at).atZone(zone)) + EXTENSION
+}
+
+/** How hard a passphrase is to guess, for the hint under the field. A hint, not a rule: only [TOO_SHORT] is refused. */
+enum class PassphraseStrength {
+    TOO_SHORT,
+    WEAK,
+    FAIR,
+    STRONG,
+    ;
+
+    companion object {
+        const val MIN_LENGTH = 8
+
+        /**
+         * Length counts most (a long sentence beats a short jumble); each kind of character used (lower, upper, digit, other) adds
+         * a little; a passphrase that is one character repeated is weak whatever its length.
+         */
+        fun of(passphrase: CharSequence): PassphraseStrength {
+            if (passphrase.length < MIN_LENGTH) return TOO_SHORT
+            if (passphrase.toString().toSet().size <= 2) return WEAK
+            val kinds = listOf(
+                passphrase.any { it.isLowerCase() },
+                passphrase.any { it.isUpperCase() },
+                passphrase.any { it.isDigit() },
+                passphrase.any { !it.isLetterOrDigit() },
+            ).count { it }
+            val score = passphrase.length + kinds * 3
+            return when {
+                score >= 26 -> STRONG
+                score >= 17 -> FAIR
+                else -> WEAK
+            }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The startup profile (M1 1.26-04): the app's own code that a cold start to the library and the first scan run, compiled ahead
+# of time on install so the first launch does not interpret it. AndroidX and Compose ship their own profiles; this covers what
+# only this app has. Written by hand, by package, because the profile generator cannot run on the build machine (its plugin
+# needs Google Maven, which the build's JDK cannot reach from here); `docs/DEFERRALS.md` says so. R8 rewrites these rules for
+# the shrunk release build.
+HSPLapp/openscanner/app/**->**(**)**
+HSPLapp/openscanner/core/common/**->**(**)**
+HSPLapp/openscanner/core/model/**->**(**)**
+HSPLapp/openscanner/core/navigation/**->**(**)**
+HSPLapp/openscanner/core/designsystem/**->**(**)**
+HSPLapp/openscanner/core/ui/**->**(**)**
+HSPLapp/openscanner/core/datastore/**->**(**)**
+HSPLapp/openscanner/core/database/**->**(**)**
+HSPLapp/openscanner/core/data/document/**->**(**)**
+HSPLapp/openscanner/feature/library/impl/**->**(**)**
+HSPLapp/openscanner/feature/camera/impl/**->**(**)**
+HSPLapp/openscanner/feature/settings/impl/**->**(**)**
+Lapp/openscanner/app/**;
+Lapp/openscanner/core/designsystem/**;
+Lapp/openscanner/core/ui/**;
+Lapp/openscanner/feature/library/impl/**;
+Lapp/openscanner/feature/camera/impl/**;

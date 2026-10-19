@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      "Send to a computer" (FR-SND-016) finds the phone's Wi-Fi address in the Wi-Fi network's LinkProperties, and stops its
+      server when that network is lost; both are ConnectivityManager calls that need this normal, install-time permission.
+      WorkManager already merges it into the app for its network constraints, so the merged manifest does not change: it is
+      declared here so this module's need is written down where the code is. The server's socket itself is covered by the
+      app's INTERNET permission. ACCESS_WIFI_STATE is not needed: nothing here reads WifiManager.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>

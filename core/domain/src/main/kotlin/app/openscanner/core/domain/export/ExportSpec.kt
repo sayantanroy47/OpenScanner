@@ -38,6 +38,12 @@ data class ExportSpec(
      * is unusable for a photograph. Off by default for exactly that reason.
      */
     val oneBit: Boolean = false,
+    /**
+     * The parts of pages to black out, for a share-safe copy (FR-SND-018). Empty for every ordinary export.
+     *
+     * A masked export is a different file from the unmasked one, so the masks are part of the cache key.
+     */
+    val masks: List<PageMask> = emptyList(),
 ) {
     /**
      * The cache key (ARD 13.1).
@@ -45,7 +51,7 @@ data class ExportSpec(
      * Hand-rolled rather than `hashCode()`, so it stays stable across releases and processes: an
      * export cache whose keys move would re-encode files for no reason.
      */
-    fun cacheKey(): String {
+    fun cacheKey(content: String = ""): String {
         val builder = StringBuilder(96)
         builder.append(format.id).append('|')
         builder.append(pageRange.key()).append('|')
@@ -58,10 +64,29 @@ data class ExportSpec(
         builder.append(maxLongEdgePx)
         builder.append('|')
         builder.append(if (oneBit) 1 else 0)
+        // Only a masked export carries this part, so the keys of every other export are the ones they were before masks existed.
+        if (masks.isNotEmpty()) {
+            builder.append("|masks=")
+            masks.sortedBy { it.pageIndex }.forEach { mask ->
+                builder.append(mask.pageIndex).append(':')
+                mask.regions.forEach { region ->
+                    listOf(region.left, region.top, region.right, region.bottom).forEach { value ->
+                        builder.append((value * FRACTION_SCALE).toInt()).append(' ')
+                    }
+                    builder.append(',')
+                }
+                builder.append(';')
+            }
+        }
+        // What the pages are right now: an edit changes this, and with it the key, so a stale export is never reused.
+        builder.append('|').append(content)
         return builder.toString().sha256Hex()
     }
 
     companion object {
+        /** Mask regions are keyed to a ten-thousandth of the page, which is finer than any pixel a render has. */
+        private const val FRACTION_SCALE = 10_000f
+
         const val DEFAULT_QUALITY = 90
 
         /** About 200 DPI on A4: a legible scan that is not a 40 MP file. */
@@ -78,13 +103,45 @@ enum class ExportFormat(val id: String, val extension: String, val mimeType: Str
     LONG_IMAGE("long_image", "jpg", "image/jpeg"),
     /** Reading-order text, FR-CNV-004; the exporter arrives in Phase 9 with OCR. */
     TXT("txt", "txt", "text/plain"),
+
+    /** A workbook with a sheet for each table (M1 1.22-03). */
+    XLSX("xlsx", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+
+    /** Comma-separated values, RFC 4180 (M1 1.22-03). */
+    CSV("csv", "csv", "text/csv"),
+
+    /** The original pages and their signed record, for anyone to check (M1 1.23-03). */
+    EVIDENCE("evidence", "zip", "application/zip"),
+
+    /** A Word document that keeps the layout: headings, lists, tables and pictures (M5 5.3, FR-CNV-006). */
+    DOCX("docx", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+
+    /** A deck with one slide per page, each block where it was on the page (M5 5.3, FR-CNV-008). */
+    PPTX("pptx", "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+
+    /** A web page of the structure, with its pictures inside it (M5 5.3, FR-CNV-009). */
+    HTML("html", "html", "text/html"),
+
+    /** A Markdown note with YAML frontmatter for Obsidian, zipped with its pictures (M5 5.3, FR-CNV-009). */
+    MARKDOWN("markdown", "zip", "application/zip"),
+
+    /** The structured text of the pages as JSON, for a program to read (M5 5.3, FR-CNV-009). */
+    JSON("json", "json", "application/json"),
+
+    /** A reflowable EPUB 3 book with a table of contents from the headings (M5 5.3, FR-CNV-010). */
+    EPUB("epub", "epub", "application/epub+zip"),
     ;
 
-    val isArchive: Boolean get() = this == ZIP
+    val isArchive: Boolean get() = this == ZIP || this == MARKDOWN
     val isImage: Boolean get() = this == JPG || this == LONG_IMAGE
+
+    /** True for the formats the office writers make from a page's layout (M5 5.3). */
+    val isOffice: Boolean get() = this in OFFICE_FORMATS
 
     companion object {
         fun fromId(id: String): ExportFormat = entries.firstOrNull { it.id == id } ?: PDF
+
+        private val OFFICE_FORMATS: Set<ExportFormat> = setOf(DOCX, PPTX, HTML, MARKDOWN, JSON, EPUB)
     }
 }
 
@@ -154,16 +211,50 @@ sealed interface PageRange {
     }
 }
 
-/** One page of an export, already rendered to the bytes the format needs. */
-data class ExportPage(
+/**
+ * One page of an export, rendered to the picture the format needs.
+ *
+ * The picture is **read when it is asked for**, not when the page is listed (M1 1.24): an export of a hundred pages lists a hundred
+ * pages and holds one picture at a time while the writer adds them, so a long document does not have to fit in memory twice. Asking
+ * again reads again. A page made of bytes already in hand (a test, a re-encoded page) gives those.
+ */
+class ExportPage(
     val index: Int,
-    /** The JPEG bytes of the rendered page. For a scan of originals this is the original itself. */
-    val jpeg: ByteArray,
+    /** Reads the JPEG bytes of the rendered page. For a scan of originals this is the original itself. */
+    private val load: () -> ByteArray,
     val widthPx: Int,
     val heightPx: Int,
     /** The page's recipe, so a PDF can embed the page geometry the user sees. */
     val recipe: Recipe = Recipe(),
+    /**
+     * The page as one bit per pixel (`1` white, rows padded to a byte), when the export asked for [ExportSpec.oneBit].
+     * Then [jpeg] is empty and [widthPx] and [heightPx] are the bitmap's.
+     */
+    val bilevel: ByteArray? = null,
+    /**
+     * The size of the page as rendered, which is what decides how large the page is on paper.
+     *
+     * Not [widthPx]: an export that scales a page down to fit a size cap must not also make it a smaller sheet, so the
+     * page keeps the geometry of the render it came from.
+     */
+    val sheetWidthPx: Int = widthPx,
+    val sheetHeightPx: Int = heightPx,
 ) {
+    /** A page whose picture is already in hand. */
+    constructor(
+        index: Int,
+        jpeg: ByteArray,
+        widthPx: Int,
+        heightPx: Int,
+        recipe: Recipe = Recipe(),
+        bilevel: ByteArray? = null,
+        sheetWidthPx: Int = widthPx,
+        sheetHeightPx: Int = heightPx,
+    ) : this(index, { jpeg }, widthPx, heightPx, recipe, bilevel, sheetWidthPx, sheetHeightPx)
+
+    /** The JPEG bytes of the rendered page, read now. */
+    val jpeg: ByteArray get() = load()
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ExportPage) return false
@@ -171,7 +262,10 @@ data class ExportPage(
             jpeg.contentEquals(other.jpeg) &&
             widthPx == other.widthPx &&
             heightPx == other.heightPx &&
-            recipe == other.recipe
+            recipe == other.recipe &&
+            sheetWidthPx == other.sheetWidthPx &&
+            sheetHeightPx == other.sheetHeightPx &&
+            (bilevel?.contentEquals(other.bilevel ?: return false) ?: (other.bilevel == null))
     }
 
     override fun hashCode(): Int {
@@ -180,6 +274,9 @@ data class ExportPage(
         result = 31 * result + widthPx
         result = 31 * result + heightPx
         result = 31 * result + recipe.hashCode()
+        result = 31 * result + (bilevel?.contentHashCode() ?: 0)
+        result = 31 * result + sheetWidthPx
+        result = 31 * result + sheetHeightPx
         return result
     }
 }
@@ -193,9 +290,19 @@ data class ExportArtifact(
     val sizeBytes: Long,
     /** The name to offer in the share sheet or the file picker, without a directory. */
     val displayName: String,
+    /** The size cap this export was asked to fit under ("Fit under X"), or null when it had none. */
+    val capBytes: Long? = null,
+    /** How many files the export is: more than one when a PDF was cut into parts to fit [capBytes] (M1 1.11-07). */
+    val parts: Int = 1,
 ) {
     /** The `FileProvider` URI path segment, relative to the export cache root. */
     val fileName: String get() = path.substringAfterLast('/')
+
+    /**
+     * True when a cap was asked for and this is the smallest the search could make, which is still over it. The sheet
+     * says so rather than offering the file as though it fitted (FR-PDF-005).
+     */
+    val missedCap: Boolean get() = capBytes != null && parts == 1 && sizeBytes > capBytes
 }
 
 /** A failure an exporter reports instead of throwing. */

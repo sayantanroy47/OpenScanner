@@ -1,0 +1,107 @@
+[
+  {
+    "file": "prose_georgia.png",
+    "lines": [
+      "It is a truth universally acknowledged, that a single man in possession",
+      "of a good fortune, must be in want of a wife. However little known the",
+      "feelings or views of such a man may be on his first entering a",
+      "neighbourhood, this truth is so well fixed in the minds of the",
+      "surrounding families, that he is considered the rightful property of",
+      "some one or other of their daughters. It is a truth universally",
+      "acknowledged, that a single man in possession of a good fortune, must",
+      "be in want of a wife. However little known the feelings or views of",
+      "such a man may be on his first entering a neighbourhood, this truth is",
+      "so well fixed in the minds of the surrounding families, that he is",
+      "considered the rightful property of some one or other of their",
+      "daughters."
+    ]
+  },
+  {
+    "file": "prose_arial_photo.png",
+    "lines": [
+      "It is a truth universally acknowledged, that a single man in possession of a",
+      "good fortune, must be in want of a wife. However little known the feelings",
+      "or views of such a man may be on his first entering a neighbourhood, this",
+      "truth is so well fixed in the minds of the surrounding families, that he is",
+      "considered the rightful property of some one or other of their daughters. It",
+      "is a truth universally acknowledged, that a single man in possession of a",
+      "good fortune, must be in want of a wife. However little known the feelings",
+      "or views of such a man may be on his first entering a neighbourhood, this",
+      "truth is so well fixed in the minds of the surrounding families, that he is",
+      "considered the rightful property of some one or other of their daughters."
+    ],
+    "difficulty": "photo"
+  },
+  {
+    "file": "european_calibri.png",
+    "lines": [
+      "Rechnung Nr. 2026-1043 vom 8. Oktober 2026",
+      "Café Müller, Königsallee 12, 40212 Düsseldorf",
+      "Total: 1.284,50 € (inkl. 19 % MwSt.)",
+      "Señor García — Calle de Alcalá 45, Madrid",
+      "L'été dernier, nous avons visité Orléans et Besançon.",
+      "Przykładowy tekst: żółć, gęślą jaźń, Łódź 90-001"
+    ]
+  },
+  {
+    "file": "receipt_courier.png",
+    "lines": [
+      "SUPERMARKT MEIER",
+      "Hauptstrasse 14, 80331 Muenchen",
+      "Tel 089 1234567",
+      "Milch 1,5% 1L            1,29",
+      "Brot Vollkorn            2,49",
+      "Aepfel 1kg               3,99",
+      "Kaffee 500g              6,79",
+      "SUMME EUR               14,56",
+      "Bar                     20,00",
+      "Rueckgeld                5,44"
+    ],
+    "difficulty": "photo"
+  },
+  {
+    "file": "two_columns.png",
+    "lines": [
+      "It is a truth universally",
+      "acknowledged, that a single man in",
+      "possession of a good fortune, must be",
+      "in want of a wife. However little",
+      "known the feelings or views of such a",
+      "man may be on his first entering a",
+      "neighbourhood, this truth is so well",
+      "fixed in the minds of the surrounding",
+      "families, that he is considered the",
+      "rightful property of some one or other",
+      "of their daughters.",
+      "It is a fact universally acknowledged,",
+      "that a single man in possession of a",
+      "good fortune, must be in want of a",
+      "wife. However little known the",
+      "feelings or views of such a man may be",
+      "on his first entering a neighbourhood,",
+      "this fact is so well fixed in the",
+      "minds of the surrounding families,",
+      "that he is considered the rightful",
+      "property of some one or other of their",
+      "daughters."
+    ],
+    "columns": 2
+  },
+  {
+    "file": "small_print.png",
+    "lines": [
+      "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want",
+      "of a wife. However little known the feelings or views of such a man may be on his first entering a",
+      "neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered",
+      "the rightful property of some one or other of their daughters. It is a truth universally acknowledged, that",
+      "a single man in possession of a good fortune, must be in want of a wife. However little known the feelings",
+      "or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the",
+      "minds of the surrounding families, that he is considered the rightful property of some one or other of their",
+      "daughters. It is a truth universally acknowledged, that a single man in possession of a good fortune, must",
+      "be in want of a wife. However little known the feelings or views of such a man may be on his first entering",
+      "a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered",
+      "the rightful property of some one or other of their daughters."
+    ],
+    "difficulty": "small"
+  }
+]

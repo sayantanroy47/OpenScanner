@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
+    // `FakeCaptureContext`: a mode is tested from what it asked the session to do, with no camera.
+    testImplementation(project(":core:testing"))
     implementation(project(":core:common"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

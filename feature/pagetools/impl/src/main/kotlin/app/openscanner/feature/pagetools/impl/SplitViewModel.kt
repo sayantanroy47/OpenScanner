@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.pagetools.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.domain.pdf.PageRanges
+import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.domain.pdf.SplitMode
+import app.openscanner.core.domain.pdf.SplitPlan
+import app.openscanner.core.domain.pdf.SplitPlanner
+import app.openscanner.core.model.DocumentId
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** The ways a PDF can be split, as the screen offers them. */
+enum class SplitChoice { RANGES, EVERY, BOOKMARKS, SIZE }
+
+/** What the split screen shows. The numbers are the text the person typed, kept as text until they are read. */
+data class SplitUiState(
+    val title: String = "",
+    val status: OrganizeStatus = OrganizeStatus.LOADING,
+    val pageCount: Int = 0,
+    val choice: SplitChoice = SplitChoice.RANGES,
+    val rangesText: String = "",
+    val everyText: String = "",
+    val targetMbText: String = "",
+    /** How many parts the current choice makes, once known. Null for the size mode, which needs each page measured first. */
+    val previewParts: Int? = null,
+    val busy: Boolean = false,
+    val errorKey: String? = null,
+    val oversizedPages: List<Int> = emptyList(),
+    val resultDocumentIds: List<String> = emptyList(),
+)
+
+sealed interface SplitAction {
+    data class Unlock(val password: String) : SplitAction
+
+    data class Choose(val choice: SplitChoice) : SplitAction
+
+    data class SetRanges(val text: String) : SplitAction
+
+    data class SetEvery(val text: String) : SplitAction
+
+    data class SetTargetMb(val text: String) : SplitAction
+
+    data object Split : SplitAction
+
+    data object DismissMessage : SplitAction
+}
+
+/** Splits one PDF document into new documents (FR-PDF-003): by page ranges, every N pages, by target size, or by bookmarks. */
+@AssistedInject
+class SplitViewModel(
+    @Assisted private val documentId: DocumentId,
+    private val tools: PdfToolApi,
+) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(SplitViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): SplitViewModel =
+            create(extras[PDF_DOCUMENT_ID] ?: error("SplitViewModel needs a document id"))
+
+        fun create(@Assisted documentId: DocumentId): SplitViewModel
+    }
+
+    private val screen = MutableStateFlow(SplitUiState())
+    val state: StateFlow<SplitUiState> = screen.asStateFlow()
+
+    private var opened: OpenedPdf? = null
+
+    init {
+        open(password = null)
+    }
+
+    fun onAction(action: SplitAction) {
+        when (action) {
+            is SplitAction.Unlock -> open(action.password)
+            is SplitAction.Choose -> {
+                screen.update { it.copy(choice = action.choice, errorKey = null, previewParts = null) }
+                refreshPreview()
+            }
+
+            is SplitAction.SetRanges -> {
+                screen.update { it.copy(rangesText = action.text) }
+                refreshPreview()
+            }
+
+            is SplitAction.SetEvery -> {
+                screen.update { it.copy(everyText = action.text) }
+                refreshPreview()
+            }
+
+            is SplitAction.SetTargetMb -> screen.update { it.copy(targetMbText = action.text) }
+            SplitAction.Split -> split()
+            SplitAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
+        }
+    }
+
+    private fun open(password: String?) {
+        screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
+        viewModelScope.launch {
+            when (val result = tools.openForTool(documentId, password)) {
+                is OpenState.Ready -> {
+                    opened = result.opened
+                    screen.update {
+                        it.copy(
+                            title = result.opened.title,
+                            status = OrganizeStatus.READY,
+                            pageCount = result.opened.info.pageCount,
+                        )
+                    }
+                    refreshPreview()
+                }
+
+                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+            }
+        }
+    }
+
+    /** Counts the parts of the current choice, so the screen can say "5 parts" before anything is written. */
+    private fun refreshPreview() {
+        val document = opened ?: return
+        val current = screen.value
+        if (current.choice == SplitChoice.SIZE) {
+            screen.update { it.copy(previewParts = null) }
+            return
+        }
+        viewModelScope.launch {
+            val plan = SplitPlanner.plan(modeOf(current), document.info) { error("a preview never measures pages") }
+            val parts = (plan as? SplitPlan.Parts)?.parts?.size
+            // An empty field is not yet wrong: the preview says nothing until something is typed, rather than greeting the person
+            // with "That page range does not fit" on a field they have not touched.
+            val reason = (plan as? SplitPlan.Invalid)?.reasonKey?.takeUnless { it == PageRanges.REASON_EMPTY }
+            screen.update { it.copy(previewParts = parts, errorKey = reason) }
+        }
+    }
+
+    private fun split() {
+        val document = opened ?: return
+        val current = screen.value
+        if (current.status != OrganizeStatus.READY || current.busy) return
+        val mode = modeOf(current)
+        screen.update { it.copy(busy = true, errorKey = null, resultDocumentIds = emptyList(), oversizedPages = emptyList()) }
+        viewModelScope.launch {
+            val result = tools.split(documentId, document.password, document.info, mode)
+            result.onSuccess { outcome ->
+                screen.update {
+                    it.copy(
+                        busy = false,
+                        resultDocumentIds = outcome.documents.map { document -> document.id.value },
+                        oversizedPages = outcome.oversizedPages,
+                    )
+                }
+            }.onFailure { error ->
+                screen.update { it.copy(busy = false, errorKey = error.messageKey) }
+            }
+        }
+    }
+
+    companion object {
+        /** The split mode the current choice and text describe. A text that is not a number becomes a mode the planner refuses. */
+        fun modeOf(state: SplitUiState): SplitMode = when (state.choice) {
+            SplitChoice.RANGES -> SplitMode.Ranges(state.rangesText)
+            SplitChoice.EVERY -> SplitMode.EveryPages(state.everyText.trim().toIntOrNull() ?: 0)
+            SplitChoice.BOOKMARKS -> SplitMode.ByBookmarks
+            SplitChoice.SIZE -> SplitMode.ToTargetSize(targetBytesOf(state.targetMbText))
+        }
+
+        /** Megabytes as typed, to bytes. Zero when the text is not a positive number, which the planner then refuses. */
+        fun targetBytesOf(megabytes: String): Long {
+            val value = megabytes.trim().replace(',', '.').toDoubleOrNull() ?: return 0L
+            if (value <= 0.0 || value > MAX_MEGABYTES) return 0L
+            return (value * BYTES_PER_MEGABYTE).toLong()
+        }
+
+        const val BYTES_PER_MEGABYTE = 1_048_576.0
+        const val MAX_MEGABYTES = 2_000.0
+    }
+}

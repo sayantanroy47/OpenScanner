@@ -8,26 +8,34 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.R
 
-/** The bundled Mona Sans variable font, at its default width. */
-private val monaSans: FontFamily = FontFamily(
-    Font(R.font.mona_sans_variable, weight = FontWeight.Normal),
-)
+/** Mona Sans's widest instance: the top of its 75–125 `wdth` range. */
+private const val HERO_WIDTH_AXIS = 125f
+
+/** The weights the design uses. Each is a real instance on the variable font's `wght` axis. */
+private val designWeights = listOf(400, 500, 600, 700, 800)
 
 /**
- * Mona Sans with the wide cut applied.
+ * Mona Sans at one `wdth`, with **every weight declared explicitly** on the `wght` axis.
  *
- * The variation settings are baked into the family, so a style that uses this one gets the wide cut without
- * naming an axis. See [TypeTokens.titleFamily].
+ * Declaring only `FontWeight.Normal` (as the first build did) left Android to draw every other weight from the
+ * file's default instance — titles came out hairline-thin and bold text was synthetic. A variable font has to be
+ * told which instance each `FontWeight` is.
  */
-private val monaSansWide: FontFamily = FontFamily(
-    Font(
-        R.font.mona_sans_variable,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.width(120f)),
-    ),
+private fun monaSans(widthAxis: Float): FontFamily = FontFamily(
+    designWeights.map { w ->
+        Font(
+            R.font.mona_sans_variable,
+            weight = FontWeight(w),
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(w),
+                FontVariation.width(widthAxis),
+            ),
+        )
+    },
 )
 
 /**
@@ -55,61 +63,99 @@ private val monaSansWide: FontFamily = FontFamily(
  * file is in no graph.
  */
 data class TypeTokens(
-    val fontFamily: FontFamily = monaSans,
     /**
-     * The wide cut's `wdth` axis value, for titles.
-     *
-     * 120 rather than 118: the design board's value, and inside Mona Sans's 75–125 range. It is a token
-     * rather than a literal because a theme may want a narrower display face.
+     * The wide cut's `wdth` axis value, for titles: the board's `font-stretch: 118%`, inside Mona Sans's 75–125
+     * range. A token rather than a literal because a theme may want a narrower display face.
      */
-    val titleWidthAxis: Float = 120f,
+    val titleWidthAxis: Float = 118f,
     val bodyWidthAxis: Float = 100f,
-    /** Negative tracking on display sizes, per the design board. */
-    val displayTrackingEm: Float = -0.02f,
-    val titleTrackingEm: Float = -0.012f,
+    /** The board tracks every title at -0.02em (an em value, not sp: it scales with the size). */
+    val titleTrackingEm: Float = -0.02f,
 ) {
-    /**
-     * The title family: Mona Sans with the wide cut applied.
-     *
-     * A value, not a function of the composition, because a `FontFamily` is immutable once built and the
-     * axis is a token — a token does not change while a screen is on screen.
-     */
-    val titleFamily: FontFamily get() = monaSansWide
+    /** Interface text: Mona Sans at normal width. */
+    val fontFamily: FontFamily = monaSans(bodyWidthAxis)
 
-    /** Material 3 typography with the family substituted in, and the wide cut on the display roles. */
-    fun materialTypography(base: Typography = Typography()): Typography {
-        fun TextStyle.withFamily() = copy(
-            fontFamily = fontFamily,
-            lineHeightStyle = LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.None,
-            ),
+    /** Titles: Mona Sans with the wide cut applied. */
+    val titleFamily: FontFamily = monaSans(titleWidthAxis)
+
+    /** The widest cut the font has, for the big screen titles that collapse as you scroll (idea board 15). */
+    val heroFamily: FontFamily = monaSans(HERO_WIDTH_AXIS)
+
+    /** A top-level screen's big title: the widest cut, extra bold, tight. */
+    val hero: TextStyle = TextStyle(
+        fontFamily = heroFamily,
+        fontSize = 42.sp,
+        lineHeight = 46.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.03f).em,
+    )
+
+    /** A group heading in a list (Today, This week, September): the wide cut at a reading size. */
+    val group: TextStyle = TextStyle(
+        fontFamily = titleFamily,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = titleTrackingEm.em,
+    )
+
+    /**
+     * Material 3 typography on the board's scale (`docs/design/prototype/generator/gen.js`).
+     *
+     * | Role | Board use | Size / line | Weight |
+     * |---|---|---|---|
+     * | displaySmall | screen title (Library, Settings) | 36 / 40 | 700 wide |
+     * | headlineMedium | document title | 28 / 32 | 700 wide |
+     * | headlineSmall | sheet title (Share) | 24 / 28 | 700 wide |
+     * | titleLarge | tool-bar title (Review), size estimate | 22 / 26 | 700 wide |
+     * | titleMedium | card and row titles | 15 / 19 | 600 |
+     * | titleSmall | secondary buttons, tool labels | 14 / 18 | 600 |
+     * | bodyLarge | inputs, search field | 16 / 22 | 400 |
+     * | bodyMedium | prose (page text, explainers) | 14.5 / 22 | 400 |
+     * | bodySmall | metadata lines | 12.5 / 17 | 400 |
+     * | labelLarge | primary action | 15.5 / 20 | 700 |
+     * | labelMedium | chips, section headers | 13.5 / 18 | 600 |
+     * | labelSmall | labels under icons (dock, tool bars) | 11 / 14 | 600 |
+     */
+    fun materialTypography(): Typography {
+        val align = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
         )
 
-        fun TextStyle.withTitleWidth() = copy(fontFamily = titleFamily)
+        fun body(size: Float, line: Float, weight: Int) = TextStyle(
+            fontFamily = fontFamily,
+            fontSize = size.sp,
+            lineHeight = line.sp,
+            fontWeight = FontWeight(weight),
+            lineHeightStyle = align,
+        )
+
+        fun title(size: Float, line: Float) = TextStyle(
+            fontFamily = titleFamily,
+            fontSize = size.sp,
+            lineHeight = line.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = titleTrackingEm.em,
+            lineHeightStyle = align,
+        )
 
         return Typography(
-            displayLarge = base.displayLarge.withFamily().withTitleWidth()
-                .copy(letterSpacing = displayTrackingEm.sp),
-            displayMedium = base.displayMedium.withFamily().withTitleWidth()
-                .copy(letterSpacing = displayTrackingEm.sp),
-            displaySmall = base.displaySmall.withFamily().withTitleWidth()
-                .copy(letterSpacing = displayTrackingEm.sp),
-            headlineLarge = base.headlineLarge.withFamily().withTitleWidth()
-                .copy(letterSpacing = titleTrackingEm.sp),
-            headlineMedium = base.headlineMedium.withFamily().withTitleWidth()
-                .copy(letterSpacing = titleTrackingEm.sp),
-            headlineSmall = base.headlineSmall.withFamily().withTitleWidth()
-                .copy(letterSpacing = titleTrackingEm.sp),
-            titleLarge = base.titleLarge.withFamily().copy(fontWeight = FontWeight.SemiBold),
-            titleMedium = base.titleMedium.withFamily().copy(fontWeight = FontWeight.SemiBold),
-            titleSmall = base.titleSmall.withFamily(),
-            bodyLarge = base.bodyLarge.withFamily(),
-            bodyMedium = base.bodyMedium.withFamily(),
-            bodySmall = base.bodySmall.withFamily(),
-            labelLarge = base.labelLarge.withFamily(),
-            labelMedium = base.labelMedium.withFamily(),
-            labelSmall = base.labelSmall.withFamily(),
+            displayLarge = title(44f, 48f),
+            displayMedium = title(40f, 44f),
+            displaySmall = title(36f, 40f),
+            headlineLarge = title(32f, 36f),
+            headlineMedium = title(28f, 32f),
+            headlineSmall = title(24f, 28f),
+            titleLarge = title(22f, 26f),
+            titleMedium = body(15f, 19f, 600),
+            titleSmall = body(14f, 18f, 600),
+            bodyLarge = body(16f, 22f, 400),
+            bodyMedium = body(14.5f, 22f, 400),
+            bodySmall = body(12.5f, 17f, 400),
+            labelLarge = body(15.5f, 20f, 700),
+            labelMedium = body(13.5f, 18f, 600),
+            labelSmall = body(11f, 14f, 600),
         )
     }
 }
@@ -139,7 +185,30 @@ fun TextStyle.tabular(): TextStyle = copy(
  * board.
  */
 object AppType {
-    val pageCounter = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    val sectionHeader = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.sp)
-    val metadata = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    /**
+     * Mona Sans for these steps too. A `TextStyle` with no family replaces the theme's style wholesale, so without it
+     * every section heading and metadata line fell back to the system face beside Mona Sans titles.
+     */
+    private val family: FontFamily = TypeTokens().fontFamily
+
+    val pageCounter = TextStyle(fontFamily = family, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+    /** The board's group heading: 13px, 600, sentence case, faint ink — no capitals, no tracking. */
+    val sectionHeader =
+        TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    val metadata =
+        TextStyle(fontFamily = family, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
+
+    /** The viewer's sheet titles (outline, inspector, reading options): 17, 600. */
+    val sheetTitle = TextStyle(fontFamily = family, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+
+    /** The prose in the viewer's sheets: 15, 400. */
+    val sheetBody = TextStyle(fontFamily = family, fontSize = 15.sp, fontWeight = FontWeight.Normal)
+
+    /** A one-time code read across a room, such as the Wi-Fi transfer PIN (M7 7.4): 45, 600, tabular, spaced. */
+    val code = TextStyle(fontFamily = family, fontSize = 45.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
+        .tabular()
+
+    /** Fixed-width text, for the diagnostics and crash reports: columns of numbers and stack frames line up (M1 1.25). */
+    val mono = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace)
 }

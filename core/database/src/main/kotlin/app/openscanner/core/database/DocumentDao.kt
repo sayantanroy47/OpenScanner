@@ -49,6 +49,16 @@ interface DocumentDao {
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
     fun observeLiveCount(): Flow<Int>
 
+    /** How many documents there are in each state, for the diagnostics screen (M1 1.25-02). */
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
+    suspend fun countLive(): Int
+
+    @Query("SELECT COUNT(*) FROM document WHERE isDraft = 1")
+    suspend fun countDrafts(): Int
+
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NOT NULL")
+    suspend fun countTrashed(): Int
+
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM document")
     fun observeTotalBytes(): Flow<Long>
 
@@ -61,8 +71,20 @@ interface DocumentDao {
     @Update
     suspend fun update(document: DocumentEntity)
 
-    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    /** A rename by the person: the title is theirs from now on, so automatic naming leaves it alone (M1 2.3-04). */
+    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt, titleLocked = 1 WHERE id = :id")
     suspend fun rename(id: String, title: String, updatedAt: Long)
+
+    /**
+     * The automatic name. It writes only while the title is unlocked, so a rename that lands in the meantime is never
+     * overwritten; returns the rows changed, which is 0 when the document was locked.
+     */
+    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id AND titleLocked = 0")
+    suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int
+
+    /** The titles of the live documents other than [id], which the `{counter}` token steps past. */
+    @Query("SELECT title FROM document WHERE id != :id AND trashedAt IS NULL")
+    suspend fun liveTitlesExcept(id: String): List<String>
 
     @Query("UPDATE document SET trashedAt = :trashedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long)
@@ -73,16 +95,42 @@ interface DocumentDao {
     @Query("UPDATE document SET isDraft = :isDraft, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setDraft(id: String, isDraft: Boolean, updatedAt: Long)
 
+    /**
+     * Recounts a scan from its pages. A PDF document has no page rows: its count and cover were written when it was imported
+     * ([setPdfDetails]), and a recount from pages would wipe them, so the kind decides which counts are the pages'.
+     */
     @Query(
         """
         UPDATE document SET
-            pageCount = (SELECT COUNT(*) FROM page WHERE page.documentId = document.id),
+            pageCount = CASE WHEN kind = 'PDF' THEN pageCount
+                ELSE (SELECT COUNT(*) FROM page WHERE page.documentId = document.id) END,
             sizeBytes = :sizeBytes,
+            coverThumb = CASE WHEN kind = 'PDF' THEN coverThumb ELSE (
+                SELECT thumbPath FROM page WHERE page.documentId = document.id ORDER BY pageIndex ASC LIMIT 1
+            ) END,
             updatedAt = :updatedAt
         WHERE id = :id
         """,
     )
     suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
+
+    /**
+     * Sets a PDF document's page count and file size (phase 3.5). A PDF document has no page rows, so [refreshCounters] would
+     * count it as empty; its counts come from its file instead.
+     */
+    @Query("UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long)
+
+    /** A PDF document's page count, size and cover, written once when it is imported (M3 3.1, FR-CAP-012). */
+    @Query(
+        "UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, coverThumb = :coverThumb, " +
+            "updatedAt = :updatedAt WHERE id = :id",
+    )
+    suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long)
+
+    /** Sets when a document was made and leaves its last-changed time alone: an import of files that carry their own dates (M7 7.3). */
+    @Query("UPDATE document SET createdAt = :createdAt WHERE id = :id")
+    suspend fun setCreatedAt(id: String, createdAt: Long)
 
     @Query("DELETE FROM document WHERE id = :id")
     suspend fun delete(id: String)
@@ -106,6 +154,174 @@ interface DocumentDao {
      */
     @Query("SELECT id FROM document")
     suspend fun allIdsIncludingTrashed(): List<String>
+
+    // ------------------------------------------------------------ the organised library (M2 2.1)
+
+    /**
+     * The library's filter, shared by the pinned row, the grid and the count so they can never disagree about what is in the
+     * library. Parameters: `scopeAll` (filters are on, so the folder is ignored), `folderId` (null is the top level), `tagId`,
+     * `color` and `docType`, each null for "any".
+     */
+    @Query(
+        """
+        SELECT d.* FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 1
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
+        ORDER BY ${LibraryOrder.CLAUSE}
+        """,
+    )
+    fun observeLibraryPinned(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        ocrStatus: String?,
+        sortKey: String,
+        descending: Boolean,
+    ): Flow<List<DocumentEntity>>
+
+    /**
+     * One window of the library's grid: the unpinned documents the filter lets through, in the order asked for, starting at
+     * [offset]. The library asks for a window at a time rather than the whole list (phase 2.1's performance budget), so a
+     * 1,000-document library costs one page of rows per scroll step, not all of them at once.
+     */
+    @Query(
+        """
+        SELECT d.* FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 0
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
+        ORDER BY ${LibraryOrder.CLAUSE}
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeLibraryWindow(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        ocrStatus: String?,
+        sortKey: String,
+        descending: Boolean,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<DocumentEntity>>
+
+    /** How many unpinned documents the grid would list in all, so the header can say "214 documents" and the window knows its end. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 0
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+          ${LibraryFilterSql.OCR_CLAUSE}
+        """,
+    )
+    fun observeLibraryCount(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        ocrStatus: String?,
+    ): Flow<Int>
+
+    /** The organising state of each of these documents, read before a bulk action so the action can be taken back. */
+    @Query("SELECT id AS id, folderId AS folderId, color AS color, pinned AS pinned FROM document WHERE id IN (:ids)")
+    suspend fun labelsOf(ids: List<String>): List<DocumentLabelRow>
+
+    /** Puts these documents in a folder, or at the top level for null. Organising does not touch `updatedAt`: that stamp is the content's. */
+    @Query("UPDATE document SET folderId = :folderId WHERE id IN (:ids)")
+    suspend fun setFolder(ids: List<String>, folderId: String?)
+
+    /** Clears the folder of every document in [folderId]: a folder is being removed. */
+    @Query("UPDATE document SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolder(folderId: String)
+
+    /**
+     * The ids of the documents a search can be narrowed to (FR-LIB-007): in one of [folderIds] when [filterFolder] is set, and
+     * carrying [tagId] when it is not null. The search reads these into its own query rather than joining on every match.
+     */
+    @Query(
+        """
+        SELECT d.id FROM document d
+        WHERE (:filterFolder = 0 OR d.folderId IN (:folderIds))
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+        """,
+    )
+    suspend fun idsMatching(filterFolder: Boolean, folderIds: List<String>, tagId: String?): List<String>
+
+    /** Every document in these folders, trashed ones included: a folder being removed must not leave any of them pointing at it. */
+    @Query("SELECT id FROM document WHERE folderId IN (:folderIds)")
+    suspend fun idsInFolders(folderIds: List<String>): List<String>
+
+    /** The live documents in these folders, for "delete the folder and trash what is in it". */
+    @Query("SELECT id FROM document WHERE folderId IN (:folderIds) AND trashedAt IS NULL AND isDraft = 0")
+    suspend fun liveIdsInFolders(folderIds: List<String>): List<String>
+
+    /** Sets the pin on many documents at once, for the bulk pin. Like [setFolder], it leaves `updatedAt` alone. */
+    @Query("UPDATE document SET pinned = :pinned WHERE id IN (:ids)")
+    suspend fun setPinnedAll(ids: List<String>, pinned: Boolean)
+
+    /** Sets the colour label on many documents at once; null clears it. */
+    @Query("UPDATE document SET color = :color WHERE id IN (:ids)")
+    suspend fun setColorAll(ids: List<String>, color: String?)
+}
+
+/**
+ * The OCR filter of the library (FR-LIB-003), as SQL fragments the library queries share. It reads what the pipeline records:
+ * a page's OCR record in `ocr_result` once its text is read, and the document's `processingState` while a read is queued or
+ * running. The meaning of each state is written on `OcrStatus` in `core:model`; these fragments must match it.
+ *
+ * Every fragment refers to the document as `d`, which each library query names it.
+ */
+internal object LibraryFilterSql {
+    /** Every page of the document has an OCR record, and there is at least one page. */
+    const val OCR_DONE: String =
+        "((SELECT COUNT(*) FROM page pg WHERE pg.documentId = d.id) > 0 AND " +
+            "(SELECT COUNT(*) FROM page pg WHERE pg.documentId = d.id) = " +
+            "(SELECT COUNT(*) FROM ocr_result ocr JOIN page pgo ON pgo.id = ocr.pageId WHERE pgo.documentId = d.id))"
+
+    /** The pipeline is queued or working on the document. */
+    const val PIPELINE_BUSY: String = "d.processingState IN ('QUEUED', 'PROCESSING')"
+
+    /** The OCR filter: null for any, otherwise one of the three states' names. */
+    const val OCR_CLAUSE: String =
+        "AND (:ocrStatus IS NULL " +
+            "OR (:ocrStatus = 'DONE' AND $OCR_DONE) " +
+            "OR (:ocrStatus = 'PENDING' AND NOT $OCR_DONE AND $PIPELINE_BUSY) " +
+            "OR (:ocrStatus = 'NONE' AND NOT $OCR_DONE AND NOT $PIPELINE_BUSY))"
+}
+
+/**
+ * The library's ordering, as one `ORDER BY` that Room can compile: each key has an ascending and a descending term, and only the
+ * term for the chosen key and direction is non-null, so the others sort as ties. The newest change breaks every tie, then the id,
+ * so an order is total and a page never repeats or skips a document.
+ */
+internal object LibraryOrder {
+    const val CLAUSE: String =
+        "CASE WHEN :sortKey = 'NAME' AND :descending = 0 THEN d.title END COLLATE NOCASE ASC, " +
+            "CASE WHEN :sortKey = 'NAME' AND :descending = 1 THEN d.title END COLLATE NOCASE DESC, " +
+            "CASE WHEN :sortKey = 'CREATED' AND :descending = 0 THEN d.createdAt END ASC, " +
+            "CASE WHEN :sortKey = 'CREATED' AND :descending = 1 THEN d.createdAt END DESC, " +
+            "CASE WHEN :sortKey = 'MODIFIED' AND :descending = 0 THEN d.updatedAt END ASC, " +
+            "CASE WHEN :sortKey = 'MODIFIED' AND :descending = 1 THEN d.updatedAt END DESC, " +
+            "CASE WHEN :sortKey = 'SIZE' AND :descending = 0 THEN d.sizeBytes END ASC, " +
+            "CASE WHEN :sortKey = 'SIZE' AND :descending = 1 THEN d.sizeBytes END DESC, " +
+            "CASE WHEN :sortKey = 'PAGES' AND :descending = 0 THEN d.pageCount END ASC, " +
+            "CASE WHEN :sortKey = 'PAGES' AND :descending = 1 THEN d.pageCount END DESC, " +
+            "d.updatedAt DESC, d.id ASC"
 }
 
 /** Page access. */
@@ -120,11 +336,58 @@ interface PageDao {
     @Query("SELECT * FROM page WHERE id = :id")
     suspend fun byId(id: String): PageEntity?
 
+    /**
+     * The pages whose text should be read, or read again (M1 1.21-03), in id order after [after]: pages of a live document
+     * (not in the trash, not a draft) that have **no** recognised text, or whose text came from an engine other than
+     * [engineVersion], or from a language that is not one of [languages] when [checkLanguage] is true. A text a person corrected
+     * is never in the list: reading it again would throw their work away.
+     */
+    @Query(
+        """
+        SELECT p.id FROM page p
+        JOIN document d ON d.id = p.documentId
+        LEFT JOIN ocr_result r ON r.pageId = p.id
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND p.id > :after
+          AND (r.pageId IS NULL
+               OR (r.userEdited = 0
+                   AND (r.engineVersion != :engineVersion
+                        OR (:checkLanguage = 1 AND r.lang NOT IN (:languages)))))
+        ORDER BY p.id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun needingText(
+        after: String,
+        engineVersion: String,
+        checkLanguage: Boolean,
+        languages: List<String>,
+        limit: Int,
+    ): List<String>
+
+    /** How many pages [needingText] would list from the start. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM page p
+        JOIN document d ON d.id = p.documentId
+        LEFT JOIN ocr_result r ON r.pageId = p.id
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0
+          AND (r.pageId IS NULL
+               OR (r.userEdited = 0
+                   AND (r.engineVersion != :engineVersion
+                        OR (:checkLanguage = 1 AND r.lang NOT IN (:languages)))))
+        """,
+    )
+    suspend fun countNeedingText(engineVersion: String, checkLanguage: Boolean, languages: List<String>): Int
+
     @Query("SELECT * FROM page WHERE id = :id")
     fun observeById(id: String): Flow<PageEntity?>
 
     @Query("SELECT COUNT(*) FROM page WHERE documentId = :documentId")
     suspend fun count(documentId: String): Int
+
+    /** Every page in the library, trashed and draft ones too (M1 1.25-02). */
+    @Query("SELECT COUNT(*) FROM page")
+    suspend fun countAll(): Int
 
     @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC LIMIT 1")
     suspend fun firstPage(documentId: String): PageEntity?
@@ -155,6 +418,12 @@ interface PageDao {
 
     @Query("UPDATE page SET thumbPath = :path WHERE id = :id")
     suspend fun setThumbnail(id: String, path: String)
+
+    @Query("UPDATE page SET qualityFlags = :flags, qualityDismissed = 0 WHERE id = :id")
+    suspend fun setQuality(id: String, flags: Int)
+
+    @Query("UPDATE page SET qualityDismissed = 1 WHERE id = :id")
+    suspend fun dismissQuality(id: String)
 
     /**
      * Rewrites the order of a document pages. Two passes, because the unique
@@ -189,6 +458,12 @@ interface VersionDao {
     @Query("SELECT * FROM version WHERE documentId = :documentId ORDER BY createdAt DESC")
     suspend fun forDocument(documentId: String): List<VersionEntity>
 
+    @Query("SELECT * FROM version WHERE id = :id")
+    suspend fun get(id: String): VersionEntity?
+
+    @Query("SELECT * FROM version ORDER BY createdAt ASC")
+    suspend fun all(): List<VersionEntity>
+
     @Insert
     suspend fun insert(version: VersionEntity)
 
@@ -207,4 +482,103 @@ interface ExportPresetDao {
 
     @Query("DELETE FROM export_preset WHERE id = :id AND isBuiltIn = 0")
     suspend fun deleteUserPreset(id: String)
+}
+
+/** What the barcode mode read (M1 1.7-09). */
+@Dao
+interface BarcodeScanDao {
+    @Query("SELECT * FROM barcode_scan ORDER BY scannedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<BarcodeScanEntity>>
+
+    @Query("SELECT * FROM barcode_scan ORDER BY scannedAt DESC LIMIT 1")
+    suspend fun latest(): BarcodeScanEntity?
+
+    /** Every row, for the one-time pass that seals the text of rows written before sealing (FR-SEC-005). */
+    @Query("SELECT * FROM barcode_scan")
+    suspend fun all(): List<BarcodeScanEntity>
+
+    @Upsert
+    suspend fun upsert(scan: BarcodeScanEntity)
+
+    @Query("DELETE FROM barcode_scan WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM barcode_scan")
+    suspend fun clear()
+
+    @Query("SELECT COUNT(*) FROM barcode_scan")
+    suspend fun count(): Int
+
+    /** Drops everything but the newest [keep] rows, so the log cannot grow without bound. */
+    @Query(
+        "DELETE FROM barcode_scan WHERE id NOT IN " +
+            "(SELECT id FROM barcode_scan ORDER BY scannedAt DESC LIMIT :keep)",
+    )
+    suspend fun trimTo(keep: Int)
+}
+
+/** The egress ledger (M1 1.9-02). */
+@Dao
+interface EgressEntryDao {
+    @Insert
+    suspend fun insert(entry: EgressEntryEntity)
+
+    @Query("SELECT * FROM egress_entry ORDER BY at DESC, id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<EgressEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM egress_entry WHERE outcome = :outcome")
+    suspend fun countOf(outcome: String): Int
+
+    @Query("DELETE FROM egress_entry")
+    suspend fun clear()
+
+    /** Drops everything but the newest [keep] rows, so the ledger cannot grow without bound. */
+    @Query(
+        "DELETE FROM egress_entry WHERE id NOT IN " +
+            "(SELECT id FROM egress_entry ORDER BY at DESC, id DESC LIMIT :keep)",
+    )
+    suspend fun trimTo(keep: Int)
+}
+
+/** The fields read off a card or a passport (M1 1.14-03). */
+@Dao
+interface DocumentFieldsDao {
+    @Query("SELECT * FROM document_fields WHERE documentId = :documentId")
+    fun observe(documentId: String): Flow<DocumentFieldsEntity?>
+
+    @Query("SELECT * FROM document_fields WHERE documentId = :documentId")
+    suspend fun get(documentId: String): DocumentFieldsEntity?
+
+    @Upsert
+    suspend fun upsert(row: DocumentFieldsEntity)
+
+    @Query("DELETE FROM document_fields WHERE documentId = :documentId")
+    suspend fun delete(documentId: String)
+}
+
+/** The values read from a document's text (M1 2.3-02): replaced as a whole each time the document is read. */
+@Dao
+interface ExtractedFieldDao {
+    @Query("SELECT * FROM extracted_field WHERE documentId = :documentId ORDER BY field")
+    fun observe(documentId: String): Flow<List<ExtractedFieldEntity>>
+
+    @Query("SELECT * FROM extracted_field WHERE documentId = :documentId ORDER BY field")
+    suspend fun get(documentId: String): List<ExtractedFieldEntity>
+
+    @Query("DELETE FROM extracted_field WHERE documentId = :documentId")
+    suspend fun deleteFor(documentId: String)
+
+    /** Records the person's settled value and confidence for one field (M6 6.1-01: an accepted or edited date). */
+    @Query("UPDATE extracted_field SET value = :value, confidence = :confidence WHERE documentId = :documentId AND field = :field")
+    suspend fun setValue(documentId: String, field: String, value: String, confidence: Float)
+
+    @Insert
+    suspend fun insertAll(rows: List<ExtractedFieldEntity>)
+
+    /** Replaces the document's values in one transaction, so a reader never sees half of a new set. */
+    @Transaction
+    suspend fun replaceFor(documentId: String, rows: List<ExtractedFieldEntity>) {
+        deleteFor(documentId)
+        if (rows.isNotEmpty()) insertAll(rows)
+    }
 }

@@ -10,11 +10,15 @@
         <exclude domain="file" path="models/" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
+        <!-- The lock switches must not outlive the PIN they describe: the PIN hash is in the no-backup folder, so a restored
+             "lock on" with no PIN would lock the person out. -->
+        <exclude domain="file" path="datastore/settings/security.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="docs/" />
         <exclude domain="file" path="models/" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="datastore/settings/security.json" />
     </device-transfer>
 </data-extraction-rules>

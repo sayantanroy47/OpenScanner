@@ -38,6 +38,18 @@ data class RecognitionSettings(
      * second copy of the same weights.
      */
     val reuseRelatedScripts: Boolean = true,
+    /**
+     * Whether pages whose text is missing, from an older engine, or in a language that is no longer wanted are read in the
+     * background (M1 1.21-03). On by default: it is what makes an old scan searchable after an update or a new language pack,
+     * and it only runs when the battery is not low. Turning it off stops the work at once; nothing is lost.
+     */
+    val backfill: Boolean = true,
+    /**
+     * The background reading waits for the phone to be charging (M1 1.21-03): a large library is hundreds of pages of
+     * recognition, which is the phone's battery and warmth while the person uses it. On by default; off, it runs whenever the
+     * battery is not low. New scans are read at once either way: this is only the catching up.
+     */
+    val backfillWhileCharging: Boolean = true,
 ) {
     companion object {
         val Default = RecognitionSettings()

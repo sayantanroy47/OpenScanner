@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.backup.impl
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Properties
+
+/**
+ * The restore swap on a temporary directory (FR-SND-013): the staged library replaces the live one, the old one is kept until a
+ * start confirms, an interrupted swap finishes, and a restored library that never starts is rolled back.
+ */
+class RestoreSwapTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private lateinit var layout: RestoreLayout
+    private lateinit var swap: RestoreSwap
+
+    @Before
+    fun setUp() {
+        layout = RestoreLayout(
+            database = File(temp.root, "databases/openscanner.db"),
+            filesRoot = File(temp.root, "files"),
+            restoreRoot = File(temp.root, "no_backup/restore"),
+        )
+        swap = RestoreSwap(layout)
+        // The live library, mid-session: a database with its WAL and SHM, and its files.
+        put(layout.database, "old db")
+        put(File(layout.database.path + "-wal"), "old wal")
+        put(File(layout.database.path + "-shm"), "old shm")
+        put(File(layout.filesRoot, "docs/old/page.jpg"), "old page")
+        // Not the library: left exactly where it is.
+        put(File(layout.filesRoot, "models/pack.bin"), "pack")
+        // The staged backup.
+        put(layout.stagedDatabase, "new db")
+        put(File(layout.stagedFiles, "docs/new/page.jpg"), "new page")
+    }
+
+    private fun put(file: File, text: String) {
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+    }
+
+    private fun live(path: String): File = File(layout.filesRoot, path)
+
+    @Test
+    fun `nothing happens when no restore is waiting`() {
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE)
+        assertThat(layout.database.readText()).isEqualTo("old db")
+        assertThat(swap.lastOutcome()).isNull()
+    }
+
+    @Test
+    fun `a confirmed restore replaces the database and the files, drops the old WAL, and keeps the old library aside`() {
+        swap.markPending()
+        assertThat(swap.isPending()).isTrue()
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.APPLIED)
+
+        assertThat(layout.database.readText()).isEqualTo("new db")
+        assertThat(File(layout.database.path + "-wal").exists()).isFalse()
+        assertThat(File(layout.database.path + "-shm").exists()).isFalse()
+        assertThat(live("docs/new/page.jpg").readText()).isEqualTo("new page")
+        assertThat(live("docs/old").exists()).isFalse()
+        assertThat(live("models/pack.bin").readText()).isEqualTo("pack")
+        assertThat(layout.staging.exists()).isFalse()
+        assertThat(File(layout.rollback, "db/openscanner.db").readText()).isEqualTo("old db")
+        assertThat(File(layout.rollback, "db/openscanner.db-wal").readText()).isEqualTo("old wal")
+        assertThat(File(layout.rollback, "files/docs/old/page.jpg").readText()).isEqualTo("old page")
+        assertThat(swap.lastOutcome()?.first).isEqualTo(RestoreOutcome.APPLIED)
+    }
+
+    @Test
+    fun `a start that confirms clears the rollback, and later starts do nothing`() {
+        swap.markPending()
+        swap.applyIfAny()
+
+        swap.clearRollback()
+
+        assertThat(layout.rollback.exists()).isFalse()
+        assertThat(layout.state.exists()).isFalse()
+        repeat(3) { assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE) }
+        assertThat(layout.database.readText()).isEqualTo("new db")
+    }
+
+    @Test
+    fun `a restored library that never confirms is rolled back after the allowed starts`() {
+        swap.markPending()
+        swap.applyIfAny()
+
+        repeat(RestoreSwap.MAX_UNCONFIRMED_STARTS - 1) { assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE) }
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.ROLLED_BACK)
+
+        assertThat(layout.database.readText()).isEqualTo("old db")
+        assertThat(File(layout.database.path + "-wal").readText()).isEqualTo("old wal")
+        assertThat(live("docs/old/page.jpg").readText()).isEqualTo("old page")
+        assertThat(live("docs/new").exists()).isFalse()
+        assertThat(layout.rollback.exists()).isFalse()
+        assertThat(swap.lastOutcome()?.first).isEqualTo(RestoreOutcome.ROLLED_BACK)
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE)
+    }
+
+    @Test
+    fun `a swap interrupted after the old library moved aside finishes at the next start`() {
+        swap.markPending()
+        // What a crash part way leaves: the old library already in the rollback, the journal at the second step.
+        layout.databaseFiles().forEach { file ->
+            if (file.exists()) {
+                File(layout.rollback, "db").mkdirs()
+                assertThat(file.renameTo(File(File(layout.rollback, "db"), file.name))).isTrue()
+            }
+        }
+        File(layout.rollback, "files").mkdirs()
+        assertThat(live("docs").renameTo(File(layout.rollback, "files/docs"))).isTrue()
+        writeState("MOVING_NEW")
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.APPLIED)
+
+        assertThat(layout.database.readText()).isEqualTo("new db")
+        assertThat(live("docs/new/page.jpg").readText()).isEqualTo("new page")
+        assertThat(File(layout.rollback, "files/docs/old/page.jpg").readText()).isEqualTo("old page")
+    }
+
+    @Test
+    fun `a swap interrupted before anything moved runs from its first step`() {
+        swap.markPending()
+        writeState("MOVING_OLD")
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.APPLIED)
+
+        assertThat(layout.database.readText()).isEqualTo("new db")
+        assertThat(File(layout.rollback, "db/openscanner.db").readText()).isEqualTo("old db")
+    }
+
+    @Test
+    fun `a pending restore whose staged database is gone fails and leaves the library alone`() {
+        swap.markPending()
+        layout.stagedDatabase.delete()
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.FAILED)
+
+        assertThat(layout.database.readText()).isEqualTo("old db")
+        assertThat(live("docs/old/page.jpg").readText()).isEqualTo("old page")
+        assertThat(layout.state.exists()).isFalse()
+        assertThat(swap.lastOutcome()?.first).isEqualTo(RestoreOutcome.FAILED)
+    }
+
+    @Test
+    fun `a staged restore the person did not confirm is discarded`() {
+        swap.discardStaging()
+        assertThat(layout.staging.exists()).isFalse()
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE)
+        assertThat(layout.database.readText()).isEqualTo("old db")
+    }
+
+    @Test
+    fun `clearing the rollback before any swap does nothing`() {
+        swap.clearRollback()
+        assertThat(layout.database.readText()).isEqualTo("old db")
+        assertThat(layout.staging.exists()).isTrue()
+    }
+
+    private fun writeState(phase: String) {
+        val properties = Properties()
+        properties.setProperty("phase", phase)
+        properties.setProperty("attempts", "0")
+        layout.state.outputStream().use { properties.store(it, null) }
+    }
+}

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Tools hub entry (FR-SND-016) -->
+    <string name="os_feature_transfer_impl_tool_title">Send to a computer</string>
+    <string name="os_feature_transfer_impl_tool_subtitle">Download your documents in a browser on the same Wi-Fi</string>
+
+    <!-- The screen -->
+    <string name="os_feature_transfer_impl_back">Back</string>
+    <string name="os_feature_transfer_impl_off_title">Turned off</string>
+    <string name="os_feature_transfer_impl_off_message">Your organisation or this version of the app has turned off sending to a computer.</string>
+    <string name="os_feature_transfer_impl_search_label">Find a document</string>
+    <string name="os_feature_transfer_impl_empty_title">Nothing to send yet</string>
+    <string name="os_feature_transfer_impl_empty_message">Scan or import a document and it appears here.</string>
+    <string name="os_feature_transfer_impl_no_match">No document has that in its name.</string>
+    <string name="os_feature_transfer_impl_chosen">Chosen</string>
+    <string name="os_feature_transfer_impl_wifi_none">Connect to Wi-Fi. The computer must be on the same Wi-Fi network as this phone.</string>
+    <string name="os_feature_transfer_impl_wifi_on">On Wi-Fi as %1$s</string>
+    <string name="os_feature_transfer_impl_trust_note">Use a Wi-Fi you trust: on the local network the files travel unencrypted. For another phone, Quick Share is encrypted.</string>
+    <string name="os_feature_transfer_impl_start">Start</string>
+    <string name="os_feature_transfer_impl_share">Share with Quick Share or nearby</string>
+    <string name="os_feature_transfer_impl_share_title">Send the documents</string>
+    <string name="os_feature_transfer_impl_share_failed">Those documents could not be made into PDFs.</string>
+    <string name="os_feature_transfer_impl_dismiss">OK</string>
+
+    <!-- While serving -->
+    <string name="os_feature_transfer_impl_open_hint">On a computer on the same Wi-Fi, open this address in a browser, or scan the code.</string>
+    <string name="os_feature_transfer_impl_pin_label">PIN</string>
+    <string name="os_feature_transfer_impl_pin_description">PIN %1$s</string>
+    <string name="os_feature_transfer_impl_qr_description">QR code of the address %1$s</string>
+    <string name="os_feature_transfer_impl_offered">Offered</string>
+    <string name="os_feature_transfer_impl_stop">Stop</string>
+    <string name="os_feature_transfer_impl_stop_note">The server stops when you leave this screen, after 10 minutes without a download, or after an hour.</string>
+
+    <!-- Why a session ended -->
+    <string name="os_feature_transfer_impl_end_stopped">Stopped. The copies made for the computer were deleted.</string>
+    <string name="os_feature_transfer_impl_end_idle">Stopped after 10 minutes without a download.</string>
+    <string name="os_feature_transfer_impl_end_time_limit">Stopped after an hour. Start again to send more.</string>
+    <string name="os_feature_transfer_impl_end_pins">Stopped after 5 wrong PINs. Someone may have been guessing; start again for a new PIN.</string>
+    <string name="os_feature_transfer_impl_end_wifi_lost">Stopped because the Wi-Fi changed or dropped.</string>
+    <string name="os_feature_transfer_impl_end_no_wifi">Connect to Wi-Fi first.</string>
+    <string name="os_feature_transfer_impl_end_export_failed">Those documents could not be made into PDFs.</string>
+    <string name="os_feature_transfer_impl_end_start_failed">The server could not start on this Wi-Fi. Try again.</string>
+
+    <plurals name="os_feature_transfer_impl_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <plurals name="os_feature_transfer_impl_preparing">
+        <item quantity="one">Making %d document ready…</item>
+        <item quantity="other">Making %d documents ready…</item>
+    </plurals>
+    <plurals name="os_feature_transfer_impl_downloads">
+        <item quantity="one">%d download so far</item>
+        <item quantity="other">%d downloads so far</item>
+    </plurals>
+
+    <!-- The pages the computer's browser shows (passed to the server, which holds no words of its own) -->
+    <string name="os_feature_transfer_impl_page_title">OpenScanner</string>
+    <string name="os_feature_transfer_impl_page_login_heading">Enter the PIN</string>
+    <string name="os_feature_transfer_impl_page_login_hint">The six-digit PIN is on the phone, under the address.</string>
+    <string name="os_feature_transfer_impl_page_pin_label">PIN</string>
+    <string name="os_feature_transfer_impl_page_sign_in">Open</string>
+    <string name="os_feature_transfer_impl_page_wrong_pin">That PIN is not right. After 5 wrong PINs the phone stops sharing.</string>
+    <string name="os_feature_transfer_impl_page_files_heading">Documents from the phone</string>
+    <string name="os_feature_transfer_impl_page_download">Download</string>
+    <string name="os_feature_transfer_impl_page_sign_out">Sign out</string>
+    <string name="os_feature_transfer_impl_page_signed_out">Signed out.</string>
+    <string name="os_feature_transfer_impl_page_nothing_offered">That file is not offered.</string>
+</resources>

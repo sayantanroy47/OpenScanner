@@ -24,6 +24,7 @@ object ModuleGraph {
             "core" -> "core"
             "engine" -> "engine"
             "capture" -> "capture"
+            "destinations" -> "destinations"
             "feature" -> if (segments.last() == "api") "feature-api" else "feature-impl"
             else -> null
         }
@@ -44,6 +45,7 @@ object ModuleGraph {
      *   publishes its route, its capture mode and its launcher, and those types name engine types.
      * - `feature-impl` may reach `core`, `engine` and another feature's `api` — never another
      *   feature's `impl`. That is what keeps two features from quietly becoming one.
+     * - `core:testing` may also reach `feature-api` (see [findingFor]); that is the only exception to `core` stopping short.
      * - `capture` is a plug-in point inside `feature:camera`'s world, so it has the same reach as
      *   `feature-api`.
      *
@@ -51,12 +53,14 @@ object ModuleGraph {
      * auto-wiring: it depends on every `feature:*:impl` and `capture:*` module by path.
      */
     val allowed: Map<String, Set<String>> = mapOf(
-        "app" to setOf("core", "engine", "feature-api", "feature-impl", "capture"),
+        "app" to setOf("core", "engine", "feature-api", "feature-impl", "capture", "destinations"),
         "core" to setOf("core", "engine"),
         "engine" to setOf("core", "engine"),
         "feature-api" to setOf("core", "engine"),
         "feature-impl" to setOf("core", "engine", "feature-api"),
         "capture" to setOf("core", "engine", "feature-api"),
+        // A destination is a plug-in point (phase 2.4, ADR-0014): one host `feature:sendto:api` and the core contracts.
+        "destinations" to setOf("core", "engine", "feature-api"),
     )
 
     /** `true` when a module at [from] may depend on a module at [to]. */
@@ -85,6 +89,10 @@ object ModuleGraph {
         val fromKind = kindOf(from) ?: return null
         val toKind = kindOf(to) ?: return null
         return when {
+            // The shared test fixtures name a feature's contract types (`FakeCaptureContext` implements
+            // `CaptureContext`). It is test-only - Konsist holds the line that nothing in a `src/main` depends on
+            // it - so this is the one place `core` may reach a feature api, and only an api, never an impl.
+            from == ":core:testing" && toKind == "feature-api" -> null
             fromKind == "engine" && to == ":core:data" ->
                 "$from is an engine and must not depend on $to; an engine is pure, and the app decides what is stored"
             fromKind == "engine" && toKind == "engine" && crossFamilyAllowed(from, to) == null ->
@@ -337,12 +345,15 @@ private fun org.gradle.api.Project.registerModuleGraphCheck() {
 }
 
 private fun org.gradle.api.Project.registerVerifyAll() {
-    // The four variants the definition of done names: both flavours, debug and R8 release.
+    // The variants the definition of done names: the three flavours, debug and R8 release (D12 adds fossOffline).
+    val offline = AndroidConfig.OFFLINE_FLAVOR.replaceFirstChar { it.uppercaseChar() }
     val assemble = listOf(
         "assembleFossDebug",
         "assemblePlayDebug",
         "assembleFossRelease",
         "assemblePlayRelease",
+        "assemble${offline}Debug",
+        "assemble${offline}Release",
     )
 
     // Gates that exist today, plus the three a later task in this phase registers and the interop
@@ -355,6 +366,8 @@ private fun org.gradle.api.Project.registerVerifyAll() {
         "ktlintCheck",
         "spdxCheck",
         "checkFossClasspath",
+        // The offline manifest gate (D12): the merged fossOffline manifests carry no network permission.
+        "checkOfflineManifest",
     )
 
     val targets = (assemble + gates)

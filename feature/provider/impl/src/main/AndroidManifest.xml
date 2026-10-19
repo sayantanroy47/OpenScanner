@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  The library as a documents provider (M7 7.5, FR-INT-003): the Files app, the system file picker and any app that opens documents
+  see one root, OpenScanner, with the library's folders and PDFs in it. The provider is exported because the system reaches it, and
+  MANAGE_DOCUMENTS is the permission that keeps every other app from it. It is read-only: nothing can be written back.
+
+  The provider does not build the app's graph in onCreate; the first query asks the application for the read service.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <provider
+            android:name=".LibraryDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+
+</manifest>

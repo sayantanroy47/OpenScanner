@@ -89,7 +89,10 @@ fun Project.configureAndroidNative(namespace: String, cmakeDir: String = "src/ma
                 }
             }
             ndk {
-                abiFilters += AndroidConfig.NATIVE_ABIS
+                // `openscanner.devAbi` (a local build for one device, see the application convention) compiles the C++
+                // for that ABI only: three CMake builds per native module were most of a clean debug build.
+                val devAbi = providers.gradleProperty("openscanner.devAbi").orNull
+                abiFilters += if (devAbi != null) listOf(devAbi) else AndroidConfig.NATIVE_ABIS
             }
         }
         externalNativeBuild {
@@ -260,6 +263,7 @@ internal fun Project.applyUnitTestLauncher() {
             },
         )
         maxHeapSize = "2g"
+        limitConcurrentTestJvms(this)
         setJvmArgs(ROBOLECTRIC_JVM_ARGS)
         // A failing test names itself in the console without opening an HTML report, which matters for
         // the screenshot lane where the useful output is one line per differing variant.

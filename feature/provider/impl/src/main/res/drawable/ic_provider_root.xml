@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The root's icon in the Files app: a sheet of paper with a folded corner, drawn in the theme's own text and background colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="?android:attr/textColorPrimary"
+        android:pathData="M12,6h16l8,8v26a2,2 0 0,1 -2,2H12a2,2 0 0,1 -2,-2V8a2,2 0 0,1 2,-2z" />
+    <path
+        android:fillColor="?android:attr/colorBackground"
+        android:pathData="M28,6l8,8h-6a2,2 0 0,1 -2,-2z" />
+</vector>

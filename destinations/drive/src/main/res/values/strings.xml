@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destination's name in the share sheet and in Settings (FR-SND-006). A product name: not translated. -->
+    <string name="os_destinations_drive_label" translatable="false">Google Drive</string>
+
+    <!-- The Google Doc's name in the share sheet and in Settings (FR-SND-014). A product name: not translated. -->
+    <string name="os_destinations_google_docs_label" translatable="false">Google Docs</string>
+
+    <!-- The Google Sheet's name in the share sheet and in Settings (FR-SND-014). A product name: not translated. -->
+    <string name="os_destinations_google_sheets_label" translatable="false">Google Sheets</string>
+
+    <!-- The heading over one page's text inside the Google Doc (FR-SND-014). It is document content, so it is translated. -->
+    <string name="os_destinations_google_docs_page_heading">Page %1$d</string>
+</resources>

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import app.openscanner.core.common.OsLog
 
 /**
  * Builds one worker, with whatever the app has that the worker needs.
@@ -48,7 +49,12 @@ class WorkerRegistry(
         appContext: Context,
         workerClassName: String,
         workerParameters: WorkerParameters,
-    ): ListenableWorker? = resolvers[workerClassName]?.create(appContext, workerParameters)
+    ): ListenableWorker? {
+        val worker = resolvers[workerClassName]?.create(appContext, workerParameters)
+        // What ran, for the diagnostics log (M1 1.25-02): the worker's name, never what it was working on.
+        if (worker != null) OsLog.i("Work", "start ${workerClassName.substringAfterLast('.')}")
+        return worker
+    }
 
     /** Every name this registry can build; for a test that asserts the app's workers are all wired. */
     val knownWorkerNames: Set<String> get() = resolvers.keys

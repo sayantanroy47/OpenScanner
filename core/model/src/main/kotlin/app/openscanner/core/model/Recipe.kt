@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -23,8 +24,22 @@ data class Recipe(
     val recipeVersion: Int = RECIPE_VERSION,
     /** Detected (or user-adjusted) page corners in normalised image coordinates. */
     val quad: Quad? = null,
+    /**
+     * The quad the camera found when the page was captured, kept so "Reset" in the crop editor can go back to it after
+     * the user has moved the corners (FR-EDT-001). It never affects a render, so it is not part of [contentHash].
+     */
+    val capturedQuad: Quad? = null,
     /** 0, 90, 180 or 270 (FR-EDT-003). */
     val rotation: Int = 0,
+    /**
+     * A small extra turn, in degrees clockwise, that levels the text lines (FR-EDT-003, M1 1.6-10). The deskew estimate
+     * writes it; it is applied after the quarter turn, and it is zero for a page with no lines to find.
+     */
+    val straighten: Float = 0f,
+    /** Who set [rotation]; the orientation model only ever writes while this is [RotationSource.AUTO]. */
+    val rotationSource: RotationSource = RotationSource.AUTO,
+    /** True once the orientation model has looked at this page, so it is not asked again (FR-EDT-003). */
+    val orientationChecked: Boolean = false,
     val pageSize: PageSize = PageSize(),
     val filter: FilterRef = FilterRef(),
     val adjust: Adjustments = Adjustments(),
@@ -39,7 +54,7 @@ data class Recipe(
 
     /** True when nothing has been changed from the captured original. */
     val isPristine: Boolean
-        get() = quad == null && rotation == 0 && filter.isDefault && adjust.isDefault &&
+        get() = quad == capturedQuad && rotation == 0 && filter.isDefault && adjust.isDefault &&
             ops.isEmpty() && pageSize.isDefault && unknownOps.isEmpty()
 
     /** True when this recipe carries edits from a newer app version (§3.8). */
@@ -55,7 +70,7 @@ data class Recipe(
     fun contentHash(): String {
         val sb = StringBuilder(128)
         sb.append("v").append(recipeVersion)
-        sb.append("|r").append(rotation)
+        sb.append("|r").append(rotation).append('/').append(straighten)
         quad?.let { sb.append("|q").append(it.contentHash()) }
         sb.append("|p").append(pageSize.key())
         sb.append("|f").append(filter.id).append(':').append(filter.strength.rounded())
@@ -138,10 +153,23 @@ data class PageSize(
     val preset: PaperPreset = PaperPreset.AUTO,
     val fit: PageFit = PageFit.CONTAIN,
     val marginMm: Float = 0f,
+    /** The sheet's width for [PaperPreset.CUSTOM], in millimetres; ignored for every other preset. */
+    val customWidthMm: Float = 0f,
+    /** The sheet's height for [PaperPreset.CUSTOM], in millimetres; ignored for every other preset. */
+    val customHeightMm: Float = 0f,
 ) {
     val isDefault: Boolean get() = preset == PaperPreset.AUTO && fit == PageFit.CONTAIN && marginMm == 0f
 
-    fun key(): String = "$preset/$fit/$marginMm"
+    /** The sheet's width in portrait: the preset's own, or the custom size the user typed. 0 for Auto. */
+    val widthMm: Float get() = if (preset == PaperPreset.CUSTOM) customWidthMm else preset.widthMm
+
+    /** The sheet's height in portrait. 0 for Auto. */
+    val heightMm: Float get() = if (preset == PaperPreset.CUSTOM) customHeightMm else preset.heightMm
+
+    /** True when this names a sheet: Auto, and a custom size with a zero side, do not. */
+    val hasSheet: Boolean get() = widthMm > 0f && heightMm > 0f
+
+    fun key(): String = "$preset/$fit/$marginMm/$customWidthMm/$customHeightMm"
 }
 
 @Serializable
@@ -153,6 +181,9 @@ enum class PaperPreset(val id: String, val widthMm: Float, val heightMm: Float) 
     LETTER("letter", 215.9f, 279.4f),
     LEGAL("legal", 215.9f, 355.6f),
     ID1("id1", 85.6f, 54f),
+
+    /** A size the user typed; its dimensions live in [PageSize.customWidthMm] and [PageSize.customHeightMm]. */
+    CUSTOM("custom", 0f, 0f),
     ;
 
     companion object {
@@ -191,6 +222,39 @@ object FilterIds {
     const val WHITEBOARD = "whiteboard"
     const val RECEIPT = "receipt"
     const val ID_CARD = "id_card"
+}
+
+/**
+ * The ids of the operations a recipe may carry (M1 1.17), so a capture mode and the editor can name one without depending on
+ * the module that runs it. The parameters of each are described by its schema in `core/domain: ops`.
+ */
+object RecipeOpIds {
+    /** Straightens the lines of a curved page. */
+    const val DEWARP = "dewarp"
+
+    /** Paints the fingers that hold a page out of its margins. */
+    const val FINGER_REMOVAL = "finger_removal"
+
+    /** Brings back the ink of a faded page and flattens its paper. */
+    const val FADED_RESTORE = "faded_restore"
+
+    /** Removes one printing colour (a form's red boxes, a ruled blue line) and keeps the black. */
+    const val COLOR_DROPOUT = "color_dropout"
+
+    /** Removes ruled lines and graph-paper grids and keeps the writing. */
+    const val GRID_REMOVAL = "grid_removal"
+
+    /** Crops to the content, evens the margin and optionally fits a sheet's proportions. */
+    const val NORMALIZE_PAGE = "normalize_page"
+
+    /** Paints out what the eraser brush rubbed over, from the paper around it. */
+    const val INPAINT = "inpaint"
+
+    /** Pixelates or blurs what the blur brush rubbed over, so a name or a figure cannot be read (FR-EDT-018). */
+    const val BLUR = "blur"
+
+    /** Writes the time (and place) an evidence page was taken into its corner. */
+    const val STAMP = "stamp"
 }
 
 /** Slider adjustments (FR-EDT-005). All are additive in `[-1, 1]` except [detail]. */
@@ -237,9 +301,15 @@ object RecipeCodec {
 
     fun decode(text: String?): Recipe {
         if (text.isNullOrBlank()) return Recipe()
-        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        val parsed = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
             ?: return Recipe()
+        // An operation's parameters are text in this build. A newer build, or another tool, may write a number or a flag
+        // (`"strength": 0.5`); read as it is, that one value would make the whole recipe fail to decode and every edit on
+        // the page vanish. So each parameter is read as the text it spells, and a recipe that still will not decode keeps
+        // what does: the page's crop, turn and filter, with the operations set aside as unknown.
+        val root = parsed.withTextParameters()
         val typed = runCatching { json.decodeFromJsonElement(Recipe.serializer(), root) }
+            .recoverCatching { json.decodeFromJsonElement(Recipe.serializer(), JsonObject(root - "ops")) }
             .getOrElse { Recipe() }
         val preserved = (root["ops"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
@@ -253,6 +323,20 @@ object RecipeCodec {
         return typed.copy(unknownOps = preserved)
     }
 
+    /** This recipe with every operation parameter written as a string, whatever it was. */
+    private fun JsonObject.withTextParameters(): JsonObject {
+        val ops = this["ops"] as? JsonArray ?: return this
+        val fixed = ops.map { element ->
+            val op = element as? JsonObject ?: return@map element
+            val parameters = op["parameters"] as? JsonObject ?: return@map op
+            val text = parameters.mapValues { (_, value) ->
+                if (value is JsonPrimitive && value.isString) value else JsonPrimitive(value.toString().trim('"'))
+            }
+            JsonObject(op + mapOf("parameters" to JsonObject(text)))
+        }
+        return JsonObject(this + mapOf("ops" to JsonArray(fixed)))
+    }
+
     fun encode(recipe: Recipe): String {
         val element = json.encodeToJsonElement(Recipe.serializer(), recipe.copy(unknownOps = emptyList()))
         val root = element as? JsonObject ?: return json.encodeToString(Recipe.serializer(), recipe)
@@ -260,4 +344,14 @@ object RecipeCodec {
         val merged = JsonObject(root + mapOf("ops" to JsonArray(knownOps + recipe.unknownOps)))
         return json.encodeToString(JsonObject.serializer(), merged)
     }
+}
+
+/** Who decided a page's rotation (FR-EDT-003): a person's choice is never overwritten by a model's guess. */
+@Serializable
+enum class RotationSource {
+    /** The orientation model, or nobody yet. */
+    AUTO,
+
+    /** The user turned the page. */
+    USER,
 }

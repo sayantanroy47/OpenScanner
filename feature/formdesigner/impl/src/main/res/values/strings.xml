@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The entry points: a document action and a tools hub entry. -->
+    <string name="os_feature_formdesigner_impl_action_designer">Make fillable</string>
+    <string name="os_feature_formdesigner_impl_tool_title">Form designer</string>
+    <string name="os_feature_formdesigner_impl_tool_subtitle">Add fields to a PDF and exchange its form data</string>
+
+    <!-- The screen -->
+    <string name="os_feature_formdesigner_impl_title">Form designer</string>
+    <string name="os_feature_formdesigner_impl_cd_close">Close</string>
+    <string name="os_feature_formdesigner_impl_cd_previous_page">Previous page</string>
+    <string name="os_feature_formdesigner_impl_cd_next_page">Next page</string>
+    <string name="os_feature_formdesigner_impl_page_of">Page %1$d of %2$d</string>
+    <string name="os_feature_formdesigner_impl_page_picture">A picture of page %1$d</string>
+    <string name="os_feature_formdesigner_impl_busy">Working on it</string>
+    <string name="os_feature_formdesigner_impl_unsaved">Changes are not saved yet</string>
+    <string name="os_feature_formdesigner_impl_hint_select">Tap a field to edit it. Drag a field to move it.</string>
+    <string name="os_feature_formdesigner_impl_hint_draw">Drag on the page to draw a field, or tap to place one at its default size.</string>
+    <string name="os_feature_formdesigner_impl_hint_radio">Drag one box for each option, then finish the group.</string>
+    <string name="os_feature_formdesigner_impl_finish_group">Finish group (%1$d options)</string>
+    <string name="os_feature_formdesigner_impl_cd_pending_option">A pending option</string>
+
+    <!-- The palette -->
+    <string name="os_feature_formdesigner_impl_tool_select">Select</string>
+    <string name="os_feature_formdesigner_impl_tool_text">Text</string>
+    <string name="os_feature_formdesigner_impl_tool_multiline">Multiline</string>
+    <string name="os_feature_formdesigner_impl_tool_date">Date</string>
+    <string name="os_feature_formdesigner_impl_tool_checkbox">Check box</string>
+    <string name="os_feature_formdesigner_impl_tool_radio">Radio group</string>
+    <string name="os_feature_formdesigner_impl_tool_combo">Combo box</string>
+    <string name="os_feature_formdesigner_impl_tool_list">List box</string>
+    <string name="os_feature_formdesigner_impl_tool_button">Push button</string>
+    <string name="os_feature_formdesigner_impl_tool_signature">Signature</string>
+
+    <!-- The actions -->
+    <string name="os_feature_formdesigner_impl_action_save">Save</string>
+    <string name="os_feature_formdesigner_impl_action_discard">Discard</string>
+    <string name="os_feature_formdesigner_impl_action_find">Find fields</string>
+    <string name="os_feature_formdesigner_impl_action_tab_order">Tab order</string>
+    <string name="os_feature_formdesigner_impl_action_calc_order">Calculations</string>
+    <string name="os_feature_formdesigner_impl_action_import">Import data</string>
+    <string name="os_feature_formdesigner_impl_action_export">Export data</string>
+    <string name="os_feature_formdesigner_impl_action_export_fdf">Export as FDF</string>
+    <string name="os_feature_formdesigner_impl_action_export_xfdf">Export as XFDF</string>
+    <string name="os_feature_formdesigner_impl_action_import_fdf">Import FDF or XFDF</string>
+    <string name="os_feature_formdesigner_impl_export_name">form-data</string>
+    <string name="os_feature_formdesigner_impl_action_unlock">Open</string>
+
+    <!-- The property panel -->
+    <string name="os_feature_formdesigner_impl_panel_new">New field</string>
+    <string name="os_feature_formdesigner_impl_panel_edit">Field properties</string>
+    <string name="os_feature_formdesigner_impl_panel_name">Name</string>
+    <string name="os_feature_formdesigner_impl_panel_tooltip">Tooltip</string>
+    <string name="os_feature_formdesigner_impl_panel_default">Default value</string>
+    <string name="os_feature_formdesigner_impl_panel_max_length">Maximum length</string>
+    <string name="os_feature_formdesigner_impl_panel_options">Options, one per line</string>
+    <string name="os_feature_formdesigner_impl_panel_on_state">On state</string>
+    <string name="os_feature_formdesigner_impl_panel_required">Required</string>
+    <string name="os_feature_formdesigner_impl_panel_read_only">Read only</string>
+    <string name="os_feature_formdesigner_impl_panel_multiline">Multiline</string>
+    <string name="os_feature_formdesigner_impl_panel_password">Password</string>
+    <string name="os_feature_formdesigner_impl_panel_comb">Comb, one box for each character</string>
+    <string name="os_feature_formdesigner_impl_panel_editable">Allow a typed value</string>
+    <string name="os_feature_formdesigner_impl_panel_multi_select">Allow several values</string>
+    <string name="os_feature_formdesigner_impl_panel_scripts">Scripts (Acrobat subset)</string>
+    <string name="os_feature_formdesigner_impl_panel_keystroke">Keystroke</string>
+    <string name="os_feature_formdesigner_impl_panel_format">Format</string>
+    <string name="os_feature_formdesigner_impl_panel_validate">Validate</string>
+    <string name="os_feature_formdesigner_impl_panel_calculate">Calculate</string>
+    <string name="os_feature_formdesigner_impl_panel_add">Add field</string>
+    <string name="os_feature_formdesigner_impl_panel_save">Save changes</string>
+    <string name="os_feature_formdesigner_impl_panel_delete">Delete</string>
+    <string name="os_feature_formdesigner_impl_panel_cancel">Cancel</string>
+    <string name="os_feature_formdesigner_impl_panel_move_hint">The box can be moved by dragging it on the page.</string>
+
+    <!-- Why a field cannot be saved yet (FormDesignProblem) -->
+    <string name="os_feature_formdesigner_impl_problem_name_empty">Give the field a name.</string>
+    <string name="os_feature_formdesigner_impl_problem_name_too_long">The name is too long.</string>
+    <string name="os_feature_formdesigner_impl_problem_name_dot">A name cannot contain a dot.</string>
+    <string name="os_feature_formdesigner_impl_problem_name_taken">Another field already uses this name.</string>
+    <string name="os_feature_formdesigner_impl_problem_too_small">The field is too small to type in.</string>
+    <string name="os_feature_formdesigner_impl_problem_outside">The field lies outside the page.</string>
+    <string name="os_feature_formdesigner_impl_problem_max_length">The length must be zero or more.</string>
+    <string name="os_feature_formdesigner_impl_problem_comb_length">A comb field needs a length.</string>
+    <string name="os_feature_formdesigner_impl_problem_comb_multiline">A comb field cannot be multiline.</string>
+    <string name="os_feature_formdesigner_impl_problem_multiline_password">A multiline field cannot be a password.</string>
+    <string name="os_feature_formdesigner_impl_problem_option_empty">An option has no text.</string>
+    <string name="os_feature_formdesigner_impl_problem_option_duplicate">Two options are the same.</string>
+    <string name="os_feature_formdesigner_impl_problem_radio_two">A radio group needs at least two boxes.</string>
+    <string name="os_feature_formdesigner_impl_problem_on_state">The on state cannot hold spaces or the characters / ( ) &lt; &gt; [ ] { } % #.</string>
+    <string name="os_feature_formdesigner_impl_warning_script">A script here is outside the subset the app runs. The form keeps it, but it will not run.</string>
+
+    <!-- The sheets -->
+    <string name="os_feature_formdesigner_impl_tab_order_title">Tab order</string>
+    <string name="os_feature_formdesigner_impl_tab_order_hint">Tab moves through the fields of this page in this order.</string>
+    <string name="os_feature_formdesigner_impl_calc_title">Calculation order</string>
+    <string name="os_feature_formdesigner_impl_calc_hint">Calculated fields run in this order, each one seeing the values before it.</string>
+    <string name="os_feature_formdesigner_impl_sort_position">Sort top to bottom</string>
+    <string name="os_feature_formdesigner_impl_save_order">Save order</string>
+    <string name="os_feature_formdesigner_impl_move_up">Move up</string>
+    <string name="os_feature_formdesigner_impl_move_down">Move down</string>
+    <string name="os_feature_formdesigner_impl_close_sheet">Close</string>
+    <string name="os_feature_formdesigner_impl_proposals_title">Proposed fields</string>
+    <string name="os_feature_formdesigner_impl_proposals_hint">Keep the ones that are right. Nothing is added until you add them.</string>
+    <string name="os_feature_formdesigner_impl_likely">Likely</string>
+    <string name="os_feature_formdesigner_impl_possible">Possible</string>
+    <string name="os_feature_formdesigner_impl_add_selected">Add %1$d selected</string>
+    <string name="os_feature_formdesigner_impl_select_proposal">Keep this proposal</string>
+
+    <!-- Notices, after an action -->
+    <string name="os_feature_formdesigner_impl_notice_saved">Saved.</string>
+    <string name="os_feature_formdesigner_impl_notice_discarded">Changes discarded.</string>
+    <string name="os_feature_formdesigner_impl_notice_deleted">Field deleted.</string>
+    <string name="os_feature_formdesigner_impl_notice_added">Added %1$d.</string>
+    <string name="os_feature_formdesigner_impl_notice_imported">Filled %1$d values. %2$d names are not in this form.</string>
+    <string name="os_feature_formdesigner_impl_notice_import_invalid">This file is not form data in FDF or XFDF.</string>
+    <string name="os_feature_formdesigner_impl_notice_exported">Form data written.</string>
+    <string name="os_feature_formdesigner_impl_notice_export_failed">The form data could not be written.</string>
+    <string name="os_feature_formdesigner_impl_notice_order_saved">Order saved.</string>
+    <string name="os_feature_formdesigner_impl_notice_nothing_found">No fields were found on this page.</string>
+    <string name="os_feature_formdesigner_impl_cd_dismiss">Dismiss</string>
+
+    <!-- Errors, from the domain's reasons -->
+    <string name="os_feature_formdesigner_impl_error_generic">The form could not be changed.</string>
+    <string name="os_feature_formdesigner_impl_error_missing">The file for this document is missing.</string>
+    <string name="os_feature_formdesigner_impl_error_unreadable">This file cannot be opened as a PDF.</string>
+    <string name="os_feature_formdesigner_impl_error_edit">That change could not be made to the form.</string>
+    <string name="os_feature_formdesigner_impl_error_snapshot">A copy of the document could not be kept, so nothing was saved.</string>
+    <string name="os_feature_formdesigner_impl_error_save">The form could not be saved. The file is unchanged.</string>
+
+    <!-- The password gate -->
+    <string name="os_feature_formdesigner_impl_password_title">This document is protected by a password</string>
+    <string name="os_feature_formdesigner_impl_password_label">Password</string>
+    <string name="os_feature_formdesigner_impl_password_wrong">That password does not open this document. Try again.</string>
+</resources>

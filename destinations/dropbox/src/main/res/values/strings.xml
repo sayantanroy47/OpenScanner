@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destination's name in the share sheet and in Settings (FR-SND-009). A product name: not translated. -->
+    <string name="os_destinations_dropbox_label" translatable="false">Dropbox</string>
+</resources>

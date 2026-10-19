@@ -4,12 +4,13 @@ package app.openscanner.core.domain.export
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.PaperPreset
+import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
+import app.openscanner.engine.pdf.PdfTextLayer
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * The PDF export (FR-CNV-005: a searchable PDF is the default export).
@@ -19,12 +20,18 @@ import java.io.File
  * paper preset when there is one, and from the page's own pixel aspect ratio otherwise: an A4 preset
  * makes every page A4, an `AUTO` preset keeps each page's own shape.
  *
- * The text layer is passed through when the caller has OCR results (Phase 9). Until then
- * `textLayers` is null, which the writer treats as "no searchable text" rather than as an error.
+ * The text layer is the page's recorded OCR text (M1 1.11-05), drawn invisibly over the picture. With
+ * [ExportSpec.includeTextLayer] off the writer is given no layers at all, which it treats as "no searchable text".
  */
 class PdfDocumentExporter(
     private val pdf: PdfExporter,
     private val dispatchers: AppDispatchers,
+    /** A page's recorded text, or null when it has none; the source of the invisible text layer (FR-OCR-004). */
+    private val textOf: suspend (document: Document, pageIndex: Int) -> OcrPageResult? = { _, _ -> null },
+    /** The files an exported PDF carries: an evidence document's signed record (M1 1.23-03); none for any other. */
+    private val attachmentsOf: suspend (document: Document) -> List<app.openscanner.engine.pdf.PdfAttachment> = {
+        emptyList()
+    },
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.PDF
 
@@ -35,16 +42,26 @@ class PdfDocumentExporter(
         destination: String,
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
-        val enginePages = pages.map { page -> page.toEnginePage(spec.pageSize) }
+        // A sequence, so each page's picture is read as the writer reaches it and let go after (M1 1.24).
+        val enginePages = pages.asSequence().map { page -> page.toEnginePage(spec.pageSize) }
         val title = FilenameTemplate.resolve(
             spec.filename ?: FilenameTemplate.DEFAULT,
             document,
             pages.size,
         )
 
-        val textLayers: List<List<PdfWord>>? = null
+        // The layer is one list of words per page: empty for a page with no text, so the file's structure does not depend on
+        // whether OCR has run. With the switch off there is no layer and no text font at all.
+        val textLayers: List<List<PdfWord>>? = if (spec.includeTextLayer) {
+            pages.map { page -> textOf(document, page.index)?.let { PdfTextLayer.of(it) }.orEmpty() }
+        } else {
+            null
+        }
 
-        when (val result = pdf.write(destination, title, enginePages, textLayers)) {
+        val textFor: ((Int) -> List<PdfWord>)? = textLayers?.let { layers ->
+            { index -> layers.getOrElse(index) { emptyList() } }
+        }
+        when (val result = pdf.write(destination, title, enginePages, textFor, attachmentsOf(document))) {
             is PdfWriteResult.Written -> ExportArtifact(
                 path = result.path,
                 format = format,
@@ -61,47 +78,49 @@ class PdfDocumentExporter(
     }
 
     private fun ExportPage.toEnginePage(preset: PaperPreset): PdfPageImage {
-        // 72 points per inch is the PDF unit. Without a preset, the page keeps its own shape at a
-        // nominal 150 DPI, which is the resolution a scan is legible at without being huge.
-        val widthPt: Float
-        val heightPt: Float
-        if (preset.widthMm > 0f && preset.heightMm > 0f) {
-            val portrait = heightPx >= widthPx
-            widthPt = mmToPoints(if (portrait) preset.widthMm else preset.heightMm)
-            heightPt = mmToPoints(if (portrait) preset.heightMm else preset.widthMm)
-        } else {
-            widthPt = widthPx * POINTS_PER_PIXEL_AT_150_DPI
-            heightPt = heightPx * POINTS_PER_PIXEL_AT_150_DPI
+        val (widthPt, heightPt) = pageSizeInPoints(this, preset)
+        val bits = bilevel
+        if (bits != null) {
+            return PdfPageImage.Bilevel(bits, widthPx, heightPx, widthPt, heightPt)
         }
-        return PdfPageImage(
-            jpeg = jpeg,
+        return PdfPageImage.Jpeg(
+            bytes = jpeg,
             widthPx = widthPx,
             heightPx = heightPx,
             widthPt = widthPt,
             heightPt = heightPt,
         )
     }
-
-    private companion object {
-        const val POINTS_PER_INCH = 72f
-        const val MM_PER_INCH = 25.4f
-        /** 72 / 150: the point size of a pixel at a nominal 150 DPI. */
-        const val POINTS_PER_PIXEL_AT_150_DPI = POINTS_PER_INCH / 150f
-
-        fun mmToPoints(mm: Float): Float = mm / MM_PER_INCH * POINTS_PER_INCH
-    }
 }
 
-/** Exposed so a test can pin the paper-size maths without going through an export. */
+/**
+ * The size of a page of the PDF, in points (1/72 inch).
+ *
+ * The export's own paper wins when it names one. Otherwise the page's own sheet does - the paper the user chose in the
+ * review screen, or the one a capture mode composed onto (an ID card on A4) - because the render was made for that
+ * sheet, and a PDF page of any other size would not print at the size it was composed at. With neither, the page keeps
+ * its shape at a nominal 150 DPI. Internal so a test can pin the paper-size maths without going through an export.
+ */
 internal fun pageSizeInPoints(page: ExportPage, preset: PaperPreset): Pair<Float, Float> {
-    if (preset.widthMm > 0f && preset.heightMm > 0f) {
-        val portrait = page.heightPx >= page.widthPx
-        val width = if (portrait) preset.widthMm else preset.heightMm
-        val height = if (portrait) preset.heightMm else preset.widthMm
+    val own = page.recipe.pageSize
+    val named = preset.widthMm > 0f && preset.heightMm > 0f
+    val widthMm = if (named)
+        preset.widthMm
+    else if (own.hasSheet)
+        own.widthMm
+    else
+        0f
+    val heightMm = if (named)
+        preset.heightMm
+    else if (own.hasSheet)
+        own.heightMm
+    else
+        0f
+    if (widthMm > 0f && heightMm > 0f) {
+        val portrait = page.sheetHeightPx >= page.sheetWidthPx
+        val width = if (portrait) widthMm else heightMm
+        val height = if (portrait) heightMm else widthMm
         return width / 25.4f * 72f to height / 25.4f * 72f
     }
-    return page.widthPx * (72f / 150f) to page.heightPx * (72f / 150f)
+    return page.sheetWidthPx * (72f / 150f) to page.sheetHeightPx * (72f / 150f)
 }
-
-/** The unused import guard: File is used by the writers above through their destinations. */
-private val unusedFile: File? = null

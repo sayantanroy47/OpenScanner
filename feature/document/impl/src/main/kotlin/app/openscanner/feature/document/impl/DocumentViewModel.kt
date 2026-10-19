@@ -4,9 +4,19 @@ package app.openscanner.feature.document.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.domain.extract.DocumentFields
+import app.openscanner.core.domain.extract.DocumentFieldsStage
+import app.openscanner.core.domain.extract.ExtractedField
+import app.openscanner.core.domain.naming.ExtractedFieldRepository
+import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.stack.SeparatorSplitter
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
@@ -21,9 +31,56 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.fields.CustomFieldValue
+import app.openscanner.core.domain.suggest.SuggestionActions
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+
+/** What the page-move sheet is choosing a destination for. */
+enum class MoveSheet { PAGES, MERGE }
+
+/**
+ * What a move did, for the message that offers to take it back: a [kind] the screen has words for, how many pages it touched,
+ * and the way back (M1 1.18-03).
+ */
+class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?) {
+    enum class Kind {
+        MOVED,
+        SPLIT,
+        MERGED,
+        STITCHED,
+        STITCH_NO_OVERLAP,
+        STITCH_AMBIGUOUS,
+        STITCH_FAILED,
+        FIELD_SAVED,
+        FIELD_CLEARED,
+        FIELD_REFUSED,
+
+        /** Shots of a print were combined; [pages] is the share of the glare that is gone, in percent (M1 1.20-01). */
+        GLARE_FUSED,
+        GLARE_NO_MATCH,
+        GLARE_FAILED,
+
+        /** The document was cut at its separator sheets into [pages] documents, and is gone (M1 1.16-04). */
+        CUT_AT_SEPARATORS,
+        NO_SEPARATORS,
+        CUT_FAILED,
+
+        /** The document's colour label was set or cleared (M2 2.1, FR-LIB-002). */
+        COLORED,
+    }
+}
 
 /**
  * The document screen's state (FR-EDT-008, FR-LIB-005).
@@ -40,13 +97,46 @@ data class DocumentUiState(
     val detailsVisible: Boolean = false,
     val renameVisible: Boolean = false,
     val currentPageIndex: Int = 0,
+    /** What was read off a business card or a passport, when this is one and it has been read (M1 1.14). */
+    val fields: DocumentFields? = null,
+    val fieldsVisible: Boolean = false,
+    val fieldsReading: Boolean = false,
+    /** The date, issuer and title read from the text, each with the page and box it came from (M1 2.3-02, FR-AI-004). */
+    val extractedFields: List<ExtractedField> = emptyList(),
+    /** The custom fields the document's type defines, in their order (M6 6.1-05). */
+    val customFields: List<CustomFieldDef> = emptyList(),
+    /** The values the document holds for them, by field id. */
+    val customValues: Map<String, CustomFieldValue> = emptyMap(),
+    /** What the page-move sheet is for, or null while it is closed (M1 1.18-03). */
+    val moveSheet: MoveSheet? = null,
+    /** The documents the pages can go to: every live document but this one. */
+    val moveTargets: List<Document> = emptyList(),
+    /** What the last move, merge or stitch did, to be said once with its undo and then cleared. */
+    val notice: MoveNotice? = null,
+    /** True while a stitch is working: it decodes every piece, which takes a moment. */
+    val stitching: Boolean = false,
+    /** True while shots are being combined to remove glare (M1 1.20-01). */
+    val fusing: Boolean = false,
+    /** True while the document is being read for separator sheets and cut. */
+    val splitting: Boolean = false,
+    /** The pages whose text reads badly enough that a retake is worth it, and that the person has not waved off (1.21-01). */
+    val retake: Set<PageId> = emptySet(),
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 }
 
 sealed interface DocumentAction {
     data object ToggleDetails : DocumentAction
+
+    /** Cuts the document at its separator sheets (M1 1.16-04); [titleTemplate] names the parts. */
+    data class SplitAtSeparators(val titleTemplate: String) : DocumentAction
     data object DismissDetails : DocumentAction
+
+    /** The person typed [value] into the custom field [fieldId] (M6 6.1-05). Refused when the value does not fit the field's kind. */
+    data class SaveField(val fieldId: String, val value: String) : DocumentAction
+
+    /** The person cleared the custom field [fieldId] (M6 6.1-05). */
+    data class ClearField(val fieldId: String) : DocumentAction
     data object ShowRename : DocumentAction
     data object DismissRename : DocumentAction
     data class Rename(val title: String) : DocumentAction
@@ -61,6 +151,33 @@ sealed interface DocumentAction {
     data class GoToPage(val index: Int) : DocumentAction
     data object UndoDelete : DocumentAction
     data object TrashDocument : DocumentAction
+    data object ShowFields : DocumentAction
+    data object DismissFields : DocumentAction
+
+    /** Reads the card or the passport again from the recognised text. */
+    data object ReadFields : DocumentAction
+
+    /** Opens the sheet that picks where the selected pages go (or, with [merge], where this whole document goes). */
+    data class ShowMove(val merge: Boolean = false) : DocumentAction
+
+    data object DismissMove : DocumentAction
+
+    /** Moves the selected pages to [target], or into a new document when it is null. */
+    data class MoveSelected(val target: DocumentId?) : DocumentAction
+
+    /** Merges this whole document into [target]. */
+    data class MergeInto(val target: DocumentId) : DocumentAction
+
+    /** Joins the selected pieces of a long page into one tall page. */
+    data object StitchSelected : DocumentAction
+
+    /** Combines the selected shots of one print into a page without glare (M1 1.20-01). */
+    data object RemoveGlareSelected : DocumentAction
+
+    /** Gives the document a colour label, or clears it for null (FR-LIB-002). The notice that follows takes it back. */
+    data class SetColor(val color: DocumentColor?) : DocumentAction
+
+    data object NoticeShown : DocumentAction
 }
 
 /**
@@ -92,6 +209,15 @@ class DocumentViewModel(
     @Assisted private val documentId: DocumentId,
     private val repository: DocumentRepository,
     private val actions: DocumentActions,
+    private val ocr: OcrJob,
+    private val fieldsStage: DocumentFieldsStage,
+    private val extracted: ExtractedFieldRepository,
+    private val moves: PageMoves,
+    private val separators: SeparatorSplitter,
+    /** The custom fields of this document's type and their values (M6 6.1-05). */
+    private val customFields: CustomFieldRepository,
+    /** Records the person's edits of a field, so each is in the history and can be undone (M6 6.1-05). */
+    private val suggestionActions: SuggestionActions,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -114,22 +240,69 @@ class DocumentViewModel(
          * which is invisible at the call site.
          */
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        private const val PERCENT = 100
     }
 
     private val screen = MutableStateFlow(DocumentUiState())
 
+    /** The recognised text of the page the screen is on, or an empty string when it has none (M1 1.8-10). */
+    suspend fun currentPageText(): String {
+        val pages = state.value.pages
+        val page = pages.getOrNull(state.value.currentPageIndex) ?: return ""
+        return ocr.textOf(page)
+    }
+
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */
     private var lastDeleted: List<Page> = emptyList()
+
+    private val qualities = PageQualities(ocr)
+
+    /**
+     * Each page's grade, worked out from its recorded text whenever the pages change (a page read since, a retake). It is not
+     * stored: the text is, and the grade follows from it.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val retake = repository.observePages(documentId).mapLatest { pages ->
+        pages.filter { !it.qualityDismissed && qualities.of(it)?.retakeSuggested == true }.mapTo(HashSet()) { it.id }
+    }
+
+    /**
+     * The notice for a field edit: a refusal, or the edit with the undo that takes it back. Null when the edit changed nothing.
+     */
+    private fun fieldNotice(result: OsResult<String?>, kind: MoveNotice.Kind): MoveNotice? {
+        if (!result.isSuccess) return MoveNotice(MoveNotice.Kind.FIELD_REFUSED, 0, null)
+        val change = result.getOrNull() ?: return null
+        return MoveNotice(kind, 0, { suggestionActions.undo(change) })
+    }
+
+    /** The fields of the document's type and the values the document holds for them, following the document's type (M6 6.1-05). */
+    private val customSection: Flow<Pair<List<CustomFieldDef>, Map<String, CustomFieldValue>>> =
+        repository.observeDocument(documentId)
+            .map { it?.docType?.id.orEmpty() }
+            .distinctUntilChanged()
+            .flatMapLatest { type ->
+                combine(customFields.observeDefs(type), customFields.observeValues(documentId)) { defs, values -> defs to values }
+            }
 
     val state: StateFlow<DocumentUiState> = combine(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-    ) { document, pages, local ->
+        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId), customSection) { fields, retakeIds, values, custom ->
+            Pair(Triple(fields, retakeIds, values), custom)
+        },
+    ) { document, pages, local, (triple, custom) ->
+        val (fields, retakeIds, values) = triple
         local.copy(
+            retake = retakeIds,
             loading = false,
             document = document,
             pages = pages,
+            fields = fields,
+            extractedFields = values.sortedBy { it.field.ordinal },
+            customFields = custom.first,
+            customValues = custom.second,
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
         )
@@ -138,6 +311,14 @@ class DocumentViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DocumentUiState(),
     )
+
+    /**
+     * Takes the document back out of the trash: the undo offered after a delete. That undo outlives this screen (the delete closed
+     * it), so this uses no scope of the view model's, only the actions, which belong to the app.
+     */
+    suspend fun restoreFromTrash() {
+        actions.restore(documentId)
+    }
 
     fun onAction(action: DocumentAction) {
         // Every entry is braced because most of them need a block. `when-entry-bracing` wants the whole
@@ -231,7 +412,173 @@ class DocumentViewModel(
             }
 
             DocumentAction.TrashDocument -> {
-                viewModelScope.launch { actions.trash(documentId) }
+                // The screen closes as the document goes to the trash, and closing it clears this view model, which would cancel
+                // a plain launch part-way: the move finishes whatever happens to the screen.
+                viewModelScope.launch(NonCancellable) { actions.trash(documentId) }
+            }
+
+            DocumentAction.ShowFields -> {
+                screen.update { it.copy(fieldsVisible = true, detailsVisible = false) }
+            }
+
+            DocumentAction.DismissFields -> {
+                screen.update { it.copy(fieldsVisible = false) }
+            }
+
+            is DocumentAction.ShowMove -> {
+                viewModelScope.launch {
+                    val targets = repository.observeLive().first().filter { it.id != documentId }
+                    screen.update {
+                        it.copy(
+                            moveSheet = if (action.merge) MoveSheet.MERGE else MoveSheet.PAGES,
+                            moveTargets = targets,
+                            detailsVisible = false,
+                        )
+                    }
+                }
+            }
+
+            DocumentAction.DismissMove -> {
+                screen.update { it.copy(moveSheet = null) }
+            }
+
+            is DocumentAction.MoveSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(moveSheet = null, selected = emptySet()) }
+                    val target = action.target
+                    val result = if (target == null) {
+                        moves.splitOff(ids, repository.document(documentId)?.title.orEmpty() + " (2)")
+                    } else {
+                        moves.move(ids, target)
+                    }
+                    val moved = result.getOrNull()
+                    screen.update {
+                        it.copy(
+                            notice = moved?.let { done ->
+                                MoveNotice(
+                                    if (target == null) MoveNotice.Kind.SPLIT else MoveNotice.Kind.MOVED,
+                                    done.pageCount,
+                                    done.undo,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            is DocumentAction.SplitAtSeparators -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(detailsVisible = false, splitting = true) }
+                    val result = separators.split(documentId, action.titleTemplate)
+                    val cut = result.getOrNull()
+                    val made = cut?.documents
+                    val notice = when {
+                        made == null -> MoveNotice(MoveNotice.Kind.CUT_FAILED, 0, null)
+
+                        made.isEmpty() -> MoveNotice(MoveNotice.Kind.NO_SEPARATORS, 0, null)
+
+                        // Undo puts the parts and the separator sheets back into this one document (1.16-04).
+                        else -> MoveNotice(MoveNotice.Kind.CUT_AT_SEPARATORS, made.size, cut.undo)
+                    }
+                    screen.update { it.copy(splitting = false, notice = notice) }
+                }
+            }
+
+            is DocumentAction.MergeInto -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(moveSheet = null) }
+                    val moved = moves.merge(documentId, action.target).getOrNull()
+                    screen.update {
+                        val merged = moved?.let { MoveNotice(MoveNotice.Kind.MERGED, it.pageCount, it.undo) }
+                        it.copy(notice = merged)
+                    }
+                }
+            }
+
+            DocumentAction.StitchSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(stitching = true) }
+                    val result = moves.stitch(ids)
+                    val done = result.getOrNull()
+                    val kind = when ((result.errorOrNull() as? OsError.Failed)?.messageKey) {
+                        "stitch_no_overlap" -> MoveNotice.Kind.STITCH_NO_OVERLAP
+                        "stitch_ambiguous" -> MoveNotice.Kind.STITCH_AMBIGUOUS
+                        else -> MoveNotice.Kind.STITCH_FAILED
+                    }
+                    screen.update {
+                        it.copy(
+                            stitching = false,
+                            selected = if (done != null) emptySet() else it.selected,
+                            notice = if (done !=
+                                null
+                            )
+                                MoveNotice(MoveNotice.Kind.STITCHED, done.pageCount, done.undo)
+                            else
+                                MoveNotice(kind, 0, null),
+                        )
+                    }
+                }
+            }
+
+            DocumentAction.RemoveGlareSelected -> {
+                viewModelScope.launch {
+                    val ids = screen.value.selected.toList()
+                    screen.update { it.copy(fusing = true) }
+                    val result = moves.fuseGlare(ids)
+                    val done = result.getOrNull()
+                    val kind = when ((result.errorOrNull() as? OsError.Failed)?.messageKey) {
+                        "glare_no_match", "glare_shapes" -> MoveNotice.Kind.GLARE_NO_MATCH
+                        else -> MoveNotice.Kind.GLARE_FAILED
+                    }
+                    screen.update {
+                        it.copy(
+                            fusing = false,
+                            selected = if (done != null) emptySet() else it.selected,
+                            notice = if (done != null) {
+                                val percent = ((done.glareReduction ?: 0f) * PERCENT).toInt()
+                                MoveNotice(MoveNotice.Kind.GLARE_FUSED, percent, done.undo)
+                            } else {
+                                MoveNotice(kind, 0, null)
+                            },
+                        )
+                    }
+                }
+            }
+
+            is DocumentAction.SetColor -> {
+                viewModelScope.launch {
+                    // The colour it had is read first, so the notice's undo puts exactly that back.
+                    val before = repository.document(documentId)?.color
+                    if (repository.setColor(documentId, action.color).isSuccess) {
+                        screen.update {
+                            it.copy(notice = MoveNotice(MoveNotice.Kind.COLORED, 0, { repository.setColor(documentId, before) }))
+                        }
+                    }
+                }
+            }
+
+            DocumentAction.NoticeShown -> {
+                screen.update { it.copy(notice = null) }
+            }
+
+            is DocumentAction.SaveField -> viewModelScope.launch {
+                val saved = suggestionActions.setFieldByPerson(documentId, action.fieldId, action.value)
+                screen.update { current -> current.copy(notice = fieldNotice(saved, MoveNotice.Kind.FIELD_SAVED)) }
+            }
+
+            is DocumentAction.ClearField -> viewModelScope.launch {
+                val cleared = suggestionActions.clearFieldByPerson(documentId, action.fieldId)
+                screen.update { current -> current.copy(notice = fieldNotice(cleared, MoveNotice.Kind.FIELD_CLEARED)) }
+            }
+
+            DocumentAction.ReadFields -> {
+                viewModelScope.launch {
+                    screen.update { it.copy(fieldsReading = true) }
+                    fieldsStage.run(documentId)
+                    screen.update { it.copy(fieldsReading = false) }
+                }
             }
         }
     }

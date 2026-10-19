@@ -1,20 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.RenderPipeline
+import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeImageOps
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import app.openscanner.engine.ocr.RecognizerRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -62,8 +69,59 @@ class ReviewScreenshotTest(
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
+    private var created: ReviewViewModel? = null
+
+    /** The crop editor over the original, with the toolbar that goes with it (M1 1.5-05..07). */
     @Test
-    fun reviewEditor() {
+    fun reviewCrop() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterCrop)
+        screenshot.capture("review_crop")
+    }
+
+    /** The eraser with one stroke rubbed across the page, and its toolbar with the wand (M1 1.19-02). */
+    @Test
+    fun reviewEraser() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterErase)
+        created!!.onAction(
+            ReviewAction.AddStroke(
+                app.openscanner.core.domain.ops.BrushStroke(
+                    30,
+                    listOf(
+                        200 to 300, 600 to 340,
+                        800 to 320,
+                    ),
+                ),
+            ),
+        )
+        screenshot.capture("review_eraser")
+    }
+
+    /** The blur brush with one stroke over the page, pixelated, and its toolbar (FR-EDT-018). Baselines are not recorded here. */
+    @Test
+    fun reviewBlur() {
+        reviewEditor(capture = false)
+        created!!.onAction(ReviewAction.EnterBlur)
+        created!!.onAction(ReviewAction.SetBlurMode(app.openscanner.core.domain.ops.BlurMode.PIXELATE))
+        created!!.onAction(
+            ReviewAction.AddBlurStroke(
+                app.openscanner.core.domain.ops.BrushStroke(
+                    30,
+                    listOf(
+                        200 to 300, 600 to 340,
+                        800 to 320,
+                    ),
+                ),
+            ),
+        )
+        screenshot.capture("review_blur")
+    }
+
+    @Test
+    fun reviewEditor() = reviewEditor(capture = true)
+
+    private fun reviewEditor(capture: Boolean) {
         val store = FakeDocumentStore()
         val dispatchers = TestDispatchers(eager = true)
         val repository = DocumentRepository(
@@ -80,7 +138,16 @@ class ReviewScreenshotTest(
         // The screen builds its ViewModel from the graph now (1.1-19 step 5), so the test supplies the
         // factory through the same seam the shell uses. The ViewModel is the real one.
         val factory = TestViewModelFactory(
-            ReviewViewModel::class to { ReviewViewModel(documentId, page.id, repository, renderer) },
+            ReviewViewModel::class to {
+                ReviewViewModel(
+                    documentId, page.id, repository, renderer, PageOperations(repository), { _, _ -> null },
+                    FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers), FilterRegistry.defaults().all,
+                    PageQualities(
+                        OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),
+                    ),
+                )
+                    .also { created = it }
+            },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
@@ -94,7 +161,7 @@ class ReviewScreenshotTest(
                 )
             }
         }
-        screenshot.capture("review_editor")
+        if (capture) screenshot.capture("review_editor")
     }
 
     private fun seedDocument(store: FakeDocumentStore): DocumentId {

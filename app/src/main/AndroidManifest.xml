@@ -8,15 +8,45 @@
       requested only while the viewfinder is open, and the explainer says so in plain language
       (FR-SEC-007, FR-UX-012).
 
-      INTERNET is still absent, so "zero network by default" keeps holding by construction: the
-      manifest cannot open a socket until Phase 12 adds the permission together with the egress log
-      and the zero-egress test (FR-SEC-002, NFR-PRIV-001).
+      INTERNET arrived with the egress ledger and the zero-egress tests (M1 1.9): it is there so a
+      person can choose to download a language pack, and for nothing else. The app opens no socket
+      without that consent - `EgressClient` refuses every request and records the refusal - and the
+      tests hold it to that (FR-SEC-002, NFR-PRIV-001). The permission to ask whether the device is
+      online is still absent: a download that cannot connect says so by failing.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Voice notes (M2 6.6, FR-LIB-014). Asked for the first time a person records one, never at launch. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      A language-pack download runs as a foreground data-sync job with its progress in the shade (M1 1.9-05). The notification
+      permission is asked for when a download starts; refused, the download still runs, without the notice.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Location, for Evidence mode alone (M1 1.23-02). It is requested the first time that mode is on the screen, with the reason
+      beside the request, and read once per document, while the mode is open: never in the background and never in another mode.
+      The place is kept only in the document's signed record, and a person who declines can still scan.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
+
+    <!--
+      Package visibility (Android 11 and later): the apps that take selected text through PROCESS_TEXT are listed in the viewer's
+      "Define or translate" sheet (M3 3.2, FR-VWR-005). Without this entry the query finds nothing.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
 
     <application
         android:name=".OpenScannerApplication"
@@ -25,6 +55,7 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenScanner"
         android:enableOnBackInvokedCallback="true"
@@ -44,7 +75,179 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              "Open with OpenScanner" for a PDF (M3 3.2, FR-VWR-008): Gmail, WhatsApp, the Files app and Chrome's downloads send a PDF
+              as a VIEW of its address. The file is read in place through the sender's grant and is copied into the library only when
+              the person asks. Only PDFs are claimed; other binary types are not.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="file" android:mimeType="application/pdf" />
+            </intent-filter>
+            <!-- One shortcut per capture mode, on a long press of the icon (M1 1.13-01). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!--
+          The optional second launcher icon (M1 1.13-01): off until the person turns it on in Settings, then it opens straight
+          onto the camera. An alias rather than a second activity so there is one task and one back stack; MainActivity sees
+          which name it was launched through.
+        -->
+        <activity-alias
+            android:name=".ScanLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/scan_alias_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          The two home-screen widgets (M1 1.13-02). `updatePeriodMillis` is 0: neither polls. The recent-documents one is
+          redrawn by the app when the library changes.
+        -->
+        <receiver
+            android:name=".widget.QuickScanWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_quick_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_scan_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.RecentDocumentsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_recent_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/recent_widget_info" />
+        </receiver>
+
+        <!-- WorkManager's foreground service, declared as the data-sync type a pack download is (Android 14 requires a type). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- The Quick Settings tile (M1 1.13-03): one tap from the shade to the camera. -->
+        <service
+            android:name=".ScanTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
+          The scanner as a service for other apps (M1 1.13-05): they ask for a scan and get a file back.
+
+          It answers three intents - the app's own `app.openscanner.action.SCAN`, the platform's `IMAGE_CAPTURE` (a form that
+          wants a photo of a document), and `GET_CONTENT` / `OPEN_DOCUMENT` for pictures and PDFs (a form's "attach a file"
+          list gains "Scan with OpenScanner"). Exported, so any app can ask; what keeps that safe is that nothing is returned
+          until the person has seen where it is going and confirmed, and that the result is one file under a one-off read
+          grant. It is a separate task so the caller's task is not disturbed.
+        -->
+        <activity
+            android:name=".result.ScanForResultActivity"
+            android:exported="true"
+            android:label="@string/scan_for_result_label"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.openscanner.result"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.OpenScanner">
+            <intent-filter>
+                <action android:name="app.openscanner.action.SCAN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.IMAGE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          The share target (M1 1.12-05): "Share to OpenScanner" from the gallery, the Files app or any other app. It has no
+          screen: it copies what it was sent into the app, queues the import and opens MainActivity on its progress. The
+          translucent theme keeps the sender's screen visible for the moment that takes. `VIEW` of a PDF is claimed by
+          MainActivity instead, where it opens in the viewer (Phase 3.2).
+        -->
+        <activity
+            android:name=".ImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OpenScanner.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          The PDF parser for files from outside the app (phase 4.5, FR-SEC-013). MuPDF runs here, in an isolated process with its own
+          process name, so a malformed or hostile PDF that crashes the parser ends this process and nothing else. Not exported: only
+          this app binds it, with a read-only descriptor. The process name is `:pdfparse`; OpenScannerApplication keys off that suffix
+          (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. The worker reads the descriptor it is handed and never a
+          path; whether an isolated process can read it is confirmed on the device (see docs/implementation/phases/4.5.md).
+        -->
+        <service
+            android:name=".pdf.PdfParseService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":pdfparse" />
+
+        <!--
+          What a drag carries out of the app (FR-UX-014). Not exported: another app reads a dragged document or page only through the
+          read grant its drop receives, and only for the token issued for that drag (see DocumentDragProvider). The export happens when
+          the address is opened, not when the drag starts.
+        -->
+        <provider
+            android:name=".drag.DocumentDragProvider"
+            android:authorities="${applicationId}.dragout"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!--
           Documents are shared through FileProvider content URIs with temporary grants, never by

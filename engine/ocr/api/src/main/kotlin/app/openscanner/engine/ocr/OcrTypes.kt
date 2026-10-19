@@ -22,15 +22,26 @@ data class OcrWord(
     val lineIndex: Int = 0,
     /** The block (paragraph or column) this word belongs to. */
     val blockIndex: Int = 0,
+    /**
+     * Other readings of this word the recogniser considered nearly as likely, likeliest first (M1 1.21-02): the same word with
+     * one character swapped for the model's second choice at the place it was least sure. Empty for a word it was sure of and
+     * for a word a person typed.
+     */
+    val alternatives: List<String> = emptyList(),
 ) {
     /** The axis-aligned box containing the word, as `(left, top, right, bottom)` fractions. */
     val bounds: FloatArray
-        get() = floatArrayOf(
-            corners.minOf { it.x },
-            corners.minOf { it.y },
-            corners.maxOf { it.x },
-            corners.maxOf { it.y },
-        )
+        get() = if (corners.isEmpty()) {
+            // A word whose text was corrected by hand may have lost its place on the page; it has no box, not a wrong one.
+            floatArrayOf(0f, 0f, 0f, 0f)
+        } else {
+            floatArrayOf(
+                corners.minOf { it.x },
+                corners.minOf { it.y },
+                corners.maxOf { it.x },
+                corners.maxOf { it.y },
+            )
+        }
 
     /** True when the box is a plausible word rather than a degenerate quad. */
     val hasUsableBox: Boolean
@@ -46,7 +57,8 @@ data class OcrWord(
             corners == other.corners &&
             confidence == other.confidence &&
             lineIndex == other.lineIndex &&
-            blockIndex == other.blockIndex
+            blockIndex == other.blockIndex &&
+            alternatives == other.alternatives
     }
 
     override fun hashCode(): Int {
@@ -55,6 +67,7 @@ data class OcrWord(
         result = 31 * result + confidence.hashCode()
         result = 31 * result + lineIndex
         result = 31 * result + blockIndex
+        result = 31 * result + alternatives.hashCode()
         return result
     }
 }
@@ -91,6 +104,11 @@ data class OcrPageResult(
     val engineVersion: String,
     /** True when a person corrected the text, which stops the next OCR pass overwriting it. */
     val userEdited: Boolean = false,
+    /**
+     * How sharp the text on the page was, 0 to 1, measured by the recogniser on the strips it read (M1 1.21-01); null for a
+     * result recorded before it was measured, or for a page too faint to measure.
+     */
+    val sharpness: Float? = null,
 ) {
     val words: List<OcrWord> get() = lines.flatMap { it.words }
 
@@ -125,6 +143,12 @@ data class OcrPageResult(
     }
 }
 
+/** A part of a page, as `[left, top, right, bottom]` fractions of it. */
+data class OcrRegion(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val isValid: Boolean
+        get() = left >= 0f && top >= 0f && right <= 1f && bottom <= 1f && right > left && bottom > top
+}
+
 /** What a recogniser needs to do its work. */
 class OcrRequest(
     /** The page's rendered bytes: the recogniser reads the render, never the original (ARD 7.4). */
@@ -134,6 +158,11 @@ class OcrRequest(
     val languageTags: List<String>,
     /** True when the caller only wants the text and not the boxes, which is a cheaper pass. */
     val textOnly: Boolean = false,
+    /**
+     * Read only this part of the page (M1 1.21-02): a word the person doubts, or a region they drew. The words come back with
+     * boxes as fractions of the **whole** page, as they would from a full pass, so the caller can lay them over it.
+     */
+    val region: OcrRegion? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -141,7 +170,8 @@ class OcrRequest(
         return jpeg.contentEquals(other.jpeg) &&
             pageId == other.pageId &&
             languageTags == other.languageTags &&
-            textOnly == other.textOnly
+            textOnly == other.textOnly &&
+            region == other.region
     }
 
     override fun hashCode(): Int {
@@ -149,6 +179,7 @@ class OcrRequest(
         result = 31 * result + pageId.hashCode()
         result = 31 * result + languageTags.hashCode()
         result = 31 * result + textOnly.hashCode()
+        result = 31 * result + (region?.hashCode() ?: 0)
         return result
     }
 }

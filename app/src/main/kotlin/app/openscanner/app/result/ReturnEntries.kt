@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.app.result
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import app.openscanner.app.AppContainer
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.ReturnRoute
+import app.openscanner.core.ui.osScreenViewModel
+
+/**
+ * The return screen as a destination (M1 1.13-05).
+ *
+ * Installed by hand beside the contributed installers: it needs the scan request the activity is serving and the container's
+ * export and delivery, which are the shell's own and not something a feature contributes.
+ */
+class ReturnEntries(private val container: AppContainer) : EntryInstaller {
+    override val order: Int = 170
+
+    override fun EntryProviderScope<NavKey>.install() {
+        entry<ReturnRoute> { route ->
+            val request = container.scanRequests.request
+            if (request != null) {
+                ReturnDestination(container, DocumentId(route.documentId), request)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReturnDestination(container: AppContainer, documentId: DocumentId, request: ScanIntentRequest) {
+    val context = LocalContext.current
+    // The composition's context is often a wrapper around the activity, not the activity itself.
+    val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+        .filterIsInstance<ScanForResultActivity>()
+        .firstOrNull()
+    val delivery = remember(context) { ScanResultDelivery(context.applicationContext) }
+    val viewModel = osScreenViewModel(key = "return-${documentId.value}") {
+        ReturnViewModel(documentId, request, container.documentRepository, container.exportDocument, delivery)
+    }
+    ReturnScreen(
+        viewModel = viewModel,
+        callerName = activity?.callerLabel,
+        onSend = { answer -> activity?.finishWith(answer) },
+        onCancel = { activity?.cancel() },
+    )
+}

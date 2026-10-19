@@ -41,6 +41,30 @@ object FtsQuery {
     }
 
     /**
+     * The expression for the trigram index: every term of three or more characters, quoted, all required.
+     *
+     * No wildcard: a trigram match is already a substring match, so "1234" finds "5551234" and "日本語" finds any page
+     * that contains it. Terms shorter than a trigram cannot be looked up and are left out; null when none is long enough,
+     * which is the case the short-query scan serves.
+     */
+    fun substringOf(input: String): String? {
+        val terms = substringTerms(input)
+        if (terms.isEmpty()) return null
+        return terms.joinToString(" ") { quote(it) }
+    }
+
+    /** The terms [substringOf] looks up: those long enough for a trigram, in the order typed. */
+    fun substringTerms(input: String): List<String> =
+        termsOf(input).filter { it.codePointCount(0, it.length) >= TRIGRAM_LENGTH }
+
+    /** True when a query has only terms too short for the trigram index. */
+    fun isShort(input: String): Boolean =
+        termsOf(input).let { terms ->
+            terms.isNotEmpty() &&
+                terms.none { it.codePointCount(0, it.length) >= TRIGRAM_LENGTH }
+        }
+
+    /**
      * The terms of a query.
      *
      * Split on whitespace after trimming the punctuation that would otherwise become its own term: a
@@ -94,4 +118,7 @@ object FtsQuery {
 
     /** Below this a prefix wildcard matches too much to be useful. */
     const val MIN_PREFIX_LENGTH = 3
+
+    /** The trigram tokenizer indexes runs of three characters, so a shorter term cannot be looked up in it. */
+    const val TRIGRAM_LENGTH = 3
 }

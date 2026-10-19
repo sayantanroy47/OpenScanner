@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  The languages the app's own text is available in, for the system's per-app language picker (M1 1.26-06, Android 13 and newer).
+  Only English is listed because only English text exists: a language is added here in the same change that adds its strings,
+  never before, or the picker would offer a language that shows English.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+</locale-config>

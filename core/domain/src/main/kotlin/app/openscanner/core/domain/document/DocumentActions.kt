@@ -4,12 +4,18 @@ package app.openscanner.core.domain.document
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.imaging.Luma
+import app.openscanner.core.domain.imaging.PageQuality
+import app.openscanner.core.domain.imaging.ThumbnailMaker
+import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
 import kotlinx.coroutines.withContext
@@ -28,6 +34,8 @@ import kotlin.time.Instant
 class DocumentActions(
     private val repository: DocumentRepository,
     private val dispatchers: AppDispatchers,
+    /** Asks for a document's renders and thumbnails to be (re)made; the app passes the WorkManager scheduler. */
+    private val processing: ProcessingRequester = ProcessingRequester.None,
 ) {
     /**
      * Creates a document with the default name for its source.
@@ -45,14 +53,57 @@ class DocumentActions(
         sourceMode = sourceMode,
         docType = docType,
         isDraft = isDraft,
+        // A title the caller gave is a choice; only the default one may be replaced by automatic naming.
+        lockTitle = title != null,
     )
 
     /** Creates the draft a capture session writes into from its first frame (FR-CAP-011). */
     suspend fun startDraft(sourceMode: SourceMode, docType: DocumentType): Document =
         create(sourceMode = sourceMode, docType = docType, isDraft = true)
 
+    /** What [inspectCapture] found: the quality flags and the thumbnail it wrote, if it could. */
+    data class CaptureInspection(val qualityFlags: Int, val thumbnailPath: String?)
+
+    /**
+     * Looks at a captured page once: records what is wrong with it, if anything (FR-CAP-008), and writes its
+     * thumbnail (M1 1.4-15). One decode serves both, which matters because the decode is the expensive part.
+     *
+     * The page is decoded upright at a bounded size, so a 48 MP capture is checked on an 800-pixel picture and
+     * the work stays well under a second. The answer is stored on the page, which is what lets the tray offer a
+     * retake and remember that the user said no. A page that cannot be read reports nothing wrong: a failed
+     * check must never invent a problem.
+     *
+     * @return the [app.openscanner.core.model.QualityFlag] bits found, 0 when none
+     */
+    suspend fun inspectCapture(pageId: PageId): CaptureInspection = withContext(dispatchers.default) {
+        val nothing = CaptureInspection(0, null)
+        val page = repository.page(pageId) ?: return@withContext nothing
+        val bitmap = UprightBitmap.decode(java.io.File(page.originalPath).readBytes(), PageQuality.ANALYSIS_EDGE)
+            ?: return@withContext nothing
+        try {
+            val quad = page.recipe.quad
+            val flags = PageQuality.assess(
+                frame = Luma.fromBitmap(bitmap),
+                quad = quad ?: Quad.FULL,
+                pageFound = quad != null && quad != Quad.FULL,
+            )
+            repository.setQuality(pageId, flags)
+            val thumbnail = ThumbnailMaker.jpeg(bitmap, quad)?.let { repository.writeThumbnail(pageId, it) }
+            CaptureInspection(flags, thumbnail)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** The user said a flagged page is fine (FR-CAP-008). */
+    suspend fun dismissQuality(pageId: PageId) = repository.dismissQuality(pageId)
+
     /** Turns a draft into a real library document once the user finishes the session. */
-    suspend fun finishDraft(documentId: DocumentId): OsResult<Unit> = repository.setDraft(documentId, false)
+    suspend fun finishDraft(documentId: DocumentId): OsResult<Unit> =
+        repository.setDraft(documentId, false).also { if (it.isSuccess) processing.request(documentId) }
+
+    /** Asks for [documentId] to be processed again, after a recipe changed (M1 1.5-03). */
+    fun reprocess(documentId: DocumentId) = processing.request(documentId)
 
     suspend fun rename(documentId: DocumentId, title: String): OsResult<Unit> =
         if (title.isBlank()) {
@@ -79,9 +130,11 @@ class DocumentActions(
     suspend fun purgeExpired(now: Instant = Clock.System.now()): Int =
         withContext(dispatchers.io) {
             val cutoff = now.minus(Document.TRASH_RETENTION).toEpochMilliseconds()
-            val expired = repository.expiredTrash(cutoff)
-            expired.forEach { document -> repository.purge(document.id) }
-            expired.size
+            // The empty shells a merge leaves go as soon as its undo is long gone; they hold no page to keep for 30 days.
+            val emptyCutoff = now.minus(EMPTY_SHELL_RETENTION).toEpochMilliseconds()
+            val expired = repository.expiredTrash(cutoff) +
+                repository.expiredTrash(emptyCutoff).filter { it.pageCount == 0 }
+            expired.distinctBy { it.id }.onEach { document -> repository.purge(document.id) }.size
         }
 
     // ---------------------------------------------------------------- pages
@@ -152,3 +205,6 @@ class DocumentActions(
         return label.replaceFirstChar { it.uppercase() } + " " + stamp
     }
 }
+
+/** How long the empty document a merge leaves in the trash is kept: well past the undo, short of the 30 days. */
+private val EMPTY_SHELL_RETENTION = kotlin.time.Duration.parse("1h")

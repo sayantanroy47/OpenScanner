@@ -4,7 +4,6 @@
 package app.openscanner.architecture
 
 import com.lemonappdev.konsist.api.Konsist
-import com.lemonappdev.konsist.api.container.KoScope
 
 /**
  * The repository's shape, as the architecture tests see it (ADR-0014).
@@ -15,8 +14,22 @@ import com.lemonappdev.konsist.api.container.KoScope
  * boundary — everything before it is the Gradle project path.
  */
 object ProjectShape {
-    /** The scope every rule sweeps: production source only, so a test fixture is never a violation. */
-    fun productionScope(): KoScope = Konsist.scopeFromProduction()
+    /**
+     * The top-level directories that hold this repository's sources. Every rule reads these and nothing else.
+     *
+     * `Konsist.scopeFromProject()` and `scopeFromProduction()` walk the whole repository root, and Konsist skips only
+     * build output and `.gradle` directories. The root also holds `.claude/worktrees/`, one full checkout per agent run
+     * with its own copy of every source file (tens of thousands of `.kt` files on the machine where the test JVM exited),
+     * so a whole-root scan read far more source than the test JVM's 2 GB heap was sized for. Scanning only the source
+     * trees keeps the sweep to the repository's own code.
+     */
+    private val SOURCE_ROOTS = listOf("app", "build-logic", "capture", "core", "destinations", "engine", "feature", "tools")
+
+    /** Every Kotlin file under [SOURCE_ROOTS], production and test alike. */
+    fun sourceFiles() = SOURCE_ROOTS.flatMap { Konsist.scopeFromDirectory(it).files }
+
+    /** The files every rule sweeps: production source only, so a test fixture is never a violation. */
+    fun productionFiles() = sourceFiles().filter { it.path.replace('\\', '/').contains("/src/main/") }
 
     /**
      * The module a file belongs to, as a Gradle path: `:core:designsystem`.
@@ -62,7 +75,7 @@ object ProjectShape {
     }
 
     /** The directories `settings.gradle.kts` auto-discovers modules under, plus the standalone ones. */
-    private val MODULE_ROOTS = setOf("core", "engine", "feature", "capture")
+    private val MODULE_ROOTS = setOf("core", "engine", "feature", "capture", "destinations")
 
     private const val PACKAGE_ROOT = "app/openscanner/"
 
@@ -71,6 +84,7 @@ object ProjectShape {
         "core" -> "core"
         "engine" -> "engine"
         "capture" -> "capture"
+        "destinations" -> "destination"
         "app" -> "app"
         "feature" -> if (module.endsWith(":api")) "feature-api" else "feature-impl"
         else -> null

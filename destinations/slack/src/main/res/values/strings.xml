@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destination's name in the share sheet and in Destinations settings. A product name: not translated. -->
+    <string name="os_destinations_slack_label" translatable="false">Slack</string>
+
+    <!-- The setup screen: a bot token with files:write and chat:write, and the channel the files are shared to (FR-SND-014). -->
+    <string name="os_destinations_slack_setup_title">Slack</string>
+    <string name="os_destinations_slack_setup_subtitle">Each document is uploaded to the channel you choose, with its title and the start of its text. Create a Slack app with the files:write and chat:write scopes, install it to your workspace, invite its bot to the channel, and paste the bot token here.</string>
+    <string name="os_destinations_slack_token_label">Bot token (xoxb-…)</string>
+    <string name="os_destinations_slack_channel_label">Channel ID</string>
+    <string name="os_destinations_slack_channel_invalid">That is not a Slack channel ID. It starts with C, G or D, and is in the channel\'s details.</string>
+    <string name="os_destinations_slack_save">Save and check</string>
+    <string name="os_destinations_slack_forget">Forget this connection</string>
+    <string name="os_destinations_slack_error_rejected">Slack did not accept the token.</string>
+    <string name="os_destinations_slack_error_channel">Slack cannot find that channel, or the bot is not in it.</string>
+    <string name="os_destinations_slack_error_network">Slack could not be reached. Try again from Settings.</string>
+    <string name="os_destinations_slack_error_egress">Sending to Slack is not allowed yet. Turn destinations on in Privacy.</string>
+</resources>

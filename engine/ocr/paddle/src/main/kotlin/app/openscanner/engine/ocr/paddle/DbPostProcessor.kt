@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.engine.ocr.paddle
+
+/**
+ * Turns the detector's probability map into boxes round the lines of text (M1 1.8-02).
+ *
+ * The detector (DB, "differentiable binarisation") outputs, for every pixel of a picture, the chance that it is text. The
+ * recipe from PaddleOCR is: call everything above [threshold] text; take each connected blob of it; wrap the blob in the
+ * smallest rectangle that holds it; throw the rectangle away if it is tiny or if the map is not confident inside it
+ * ([boxThreshold], the mean probability over the rectangle); and then **grow** it, because the network's blobs are drawn
+ * shrunk inside the letters and a box that touches the ink cuts off ascenders. The growth is
+ * `area * unclipRatio / perimeter`, PaddleOCR's own formula, which makes a long thin line grow by its height rather than
+ * by its length.
+ *
+ * It is pure Kotlin so a host test can feed it a hand-drawn map, and so the geometry is the same on every device.
+ */
+internal class DbPostProcessor(
+    private val threshold: Float = DEFAULT_THRESHOLD,
+    private val boxThreshold: Float = DEFAULT_BOX_THRESHOLD,
+    private val unclipRatio: Float = DEFAULT_UNCLIP_RATIO,
+    private val maxCandidates: Int = MAX_CANDIDATES,
+    private val minSize: Float = MIN_SIZE,
+) {
+    /**
+     * The text boxes in a [width] x [height] probability map [map], in that map's pixels, in no particular order.
+     * Every box is an [OrientedRect] whose [OrientedRect.u] runs along the line.
+     */
+    fun boxes(map: FloatArray, width: Int, height: Int): List<OrientedRect> {
+        require(map.size >= width * height) { "A ${width}x$height map needs ${width * height} values, got ${map.size}" }
+        val labels = IntArray(width * height)
+        val stack = IntArray(width * height)
+        val boxes = ArrayList<OrientedRect>()
+        var label = 0
+        var candidates = 0
+        for (start in 0 until width * height) {
+            if (labels[start] != 0 || map[start] <= threshold) continue
+            label++
+            // Flood fill, eight-connected, collecting the blob's boundary pixels as it goes.
+            var top = 0
+            stack[top++] = start
+            labels[start] = label
+            val boundary = ArrayList<Pt>()
+            var pixels = 0
+            while (top > 0) {
+                val index = stack[--top]
+                val x = index % width
+                val y = index / width
+                pixels++
+                var edge = false
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                            edge = true
+                            continue
+                        }
+                        val next = ny * width + nx
+                        if (map[next] <= threshold) {
+                            edge = true
+                        } else if (labels[next] == 0) {
+                            labels[next] = label
+                            stack[top++] = next
+                        }
+                    }
+                }
+                if (edge) boundary.add(Pt(x.toFloat(), y.toFloat()))
+            }
+            if (pixels < MIN_PIXELS) continue
+            if (++candidates > maxCandidates) break
+
+            // Pixel centres are at +0.5, so a one-pixel-wide blob still has a width.
+            val rect = Hulls.minAreaRect(boundary.map { Pt(it.x + 0.5f, it.y + 0.5f) }) ?: continue
+            val padded = OrientedRect(rect.center, rect.u, rect.v, rect.halfLength + 0.5f, rect.halfHeight + 0.5f)
+            if (minOf(padded.length, padded.height) < minSize) continue
+            if (meanInside(map, width, height, padded) < boxThreshold) continue
+
+            val grown = padded.grown(Hulls.area(padded) * unclipRatio / Hulls.perimeter(padded))
+            if (minOf(grown.length, grown.height) < minSize + 2f) continue
+            boxes.add(grown)
+        }
+        return boxes
+    }
+
+    /** The mean probability over the pixels the rectangle covers: how sure the map is about the box as a whole. */
+    private fun meanInside(map: FloatArray, width: Int, height: Int, rect: OrientedRect): Float {
+        val corners = rect.corners()
+        val minX = corners.minOf { it.x }.toInt().coerceIn(0, width - 1)
+        val maxX = corners.maxOf { it.x }.toInt().coerceIn(0, width - 1)
+        val minY = corners.minOf { it.y }.toInt().coerceIn(0, height - 1)
+        val maxY = corners.maxOf { it.y }.toInt().coerceIn(0, height - 1)
+        var sum = 0.0
+        var count = 0
+        for (y in minY..maxY) {
+            for (x in minX..maxX) {
+                if (rect.contains(x + 0.5f, y + 0.5f)) {
+                    sum += map[y * width + x]
+                    count++
+                }
+            }
+        }
+        return if (count == 0) 0f else (sum / count).toFloat()
+    }
+
+    companion object {
+        const val DEFAULT_THRESHOLD = 0.3f
+        const val DEFAULT_BOX_THRESHOLD = 0.6f
+        const val DEFAULT_UNCLIP_RATIO = 1.5f
+        const val MAX_CANDIDATES = 1000
+        const val MIN_SIZE = 3f
+        private const val MIN_PIXELS = 4
+    }
+}

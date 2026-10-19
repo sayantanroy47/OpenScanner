@@ -10,6 +10,9 @@
   "labels": ["dependencies"],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
+  "git-submodules": {
+    "enabled": true
+  },
   "rangeStrategy": "pin",
   "lockFileMaintenance": {
     "enabled": true,

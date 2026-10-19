@@ -73,6 +73,12 @@ enum class CropHandle {
     BOTTOM_RIGHT,
     BOTTOM_LEFT,
 
+    /** The edge between two corners: both move together, so a page with a side cut off can be widened (FR-EDT-002). */
+    TOP,
+    RIGHT,
+    BOTTOM,
+    LEFT,
+
     /** The whole quad moves together. */
     BODY,
     NONE,
@@ -116,7 +122,24 @@ object CropEditor {
         }
         if (best != CropHandle.NONE) return best
 
-        // No corner was close enough: a touch inside the quad moves the whole crop, which is how a
+        // Corners win over edges, because every edge ends at a corner: grabbing near a corner is a corner grab. An
+        // edge is grabbed at its middle, which is what is left once the corners are excluded.
+        val edges = listOf(
+            CropHandle.TOP to midpoint(quad.topLeft, quad.topRight),
+            CropHandle.RIGHT to midpoint(quad.topRight, quad.bottomRight),
+            CropHandle.BOTTOM to midpoint(quad.bottomRight, quad.bottomLeft),
+            CropHandle.LEFT to midpoint(quad.bottomLeft, quad.topLeft),
+        )
+        edges.forEach { (handle, point) ->
+            val distance = distance(viewport.toScreen(point), position)
+            if (distance <= bestDistance) {
+                bestDistance = distance
+                best = handle
+            }
+        }
+        if (best != CropHandle.NONE) return best
+
+        // No corner or edge was close enough: a touch inside the quad moves the whole crop, which is how a
         // user nudges a good detection rather than redoing it.
         return if (isInside(quad, viewport.toImage(position))) CropHandle.BODY else CropHandle.NONE
     }
@@ -137,7 +160,36 @@ object CropEditor {
             CropHandle.BOTTOM_LEFT -> quad.copy(bottomLeft = point)
             else -> return quad
         }
-        return if (moved.isConvex()) moved else quad
+        return if (moved.isConvex() && moved.keepsWindingOf(quad)) moved else quad
+    }
+
+    /**
+     * Moves one edge by [deltaX], [deltaY] (fractions of the image), carrying both of its corners, and keeps the
+     * quad convex. The two corners keep their offset from each other, so the edge stays the length it was: pulling a
+     * side outward widens the page without skewing it.
+     */
+    fun moveEdge(quad: Quad, handle: CropHandle, deltaX: Float, deltaY: Float): Quad {
+        fun shifted(p: Point) = Point((p.x + deltaX).coerceIn(0f, 1f), (p.y + deltaY).coerceIn(0f, 1f))
+        val q = quad
+        val moved = when (handle) {
+            CropHandle.TOP -> q.copy(topLeft = shifted(q.topLeft), topRight = shifted(q.topRight))
+            CropHandle.RIGHT -> q.copy(topRight = shifted(q.topRight), bottomRight = shifted(q.bottomRight))
+            CropHandle.BOTTOM -> q.copy(bottomRight = shifted(q.bottomRight), bottomLeft = shifted(q.bottomLeft))
+            CropHandle.LEFT -> q.copy(bottomLeft = shifted(q.bottomLeft), topLeft = shifted(q.topLeft))
+            else -> return quad
+        }
+        return if (moved.isConvex() && moved.keepsWindingOf(quad)) moved else quad
+    }
+
+    /**
+     * Pulls a corner onto the nearest of [candidates] when it is within [radius] (fractions of the image).
+     *
+     * The candidates are the corners the detector found on the original, so a user who drags a handle near the page's
+     * true corner feels it land there: the loupe shows them the corner, and the snap finishes the job (FR-EDT-002).
+     */
+    fun snapped(point: Point, candidates: List<Point>, radius: Float): Point {
+        val nearest = candidates.minByOrNull { hypot(it.x - point.x, it.y - point.y) } ?: return point
+        return if (hypot(nearest.x - point.x, nearest.y - point.y) <= radius) nearest else point
     }
 
     /**
@@ -196,6 +248,8 @@ object CropEditor {
         )
     }
 
+    private fun midpoint(a: Point, b: Point) = Point((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+
     private fun distance(first: Offset, second: Offset): Float =
         hypot(first.x - second.x, first.y - second.y)
 }
@@ -226,4 +280,20 @@ internal fun Quad.isConvex(): Boolean {
         }
     }
     return true
+}
+
+/**
+ * True when this quad turns the same way round as [other]. A page is clockwise from its top-left corner, and a quad
+ * dragged through itself comes out convex but mirrored: the same four points, wound backwards, which no warp can use.
+ */
+internal fun Quad.keepsWindingOf(other: Quad): Boolean = signedArea() * other.signedArea() > 0f
+
+private fun Quad.signedArea(): Float {
+    var sum = 0f
+    for (index in points.indices) {
+        val a = points[index]
+        val b = points[(index + 1) % points.size]
+        sum += a.x * b.y - b.x * a.y
+    }
+    return sum / 2f
 }

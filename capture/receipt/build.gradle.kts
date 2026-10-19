@@ -6,4 +6,6 @@ plugins {
 dependencies {
     implementation(project(":feature:camera:api"))
     implementation(project(":core:model"))
+    // `FakeCaptureContext`: a mode is tested from what it asked the session to do, with no camera.
+    testImplementation(project(":core:testing"))
 }

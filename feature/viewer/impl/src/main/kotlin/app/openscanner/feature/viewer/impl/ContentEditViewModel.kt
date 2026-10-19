@@ -1,0 +1,538 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.viewer.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.domain.pdf.PdfToolActions
+import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfContentEdit
+import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfImageInfo
+import app.openscanner.engine.pdf.PdfOpenResult
+import app.openscanner.engine.pdf.PdfReadResult
+import app.openscanner.engine.pdf.PdfRgb
+import app.openscanner.engine.pdf.PdfTextLine
+import app.openscanner.engine.pdf.annot.PdfImage
+import app.openscanner.engine.pdf.viewer.PdfDocument
+import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.RenderedTile
+import app.openscanner.engine.pdf.viewer.TileRequest
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import java.io.File
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Where the edit screen is in its life: reading the file, asking for its password, ready to edit, or failed. */
+enum class ContentEditStatus { LOADING, PASSWORD_REQUIRED, WRONG_PASSWORD, READY, FAILED }
+
+/** What a tap on the page does, and so which part of the page the next change is about (FR-PDF-012). */
+enum class ContentEditMode { ADD_TEXT, EDIT_TEXT, ADD_IMAGE, REPLACE_IMAGE }
+
+/**
+ * A change waiting to be saved. It holds the text, the box or the picture, and no font: the font's bytes come in when the change is
+ * saved, so a change that is never saved costs nothing to keep.
+ */
+sealed interface PendingEdit {
+    val pageIndex: Int
+
+    /** New text starting at ([x], [y]) on the baseline. */
+    data class AddText(override val pageIndex: Int, val text: String, val sizePt: Float, val x: Float, val y: Float) : PendingEdit
+
+    /** [text] replaces the glyphs of [line]; the new text starts at ([x], [y]). */
+    data class ReplaceRun(override val pageIndex: Int, val line: PdfTextLine, val text: String, val x: Float, val y: Float) : PendingEdit
+
+    /** A picture placed in the box ([x], [y], [width], [height]). */
+    data class AddImage(
+        override val pageIndex: Int,
+        val image: PdfImage,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+    ) : PendingEdit
+
+    /** The picture the page draws as [resourceName] is replaced by [image]. */
+    data class ReplaceImage(override val pageIndex: Int, val resourceName: String, val image: PdfImage) : PendingEdit
+}
+
+/** What the edit screen shows. [page] is the page drawn; [lines] and [images] are its text and pictures, with their boxes. */
+data class ContentEditUiState(
+    val title: String = "",
+    val status: ContentEditStatus = ContentEditStatus.LOADING,
+    val pageIndex: Int = 0,
+    val pageCount: Int = 0,
+    val pageWidthPt: Float = 0f,
+    val pageHeightPt: Float = 0f,
+    val page: RenderedTile? = null,
+    val lines: List<PdfTextLine> = emptyList(),
+    val images: List<PdfImageInfo> = emptyList(),
+    val mode: ContentEditMode = ContentEditMode.ADD_TEXT,
+    /** The line of [lines] the edit is about, in edit-text mode. */
+    val selectedLine: Int? = null,
+    /** The resource name of the picture the replacement is for, in replace-picture mode. */
+    val selectedImage: String? = null,
+    /** Where the next text or picture goes, in page points, from the last tap. */
+    val placeX: Float? = null,
+    val placeY: Float? = null,
+    val draftText: String = "",
+    val draftSizePt: Float = ContentEditViewModel.DEFAULT_TEXT_PT,
+    val queued: List<PendingEdit> = emptyList(),
+    val busy: Boolean = false,
+    /** True once the queued changes were saved; a new change clears it. */
+    val applied: Boolean = false,
+    /** True when the last save can be undone: its version was kept. */
+    val canUndo: Boolean = false,
+    val errorKey: String? = null,
+    /** The character the font has no glyph for, when a save stopped at it. */
+    val missingGlyph: String? = null,
+)
+
+sealed interface ContentEditAction {
+    data class Unlock(val password: String) : ContentEditAction
+
+    data class ShowPage(val pageIndex: Int) : ContentEditAction
+
+    /** A tap on the page, in page points from its top-left corner. */
+    data class Tap(val x: Float, val y: Float) : ContentEditAction
+
+    data class SetMode(val mode: ContentEditMode) : ContentEditAction
+
+    data class SetDraftText(val text: String) : ContentEditAction
+
+    data class SetDraftSize(val sizePt: Float) : ContentEditAction
+
+    /** Queues the typed text: new text at the tapped point, or the replacement of the selected line. */
+    data object QueueText : ContentEditAction
+
+    /** A picture was chosen and decoded; it is placed at the tapped point, or replaces the selected picture. */
+    data class PickImage(val image: PdfImage) : ContentEditAction
+
+    /** The chosen file could not be read as a picture. */
+    data object PictureUnreadable : ContentEditAction
+
+    data class RemoveQueued(val index: Int) : ContentEditAction
+
+    /** Saves every queued change, with [fontBytes] as the font the new text is drawn in. */
+    class Save(val fontBytes: ByteArray) : ContentEditAction
+
+    /** Puts the file back as it was before the last save. */
+    data object Undo : ContentEditAction
+
+    data object DismissMessage : ContentEditAction
+}
+
+/**
+ * The content editor of the viewer (phase 5.5, FR-PDF-012): one page at a time, the person taps a line of text or a picture, or taps
+ * where something new goes, and queues the change. Saving applies every queued change to the file in one batch, after a version of the
+ * file is kept, so an undo puts it back.
+ *
+ * It opens its own reading copy of the document through the engine, the same way the viewer's tools do, and reopens it after a save
+ * so the page drawn is the one saved. Changes are made only through [PdfToolApi], which keeps the version and checks every edit.
+ */
+@AssistedInject
+class ContentEditViewModel(
+    @Assisted private val documentId: DocumentId,
+    private val library: ViewerLibrary,
+    private val tools: PdfToolApi,
+    private val engine: PdfEngine,
+) : ViewModel() {
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(ContentEditViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): ContentEditViewModel =
+            create(extras.get(DOCUMENT_ID) ?: error("ContentEditViewModel needs $DOCUMENT_ID"))
+
+        fun create(@Assisted documentId: DocumentId): ContentEditViewModel
+    }
+
+    companion object {
+        val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+
+        /** The scale the page is drawn at, in pixels per point: about 144 dpi, sharp on a phone at fit-to-width. */
+        const val PAGE_SCALE: Float = 2f
+
+        /** The text size a new text starts at, and the range the size control allows, in points. */
+        const val DEFAULT_TEXT_PT: Float = 12f
+        const val MIN_TEXT_PT: Float = 4f
+        const val MAX_TEXT_PT: Float = 144f
+
+        /** The width a new picture starts at, in points; its height follows the picture's shape. */
+        const val PICTURE_WIDTH_PT: Float = 200f
+
+        /** Where the baseline of a replaced line sits, as a share of its size, below its top. */
+        const val BASELINE_RATIO: Float = 0.8f
+
+        const val REASON_NO_POINT: String = "content_edit_error_no_point"
+        const val REASON_EMPTY_TEXT: String = "content_edit_error_empty_text"
+        const val REASON_NO_TARGET: String = "content_edit_error_no_target"
+        const val REASON_NO_ROOM: String = "content_edit_error_no_room"
+        const val REASON_PICTURE: String = "content_edit_error_picture"
+
+        /** The extras the screen passes to the factory: the document it edits. */
+        fun documentIdExtras(documentId: DocumentId): CreationExtras =
+            MutableCreationExtras().apply { set(DOCUMENT_ID, documentId) }
+
+        /** A text size as the screen may set it: inside the range the writer draws. */
+        fun clampTextSize(sizePt: Float): Float = sizePt.coerceIn(MIN_TEXT_PT, MAX_TEXT_PT)
+
+        /** Whether a line has a box and a size an edit can replace: an empty box cannot be redacted and written in. */
+        fun hasRoom(line: PdfTextLine): Boolean = line.right > line.left && line.bottom > line.top && line.sizePt > 0f
+
+        /**
+         * The box a picture is placed in on a page of [pageWidth] by [pageHeight] points: [PICTURE_WIDTH_PT] wide, or narrower and
+         * shorter when the page is too small for that, keeping the picture's [aspect] (width over height).
+         */
+        fun pictureBox(aspect: Float, pageWidth: Float, pageHeight: Float): Pair<Float, Float> {
+            val safeAspect = if (aspect > 0f && aspect.isFinite()) aspect else 1f
+            var width = minOf(PICTURE_WIDTH_PT, max(pageWidth, 1f))
+            var height = width / safeAspect
+            if (height > pageHeight && pageHeight > 0f) {
+                height = pageHeight
+                width = height * safeAspect
+            }
+            return width to max(height, 1f)
+        }
+    }
+
+    private val screen = MutableStateFlow(ContentEditUiState())
+    val state: StateFlow<ContentEditUiState> = screen.asStateFlow()
+
+    private var document: PdfDocument? = null
+    private var password: String? = null
+    private var pictures: List<PdfImageInfo> = emptyList()
+
+    /** The version the last save kept, which an undo restores. */
+    private var snapshotId: String? = null
+
+    init {
+        open(password = null)
+    }
+
+    override fun onCleared() {
+        val closing = document
+        document = null
+        if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
+        super.onCleared()
+    }
+
+    fun onAction(action: ContentEditAction) {
+        when (action) {
+            is ContentEditAction.Unlock -> open(action.password)
+            is ContentEditAction.ShowPage -> viewModelScope.launch { loadPage(action.pageIndex) }
+            is ContentEditAction.Tap -> tap(action.x, action.y)
+            is ContentEditAction.SetMode -> setMode(action.mode)
+            is ContentEditAction.SetDraftText -> screen.update { it.copy(draftText = action.text) }
+            is ContentEditAction.SetDraftSize -> screen.update { it.copy(draftSizePt = clampTextSize(action.sizePt)) }
+            ContentEditAction.QueueText -> queueText()
+            is ContentEditAction.PickImage -> pickImage(action.image)
+            ContentEditAction.PictureUnreadable -> reject(REASON_PICTURE)
+            is ContentEditAction.RemoveQueued -> screen.update { s ->
+                s.copy(queued = s.queued.filterIndexed { index, _ -> index != action.index })
+            }
+
+            is ContentEditAction.Save -> save(action.fontBytes)
+            ContentEditAction.Undo -> undo()
+            ContentEditAction.DismissMessage -> screen.update { it.copy(errorKey = null, missingGlyph = null) }
+        }
+    }
+
+    private fun open(password: String?) {
+        screen.update { it.copy(status = ContentEditStatus.LOADING, errorKey = null) }
+        viewModelScope.launch {
+            val file = library.pdfFile(documentId)
+            if (file == null) {
+                fail(PdfToolActions.REASON_MISSING)
+                return@launch
+            }
+            when (val inspected = tools.inspect(documentId, password)) {
+                PdfOpenResult.PasswordRequired -> screen.update { it.copy(status = ContentEditStatus.PASSWORD_REQUIRED) }
+                PdfOpenResult.WrongPassword -> screen.update { it.copy(status = ContentEditStatus.WRONG_PASSWORD) }
+                is PdfOpenResult.Unreadable -> fail(inspected.reasonKey)
+                is PdfOpenResult.Opened -> {
+                    this@ContentEditViewModel.password = password
+                    val opened = openReader(file) ?: return@launch fail(PdfToolActions.REASON_UNREADABLE)
+                    document = opened
+                    pictures = pictureList()
+                    screen.update {
+                        it.copy(
+                            title = library.title(documentId).orEmpty(),
+                            status = ContentEditStatus.READY,
+                            pageCount = opened.pageCount,
+                        )
+                    }
+                    loadPage(0)
+                }
+            }
+        }
+    }
+
+    /** Reopens the reading copy after the file changed, so the page drawn is the saved one. False when the file cannot be opened. */
+    private suspend fun reopen(): Boolean {
+        val file = library.pdfFile(documentId) ?: return false
+        val fresh = openReader(file) ?: return false
+        val old = document
+        document = fresh
+        old?.close()
+        pictures = pictureList()
+        screen.update { it.copy(pageCount = fresh.pageCount) }
+        return true
+    }
+
+    private suspend fun openReader(file: File): PdfDocument? = try {
+        engine.open(PdfSource.FilePath(file), password)
+    } catch (failure: PdfOpenException) {
+        null
+    }
+
+    /** The pictures of every page, read once per open. A file whose pictures cannot be read still edits its text. */
+    private suspend fun pictureList(): List<PdfImageInfo> = when (val read = tools.images(documentId, password)) {
+        is PdfReadResult.Read -> read.value
+        else -> emptyList()
+    }
+
+    private suspend fun loadPage(index: Int) {
+        val reader = document ?: return
+        if (index !in 0 until reader.pageCount) return
+        val size = reader.pageSize(index)
+        val width = (size.width * PAGE_SCALE).roundToInt().coerceAtLeast(1)
+        val height = (size.height * PAGE_SCALE).roundToInt().coerceAtLeast(1)
+        val tile = reader.renderTile(
+            TileRequest(page = index, scale = PAGE_SCALE, left = 0, top = 0, width = width, height = height),
+        )
+        val lines = when (val read = tools.textLines(documentId, password, index)) {
+            is PdfReadResult.Read -> read.value
+            is PdfReadResult.Unreadable -> {
+                screen.update { it.copy(errorKey = read.reasonKey) }
+                emptyList()
+            }
+
+            else -> emptyList()
+        }
+        screen.update {
+            it.copy(
+                pageIndex = index,
+                pageWidthPt = size.width,
+                pageHeightPt = size.height,
+                page = tile,
+                lines = lines,
+                images = pictures.filter { image -> image.pageIndex == index },
+                selectedLine = null,
+                selectedImage = null,
+                placeX = null,
+                placeY = null,
+            )
+        }
+    }
+
+    private fun tap(x: Float, y: Float) {
+        screen.update { s ->
+            when (s.mode) {
+                ContentEditMode.EDIT_TEXT -> {
+                    val index = s.lines.indexOfFirst { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }
+                    if (index < 0) {
+                        s.copy(selectedLine = null, draftText = "", errorKey = null)
+                    } else {
+                        s.copy(selectedLine = index, draftText = s.lines[index].text, errorKey = null)
+                    }
+                }
+
+                ContentEditMode.REPLACE_IMAGE -> s.copy(
+                    selectedImage = s.images.firstOrNull { it.contains(x, y) }?.resourceName,
+                    errorKey = null,
+                )
+
+                ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE -> s.copy(placeX = x, placeY = y, errorKey = null)
+            }
+        }
+    }
+
+    private fun setMode(mode: ContentEditMode) {
+        screen.update {
+            it.copy(mode = mode, selectedLine = null, selectedImage = null, placeX = null, placeY = null, draftText = "", errorKey = null)
+        }
+    }
+
+    private fun queueText() {
+        val s = screen.value
+        if (s.status != ContentEditStatus.READY || s.busy) return
+        val text = s.draftText.trim()
+        if (text.isEmpty()) {
+            reject(REASON_EMPTY_TEXT)
+            return
+        }
+        val edit = when (s.mode) {
+            ContentEditMode.ADD_TEXT -> {
+                val x = s.placeX
+                val y = s.placeY
+                if (x == null || y == null) {
+                    reject(REASON_NO_POINT)
+                    return
+                }
+                PendingEdit.AddText(s.pageIndex, text, s.draftSizePt, x, y)
+            }
+
+            ContentEditMode.EDIT_TEXT -> {
+                val line = s.selectedLine?.let { s.lines.getOrNull(it) }
+                if (line == null) {
+                    reject(REASON_NO_TARGET)
+                    return
+                }
+                if (!hasRoom(line)) {
+                    reject(REASON_NO_ROOM)
+                    return
+                }
+                PendingEdit.ReplaceRun(s.pageIndex, line, text, line.left, line.top + line.sizePt * BASELINE_RATIO)
+            }
+
+            ContentEditMode.ADD_IMAGE, ContentEditMode.REPLACE_IMAGE -> {
+                reject(REASON_NO_TARGET)
+                return
+            }
+        }
+        queue(edit)
+        screen.update { it.copy(draftText = "", placeX = null, placeY = null, selectedLine = null) }
+    }
+
+    private fun pickImage(image: PdfImage) {
+        val s = screen.value
+        if (s.status != ContentEditStatus.READY || s.busy) return
+        when (s.mode) {
+            ContentEditMode.ADD_IMAGE -> {
+                val (width, height) = pictureBox(image.aspect, s.pageWidthPt, s.pageHeightPt)
+                val x = (s.placeX ?: ((s.pageWidthPt - width) / 2f)).coerceIn(0f, max(0f, s.pageWidthPt - width))
+                val y = (s.placeY ?: ((s.pageHeightPt - height) / 2f)).coerceIn(0f, max(0f, s.pageHeightPt - height))
+                queue(PendingEdit.AddImage(s.pageIndex, image, x, y, width, height))
+                screen.update { it.copy(placeX = null, placeY = null) }
+            }
+
+            ContentEditMode.REPLACE_IMAGE -> {
+                val name = s.selectedImage
+                if (name == null) {
+                    reject(REASON_NO_TARGET)
+                    return
+                }
+                queue(PendingEdit.ReplaceImage(s.pageIndex, name, image))
+                screen.update { it.copy(selectedImage = null) }
+            }
+
+            ContentEditMode.ADD_TEXT, ContentEditMode.EDIT_TEXT -> Unit
+        }
+    }
+
+    private fun queue(edit: PendingEdit) {
+        screen.update { it.copy(queued = it.queued + edit, applied = false, errorKey = null, missingGlyph = null) }
+    }
+
+    private fun save(fontBytes: ByteArray) {
+        val s = screen.value
+        if (s.busy || s.status != ContentEditStatus.READY || s.queued.isEmpty()) return
+        val edits: List<PdfContentEdit> = s.queued.map { it.toEdit(fontBytes) }
+        screen.update { it.copy(busy = true, errorKey = null, missingGlyph = null) }
+        viewModelScope.launch {
+            val outcome = tools.editContent(documentId, password, edits)
+            when (val result = outcome.result) {
+                is PdfContentResult.Saved -> {
+                    // The version kept before the write is what an undo puts back, so it is remembered here, not only checked.
+                    snapshotId = outcome.snapshotId
+                    val reopened = reopen()
+                    screen.update {
+                        it.copy(
+                            busy = false,
+                            applied = true,
+                            canUndo = outcome.snapshotId != null,
+                            queued = emptyList(),
+                            errorKey = if (reopened) null else PdfToolActions.REASON_UNREADABLE,
+                        )
+                    }
+                    loadPage(screen.value.pageIndex)
+                }
+
+                is PdfContentResult.MissingGlyph -> screen.update {
+                    it.copy(busy = false, missingGlyph = result.character)
+                }
+
+                is PdfContentResult.Failed -> screen.update {
+                    it.copy(busy = false, errorKey = result.reasonKey)
+                }
+            }
+        }
+    }
+
+    private fun undo() {
+        val version = snapshotId ?: return
+        if (screen.value.busy) return
+        screen.update { it.copy(busy = true, errorKey = null) }
+        viewModelScope.launch {
+            val error = tools.restoreVersion(documentId, version).errorOrNull()
+            if (error != null) {
+                screen.update { it.copy(busy = false, errorKey = error.messageKey) }
+                return@launch
+            }
+            snapshotId = null
+            val reopened = reopen()
+            screen.update {
+                it.copy(busy = false, applied = false, canUndo = false, errorKey = if (reopened) null else PdfToolActions.REASON_UNREADABLE)
+            }
+            loadPage(screen.value.pageIndex)
+        }
+    }
+
+
+    private fun fail(reasonKey: String) {
+        screen.update { it.copy(status = ContentEditStatus.FAILED, errorKey = reasonKey) }
+    }
+
+    private fun reject(reasonKey: String) {
+        screen.update { it.copy(errorKey = reasonKey) }
+    }
+}
+
+/** The engine edit a queued change becomes, with the font the new text is drawn in. */
+internal fun PendingEdit.toEdit(fontBytes: ByteArray): PdfContentEdit = when (this) {
+    is PendingEdit.AddText -> PdfContentEdit.AddText(
+        pageIndex = pageIndex,
+        text = text,
+        fontBytes = fontBytes,
+        sizePt = sizePt,
+        color = PdfRgb.BLACK,
+        x = x,
+        y = y,
+    )
+
+    is PendingEdit.ReplaceRun -> PdfContentEdit.ReplaceTextRun(
+        pageIndex = pageIndex,
+        left = line.left,
+        top = line.top,
+        right = line.right,
+        bottom = line.bottom,
+        text = text,
+        fontBytes = fontBytes,
+        sizePt = line.sizePt,
+        color = PdfRgb.BLACK,
+        x = x,
+        y = y,
+    )
+
+    is PendingEdit.AddImage -> PdfContentEdit.AddImage(pageIndex = pageIndex, bytes = image.jpeg, x = x, y = y, width = width, height = height)
+
+    is PendingEdit.ReplaceImage -> PdfContentEdit.ReplaceImage(pageIndex = pageIndex, resourceName = resourceName, bytes = image.jpeg)
+}

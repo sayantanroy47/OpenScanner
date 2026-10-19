@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.search.impl
 
-import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.database.IndexedPageRow
-import app.openscanner.core.database.OcrFtsEntity
+import app.openscanner.core.database.DocumentEntity
+import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
-import app.openscanner.core.database.WordHitRow
+import app.openscanner.core.database.SearchHitRow
+import app.openscanner.core.database.UnindexedRow
+import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
+import app.openscanner.core.domain.search.SemanticIndex
+import app.openscanner.core.domain.search.SmartFolder
+import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSemanticDao
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TestWindow
 import app.openscanner.core.testing.ThemeVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -25,8 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -47,8 +54,13 @@ import kotlin.test.assertTrue
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchScreenshotTest(
     private val variant: ThemeVariant,
+    /** The window class (FR-UX-008), or null for the device default that the first baselines were taken at. */
+    private val window: TestWindow?,
 ) {
-    private val screenshot = OsScreenshotRule(variant)
+    private val screenshot = OsScreenshotRule(variant, window)
+
+    /** A baseline name, with the window class after it when the screen was taken at one. */
+    private fun named(base: String): String = window?.let { "${base}_${it.name.lowercase()}" } ?: base
 
     /** Typed [TestRule]; see `DesignGalleryScreenshotTest` for why it cannot be the fixture itself. */
     @get:Rule
@@ -59,7 +71,52 @@ class SearchScreenshotTest(
         // Nothing typed: the field is focused and the screen says what to do rather than showing an empty
         // list, which is the state a user sees on every visit.
         screenshot.setContent { SearchScreen(viewModel = viewModel(indexed = 12)) }
-        screenshot.capture("search_prompt")
+        screenshot.capture(named("search_prompt"))
+    }
+
+    @Test
+    fun searchPromptWithSmartViews() {
+        // Nothing typed, with two saved folders: the views under the field are the timeline and each folder with its count.
+        // The folders are read when the screen's view model is built, so the main dispatcher has to be in place first.
+        setMainDispatcher()
+        screenshot.setContent {
+            SearchScreen(
+                viewModel = viewModel(
+                    indexed = 12,
+                    words = listOf(wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…")),
+                    folders = listOf(
+                        SmartFolder(id = "f1", name = "Invoice", query = "invoice", createdAt = 1L),
+                        SmartFolder(id = "f2", name = "Receipts over 50", query = "receipts over 50", createdAt = 2L),
+                    ),
+                ),
+            )
+        }
+        screenshot.capture("search_prompt_smart_views")
+    }
+
+    @Test
+    fun searchAnswerWithFilters() {
+        // A question with a filter: the line that says how it was read, the answer card with its page, then the results.
+        setMainDispatcher()
+        screenshot.setContent {
+            SearchScreen(
+                viewModel = viewModel(
+                    indexed = 12,
+                    words = listOf(
+                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…"),
+                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[invoice] 4471…"),
+                    ),
+                ),
+            )
+        }
+        val model = lastViewModel!!
+        model.onAction(SearchAction.SetQuery("invoice receipts"))
+        advancePastDebounce()
+        assertTrue(
+            model.uiState.value.parsed?.hasFilters == true,
+            "the query must have been read as filters, or this baseline is the plain results state under another name",
+        )
+        screenshot.capture("search_answer_filters")
     }
 
     @Test
@@ -77,7 +134,7 @@ class SearchScreenshotTest(
             model.uiState.value.hasSearched,
             "the query must have run, or this baseline is the prompt state wearing a different filename",
         )
-        screenshot.capture("search_no_results")
+        screenshot.capture(named("search_no_results"))
     }
 
     @Test
@@ -86,15 +143,19 @@ class SearchScreenshotTest(
         // the composition, and its `init` block launches the collector that runs the search — so a main
         // dispatcher installed after `setContent` arrives too late, and the collector ends up launching on a
         // `Dispatchers.Main` that nothing drives.
+        //
+        // The query is "total", not "invoice": since M6 6.4 the parser reads "invoice" as a document type (a receipt-type
+        // filter), which leaves no words for the word pass, so the question would be answered from the documents' first
+        // pages instead and never reach these hits. "total" is not a filter word, so the fixture's word hits are what answer it.
         setMainDispatcher()
         screenshot.setContent {
             SearchScreen(
                 viewModel = viewModel(
                     indexed = 12,
                     words = listOf(
-                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…total [invoice] due…"),
-                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[invoice] 4471…"),
-                        wordHit(pageId = "p3", title = "Receipt", snippet = "…thanks for [invoice]…", titleHit = true),
+                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…amount [total] due…"),
+                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[total] 4471…"),
+                        wordHit(pageId = "p3", title = "Receipt", snippet = "…thanks for the [total]…", titleHit = true),
                     ),
                 ),
             )
@@ -116,10 +177,10 @@ class SearchScreenshotTest(
         // action after composition — so installing a main dispatcher into `OsScreenshotRule` would change the
         // behaviour of twenty other baselines to fix one test.
         setMainDispatcher()
-        model.onAction(SearchAction.SetQuery("invoice"))
+        model.onAction(SearchAction.SetQuery("total"))
         advancePastDebounce()
         assertEquals(
-            "invoice",
+            "total",
             model.uiState.value.query,
             "the query must reach the view model before the capture, or this test photographs the prompt",
         )
@@ -131,7 +192,7 @@ class SearchScreenshotTest(
                 "hasSearched=${model.uiState.value.hasSearched} searching=${model.uiState.value.searching} — " +
                 "without this the baseline silently pins the prompt state again.",
         )
-        screenshot.capture("search_results")
+        screenshot.capture(named("search_results"))
     }
 
     /**
@@ -142,17 +203,64 @@ class SearchScreenshotTest(
      */
     private fun viewModel(
         indexed: Int,
-        words: List<WordHitRow> = emptyList(),
-        pages: List<IndexedPageRow> = emptyList(),
+        words: List<SearchHitRow> = emptyList(),
+        folders: List<SmartFolder> = emptyList(),
     ): SearchViewModel {
         val provider = SearchProvider(
-            dao = FakeSearchDao(words = words, pages = pages, indexed = indexed),
+            dao = FakeSearchDao(words = words, indexed = indexed),
+            dispatchers = TestDispatchers(eager = true),
+        )
+        // The live library: every document a word hit names is in it, so the hits are shown as the index found them.
+        val store = FakeDocumentStore()
+        runBlocking {
+            words.map { it.documentId }.distinct().forEach { id ->
+                store.documents.insert(
+                    DocumentEntity(
+                        id = id,
+                        kind = "SCAN",
+                        title = "Doc $id",
+                        docType = "receipt",
+                        typeConfidence = null,
+                        pageCount = 1,
+                        sizeBytes = 1L,
+                        pinned = false,
+                        color = null,
+                        sourceMode = "document",
+                        processingState = "IDLE",
+                        createdAt = 0L,
+                        updatedAt = 0L,
+                        trashedAt = null,
+                        isDraft = false,
+                    ),
+                )
+            }
+        }
+        // Each hit's snippet, with its brackets removed, is the page's text: enough for the answer card to have a sentence.
+        val semanticDao = FakeSemanticDao()
+        words.forEach { hit ->
+            semanticDao.addPage(
+                pageId = hit.pageId,
+                documentId = hit.documentId,
+                text = hit.snippet.replace("[", "").replace("]", ""),
+            )
+        }
+        val natural = NaturalSearch(
+            words = provider,
+            semantic = SemanticIndex(semanticDao, TestDispatchers(eager = true), dimension = 3),
+            semanticDao = semanticDao,
+            documents = store.documents,
+            pages = store.pages,
             dispatchers = TestDispatchers(eager = true),
         )
         return SearchViewModel(
             searchProvider = provider,
+            search = natural,
+            smartFolders = flowOf(folders),
+            libraryChanges = emptyFlow(),
+            onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
+            onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
-            onOpen = {},
+            onOpen = { _, _, _ -> },
         ).also { lastViewModel = it }
     }
 
@@ -191,19 +299,40 @@ class SearchScreenshotTest(
 
     /** A DAO that answers from memory; the screen's layout is what is under test. */
     private class FakeSearchDao(
-        private val words: List<WordHitRow>,
-        private val pages: List<IndexedPageRow>,
+        private val words: List<SearchHitRow>,
         private val indexed: Int,
     ) : SearchDao {
-        override suspend fun index(row: OcrFtsEntity) = Unit
+        override suspend fun addPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) =
+            Unit
+
+        override suspend fun retitle(documentId: String, title: String) = Unit
 
         override suspend fun unindexPage(pageId: String) = Unit
 
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int): List<WordHitRow> = words
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> = words
 
-        override suspend fun recentPages(limit: Int): List<IndexedPageRow> = pages
+        override suspend fun searchSubstring(
+            match: String,
+            needle: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = emptyList()
+
+        override suspend fun scanShort(
+            query: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = emptyList()
 
         override suspend fun indexedPageCount(): Int = indexed
 
@@ -214,41 +343,42 @@ class SearchScreenshotTest(
         override suspend fun indexedTextOf(pageId: String): String? = null
 
         override suspend fun hasPage(pageId: String): Int = 0
+
+        override suspend fun unindexed(after: String, limit: Int): List<UnindexedRow> = emptyList()
+
+        override suspend fun rebuildWords() = Unit
+
+        override suspend fun rebuildSubstrings() = Unit
     }
 
-    /**
-     * One word-pass hit.
-     *
-     * `matchInfo` is a real `matchinfo` blob rather than zeros, because the screen decodes it to decide
-     * whether to badge the row: a blob that said "no columns matched" would render a different row from a
-     * real hit and the baseline would pin the wrong thing.
-     */
+    /** One word-pass hit; a title hit is a row the screen badges. */
     private fun wordHit(
         pageId: String,
         title: String,
         snippet: String,
         titleHit: Boolean = false,
-    ): WordHitRow = WordHitRow(
+    ): SearchHitRow = SearchHitRow(
         pageId = pageId,
         documentId = "d_$pageId",
         title = title,
         snippet = snippet,
-        matchInfo = matchInfo(textHits = if (titleHit) 0 else 1, titleHits = if (titleHit) 1 else 0),
+        score = -1.0,
+        titleMatched = titleHit,
+        updatedAt = 0L,
     )
 
-    /** A `matchinfo` blob for one phrase across four columns, little-endian as SQLite writes it. */
-    private fun matchInfo(textHits: Int, titleHits: Int): ByteArray {
-        val buffer = ByteBuffer.allocate((3 + 4 + 1 + 4) * 4).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.putInt(1)
-        buffer.putInt(1)
-        buffer.putInt(4)
-        buffer.putInt(0).putInt(0).putInt(textHits).putInt(titleHits)
-        return buffer.array()
-    }
-
     companion object {
+        /**
+          * The no-window baselines over the full matrix, then the same matrix at each window class (FR-UX-008), so the
+          * results list is seen at a phone, a medium window and a wide one in every theme, glass tier, direction and
+          * font scale.
+         */
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun variants(): List<ThemeVariant> = ThemeVariant.all
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
+        fun cases(): List<Array<Any?>> =
+            ThemeVariant.all.map { arrayOf<Any?>(it, null) } +
+                ThemeVariant.all.flatMap { variant ->
+                    TestWindow.windowClasses.map { window -> arrayOf<Any?>(variant, window) }
+                }
     }
 }

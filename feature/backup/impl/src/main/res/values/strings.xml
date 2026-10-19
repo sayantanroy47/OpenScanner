@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Settings → Backup (FR-SND-013) -->
+    <string name="os_feature_backup_impl_section_title">Backup</string>
+    <string name="os_feature_backup_impl_section_subtitle">An encrypted copy of your whole library, for this phone or a new one</string>
+    <string name="os_feature_backup_impl_back_up_now">Back up now</string>
+    <string name="os_feature_backup_impl_back_up_now_subtitle">Save an encrypted backup file where you choose</string>
+    <string name="os_feature_backup_impl_restore">Restore from a backup</string>
+    <string name="os_feature_backup_impl_restore_subtitle">Replace this library with the one in a backup file</string>
+    <string name="os_feature_backup_impl_schedule_title">Scheduled backups</string>
+    <string name="os_feature_backup_impl_schedule_off">Off</string>
+    <string name="os_feature_backup_impl_schedule_daily">Daily</string>
+    <string name="os_feature_backup_impl_schedule_weekly">Weekly</string>
+    <string name="os_feature_backup_impl_target_label">Where they go</string>
+    <string name="os_feature_backup_impl_target_folder">A folder</string>
+    <string name="os_feature_backup_impl_target_folder_none">Choose a folder. The newest 5 backups are kept there.</string>
+    <string name="os_feature_backup_impl_target_folder_chosen">The folder you chose. The newest 5 backups are kept there.</string>
+    <string name="os_feature_backup_impl_target_chosen">Chosen</string>
+    <string name="os_feature_backup_impl_target_destination">In a Backups folder, over Wi-Fi while charging</string>
+    <string name="os_feature_backup_impl_passphrase_title">Backup passphrase</string>
+    <string name="os_feature_backup_impl_passphrase_set">Set. Scheduled backups are encrypted with it.</string>
+    <string name="os_feature_backup_impl_passphrase_not_set">Not set</string>
+    <string name="os_feature_backup_impl_passphrase_change">Change</string>
+    <string name="os_feature_backup_impl_last_title">Last backup</string>
+    <string name="os_feature_backup_impl_last_never">No scheduled backup yet</string>
+    <string name="os_feature_backup_impl_last_ok">%1$s, %2$s</string>
+    <string name="os_feature_backup_impl_last_failed">Failed %1$s. %2$s</string>
+    <string name="os_feature_backup_impl_restored_notice">Your library was restored on %1$s. Reconnect your destinations and set the app lock again: sign-ins and the lock stay on the phone they were made on.</string>
+    <string name="os_feature_backup_impl_rolled_back_notice">The restored library could not start, so your earlier library was put back.</string>
+    <string name="os_feature_backup_impl_restore_failed_notice">The restore could not be completed. Your library is as it was.</string>
+
+    <!-- The passphrase -->
+    <string name="os_feature_backup_impl_passphrase_field">Passphrase</string>
+    <string name="os_feature_backup_impl_passphrase_again">Passphrase again</string>
+    <string name="os_feature_backup_impl_passphrase_mismatch">The two passphrases are different</string>
+    <string name="os_feature_backup_impl_passphrase_dialog_text">Scheduled backups are encrypted with this passphrase. It is kept on this phone only. A backup cannot be opened without it, so keep a copy somewhere safe.</string>
+    <string name="os_feature_backup_impl_strength_too_short">At least 8 characters</string>
+    <string name="os_feature_backup_impl_strength_weak">Weak: a longer phrase is harder to guess</string>
+    <string name="os_feature_backup_impl_strength_fair">Fair</string>
+    <string name="os_feature_backup_impl_strength_strong">Strong</string>
+    <string name="os_feature_backup_impl_save">Save</string>
+    <string name="os_feature_backup_impl_cancel">Cancel</string>
+
+    <!-- Back up now -->
+    <string name="os_feature_backup_impl_backup_title">Back up now</string>
+    <string name="os_feature_backup_impl_backup_subtitle">Encrypted with a passphrase you choose</string>
+    <string name="os_feature_backup_impl_backup_intro">The backup holds every document, page, folder, tag and note. It does not hold sign-ins, the app lock or your settings.</string>
+    <string name="os_feature_backup_impl_backup_keep_passphrase">Without the passphrase nobody can open the backup, including you. Keep a copy somewhere safe.</string>
+    <string name="os_feature_backup_impl_backup_choose">Choose where to save</string>
+    <string name="os_feature_backup_impl_backup_working_start">Preparing the backup…</string>
+    <string name="os_feature_backup_impl_backup_working">Backing up… %1$d%%</string>
+    <string name="os_feature_backup_impl_backup_done">Backup saved</string>
+    <string name="os_feature_backup_impl_backup_done_detail">%1$s, %2$s</string>
+    <string name="os_feature_backup_impl_backup_failed">The backup was not saved</string>
+    <string name="os_feature_backup_impl_done">Done</string>
+    <plurals name="os_feature_backup_impl_documents">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <plurals name="os_feature_backup_impl_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+
+    <!-- Restore -->
+    <string name="os_feature_backup_impl_restore_title">Restore</string>
+    <string name="os_feature_backup_impl_restore_screen_subtitle">From an OpenScanner backup file</string>
+    <string name="os_feature_backup_impl_restore_intro">Choose the backup file, then type its passphrase. Every file is checked before anything changes.</string>
+    <string name="os_feature_backup_impl_restore_choose">Choose a backup file</string>
+    <string name="os_feature_backup_impl_restore_chosen">Backup file chosen. Choose another</string>
+    <string name="os_feature_backup_impl_restore_open">Open backup</string>
+    <string name="os_feature_backup_impl_restore_working_start">Opening the backup…</string>
+    <string name="os_feature_backup_impl_restore_working">Checking the backup… %1$d%%</string>
+    <string name="os_feature_backup_impl_preview_title">What this backup holds</string>
+    <string name="os_feature_backup_impl_preview_counts">%1$s and %2$s</string>
+    <string name="os_feature_backup_impl_preview_made">Made %1$s by OpenScanner %2$s</string>
+    <string name="os_feature_backup_impl_preview_warning">Restoring replaces the library on this phone with the one in the backup. The documents here now will be gone.</string>
+    <string name="os_feature_backup_impl_preview_secrets">Sign-ins to destinations, the app lock and the text of the barcode history are not in a backup. After the restore, reconnect your destinations and set the app lock again.</string>
+    <string name="os_feature_backup_impl_preview_confirm">Replace my library</string>
+    <string name="os_feature_backup_impl_confirm_title">Replace this library?</string>
+    <string name="os_feature_backup_impl_confirm_text">OpenScanner restarts with the library from the backup. The library it replaces is kept until the restored one has started.</string>
+    <string name="os_feature_backup_impl_restore_restarting">Restarting…</string>
+    <string name="os_feature_backup_impl_restore_failed">The backup was not restored</string>
+    <string name="os_feature_backup_impl_try_again">Try again</string>
+    <string name="os_feature_backup_impl_back">Back</string>
+
+    <!-- Why a backup could not be read or written -->
+    <string name="os_feature_backup_impl_error_not_a_backup">This file is not an OpenScanner backup.</string>
+    <string name="os_feature_backup_impl_error_unsupported">This backup was made in a format this version of OpenScanner does not know. Update the app, then try again.</string>
+    <string name="os_feature_backup_impl_error_wrong_passphrase">That passphrase does not open this backup.</string>
+    <string name="os_feature_backup_impl_error_corrupt">This backup is damaged: part of it has changed since it was made.</string>
+    <string name="os_feature_backup_impl_error_truncated">This backup is incomplete: the file ends early. Copy it again, then try again.</string>
+    <string name="os_feature_backup_impl_error_newer_schema">This backup is from a newer version of OpenScanner. Update the app, then restore.</string>
+    <string name="os_feature_backup_impl_error_verify">The files in this backup do not match its own list, so nothing was restored.</string>
+    <string name="os_feature_backup_impl_error_no_space">There is not enough free space. A restore needs twice the backup\'s size.</string>
+    <string name="os_feature_backup_impl_error_generic">The file could not be read or written.</string>
+
+    <!-- Why a scheduled backup failed -->
+    <string name="os_feature_backup_impl_reason_no_passphrase">No passphrase is set for scheduled backups.</string>
+    <string name="os_feature_backup_impl_reason_no_target">Choose where scheduled backups go.</string>
+    <string name="os_feature_backup_impl_reason_folder_lost">OpenScanner can no longer write to the folder. Choose it again.</string>
+    <string name="os_feature_backup_impl_reason_no_space">There was not enough free space to make the backup.</string>
+    <string name="os_feature_backup_impl_reason_write_failed">The backup could not be written.</string>
+    <string name="os_feature_backup_impl_reason_not_allowed">Your organisation does not allow this destination.</string>
+    <string name="os_feature_backup_impl_reason_destination_gone">The destination is no longer available.</string>
+    <string name="os_feature_backup_impl_reason_sign_in">Sign in to the destination again.</string>
+    <string name="os_feature_backup_impl_reason_upload_failed">The destination refused the backup.</string>
+    <string name="os_feature_backup_impl_reason_gave_up">The destination did not take the backup after several tries.</string>
+
+    <!-- Notifications -->
+    <string name="os_feature_backup_impl_notify_running">Backing up your library</string>
+    <string name="os_feature_backup_impl_notify_failed">Scheduled backup failed</string>
+    <string name="os_feature_backup_impl_notify_channel_progress">Backup in progress</string>
+    <string name="os_feature_backup_impl_notify_channel_results">Backup problems</string>
+</resources>

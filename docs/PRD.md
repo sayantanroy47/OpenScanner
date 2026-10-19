@@ -775,7 +775,8 @@ in the portal.
     the Save button in review).
   - Paper texture at a whisper: pre-baked, never animated. Dark mode is warm graphite card stock; light mode is
     warm off-white.
-  - No glowing outlines on ordinary controls. Icons are bare line icons, never boxed.
+  - No glowing outlines on ordinary controls. Icons are bare line icons, never boxed (the Fold family, with one
+    saffron detail on the active icon).
 - **Navigation:** a trimmed floating glass dock with three stops: **Library**, the **Scan orb** (in a round
   cut-out) and **Settings**. Search lives at the top of the library.
 - **Tools drawer:** removed from v1.0. Tools return with the PDF suite (v1.1).
@@ -796,6 +797,15 @@ in the portal.
   and five typefaces that were compared.
 - **Motion:** purposeful (rise, press, detection light, filter sweep, processing shimmer, capture
   fly-in), and all of it is disabled by reduce-motion and battery saver.
+- **Signature details (idea board, 2026-10-15):** the owner picked 20 of 30 ideas from
+  [design/explorations/2026-10-ui-idea-board.html](design/explorations/2026-10-ui-idea-board.html) (private artifact
+  https://claude.ai/artifact/8aDeyWhPKeyk5FmsmugPy8). They extend Quiet glass rather than replace it: the Fold icon
+  family with moving icons, paper-cut spot icons and drawn empty scenes, glass that catches a tilt light, the orb's
+  hold-for-modes fan and its hand-off into the camera as the shutter, a dock that tucks on scroll, living stacks, a
+  Continue card, wide titles that collapse, the light-trace edge, calm guidance words, the page lift, the darkroom
+  reveal, a glass loupe, pages with weight, the cover opening into the document, a desk lamp in the paper, and three
+  more theme families (Lamplight, Ink, Linen). The list and where each lives is in
+  [design/README.md](design/README.md#signature-details-idea-board-picked-2026-10-15).
 - **Superseded:** the earlier "Calm paper" direction, and the louder "Glass on paper" (four-tab dock,
   Tools drawer, glowing teal rims and border beam on ordinary controls).
 - **Home:** the library (search at the top, recent documents). Folders arrive in v1.1.

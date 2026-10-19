@@ -28,11 +28,11 @@ class OriginalPageSource(
         val selected = spec.pageRange.indices(all.size).mapNotNull { index -> all.getOrNull(index) }
 
         selected.mapNotNull { page ->
-            val bytes = runCatching { java.io.File(page.originalPath).readBytes() }.getOrNull()
-                ?: return@mapNotNull null
+            val file = java.io.File(page.originalPath)
+            if (!file.isFile || file.length() == 0L) return@mapNotNull null
             ExportPage(
                 index = page.index,
-                jpeg = bytes,
+                load = { file.readBytes() },
                 widthPx = page.width,
                 heightPx = page.height,
                 recipe = page.recipe,

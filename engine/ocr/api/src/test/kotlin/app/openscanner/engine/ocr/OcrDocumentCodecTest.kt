@@ -208,4 +208,40 @@ class OcrDocumentCodecTest {
         assertThat(degenerate.hasUsableBox).isFalse()
         assertThat(word("x", 0.1f, 0.1f, 0.2f, 0.2f).hasUsableBox).isTrue()
     }
+
+    @Test
+    fun `alternatives and sharpness survive a round trip, and a word with none writes nothing for them`() {
+        val doubtful = word("Inv0ice", 0.1f, 0.1f, 0.3f, 0.13f, confidence = 0.6f)
+            .copy(alternatives = listOf("Invoice", "Inv0ice"))
+        val sure = word("total", 0.35f, 0.1f, 0.5f, 0.13f)
+        val original = result(lines = listOf(OcrLine(listOf(doubtful, sure)))).copy(sharpness = 0.82f)
+
+        val encoded = OcrDocumentCodec.encode(original)
+        val decoded = OcrDocumentCodec.decode(encoded)!!
+
+        assertThat(decoded).isEqualTo(original)
+        assertThat(decoded.words[0].alternatives).containsExactly("Invoice", "Inv0ice").inOrder()
+        assertThat(decoded.sharpness).isEqualTo(0.82f)
+        // Only the doubtful word has the key: the file stays as small as it was for the words a model was sure of.
+        assertThat(Regex("\"alternatives\"").findAll(encoded).count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `a version 1 file, written before alternatives and sharpness, still decodes and has neither`() {
+        val v1 = """
+            {"version":1,"pageId":"p1","languageTag":"en","engine":"paddleocr","engineVersion":"pp-ocrv5-mobile-2",
+             "userEdited":false,
+             "lines":[{"blockIndex":0,"words":[{"text":"Hello","corners":[0.1,0.1,0.2,0.1,0.2,0.2,0.1,0.2],"confidence":0.9}]}]}
+        """.trimIndent()
+
+        val decoded = OcrDocumentCodec.decode(v1)!!
+
+        assertThat(decoded.words.single().text).isEqualTo("Hello")
+        assertThat(decoded.words.single().alternatives).isEmpty()
+        assertThat(decoded.sharpness).isNull()
+        // It is an older file, not the current one: a reader that cares (a backfill) can tell.
+        assertThat(OcrDocumentCodec.isCurrentVersion(v1)).isFalse()
+        // And what is written from it is version 2.
+        assertThat(OcrDocumentCodec.isCurrentVersion(OcrDocumentCodec.encode(decoded))).isTrue()
+    }
 }

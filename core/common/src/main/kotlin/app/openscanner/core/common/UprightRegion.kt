@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.common
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.os.Build
+import java.io.Closeable
+import java.io.File
+
+/**
+ * Decodes a small region of a large JPEG at full detail, the right way up (M1 1.5-07).
+ *
+ * The crop editor's magnifier loupe shows a few hundred pixels of the original around the finger, enlarged. The
+ * editor itself holds a screen-sized bitmap, so enlarging *that* would be blurry exactly where the user needs to see
+ * the corner. `BitmapRegionDecoder` reads only the requested tiles from the file, so a 48-megapixel original costs a
+ * few hundred kilobytes here instead of a few hundred megabytes.
+ *
+ * Regions are given as fractions of the **upright** picture, the same space the crop quad lives in; the EXIF turn is
+ * undone on the way in (the decoder reads raw pixels) and applied on the way out.
+ */
+class UprightRegion private constructor(
+    private val decoder: BitmapRegionDecoder,
+    private val rotation: Int,
+) : Closeable {
+    /** The raw picture's size, which is the upright size swapped when the turn is a quarter. */
+    private val rawWidth = decoder.width
+    private val rawHeight = decoder.height
+
+    /**
+     * The region [left]..[bottom] (fractions of the upright picture), decoded so that it is about [targetPx] wide.
+     * The result may be a little larger than asked: the decoder only subsamples by powers of two.
+     */
+    fun decode(left: Float, top: Float, right: Float, bottom: Float, targetPx: Int): Bitmap? {
+        val raw = toRaw(left, top, right, bottom)
+        val rect = Rect(
+            (raw[0] * rawWidth).toInt().coerceIn(0, rawWidth - 1),
+            (raw[1] * rawHeight).toInt().coerceIn(0, rawHeight - 1),
+            (raw[2] * rawWidth).toInt().coerceIn(1, rawWidth),
+            (raw[3] * rawHeight).toInt().coerceIn(1, rawHeight),
+        )
+        if (rect.width() <= 0 || rect.height() <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            var sample = 1
+            while (rect.width() / (sample * 2) >= targetPx) sample *= 2
+            inSampleSize = sample
+        }
+        val bitmap = runCatching { decoder.decodeRegion(rect, options) }.getOrNull() ?: return null
+        if (rotation == 0) return bitmap
+        val turned = Bitmap.createBitmap(
+            bitmap,
+            0,
+            0,
+            bitmap.width,
+            bitmap.height,
+            Matrix().apply { postRotate(rotation.toFloat()) },
+            true,
+        )
+        if (turned !== bitmap) bitmap.recycle()
+        return turned
+    }
+
+    /** An upright rectangle as a raw one: the inverse of the clockwise turn the EXIF tag asks for. */
+    private fun toRaw(l: Float, t: Float, r: Float, b: Float): FloatArray = when (rotation) {
+        90 -> floatArrayOf(t, 1f - r, b, 1f - l)
+        180 -> floatArrayOf(1f - r, 1f - b, 1f - l, 1f - t)
+        270 -> floatArrayOf(1f - b, l, 1f - t, r)
+        else -> floatArrayOf(l, t, r, b)
+    }
+
+    override fun close() = decoder.recycle()
+
+    companion object {
+        /** Opens [path] for region reads, or null if it is not a decodable image. */
+        fun open(path: String): UprightRegion? {
+            val file = File(path)
+            if (!file.isFile) return null
+            val rotation = file.inputStream().use { UprightBitmap.rotationOf(it) }
+            val decoder = runCatching { newDecoder(path) }.getOrNull() ?: return null
+            return UprightRegion(decoder, rotation)
+        }
+
+        /**
+         * The path overload arrived in API 31; before it the only way in was the overload whose second argument,
+         * "shareable", the platform has since deprecated and ignores. The deprecation is the platform's, and the
+         * minimum API level here (26) is the reason the old call cannot simply be dropped.
+         */
+        @Suppress("DEPRECATION")
+        private fun newDecoder(path: String): BitmapRegionDecoder = if (Build.VERSION.SDK_INT >=
+            Build.VERSION_CODES.S
+        ) {
+            BitmapRegionDecoder.newInstance(path)
+        } else {
+            BitmapRegionDecoder.newInstance(path, false)
+        }
+    }
+}

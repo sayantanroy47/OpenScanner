@@ -69,3 +69,18 @@ an optional accelerator in `play`. Research in October 2026 changed the picture:
   violation in another app.
 - **ncnn:** BSD-3 and fast on CPU, but models need conversion. Kept as the fallback.
 - **Stock ONNX Runtime AAR:** 33 MB arm64 library, and telemetry is not compiled out.
+
+## Amendment, 2026-10-08 (M1 Phase 1.3)
+
+- **The page detector is our own, trained on synthetic data.** The published corner networks are either research-only
+  in their training data or have no weight licence; see `docs/models.md`. `page_corners_v1` is 412 K parameters, takes the
+  camera's Y plane at 192 px, and does its soft-argmax inside the graph.
+- **One runtime module.** `engine:ml:onnx` owns the environment, the per-tier thread policy (1, 2, 3 intra-op threads),
+  the SHA-256 check before a session opens, and release on memory trim. A model that fails its hash degrades to the
+  classic detector with the reason logged.
+- **The runtime is the published Android AAR, not a minimal build from source.** ADR-0013 prefers a reduced-operator build;
+  that is a release-size optimisation (NFR-SIZE-001) and is deferred to Phase 1.26 with the other size work. The model uses
+  only Conv, Relu, Add, Resize, Softmax, ReduceSum and Gemm, so the reduced build is a configuration, not a redesign.
+- **Tracking is pure Kotlin.** A pyramidal Lucas-Kanade tracker over four 15-pixel windows costs less than the pyramid copy
+  a native library would also need, so OpenCV is not a dependency of this phase (it returns in 1.18, which needs
+  `findHomography` for stitching).

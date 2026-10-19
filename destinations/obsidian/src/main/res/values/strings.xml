@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- The destination's name in the share sheet and in Destinations settings. Product names: not translated. -->
+    <string name="os_destinations_obsidian_label" translatable="false">Obsidian or Logseq</string>
+
+    <!-- The setup screen: the vault folder, and the vault's name in Obsidian (FR-SND-015). -->
+    <string name="os_destinations_obsidian_setup_title">Obsidian or Logseq</string>
+    <string name="os_destinations_obsidian_setup_subtitle">Each document is written into your vault as a Markdown note, with its file beside it in an attachments folder. Notes go under OpenScanner in the folder you choose; Obsidian and Logseq both read them.</string>
+    <string name="os_destinations_obsidian_choose">Choose the vault folder</string>
+    <string name="os_destinations_obsidian_folder_none">No folder chosen yet.</string>
+    <string name="os_destinations_obsidian_folder_chosen">Folder: %1$s</string>
+    <string name="os_destinations_obsidian_name_label">Vault name in Obsidian</string>
+    <string name="os_destinations_obsidian_name_hint">Usually the folder\'s name. Obsidian opens a vault by this name.</string>
+    <string name="os_destinations_obsidian_save">Save</string>
+    <string name="os_destinations_obsidian_open">Open the vault in Obsidian</string>
+    <string name="os_destinations_obsidian_forget">Forget this vault</string>
+</resources>

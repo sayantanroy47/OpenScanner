@@ -6,6 +6,8 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.RecipeOp
+import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.SourceMode
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
@@ -27,9 +29,12 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
  * direction is a property of the book, not of the app, and a user photographing a manga should not have
  * to find a switch.
  *
- * The crop's gutter margin is the one number worth explaining. A hardback's pages curve into the spine,
- * so the geometric middle of the frame is not the middle of the text: [GUTTER_FRACTION] trims a little
- * from each side of the join, which is what keeps the neighbouring page's edge out of the crop.
+ * **Where the spread is cut.** Not at the frame's middle: a person framing a spread by eye is rarely centred on the
+ * spine, and a few percent of error puts a column of the other page at the edge of a crop. The [GutterFinder] looks
+ * for the shaded valley of the binding in the picture just taken, and the cut goes there. When it finds nothing clear
+ * - a flat scan of a pamphlet, a spread with no shading - the cut is the middle, as it was before. The crop's gutter
+ * margin is the other number worth explaining: a hardback's pages curve into the spine, so [GUTTER_FRACTION] trims a
+ * little from each side of the join, which is what keeps the neighbouring page's edge out of the crop.
  */
 open class BookCaptureMode(
     private val rightToLeft: Boolean,
@@ -45,6 +50,8 @@ open class BookCaptureMode(
             defaultDocType = DocumentType.BOOK,
             sourceMode = SourceMode.BOOK,
         ),
+        // A book is turned page by page with the phone on a stand (M1 1.17-02).
+        pageTurnCapture = true,
     ) {
     /**
      * Splits the captured spread into two pages.
@@ -65,15 +72,15 @@ open class BookCaptureMode(
         val ordered = pages.toMutableList().apply { add(spreadIndex + 1, right) }
         context.reorderPages(ordered)
 
-        val leftQuad = halfQuad(Half.LEFT)
-        val rightQuad = halfQuad(Half.RIGHT)
+        val gutter = context.lumaOf(spread, LOOK_EDGE_PX)?.let(GutterFinder::find) ?: GutterFinder.GUESS
+        val leftQuad = halfQuad(Half.LEFT, gutter.fraction)
+        val rightQuad = halfQuad(Half.RIGHT, gutter.fraction)
         if (rightToLeft) {
-            // The first page of a right-to-left book is the one on the right of the spread.
+            // The first page of a right-to-left book is the one on the right of the spread, so the page that is first
+            // in the order takes the right half and the copy after it takes the left. (An earlier version also
+            // moved the copy in front, which put the pages back in left-to-right order.)
             context.setCrop(spread, rightQuad)
             context.setCrop(right, leftQuad)
-            context.reorderPages(
-                ordered.toMutableList().apply { add(spreadIndex, removeAt(spreadIndex + 1)) },
-            )
         } else {
             context.setCrop(spread, leftQuad)
             context.setCrop(right, rightQuad)
@@ -81,14 +88,18 @@ open class BookCaptureMode(
 
         context.setFilter(spread, FilterIds.MAGIC_COLOR)
         context.setFilter(right, FilterIds.MAGIC_COLOR)
+        // A page of an open book is curved and held by thumbs: both clean-ups are on by default, and the person can switch
+        // either off in review (M1 1.17). Each decides for itself that there is nothing to do, so a flat page is left alone.
+        context.setRecipeOps(spread, DEFAULT_OPS)
+        context.setRecipeOps(right, DEFAULT_OPS)
         context.setDocumentType(DocumentType.BOOK, confidence = null)
         return true
     }
 
     /** The crop for one half of a spread, with the gutter trimmed from the join. */
-    private fun halfQuad(half: Half): Quad {
-        val left = if (half == Half.LEFT) 0f else 0.5f + GUTTER_FRACTION
-        val right = if (half == Half.LEFT) 0.5f - GUTTER_FRACTION else 1f
+    private fun halfQuad(half: Half, gutter: Float): Quad {
+        val left = if (half == Half.LEFT) 0f else gutter + GUTTER_FRACTION
+        val right = if (half == Half.LEFT) gutter - GUTTER_FRACTION else 1f
         // Full height: the page's top and bottom are the frame's, because the user has already framed
         // the spread. The detector's own quad, when one was used, is the *spread's* quad and applying
         // it to each half would crop each page twice.
@@ -106,6 +117,12 @@ open class BookCaptureMode(
         const val MODE_ID = "book"
         const val MODE_ID_RTL = "book_rtl"
 
+        /** Straighten the lines (found from the text) and take the fingers out of the margins. */
+        private val DEFAULT_OPS = listOf(
+            RecipeOp(RecipeOpIds.DEWARP, version = 1, parameters = mapOf("mode" to "auto")),
+            RecipeOp(RecipeOpIds.FINGER_REMOVAL, version = 1),
+        )
+
         /**
          * How much of the join to trim from each half.
          *
@@ -113,6 +130,9 @@ open class BookCaptureMode(
          * percent is enough to drop the neighbouring page's edge without eating a character.
          */
         const val GUTTER_FRACTION = 0.02f
+
+        /** The size the spread is looked at in: the spine is a wide feature and needs no more detail than this. */
+        private const val LOOK_EDGE_PX = 640
     }
 }
 

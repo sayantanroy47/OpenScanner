@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.core.domain.search
+
+import java.text.Normalizer
+
+/**
+ * Answers a question in plain words from the pages that matched it, and says where it came from (M6 6.4, FR-AI-014).
+ *
+ * This is extractive, not generative: the answer is a sentence the page already contains, chosen because it holds the
+ * most of the question's words. No model writes it, so it cannot say anything the page does not say, and every answer
+ * carries the page it came from. A generative answer is phase 9.2's, behind the gateway.
+ */
+object AnswerComposer {
+    /** One page that matched, with the text the answer may be drawn from. [pageNumber] is 1-based, as a reader counts. */
+    data class Passage(
+        val pageId: String,
+        val documentId: String,
+        val title: String,
+        val pageNumber: Int,
+        val text: String,
+    )
+
+    /** Where a piece of the answer is found: the page, and the words around it. */
+    data class Citation(
+        val pageId: String,
+        val documentId: String,
+        val title: String,
+        val pageNumber: Int,
+        val snippet: String,
+    )
+
+    /** The sentence that best answers the question, and the citation of the page it is on. */
+    data class DirectAnswer(
+        val sentence: String,
+        val citation: Citation,
+    )
+
+    /**
+     * @param direct the best sentence, or null when no matched page contains any word of the question.
+     * @param citations one per matched page, in the order the pages were given, so the first is the best-ranked page.
+     */
+    data class Answer(
+        val direct: DirectAnswer?,
+        val citations: List<Citation>,
+    )
+
+    /** Longest sentence shown in full; a longer one is cut and marked, so a result row stays one readable block. */
+    const val MAX_SENTENCE_CHARS: Int = 240
+
+    /**
+     * Composes the answer to [question] from [passages], given best first.
+     *
+     * @param maxCitations how many pages to cite at most.
+     */
+    fun compose(question: String, passages: List<Passage>, maxCitations: Int = DEFAULT_CITATIONS): Answer {
+        val terms = termsOf(question)
+        val ranked = passages.map { passage -> passage to bestSentence(terms, passage.text) }
+        val citations = ranked.take(maxCitations).map { (passage, best) ->
+            Citation(
+                pageId = passage.pageId,
+                documentId = passage.documentId,
+                title = passage.title,
+                pageNumber = passage.pageNumber,
+                snippet = best?.let { trim(it.sentence) } ?: leadingSnippet(passage.text),
+            )
+        }
+        // The first page that holds a sentence with a question word is the answer. Ties go to the better-ranked page.
+        val direct = ranked.firstNotNullOfOrNull { (passage, best) ->
+            best?.let { found ->
+                DirectAnswer(
+                    sentence = trim(found.sentence),
+                    citation = Citation(
+                        pageId = passage.pageId,
+                        documentId = passage.documentId,
+                        title = passage.title,
+                        pageNumber = passage.pageNumber,
+                        snippet = trim(found.sentence),
+                    ),
+                )
+            }
+        }
+        return Answer(direct = direct, citations = citations)
+    }
+
+    /** The question's words, folded for comparison and without the very short ones that match everything. */
+    internal fun termsOf(question: String): List<String> = fold(question)
+        .split(NON_WORD)
+        .filter { it.length >= MIN_TERM_LENGTH }
+        .distinct()
+
+    private class Found(val sentence: String, val score: Int)
+
+    /** The sentence holding the most distinct question words, or null when it holds none. The earliest wins a tie. */
+    private fun bestSentence(terms: List<String>, text: String): Found? {
+        if (terms.isEmpty()) return null
+        var best: Found? = null
+        for (sentence in sentencesOf(text)) {
+            val folded = fold(sentence)
+            val score = terms.count { folded.contains(it) }
+            if (score > 0 && (best == null || score > best.score)) best = Found(sentence, score)
+        }
+        return best
+    }
+
+    private fun sentencesOf(text: String): List<String> = text
+        .split(SENTENCE_BREAK)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    private fun leadingSnippet(text: String): String {
+        val flat = text.trim().replace(WHITESPACE, " ")
+        return trim(flat)
+    }
+
+    private fun trim(sentence: String): String {
+        val flat = sentence.replace(WHITESPACE, " ").trim()
+        return if (flat.length <= MAX_SENTENCE_CHARS) flat else flat.take(MAX_SENTENCE_CHARS - 1).trimEnd() + "…"
+    }
+
+    /** Lower case, accents removed, so "Résumé" and "resume" compare equal, as they do in the full-text index. */
+    internal fun fold(text: String): String =
+        Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+
+    private const val DEFAULT_CITATIONS = 3
+    private const val MIN_TERM_LENGTH = 2
+    private val MARKS = Regex("\\p{M}+")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val SENTENCE_BREAK = Regex("(?<=[.!?])\\s+|\\n+")
+    private val WHITESPACE = Regex("\\s+")
+}

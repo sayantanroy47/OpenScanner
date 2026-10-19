@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.openscanner.feature.money.impl
+
+import app.openscanner.core.data.money.WarrantyDraft
+import app.openscanner.core.data.money.WarrantyRepository
+import app.openscanner.core.domain.money.ReportLabels
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.WarrantyId
+import app.openscanner.core.testing.TestDispatchers
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import java.time.LocalDate
+
+/** M2 6.2-05, FR-AI-013: the warranty form — its fields and their problems, the expiry once saved, the links to documents, and the claim pack. */
+class WarrantyEditorViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val fixture = LedgerFixture()
+    private val fake = FakeMoneyUseCases()
+    private val warranties = WarrantyRepository(
+        warranties = fixture.store.warranties,
+        dispatchers = TestDispatchers(eager = true),
+        now = { 1L },
+        today = { fixture.today },
+    )
+
+    private fun labels() = ReportLabels(
+        reportHeading = "Report", period = "Period", entries = "Entries", totals = "Total", date = "Date", vendor = "Vendor",
+        category = "Category", amount = "Amount", warrantyHeading = "Warranty", product = "Product", model = "Model", serial = "Serial",
+        purchased = "Purchased", months = "Months", expires = "Expires", status = "Status", statusActive = "Active",
+        statusSoon = "Soon", statusExpired = "Expired", item = "Item", detail = "Detail", receipt = "Receipt", photo = "Photo",
+        linked = "Linked", notLinked = "Not linked", generated = "Made on", receipts = "Receipts",
+    )
+
+    private fun editor(id: String? = null) = WarrantyEditorViewModel(
+        warrantyId = id,
+        warranties = warranties,
+        documentList = flowOf(emptyList()),
+        actions = fake,
+        today = { fixture.today },
+    )
+
+    private fun fill(vm: WarrantyEditorViewModel, purchased: String = "2025-01-15", months: String = "24") {
+        vm.onField(WarrantyField.PRODUCT, "Kettle")
+        vm.onField(WarrantyField.PURCHASED_ON, purchased)
+        vm.onField(WarrantyField.MONTHS, months)
+    }
+
+    @Test
+    fun a_new_warranty_opens_with_today_as_its_purchase_date() = runTest {
+        val state = editor().state.first { it.loaded }
+
+        assertThat(state.isNew).isTrue()
+        assertThat(state.purchasedOn).isEqualTo("2026-10-17")
+    }
+
+    @Test
+    fun a_saved_warranty_shows_its_expiry_and_is_kept() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm)
+
+        vm.save()
+        val state = vm.state.first { it.saved != null }
+
+        assertThat(state.saved!!.expiresOn).isEqualTo(LocalDate.of(2027, 1, 14))
+        assertThat(warranties.warranty(state.saved!!.id)).isEqualTo(state.saved)
+    }
+
+    @Test
+    fun a_term_that_is_not_a_number_is_named_and_nothing_is_saved() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm, months = "two")
+
+        vm.save()
+
+        assertThat(vm.state.value.problem).isEqualTo(WarrantyProblem.MONTHS)
+        assertThat(vm.state.value.saved).isNull()
+    }
+
+    @Test
+    fun a_purchase_in_the_future_is_named_as_such() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm, purchased = "2030-01-01")
+
+        vm.save()
+
+        assertThat(vm.state.value.problem).isEqualTo(WarrantyProblem.FUTURE_DATE)
+    }
+
+    @Test
+    fun a_claim_pack_needs_a_complete_warranty_and_is_offered_with_its_path() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        vm.claimPack(labels())
+        assertThat(fake.packedWarranties).isEmpty()
+
+        fill(vm)
+        vm.save()
+        vm.state.first { it.saved != null }
+        vm.claimPack(labels())
+        val state = vm.state.first { it.claimPackPath != null }
+
+        assertThat(fake.packedWarranties.single().product).isEqualTo("Kettle")
+        assertThat(state.claimPackPath).isEqualTo("/shared/claim.zip")
+        assertThat(state.packing).isFalse()
+    }
+
+    @Test
+    fun a_receipt_linked_but_not_yet_saved_is_saved_first_and_is_in_the_claim_pack() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm)
+        vm.linkDocument(DocumentSlot.RECEIPT, DocumentId("receipt-1"))
+
+        vm.claimPack(labels())
+        vm.state.first { it.claimPackPath != null }
+
+        assertThat(fake.packedWarranties.single().receiptDocumentId).isEqualTo(DocumentId("receipt-1"))
+    }
+
+    @Test
+    fun a_linked_receipt_is_kept_and_closes_the_picker_and_can_be_removed() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        vm.openPicker(DocumentSlot.RECEIPT)
+        assertThat(vm.state.value.picking).isEqualTo(DocumentSlot.RECEIPT)
+
+        vm.linkDocument(DocumentSlot.RECEIPT, DocumentId("receipt-1"))
+        assertThat(vm.state.value.receiptDocumentId).isEqualTo(DocumentId("receipt-1"))
+        assertThat(vm.state.value.picking).isNull()
+
+        vm.unlinkDocument(DocumentSlot.RECEIPT)
+        assertThat(vm.state.value.receiptDocumentId).isNull()
+    }
+
+    @Test
+    fun an_existing_warranty_opens_with_its_fields_and_a_delete_can_be_undone() = runTest {
+        val saved = warranties.save(WarrantyDraft("Toaster", "T-9", "SN-7", LocalDate.of(2025, 2, 1), 12)).getOrNull()!!
+        val vm = editor(id = saved.id.value)
+
+        val loaded = vm.state.first { it.loaded && it.product.isNotEmpty() }
+        assertThat(loaded.product).isEqualTo("Toaster")
+        assertThat(loaded.months).isEqualTo("12")
+
+        vm.delete()
+        vm.state.first { it.deleted != null }
+        assertThat(warranties.warranty(saved.id)).isNull()
+
+        vm.undoDelete()
+        vm.state.first { it.deleted == null && it.saved != null }
+        assertThat(warranties.warranty(saved.id)).isEqualTo(saved)
+    }
+
+    @Test
+    fun an_unknown_warranty_is_reported_not_found() = runTest {
+        val state = editor(id = WarrantyId("gone").value).state.first { it.loaded }
+
+        assertThat(state.problem).isEqualTo(WarrantyProblem.NOT_FOUND)
+    }
+}
