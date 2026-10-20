@@ -1,0 +1,51 @@
+<title>OpenScanner Redesign Board</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
+<style>
+/*KIT_CSS*/
+</style>
+<main class="wrap">
+  <header class="top">
+    <div class="brand"><span class="brandmark"><i></i><b></b></span>OpenScanner · Redesign board · October 2026</div>
+    <h1>Make it one app <em>again</em></h1>
+    <p class="lede">The critique scored the app 20 out of 40. The scanning core has a clear voice; the 50 screens around it grew faster than the structure that holds them. Each area below shows today's problem, then two or three directions from safe to bold, drawn as live screens. Mark each option Yes, Maybe or No. Your picks save on this page, and the build plan follows them.</p>
+    <div class="scorecard">
+      <span><b>20/40</b>design health today</span>
+      <span><b>58</b>tools in one list</span>
+      <span><b>16</b>settings sections</span>
+      <span><b>3</b>automation systems</span>
+    </div>
+    <div class="legend">
+      <span class="pill refine">Refine</span><span style="margin-left:-14px">keeps today's shape, fixes it</span>
+      <span class="pill bold">Bold</span><span style="margin-left:-14px">changes the shape</span>
+      <span class="pill wild">Wild</span><span style="margin-left:-14px">rethinks the idea</span>
+    </div>
+    <div class="filters" role="group" aria-label="Show">
+      <button type="button" data-f="all" aria-pressed="true">All<span class="ct"></span></button>
+      <button type="button" data-f="refine" aria-pressed="false">Refine<span class="ct"></span></button>
+      <button type="button" data-f="bold" aria-pressed="false">Bold<span class="ct"></span></button>
+      <button type="button" data-f="wild" aria-pressed="false">Wild<span class="ct"></span></button>
+      <button type="button" data-f="open" aria-pressed="false">Not picked yet<span class="ct"></span></button>
+    </div>
+    <nav class="toc" aria-label="Areas"><!--TOC--></nav>
+  </header>
+
+<!--SECTIONS-->
+
+  <p class="foot">Nothing here removes a capability: every tool stays reachable, duplicates merge and expert controls move behind "Advanced". Motion follows today's rules: every animation ends in its resting layout and switches off under reduce motion and battery saver. Today's screens are from the debug build on the emulator (Oct 20) and the screenshot baselines.</p>
+</main>
+
+<div class="pdock gl" role="region" aria-label="Your picks">
+  <div class="pd-count"><b id="nYes">0</b> yes<i>·</i><b id="nMaybe">0</b> maybe</div>
+  <span class="pd-status" id="pdStatus" aria-live="polite">Picks save in this browser</span>
+  <button type="button" class="pd-copy" id="copyBtn">Copy list</button>
+</div>
+<div class="copyfb gl" id="copyFb" hidden>
+  <label for="copyText">Copy this and paste it in the chat</label>
+  <textarea id="copyText" readonly></textarea>
+</div>
+<script>
+/*KIT_JS*/
+</script>

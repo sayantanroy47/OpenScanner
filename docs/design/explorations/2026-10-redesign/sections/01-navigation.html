@@ -1,0 +1,363 @@
+<section class="sec" id="s-nav" data-area="Navigation">
+  <style>
+    #s-nav .ttl{display:flex;align-items:flex-end;gap:4px;margin-top:8px}
+    #s-nav .ttl .t-hero{flex:1;margin:0}
+    #s-nav .ttl .ib{position:relative}
+    #s-nav .dot{position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--app)}
+    #s-nav .menu{position:absolute;right:12px;top:88px;width:226px;z-index:12;border-radius:22px;padding:6px;display:flex;flex-direction:column;background:color-mix(in srgb,var(--app) 90%,transparent)}
+    #s-nav .mi{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 12px;border-radius:15px;font-size:13.5px;font-weight:650}
+    #s-nav .mi .ic{width:19px;height:19px;color:var(--ink2)}
+    #s-nav .mi span{flex:1}
+    #s-nav .mi small{font-size:11.5px;font-weight:600;color:var(--ink3);font-variant-numeric:tabular-nums}
+    #s-nav .mi .n{min-width:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--apprise2);border:1px solid var(--appline);font-size:11px;font-weight:750;display:grid;place-items:center;color:var(--ink)}
+    #s-nav .menu .divider{margin:4px 10px}
+    #s-nav .cbar .ib{width:40px}
+    #s-nav .docgrid.two{grid-template-columns:1fr 1fr;gap:18px 16px}
+    #s-nav .docgrid.two .doccell b{font-size:12.5px}
+    #s-nav .docgrid.two .doccell small{font-size:11px}
+    #s-nav .askpill{position:absolute;left:50%;bottom:108px;transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:7px;height:32px;padding:0 14px;border-radius:16px;font-size:11.5px;font-weight:650;color:var(--ink);white-space:nowrap;background:color-mix(in srgb,var(--app) 88%,transparent)}
+    #s-nav .askpill .ic{width:15px;height:15px;transform:rotate(-90deg)}
+    #s-nav .search.typed{color:var(--ink);font-weight:600;border-color:var(--ink4)}
+    #s-nav .caret{display:inline-block;width:1.5px;height:17px;background:var(--ink);margin-left:-8px}
+    #s-nav .row.hit{background:var(--apprise2)}
+    #s-nav .row .kb{font-size:10.5px;font-weight:700;color:var(--ink3);border:1px solid var(--appline);border-radius:6px;padding:2px 6px}
+    #s-nav .bsheet.cmd{top:118px;gap:10px;padding-bottom:22px}
+    #s-nav .months{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    #s-nav .months .tile{gap:2px;padding:10px 12px}
+    #s-nav .months .tile b{font-size:13px}
+    #s-nav .cards{display:flex;gap:10px}
+    #s-nav .cards .stack{--w:52px}
+    #s-nav .cards .tx{display:flex;flex-direction:column;justify-content:center;gap:2px}
+    #s-nav .slimdock .dock{top:22px;height:44px;border-radius:22px}
+    #s-nav .mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px;margin-bottom:30px}
+    #s-nav .mapcol{padding:18px;border-radius:22px;background:var(--field);border:1px solid var(--hair)}
+    #s-nav .mapcol h4{margin:0 0 14px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+    #s-nav .map .lvl>em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--ink3);width:84px;flex:none}
+    #s-nav .map .lvl.sub{padding-left:92px;margin-top:-6px}
+    #s-nav .node small{font-weight:600;color:var(--ink3);font-variant-numeric:tabular-nums}
+    #s-nav .node.moved{border-style:dashed;border-color:var(--acc)}
+    #s-nav .maplegend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:12.5px;color:var(--ink3)}
+    #s-nav .maplegend .node{height:24px;font-size:11.5px;padding:0 9px}
+    #s-nav .tblwrap{margin-bottom:34px}
+    #s-nav .opts.wide{grid-template-columns:minmax(0,1fr)}
+    @media (min-width:1100px){#s-nav .opt{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:32px;align-items:start}#s-nav .opt .body{padding-top:8px}}
+  </style>
+
+  <header class="sechead">
+    <h2>Navigation and structure</h2>
+    <p>Features grew faster than the map. Tools, Trash and Import crowd the Library's title, Timeline and the Review inbox are hard to find, and the dock hides as soon as you scroll.</p>
+  </header>
+
+  <div class="today">
+    <div class="shots">
+      <img src="today/library.jpg" alt="Library today: Trash, Import and Tools pills beside the title, then search, a toolbar and the Just scanned card before any document">
+      <img src="today/library-scrolled.jpg" alt="Library scrolled today: the dock has tucked into the orb and the title bar lets rows read through">
+      <img src="today/tools.jpg" alt="Tools hub today: a long list that starts with Scan a document twice">
+    </div>
+    <div>
+      <h4>Today</h4>
+      <ul>
+        <li>The dock has two stops and the orb: Library | Scan | Settings. Holding the orb fans five modes (Document, Receipt, ID card, Book, QR code).</li>
+        <li>Scrolling down tucks both stops into the orb. To reach Settings from deep in the list you scroll back up first.</li>
+        <li>The Library title shares its row with three pills: Trash 1, Import, Tools. Seven controls come before the first document.</li>
+        <li>Tools is one hub of 58 rows in 8 groups. Scan a document is listed twice. Expenses, Warranties and Recipes live only here.</li>
+        <li>Timeline opens only from inside Search. The Review inbox opens only from Settings, Suggestions, and has no back control.</li>
+        <li>Medium and expanded windows turn the dock into a rail with the same two stops.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="mapgrid">
+    <div class="mapcol">
+      <h4>Before: the top two levels today</h4>
+      <div class="map">
+        <div class="lvl"><em>Dock</em><span class="node hub"><i data-i="library"></i>Library</span><span class="node hub"><i data-i="scan"></i>Scan orb</span><span class="node hub"><i data-i="settings"></i>Settings</span></div>
+        <div class="lvl"><em>Library</em><span class="node"><i data-i="search"></i>Search</span><span class="node">Trash <small>1</small></span><span class="node">Import</span><span class="node">Tools <small>58</small></span><span class="node">IDs and cards</span><span class="node">Folders</span><span class="node">From other apps</span></div>
+        <div class="lvl sub"><span class="node">Search › Timeline</span><span class="node">IDs › People, Kits</span></div>
+        <div class="lvl"><em>Tools</em><span class="node">Scan <small>16</small></span><span class="node">Organize</span><span class="node">Optimize</span><span class="node">Convert</span><span class="node">Edit</span><span class="node">Sign</span><span class="node">Secure</span><span class="node">AI</span><span class="node">Expenses</span><span class="node">Warranties</span><span class="node">Recipes</span></div>
+        <div class="lvl"><em>Settings</em><span class="node">16 sections</span><span class="node">Suggestions › Review inbox</span><span class="node">Destinations › Sending</span><span class="node">Rules › Rule log</span><span class="node">Storage</span><span class="node">Backup</span></div>
+        <div class="lvl"><em>Orb</em><span class="node">Hold: 5 modes</span><span class="node">Camera: 15 modes</span></div>
+      </div>
+    </div>
+    <div class="mapcol">
+      <h4>After: recommended (N2 with N3's action search)</h4>
+      <div class="map">
+        <div class="lvl"><em>Dock</em><span class="node hub"><i data-i="library"></i>Library</span><span class="node hub"><i data-i="search"></i>Find</span><span class="node hub"><i data-i="scan"></i>Scan orb</span><span class="node hub"><i data-i="tools"></i>Tools</span><span class="node hub"><i data-i="settings"></i>Settings</span></div>
+        <div class="lvl"><em>Library</em><span class="node">Documents</span><span class="node">Folders</span><span class="node moved">Review strip <small>3</small></span><span class="node moved">More › Trash, Select</span><span class="node gone">Trash pill</span><span class="node gone">Import pill</span><span class="node gone">Tools pill</span></div>
+        <div class="lvl"><em>Find</em><span class="node moved">Documents, pages and actions</span><span class="node moved">By month (Timeline)</span><span class="node moved">Show a card (IDs and cards)</span><span class="node">Recent searches</span></div>
+        <div class="lvl"><em>Tools</em><span class="node moved">Bring in files</span><span class="node">About 10 start-from-nothing jobs</span><span class="node moved">Automations</span><span class="node moved">Money</span><span class="node moved">Review inbox</span><span class="node">All tools, searchable</span></div>
+        <div class="lvl"><em>Document</em><span class="node moved">Do more, ranked by type (area 03)</span></div>
+        <div class="lvl"><em>Settings</em><span class="node">5 groups with search (area 06)</span><span class="node gone">Suggestions › Review inbox</span></div>
+        <div class="lvl"><em>Orb</em><span class="node">Hold: 5 modes</span><span class="node">Camera: More modes (area 04)</span></div>
+      </div>
+      <div class="maplegend"><span><span class="node hub">Dock stop</span></span><span><span class="node moved">Moved here</span></span><span><span class="node gone">Removed, now lives elsewhere</span></span></div>
+    </div>
+  </div>
+
+  <div class="tbl tblwrap">
+    <table>
+      <thead><tr><th>Where it lives</th><th>Today</th><th>N1 Refine</th><th>N2 Bold</th><th>N3 Wild</th></tr></thead>
+      <tbody>
+        <tr><td>Search</td><td>Field under the Library title</td><td>Same field; a search button in the collapsed bar</td><td>Find, a dock stop</td><td>Swipe up on the orb</td></tr>
+        <tr><td>Timeline</td><td>Only inside Search</td><td>Library, More menu</td><td>Find, By month</td><td>Typed ("March") or a Go to chip</td></tr>
+        <tr><td>Review inbox</td><td>Only Settings, Suggestions</td><td>More menu with a count; a dot on More</td><td>A strip on the Library when waiting; Tools</td><td>Go to chip with a count; a dot on the orb grip</td></tr>
+        <tr><td>Tools (58 rows)</td><td>Library pill</td><td>Document Do more, plus a slim hub in More</td><td>Tools, a dock stop, slim; plus Do more</td><td>Actions in the sheet; plus Do more</td></tr>
+        <tr><td>Trash</td><td>Library pill, only when not empty</td><td>More menu, always, with its count</td><td>Library, More</td><td>Go to chip</td></tr>
+        <tr><td>Import</td><td>Library pill and three other doors</td><td>More menu</td><td>Tools, Bring in files</td><td>Go to chip</td></tr>
+        <tr><td>IDs and cards</td><td>A row in the Library</td><td>Unchanged</td><td>Find, Show a card</td><td>Typed ("passport") or a Go to chip</td></tr>
+        <tr><td>Expenses, Warranties</td><td>Tools hub</td><td>Slim hub</td><td>Tools, Money</td><td>Typed or Go to</td></tr>
+        <tr><td>Settings</td><td>Dock</td><td>Dock</td><td>Dock</td><td>Library title bar; single settings found by name</td></tr>
+        <tr><td>Rail (tablet, foldable)</td><td>Two stops and the orb</td><td>Same; More's items show as buttons</td><td>Four stops and the orb</td><td>Orb only; the sheet opens as a centred palette</td></tr>
+        <tr><td>Dock on scroll</td><td>Tucks into the orb</td><td>Tucks, and comes back when the list rests</td><td>Slims to icons, never hides</td><td>No dock; the orb shrinks</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="opts wide">
+
+    <!-- N1 REFINE -->
+    <article class="opt" data-id="N1" data-tier="refine">
+      <div class="stage">
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <div class="ttl"><h1 class="t-hero">Library</h1><button class="ib fill"><i data-i="morev"></i><span class="dot"></span></button></div>
+            <span class="t-meta">43 documents · 18 MB on this phone</span>
+            <div class="search"><i data-i="search"></i>Search titles and page text</div>
+            <div class="chips"><span class="chip on">All</span><span class="chip">Receipts</span><span class="chip">IDs</span><span class="chip">Letters</span><span class="chip ghost"><i data-i="sort"></i>Newest</span></div>
+            <div class="t-grp">Today <span>3</span></div>
+            <div class="docgrid">
+              <div class="doccell"><div class="stack" data-k="invoice" data-n="3" data-count="3"></div><b>Invoice March</b><small>3 pages · 9:12</small></div>
+              <div class="doccell"><div class="stack" data-k="receipt" data-n="1"></div><b>Lidl receipt</b><small>1 page · 8:40</small></div>
+              <div class="doccell"><div class="stack" data-k="id" data-n="2" data-count="2"></div><b>Passport</b><small>2 pages · 8:02</small></div>
+            </div>
+            <div class="t-grp">This week <span>6</span></div>
+            <div class="docgrid">
+              <div class="doccell"><div class="stack" data-k="letter" data-n="2"></div><b>Tenancy letter</b><small>2 pages · Mon</small></div>
+              <div class="doccell"><div class="stack" data-k="form" data-n="3" data-count="4"></div><b>Rental application form</b><small>4 pages · Mon</small></div>
+              <div class="doccell"><div class="stack" data-k="book" data-n="2"></div><b>Reading notes</b><small>12 pages · Sun</small></div>
+            </div>
+          </div>
+          <div class="menu gl">
+            <div class="mi"><i data-i="import"></i><span>Import</span></div>
+            <div class="mi"><i data-i="inbox"></i><span>Review inbox</span><b class="n">3</b></div>
+            <div class="mi"><i data-i="calendar"></i><span>Timeline</span></div>
+            <div class="mi"><i data-i="tools"></i><span>All tools</span></div>
+            <div class="divider"></div>
+            <div class="mi"><i data-i="trash"></i><span>Trash</span><small>1</small></div>
+          </div>
+          <div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <div class="navh"></div>
+          <i class="mk" style="left:272px;top:58px">1</i>
+          <i class="mk" style="left:28px;top:126px">2</i>
+          <i class="mk" style="left:44px;top:196px">3</i>
+        </div></div>
+
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="cbar"><span class="t-h2">Library</span><button class="ib"><i data-i="search"></i></button><button class="ib"><i data-i="morev"></i></button></div>
+          <div class="body-s" style="padding-top:52px">
+            <div class="t-grp">This week <span>6</span></div>
+            <div class="rows">
+              <div class="row"><div class="stack" data-k="form" data-n="3"></div><div class="tx"><b>Rental application form</b><small>4 pages · Mon 19 Oct</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="stack" data-k="book" data-n="2"></div><div class="tx"><b>Reading notes</b><small>12 pages · Sun 18 Oct</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-grp">October <span>12</span></div>
+            <div class="rows">
+              <div class="row"><div class="stack" data-k="receipt" data-n="1"></div><div class="tx"><b>Lidl receipt</b><small>1 page · Thu 15 Oct</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="stack" data-k="invoice" data-n="2"></div><div class="tx"><b>Invoice February</b><small>2 pages · Tue 13 Oct</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="stack" data-k="letter" data-n="1"></div><div class="tx"><b>Council tax letter</b><small>1 page · 9 Oct</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><i data-i="folder"></i><div class="tx"><b>Tax 2026</b><small>12 documents</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="stack" data-k="photo" data-n="1"></div><div class="tx"><b>Boiler warranty</b><small>1 page · 2 Oct</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="dockwrap"><div class="orb"><i data-i="scan"></i></div></div>
+          <div class="navh"></div>
+          <i class="mk" style="left:180px;top:46px">4</i>
+          <i class="mk" style="left:198px;top:560px">5</i>
+        </div></div>
+        <p class="cap">Left: More open on the Library. Right: mid-scroll, the dock tucked, the bar solid.</p>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">N1</span><span class="pill refine">Refine</span><span class="meta">Effort: S</span></div>
+        <h3>One More menu, the same dock</h3>
+        <p class="pitch">The Library title gets its row back. Trash, Import, Timeline, the Review inbox and a slim tool list sit behind one More button, and most tools move onto the document they act on. The dock keeps its three stops and its tuck, and it comes back as soon as the list rests.</p>
+        <ol class="mklist">
+          <li>One More button replaces three pills. A dot shows when suggestions are waiting.</li>
+          <li>Title, count, search and filters. The first document is the fifth thing on screen, not the eighth.</li>
+          <li>Timeline and the Review inbox get a door from home. Trash always shows, with its count.</li>
+          <li>The collapsed bar is solid paper and keeps Search and More within reach.</li>
+          <li>The tucked orb: its two stops slide back when the list rests for half a second, so Settings never needs a scroll to the top.</li>
+        </ol>
+        <ul class="delta">
+          <li>Rail on tablets and foldables: unchanged; More's five items show as icon buttons in the top bar when there is room.</li>
+          <li>Smallest change to the shell. Tools moves to Do more on the document (area 03) plus a slim hub at More, All tools.</li>
+          <li class="cost">Top-level jobs still hide in a menu. Search and the new doors stay at the top of the screen, away from the thumb.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- N2 BOLD -->
+    <article class="opt" data-id="N2" data-tier="bold">
+      <div class="stage">
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <div class="ttl"><h1 class="t-hero">Library</h1><button class="ib fill"><i data-i="morev"></i></button></div>
+            <span class="t-meta">43 documents · 18 MB on this phone</span>
+            <div class="rows">
+              <div class="row"><i data-i="inbox"></i><div class="tx"><b>3 suggestions to review</b><small>Titles and dates to check</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="chips"><span class="chip on">All</span><span class="chip">Receipts</span><span class="chip">IDs</span><span class="chip">Letters</span><span class="chip ghost"><i data-i="sort"></i>Newest</span></div>
+            <div class="t-grp">Today <span>3</span></div>
+            <div class="docgrid">
+              <div class="doccell"><div class="stack" data-k="invoice" data-n="3" data-count="3"></div><b>Invoice March</b><small>3 pages · 9:12</small></div>
+              <div class="doccell"><div class="stack" data-k="receipt" data-n="1"></div><b>Lidl receipt</b><small>1 page · 8:40</small></div>
+              <div class="doccell"><div class="stack" data-k="id" data-n="2" data-count="2"></div><b>Passport</b><small>2 pages · 8:02</small></div>
+            </div>
+            <div class="t-grp">This week <span>6</span></div>
+            <div class="docgrid">
+              <div class="doccell"><div class="stack" data-k="letter" data-n="2"></div><b>Tenancy letter</b><small>2 pages · Mon</small></div>
+              <div class="doccell"><div class="stack" data-k="form" data-n="3" data-count="4"></div><b>Rental application form</b><small>4 pages · Mon</small></div>
+              <div class="doccell"><div class="stack" data-k="book" data-n="2"></div><b>Reading notes</b><small>12 pages · Sun</small></div>
+            </div>
+          </div>
+          <div class="dockwrap"><div class="dock four gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="search"></i>Find</div><div class="gap"></div><div class="slot"><i data-i="tools"></i>Tools</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <div class="navh"></div>
+          <i class="mk" style="left:262px;top:122px">1</i>
+          <i class="mk" style="left:70px;top:556px">2</i>
+          <i class="mk" style="left:232px;top:556px">3</i>
+        </div></div>
+
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <h1 class="t-hero">Find</h1>
+            <div class="search typed"><i data-i="search"></i>Words, numbers or a phrase</div>
+            <div class="chips"><span class="chip ghost"><i data-i="history"></i>Lidl</span><span class="chip ghost"><i data-i="history"></i>IBAN</span><span class="chip ghost"><i data-i="history"></i>tenancy</span></div>
+            <div class="t-grp">Show a card <span>3</span></div>
+            <div class="cards">
+              <div class="stack" data-k="id" data-n="1"></div>
+              <div class="stack" data-k="id" data-n="1"></div>
+              <div class="stack" data-k="receipt" data-n="1"></div>
+            </div>
+            <span class="t-meta" style="margin-top:-4px">Passport, Driving licence, Library card</span>
+            <div class="t-grp">By month <span>2026</span></div>
+            <div class="months">
+              <div class="tile"><b>October</b><small>12</small></div>
+              <div class="tile"><b>September</b><small>18</small></div>
+              <div class="tile"><b>August</b><small>9</small></div>
+            </div>
+            <div class="t-grp">Actions match too</div>
+            <div class="rows">
+              <div class="row"><i data-i="compress"></i><div class="tx"><b>Make a PDF smaller</b><small>Type "compress" or "smaller"</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="dockwrap"><div class="dock four gl"><div class="slot"><i data-i="library"></i>Library</div><div class="slot on"><i data-i="search" class="on"></i>Find</div><div class="gap"></div><div class="slot"><i data-i="tools"></i>Tools</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <div class="navh"></div>
+          <i class="mk" style="left:256px;top:92px">4</i>
+          <i class="mk" style="left:110px;top:328px">5</i>
+        </div></div>
+        <p class="cap">Left: the Library with a four-stop dock. Right: Find, which absorbs Search, Timeline and the cards shelf.</p>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">N2</span><span class="pill bold">Bold</span><span class="meta">Effort: M</span></div>
+        <h3>Four stops: Library, Find, Tools, Settings</h3>
+        <p class="pitch">Every top-level job gets a stop the thumb can reach. Library keeps only documents. Find takes Search, Timeline and the cards shelf. Tools becomes a slim destination for starting from nothing. The orb stays dead centre, and the dock slims while you scroll instead of hiding.</p>
+        <ol class="mklist">
+          <li>Review strip: appears only while suggestions wait, and leaves when the inbox is empty. Trash and Select sit in More.</li>
+          <li>Find: the second most common job after scanning. It moves from the top of the screen to the thumb.</li>
+          <li>Tools: about ten start-from-nothing jobs (Bring in files, Images to PDF, Merge, Convert), plus Automations, Money and the Review inbox, and a search for all the rest.</li>
+          <li>Search opens with recent searches. Typing matches documents, page text and actions in one list.</li>
+          <li>Timeline becomes By month, and IDs and cards becomes Show a card: both are ways of finding.</li>
+        </ol>
+        <ul class="delta">
+          <li>Settings keeps its stop: the app lock, backup and privacy controls should be one tap away in a privacy-first app.</li>
+          <li>Rail on tablets and foldables: four stops and the orb, top to bottom. On expanded widths, Find's field also sits above the list pane.</li>
+          <li>On scroll the bar slims to 44dp and drops its labels. All four stops stay tappable.</li>
+          <li class="cost">Four stops crowd a 360dp phone and drop the tuck the owner picked (idea 11). Find and Tools both need empty, first-run and loading states.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- N3 WILD -->
+    <article class="opt" data-id="N3" data-tier="wild">
+      <div class="stage">
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <div class="ttl"><h1 class="t-hero">Library</h1><button class="ib fill"><i data-i="settings"></i></button></div>
+            <span class="t-meta">43 documents · 18 MB on this phone</span>
+            <div class="chips"><span class="chip on">All</span><span class="chip">Receipts</span><span class="chip">IDs</span><span class="chip">Letters</span><span class="chip ghost"><i data-i="sort"></i>Newest</span></div>
+            <div class="t-grp">Today <span>3</span></div>
+            <div class="docgrid two">
+              <div class="doccell"><div class="stack" data-k="invoice" data-n="3" data-count="3"></div><b>Invoice March</b><small>3 pages · 9:12</small></div>
+              <div class="doccell"><div class="stack" data-k="receipt" data-n="1"></div><b>Lidl receipt</b><small>1 page · 8:40</small></div>
+              <div class="doccell"><div class="stack" data-k="id" data-n="2" data-count="2"></div><b>Passport</b><small>2 pages · 8:02</small></div>
+              <div class="doccell"><div class="stack" data-k="letter" data-n="2"></div><b>Tenancy letter</b><small>2 pages · Mon</small></div>
+            </div>
+          </div>
+          <div class="askpill gl"><i data-i="chev"></i>Swipe up to find or do</div>
+          <div class="dockwrap"><div class="orb"><i data-i="scan"></i></div></div>
+          <div class="navh"></div>
+          <i class="mk" style="left:272px;top:58px">1</i>
+          <i class="mk" style="left:232px;top:510px">2</i>
+          <i class="mk" style="left:194px;top:566px">3</i>
+        </div></div>
+
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <div class="ttl"><h1 class="t-hero">Library</h1><button class="ib fill"><i data-i="settings"></i></button></div>
+            <span class="t-meta">43 documents · 18 MB on this phone</span>
+            <div class="docgrid two">
+              <div class="doccell"><div class="stack" data-k="invoice" data-n="3"></div><b>Invoice March</b></div>
+              <div class="doccell"><div class="stack" data-k="receipt" data-n="1"></div><b>Lidl receipt</b></div>
+            </div>
+          </div>
+          <div class="scrim"></div>
+          <div class="bsheet cmd gl">
+            <div class="search typed"><i data-i="search"></i>compress invoice <span class="caret"></span></div>
+            <div class="t-grp">Do</div>
+            <div class="rows">
+              <div class="row hit"><i data-i="compress"></i><div class="tx"><b>Make Invoice March smaller</b><small>3 pages · 4.2 MB now · Enter</small></div></div>
+              <div class="row"><i data-i="compress"></i><div class="tx"><b>Make Invoice February smaller</b><small>2 pages · 2.8 MB now</small></div></div>
+            </div>
+            <div class="t-grp">Documents <span>2</span></div>
+            <div class="rows">
+              <div class="row"><div class="stack" data-k="invoice" data-n="3"></div><div class="tx"><b>Invoice March</b><small>3 pages · today 9:12</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="stack" data-k="invoice" data-n="2"></div><div class="tx"><b>Invoice February</b><small>2 pages · 13 Oct</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-grp">Settings</div>
+            <div class="rows">
+              <div class="row"><i data-i="settings"></i><div class="tx"><b>PDF size when sharing</b><small>Settings · Sharing</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="navh"></div>
+          <i class="mk" style="left:258px;top:130px">4</i>
+          <i class="mk" style="left:258px;top:210px">5</i>
+        </div></div>
+        <p class="cap">Left: no dock, only the orb. Right: the sheet after a swipe up, with "compress invoice" typed.</p>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">N3</span><span class="pill wild">Wild</span><span class="meta">Effort: L</span></div>
+        <h3>The orb is the only door</h3>
+        <p class="pitch">The dock goes, and the orb stands alone. Tap it to scan, hold it for modes, swipe it up to ask your library. One sheet finds documents, page text, actions and settings, and it reads plain phrases on the phone. Everything else in the app is one swipe and a few letters away.</p>
+        <ol class="mklist">
+          <li>Settings moves to the title bar. Without a dock, the Library is all documents, two to a row.</li>
+          <li>A glass hint shows for the first week, then becomes a small grip above the orb. The grip takes a dot when suggestions wait.</li>
+          <li>Tap to scan, hold for the five modes, swipe up for the sheet. Tapping the grip opens it too.</li>
+          <li>Typing mixes kinds: actions first, then documents, then single settings. Enter runs the top row.</li>
+          <li>Plain phrases become filters on the phone: "receipts from March" turns into Receipt and March 2026 chips. With nothing typed, the sheet shows Go to chips: Trash 1, Import, Timeline, Review inbox 3, IDs and cards.</li>
+        </ol>
+        <ul class="delta">
+          <li>Rail on tablets and foldables: no rail. The orb sits bottom-centre of the list pane and the sheet opens as a centred glass palette; Ctrl+K opens it from a keyboard.</li>
+          <li>No dock to tuck. While you scroll, the orb shrinks to 58dp and the grip fades. It never leaves the screen.</li>
+          <li class="cost">A gesture is hidden by nature: the hint, the grip, a TalkBack action ("Find or do") and Ctrl+K have to carry it. A swipe up near the bottom edge also sits close to the system home gesture.</li>
+          <li class="cost">Needs a new action index across 28 modules and the settings search keywords wired up. Largest build of the three.</li>
+        </ul>
+      </div>
+    </article>
+
+  </div>
+</section>

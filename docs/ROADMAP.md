@@ -23,6 +23,7 @@
 8. [Milestone 5: PDF toolkit and conversions](#8-milestone-5-pdf-toolkit-and-conversions)
 9. [Milestone 6: Smart organization](#9-milestone-6-smart-organization)
 10. [Milestone 7: Connected](#10-milestone-7-connected)
+    - [Milestone R: One app (redesign)](#10a-milestone-r-one-app)
 11. [Milestone 8: Trust](#11-milestone-8-trust)
 12. [Milestone 9: Assistant](#12-milestone-9-assistant)
 13. [Milestone 10: Regional packs](#13-milestone-10-regional-packs)
@@ -141,8 +142,9 @@ several MVP parts exist but are not connected, and Stage A connects them before 
 | **M5 PDF toolkit and conversions** | v1.4 | Page workbench, layout OCR, DOCX/PPTX/EPUB, recipes | 5.1–5.5 | PDF pro tools, CNV, OCR layout |
 | **M6 Smart organization** | v1.5 | Review inbox, extraction, semantic search, rules, shelves | 6.1–6.7 | AI, WFL 001–002, LIB smart views |
 | **M7 Connected** | v1.6 | Every destination, backup, migration, automation, enterprise | 7.1–7.6 | SND 008–017, INT, WFL-004 |
-| **M8 Trust** | v1.7 | PAdES signing and validation, redaction, archival, vault | 8.1–8.6 | SIG 006–012, PDF 018–023, SEC 010–011 |
-| **M9 Assistant** | v1.8 | Hybrid generative AI behind a privacy firewall | 9.1–9.5 | GEN 001–009, CNV-014 |
+| **R One app** | v1.7 | The whole-app redesign: four dock stops, tools on the document, one delete rule, every screen in Quiet glass | R.1–R.15 | No new requirements; FR-UX quality across every screen |
+| **M8 Trust** | v1.8 | PAdES signing and validation, redaction, archival, vault | 8.1–8.6 | SIG 006–012, PDF 018–023, SEC 010–011 |
+| **M9 Assistant** | v1.9 | Hybrid generative AI behind a privacy firewall | 9.1–9.5 | GEN 001–009, CNV-014 |
 | **M10 Regional packs** | packs | India and EU packs | 10.1–10.4 | REG-IN, REG-EU 001 |
 | **M11–M15** | v2.x | Every P2 item | 11.1–15.4 | All P2 |
 | **M16 Pro unlock** | — | One-time purchase on Play | 16.1 | PRD §14 |
@@ -159,7 +161,9 @@ flowchart LR
     M3 --> M5["M5 Toolkit & conversions"]
     M2 --> M6["M6 Smart organization"]
     M2 --> M7["M7 Connected"]
-    M4 --> M8["M8 Trust"]
+    M7 --> MR["R One app"]
+    MR --> M8["M8 Trust"]
+    M4 --> M8
     M5 --> M8
     M6 --> M9["M9 Assistant"]
     M6 --> M10["M10 Regional packs"]
@@ -660,9 +664,70 @@ v1.6.**
 
 ---
 
+## 10a. Milestone R: One app
+
+**Outcome.** OpenScanner reads as one app again. Every screen speaks the Quiet glass language of the scanning core,
+the structure fits on a thumb (four dock stops, tools on the document, five settings rooms), nothing is lost by
+accident, and one word means one thing. **Release: v1.7** (Trust and the milestones after it move up one release).
+
+> **Status: planned, not started (2026-10-20).** Source: the [whole-app critique](design/2026-10-redesign-plan.md)
+> (20/40, `.impeccable/critique/`), the [redesign board](design/explorations/2026-10-redesign-board.html)
+> (private artifact https://claude.ai/artifact/Ae2ewGvd6ShjK3F9z5kyrU, picks in `redesign/picks`) and the per-area plans in
+> [`design/explorations/2026-10-redesign/plan/`](design/explorations/2026-10-redesign/plan/). The milestone is named R, not
+> 8, so that the phase numbers 8.1–16.1 cited across the docs and code keep their meaning.
+
+**The owner's picks (2026-10-20).** N2 four stops · L2 the desk · T2 tools live on the document · A2 one automation
+model · D2 the pages are the screen · H2 where to first · C1 five modes · R2 the darkroom · S2 five rooms · X2 the
+workbench · O2 onboarding is the first scan · Y1 one rule for deleting · Y2 nothing is deleted at once · P2 one work
+chip · W1 the glossary · W2 the Advanced convention. Nothing was marked Maybe or No.
+
+**The owner's answers.** A document's first line of text shows on the Library, except on documents marked
+sensitive (they show source app and date). The carousel's five modes are Receipt, ID card, Document, Book, QR and
+barcode. Destinations' Inbox mode becomes "Move to a folder after sending". The milestone is planned here first and
+built after approval.
+
+**Calls where the picks overlap** (each area plan says which of its lines these override):
+
+| Overlap | Call |
+|---|---|
+| Camera Discard: C1 (undo), Y1 (confirm), Y2 (to Trash) | Y2: the session goes to Trash at once with Undo; closing the camera with unsaved pages asks first (C1) |
+| The QR mode's name: C1 "QR and barcode", W1 "QR code" | "QR and barcode", everywhere (the owner's mode answer) |
+| Inbox mode: W1 "Delete after sending" | "Move to a folder after sending" (the owner's answer); nothing goes to Trash after sending |
+| Where Expenses, Warranties and IDs live: T2 (Library shelves), N2 (Tools, Find) | N2: Expenses and Warranties under Tools, Money; IDs and cards in Find, "Show a card"; People and Application kits under Tools, Money and records |
+| The Tools stop: N2's list and T2's six jobs | T2's six jobs (Images to PDF, Convert a file, Import, Merge documents, Send to a computer, Export library), then Automations, Money and records, Suggestions, and a search over all tools; All tools uses T1's six groups |
+| Rules in Settings (S2) and automations (A2) | A2's Automations live under Tools; Settings, Library and naming keeps a link row; the automation key and app permissions belong to A2's "another app asks" trigger |
+| "Review inbox" (N2) and "Suggestions" (W1) | "Suggestions" everywhere; the Library's strip reads "3 suggestions to review" |
+| "Merge PDFs" (T2) and "Merge documents" (W1) | "Merge documents" |
+| X2 for list screens | X2 for every tool that changes a document; list screens (Expenses, Warranties, Sending, Trash) use X2's frame without the page canvas |
+
+| Phase | Feature | Picks | Key work | Done when |
+|---|---|---|---|---|
+| **R.1 Foundations** (L) | The parts every later phase uses | X2, Y1, P2, W2 | Solid collapsed title bar with subtitle; quiet selected chips; 48 dp chips; `OsMenu`; dock paper fade; `ConfirmSheet`; `UndoHost` with 8 s ring and persisted pending delete; `OsWorkbench` (page canvas, glass options sheet, Advanced row, pinned action) and its list frame; states kit (skeleton, progress with numbers, done with next step, failed with reason and retry); `WorkLedger` over WorkManager tags | Design gallery shows every part in both themes, three glass tiers, RTL and 200 % font; process death during an undo window completes or cancels the delete |
+| **R.2 Nothing lost by accident** (L) | One rule for deleting, one Trash for everything | Y1, Y2 | Generic `TrashItem` table with a restore handler per kind (documents, pages, camera sessions, rules and automations, keys, destinations, barcode history); all 22 destructive actions on the rule; overwrite tools get Undo backed by Versions; Inbox mode becomes Move to a folder after sending; Trash as one filtered list | Every row of the board's Y1 table passes a test; "Empty Trash" and "Delete forever" are the only confirms left for things that can come back |
+| **R.3 One word for one thing** (M) | The glossary, applied, and the Advanced convention | W1, W2 | About 140 strings in 22 modules renamed; raw ids, tokens, file extensions and scores replaced by labels; British spelling; a unit test that fails on banned words in any `strings.xml`; the W2 table of what each screen hides behind Advanced | The glossary test is green; no banned word, raw id or `{token}` on a primary surface |
+| **R.4 Four stops and Find** (L) | The shell | N2, P2 | `DockDestination` gains Find and Tools; the dock slims to 44 dp on scroll and never hides (replaces idea 11's tuck); four-stop rail; Find as a tab: search, recent searches, By month, Show a card, and matches for actions and settings (tool registry, `searchKeywords`); the work chip and its sheet; back control on Suggestions | Every top-level job is one tap from any tab; four stops fit at 320 dp and 200 % font; the work chip lists every running job with a real number |
+| **R.5 The desk** (L) | The Library as a contact sheet of real pages | L2 | `firstLine` and `sourceApp` columns with a migration (first line hidden for sensitive documents); two-column stacks grouped by month; Continue on the newest stack; month in the solid bar and a month rail; the Library menu sheet (Import, Trash, From other apps, folders, Select, list view); skeleton stacks; outside files by display name; the same-name rule | Four documents readable on the first screen; 1,000-document library stays fluid; duplicates told apart without opening them |
+| **R.6 Tools live on the document** (L) | Do more, ranked by document type | T2 | `DocumentAction.rank`; `DoMoreSheet` (top two as tiles, the rest, All tools, Advanced last); a document action for every tool that is hub-only today; the Tools stop's content (see the calls above); scan modes leave the hub; Organize pages folds into Page workbench; the Signature module wired into Fill and sign; tool labels unified with the document menu | Every one of the 58 tools is reachable in at most two taps from a document or the Tools stop; ranking table tested on the JVM |
+| **R.7 One automation model** (L) | When this happens, do these steps | A2 | `Automation(trigger, conditions, steps, options)` with a migration from rules and recipes; triggers: scanned, imported, finished, schedule, I tap Run, another app asks (Tasker, MacroDroid, Automate); the sentence builder; one step list; preview, log with Undone; recipe JSON import and export kept | Every existing rule and recipe converts and still runs; PRD flow F2 passes |
+| **R.8 The pages are the screen** (L) | The document view | D2 | Page pager with filmstrip; pull-up sheet with Text, Details (plain words, Advanced) and To do (proactive panels); grid toggle; floating bar Share, Edit, Text, Do more; selection bar with Delete always visible; cover-opens lands on page 1 | Edit, Delete and Rename each have one home; no raw enum id on screen; 300-page document scrolls without jank (device sign-off) |
+| **R.9 Where to first** (M) | The share sheet | H2 | Recent apps tracked locally from the app's own shares; saved places from Destinations and profiles; per-place format and size; the personal-numbers check as one line or a step; Save to phone and Print; saved places through Sending | Two taps from a document to a saved place; no format chip row before the primary action |
+| **R.10 Five modes** (M) | The camera | C1 | Carousel of Receipt, ID card, Document, Book, QR and barcode, then More modes (grouped, hold to pin); Camera settings sheet in three sections; 48 dp controls; "Now the backs" on the viewfinder; a first-run mode for R.12 | No camera control under 48 dp; every mode reachable in two taps |
+| **R.11 The darkroom** (M) | Review, one page at a time | R2 | Swipe stack with the darkroom reveal; five filter chips; Adjust in Light, Paper and Clean-up tabs; "Use on all pages"; the summary page with name, folder, Add a page, Done; Share offered after saving | One Done saves; the page lift hands its pages to the stack |
+| **R.12 Onboarding is the first scan** (M) | No slides | O2 | First launch opens the camera in first-run mode with calm guidance; the privacy promise appears with the first saved page; "Look around first" opens the Library; the empty Library explains how to turn the camera on | A new install reaches a saved first page in one permission prompt; a denied camera never strands the user |
+| **R.13 Five rooms** (L) | Settings | S2 | The five groups and the row-by-row move table from the Settings plan; tiles with live status lines; group pages; search across every row with synonyms; Sheets and labels, Backup, Storage and the Sending list as their own screens | Search finds every setting by its name or a synonym; status lines never show stale state |
+| **R.14 Every tool a workbench** (XL) | Quiet glass on every tool screen | X2 | Every document tool moved onto `OsWorkbench` with a live result on the page (before/after for Make smaller, the composed page for Images to PDF, and so on); list screens on the workbench frame; one header, one back pattern; real progress everywhere | No screen keeps a hand-built header or a "Working on it" line; previews stay smooth on the Lite tier (device sign-off) |
+| **R.15 Fidelity and release** (M) | Proof | all | Screenshot goldens re-recorded; TalkBack and 200 % font pass on every changed screen; a fresh `/impeccable critique` | The critique scores at least 30/40 with no P1; every R device sign-off passed |
+
+**Order for agents in their own worktrees.** R.1 → R.2 → R.3 run one after another, because they touch every module.
+Then in parallel, one agent per lane: R.4 (shell, navigation, search), R.5 (library), R.9 (send-to), R.10 → R.11 →
+R.12 (camera, editor, onboarding), R.7 (rules, recipes, automation). Then R.6 → R.8 (both in `feature/document`),
+R.13 (settings sections across features, after R.7), and R.14 (every tool module, last). R.15 closes the milestone.
+
+---
+
 ## 11. Milestone 8: Trust
 
-**Outcome.** Legally meaningful signatures, real redaction, archival output and a private vault. **Release: v1.7.**
+**Outcome.** Legally meaningful signatures, real redaction, archival output and a private vault. **Release: v1.8.**
 
 | Phase | Feature | Requirements | Key work | Done when |
 |---|---|---|---|---|
@@ -678,7 +743,7 @@ v1.6.**
 ## 12. Milestone 9: Assistant
 
 **Outcome.** Generative AI that is off by default, on device first, grounded, and behind a privacy firewall.
-**Release: v1.8.**
+**Release: v1.9.**
 
 | Phase | Feature | Requirements | Key work | Done when |
 |---|---|---|---|---|

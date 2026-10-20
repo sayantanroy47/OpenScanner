@@ -1,0 +1,428 @@
+<section class="sec" id="s-settings" data-area="Settings">
+  <style>
+    #s-settings .opts.wide{grid-template-columns:minmax(0,1fr)}
+    #s-settings .ia{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;margin-bottom:26px}
+    @media (min-width:980px){#s-settings .ia{grid-template-columns:minmax(0,.85fr) minmax(0,1.6fr);gap:34px}}
+    #s-settings .ia h4{margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+    #s-settings .ia .col{display:flex;flex-direction:column;gap:6px}
+    #s-settings .ia .col .node{justify-content:space-between}
+    #s-settings .ia .node sup{font-size:11px;font-weight:800;color:var(--ink3);margin-left:8px;font-variant-numeric:tabular-nums}
+    #s-settings .ia .node.hub sup{color:var(--acc)}
+    #s-settings .ia .lvl .lab{font-size:12.5px;color:var(--ink3);width:100%}
+    #s-settings .ia .out .node{border-style:dashed}
+    #s-settings .tblwrap{margin-bottom:34px}
+    #s-settings .tblwrap h4{margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+    /* inside the phones: layout only */
+    #s-settings .grpic{display:flex;align-items:center;gap:8px}
+    #s-settings .grpic .ic{width:18px;height:18px;color:var(--ink2)}
+    #s-settings .jump{position:absolute;left:0;right:0;top:84px;z-index:9;padding:6px 16px 8px;background:color-mix(in srgb,var(--app) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-bottom:1px solid var(--appline)}
+    #s-settings .under{padding-top:96px}
+    #s-settings .fade{position:absolute;left:0;right:0;bottom:0;height:150px;z-index:8;background:linear-gradient(to bottom,transparent,var(--app) 62%)}
+    #s-settings .qfield{flex:1;min-width:0;color:var(--ink);font-weight:600}
+    #s-settings .qfield em{font-style:normal;display:inline-block;width:1.5px;height:15px;background:var(--ink);vertical-align:-2px;margin-left:1px}
+    #s-settings mark{background:var(--accsoft);color:inherit;border-radius:3px;padding:0 1px}
+    #s-settings .path{font-size:11px;color:var(--ink3)}
+    #s-settings .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    #s-settings .tiles .tile{min-height:118px;justify-content:space-between}
+    #s-settings .tiles .tile b{font-size:13.5px;line-height:1.2;font-stretch:110%}
+    #s-settings .tiles .tile small{font-size:11.5px;line-height:1.35;color:var(--ink2)}
+    #s-settings .tiles .wide{grid-column:1 / -1;min-height:0;flex-direction:row;align-items:center}
+    #s-settings .tiles .wide .tx{flex:1;display:flex;flex-direction:column;gap:3px}
+    #s-settings .sw4{display:flex;gap:5px}
+    #s-settings .sw4 span{width:22px;height:30px;border-radius:5px;border:1px solid var(--appline)}
+    #s-settings .sw4 .q{background:var(--app)}
+    #s-settings .sw4 .l{background:var(--sphoto)}
+    #s-settings .sw4 .k{background:var(--bezel)}
+    #s-settings .sw4 .n{background:var(--sheet)}
+    #s-settings .sw4 .q{box-shadow:0 0 0 2px var(--ink)}
+    #s-settings .lead{font-size:13.5px;line-height:1.45;color:var(--ink2)}
+    #s-settings .facts{padding:14px;display:flex;flex-direction:column;gap:7px}
+    #s-settings .facts .f{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}
+    #s-settings .facts .f span{color:var(--ink3)}
+    #s-settings .facts .f b{font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+    #s-settings .say{font-size:16px;line-height:1.55;font-stretch:104%;margin:0}
+    #s-settings .tok{font-weight:720;border-bottom:2px solid var(--ink4);padding-bottom:1px}
+    #s-settings .tok.on{border-bottom-color:var(--acc)}
+    #s-settings .say.sm{font-size:13.5px}
+    #s-settings .ans{padding:14px;display:flex;flex-direction:column;gap:6px}
+    #s-settings .opt-r{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 4px}
+    #s-settings .opt-r .tx{flex:1;display:flex;flex-direction:column;gap:1px}
+    #s-settings .opt-r .tx b{font-size:13.5px;font-weight:650}
+    #s-settings .opt-r .tx small{font-size:11.5px;color:var(--ink3)}
+    #s-settings .radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink3);flex:none;position:relative}
+    #s-settings .radio.on{border-color:var(--ink)}
+    #s-settings .radio.on::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+  </style>
+
+  <header class="sechead">
+    <h2>Settings</h2>
+    <p>Sixteen sections and about 130 controls on one long page, with no search. The same choice lives in two or three places, and buttons that start work sit between switches.</p>
+  </header>
+
+  <div class="today">
+    <div class="shots">
+      <img src="today/settings.jpg" alt="Settings today, mid-scroll: the email token line reads through the collapsed title bar, the Backup notice touches its card edge and the Scan orb covers Restore from a backup">
+      <img src="today/settings-golden.jpg" alt="Settings golden: the big wide title over plain stacked rows">
+    </div>
+    <div>
+      <h4>Today</h4>
+      <ul>
+        <li>One scrolling page of 16 sections: Scanning (13 rows), Text recognition (about 17), Naming, Suggestions, Rules, Destinations, Backup, Appearance, Managed by your organisation, Privacy, Privacy &amp; security, Storage, Version history, Automation, Performance, About.</li>
+        <li><span>No search. Every section declares <code>searchKeywords</code> and nothing reads them (<code>core/ui/SettingsSection.kt</code>).</span></li>
+        <li>Network consent is split across four sections; language packs are managed in two; crash reports appear in three; "Privacy" and "Privacy &amp; security" sit side by side.</li>
+        <li>Actions mixed with preferences: Back up now, Restore, print a Separator sheet, print ASN labels, Rule log, Open the Sending list, Open the inbox, Make a new key.</li>
+        <li>Seen live: the collapsed bar lets "Use {title}, {date}, {pages}…" read through it, the Backup notice touches its card edge, and the dock's orb sits over "Restore from a backup".</li>
+        <li>Raw tokens and jargon on the surface: {title} braces, "ASN labels", "extra app.openscanner.extra.KEY", "Inbox mode" (which trashes originals).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- IA: before and after -->
+  <div class="ia">
+    <div>
+      <h4>Today: 16 sections, one page</h4>
+      <div class="map"><div class="col">
+        <span class="node">Scanning<sup>1</sup></span>
+        <span class="node">Text recognition<sup>1</sup></span>
+        <span class="node">Naming<sup>2</sup></span>
+        <span class="node">Suggestions<sup>2 · out</sup></span>
+        <span class="node">Rules<sup>2 · out</sup></span>
+        <span class="node">Destinations<sup>3 + 4</sup></span>
+        <span class="node">Backup<sup>3</sup></span>
+        <span class="node">Appearance<sup>5</sup></span>
+        <span class="node">Managed by your organisation<sup>4</sup></span>
+        <span class="node">Privacy<sup>4 + 1</sup></span>
+        <span class="node">Privacy &amp; security<sup>4</sup></span>
+        <span class="node">Storage<sup>2</sup></span>
+        <span class="node">Version history<sup>2</sup></span>
+        <span class="node">Automation<sup>3</sup></span>
+        <span class="node">Performance<sup>5</sup></span>
+        <span class="node">About<sup>5</sup></span>
+      </div></div>
+    </div>
+    <div>
+      <h4>After: five groups, search across every row</h4>
+      <div class="map">
+        <div class="lvl"><span class="node hub"><i data-i="scan"></i>1 Scanning and text</span><span class="node">Camera</span><span class="node">Paper stacks</span><span class="node">Text recognition</span><span class="node">Languages (the only pack list)</span><span class="node">Advanced: timing, evidence, barcodes, scan icon</span></div>
+        <div class="lvl"><span class="node hub"><i data-i="tag"></i>2 Library and naming</span><span class="node">Names</span><span class="node">Suggestions</span><span class="node">Rules</span><span class="node">Versions</span><span class="node">Storage</span></div>
+        <div class="lvl"><span class="node hub"><i data-i="send"></i>3 Sending and backup</span><span class="node">Auto-export</span><span class="node">Accounts</span><span class="node">Email</span><span class="node">Profiles</span><span class="node">Backup</span><span class="node">Advanced: automation apps</span></div>
+        <div class="lvl"><span class="node hub"><i data-i="shield"></i>4 Privacy and security</span><span class="node">Network (all four consents)</span><span class="node">Network activity</span><span class="node">App lock</span><span class="node">Block screenshots</span><span class="node">Crash reports (one home)</span><span class="node">Managed by your organisation</span></div>
+        <div class="lvl"><span class="node hub"><i data-i="palette"></i>5 Look and about</span><span class="node">Look</span><span class="node">Theme</span><span class="node">Motion and haptics</span><span class="node">Advanced: glass, performance</span><span class="node">About and diagnostics</span></div>
+        <div class="lvl out"><span class="lab">Moved out of the settings list onto their own screens (still linked from their group):</span><span class="node"><i data-i="cloud"></i>Back up now · Restore</span><span class="node"><i data-i="print"></i>Sheets and labels</span><span class="node"><i data-i="history"></i>Rule log</span><span class="node"><i data-i="send"></i>Sending list</span><span class="node"><i data-i="inbox"></i>Review inbox</span><span class="node"><i data-i="folder"></i>Storage manager</span><span class="node"><i data-i="key"></i>Automation key</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tblwrap">
+    <h4>Old row to new home (short version; the full row-by-row table is in plan/06-settings.md)</h4>
+    <div class="tbl"><table>
+      <thead><tr><th>Today</th><th>New home</th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td>Scanning: Auto-capture, Shutter sound, Continuous mode</td><td>1 Scanning and text, top</td><td>Unchanged rows, first on the page</td></tr>
+        <tr><td>Auto-capture window, Keep session open, Hands-free page wait</td><td>1 › Advanced › Timing</td><td>Three timers on one page, each with a one-line example</td></tr>
+        <tr><td>Split at separator sheets, Drop blank backs</td><td>1 › Paper stacks</td><td>Grouped by the job they do</td></tr>
+        <tr><td>Print Separator sheet, print ASN labels</td><td>Sheets and labels screen</td><td>Actions leave the list; "ASN labels" becomes "Numbered labels"</td></tr>
+        <tr><td>Text recognition languages + 10 script packs; Privacy's pack list</td><td>1 › Languages</td><td>Two pack lists merge into one</td></tr>
+        <tr><td>Naming switch, presets, template</td><td>2 › Names</td><td>Template field behind Advanced; tokens become labelled chips</td></tr>
+        <tr><td>Suggestions "Open the inbox"; Rules list, Rule log</td><td>2 › Suggestions, 2 › Rules</td><td>Status rows here; the inbox and the log are screens</td></tr>
+        <tr><td>Destinations: auto-export, Inbox mode, accounts, email, profiles</td><td>3 › Auto-export, Accounts, Email, Profiles</td><td>"Inbox mode" becomes "Move to the trash after export", with a confirm</td></tr>
+        <tr><td>Destinations: Wi-Fi only, Only while charging; Privacy: Allow model downloads; Text: mobile data</td><td>4 › Network</td><td>Four consents on one page</td></tr>
+        <tr><td>Backup: Back up now, Restore, schedule, passphrase, notice</td><td>3 › Backup</td><td>A status row in the list; buttons on the Backup screen</td></tr>
+        <tr><td>Privacy ledger + Clear</td><td>4 › Network activity</td><td>Clear asks first</td></tr>
+        <tr><td>Privacy &amp; security: lock, Lock after, biometrics, Change PIN, screenshots</td><td>4 › App lock, Block screenshots</td><td>One group with the rest of privacy</td></tr>
+        <tr><td>Keep crash reports, crash report row, Diagnostics</td><td>4 › Crash reports; 5 › About › Diagnostics</td><td>One switch, one viewer, one link</td></tr>
+        <tr><td>Appearance, Performance, About</td><td>5 Look and about</td><td>Glass and Performance behind Advanced</td></tr>
+        <tr><td>Automation: switch, key, events, text, folder</td><td>3 › Advanced › Automation apps</td><td>"Make a new key" asks first; the extra name moves to a help line</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="opts wide">
+
+    <!-- ================= S1 ================= -->
+    <article class="opt" data-id="S1" data-tier="refine">
+      <div class="stage">
+
+        <div class="phonecol"><span>Root, top</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <h1 class="t-hero">Settings</h1>
+            <div class="search"><i data-i="search"></i>Search settings</div>
+            <div class="chips"><span class="chip">Scanning</span><span class="chip">Library</span><span class="chip">Sending</span><span class="chip">Privacy</span><span class="chip">Look</span></div>
+            <div class="t-grp grpic"><span class="grpic"><i data-i="scan"></i>Scanning and text</span></div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Auto-capture</b><small>Takes the page when it is steady and sharp</small></div><span class="sw on"></span></div>
+              <div class="row"><div class="tx"><b>Shutter sound</b><small>Always on where the law requires it</small></div><span class="sw"></span></div>
+              <div class="row"><div class="tx"><b>Text recognition</b><small>On · English, Hindi</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Paper stacks</b><small>Split at separator sheets, drop blank backs</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Advanced</b><small>Timing, evidence, barcode history, scan icon</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-grp"><span class="grpic"><i data-i="tag"></i>Library and naming</span></div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Names</b><small>Date, issuer · 2026-10-14 Vodafone</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="dockwrap"><div class="dock gl"><div class="slot"><i data-i="library"></i>Library</div><div class="slot on"><i data-i="settings" class="on"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <i class="mk" style="left:252px;top:98px">1</i><i class="mk" style="left:150px;top:340px">2</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>A group, mid-scroll</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s under">
+            <div class="t-grp"><span class="grpic"><i data-i="send"></i>Sending and backup</span></div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Auto-export</b><small>Off</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Accounts</b><small>Google Drive, Dropbox</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Email</b><small>To me, with the document's title</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Profiles</b><small>Docs folder, Locked</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Backup</b><small>Weekly · last on Sunday 18 October</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-grp"><span class="grpic"><i data-i="shield"></i>Privacy and security</span></div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Network</b><small>Nothing sent this month</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>App lock</b><small>PIN or fingerprint, after 5 minutes</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="cbar"><span class="t-h2">Settings</span><button class="ib"><i data-i="search"></i></button></div>
+          <div class="jump"><div class="chips"><span class="chip">Scanning</span><span class="chip">Library</span><span class="chip on">Sending</span><span class="chip">Privacy</span><span class="chip">Look</span></div></div>
+          <div class="fade"></div>
+          <div class="dockwrap"><div class="dock gl"><div class="slot"><i data-i="library"></i>Library</div><div class="slot on"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <i class="mk" style="left:200px;top:58px">3</i><i class="mk" style="left:240px;top:398px">4</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>Search with results</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="topbar"><button class="ib"><i data-i="back"></i></button><div class="search" style="flex:1"><span class="qfield">wifi<em></em></span><i data-i="close"></i></div></div>
+          <div class="body-s" style="padding-top:8px">
+            <div class="t-meta">4 settings and 1 screen</div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Cloud sends wait for <mark>Wi-Fi</mark></b><span class="path">Privacy and security › Network</span></div><span class="sw on"></span></div>
+              <div class="row"><div class="tx"><b>Download packs on mobile data</b><span class="path">Scanning and text › Languages</span></div><span class="sw"></span></div>
+              <div class="row"><div class="tx"><b>Backups over <mark>Wi-Fi</mark> while charging</b><span class="path">Sending and backup › Backup</span></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Only while charging</b><span class="path">Privacy and security › Network</span></div><span class="sw"></span></div>
+            </div>
+            <div class="t-grp">Screens</div>
+            <div class="rows">
+              <div class="row"><i data-i="send"></i><div class="tx"><b>Sending list</b><small>0 waiting · opens the list</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <i class="mk" style="left:262px;top:118px">5</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">S1</span><span class="pill refine">Refine</span><span class="meta">Effort: M</span></div>
+        <h3>Five groups on one page, with search at the top</h3>
+        <p class="pitch">The page you know, regrouped: five headed groups instead of sixteen sections, about 30 rows instead of 130. Each row shows its current state, deeper choices open a page, and buttons that start work move to their own screens. Search reads the keywords every section already declares.</p>
+        <ol class="mklist">
+          <li>Search sits under the title and finds rows, not only sections.</li>
+          <li>Every row says its state ("On · English, Hindi"), so the page reads as a summary. Expert rows wait behind one "Advanced" per group.</li>
+          <li>When the title collapses, the jump chips ride with it in an opaque paper bar: nothing reads through.</li>
+          <li>Backup is a status row. Back up now and Restore live on the Backup screen, never under the orb; rows fade out before the dock.</li>
+          <li>Results show where each row lives, switches flip in place, and "wifi", "wireless" or "mobile data" find the same rows.</li>
+        </ol>
+        <ul class="delta">
+          <li>Sixteen sections become five groups; nothing is removed.</li>
+          <li>Three duplicates merge: language packs, crash reports, network consent.</li>
+          <li><span>Search wired to <code>searchKeywords</code>, plus a row-level index.</span></li>
+          <li class="cost">Still one long page: about 30 rows to scroll on a small phone.</li>
+          <li class="cost">Sections must declare a group and their rows' keywords.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- ================= S2 ================= -->
+    <article class="opt" data-id="S2" data-tier="bold">
+      <div class="stage">
+
+        <div class="phonecol"><span>Root</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <h1 class="t-hero">Settings</h1>
+            <div class="search"><i data-i="search"></i>Search every setting</div>
+            <div class="tiles">
+              <div class="tile"><i data-i="scan"></i><b>Scanning and text</b><small>Auto-capture on · English, Hindi</small></div>
+              <div class="tile"><i data-i="tag"></i><b>Library and naming</b><small>Named by date and issuer · 3 rules</small></div>
+              <div class="tile"><i data-i="send"></i><b>Sending and backup</b><small>Backups weekly · Drive connected</small></div>
+              <div class="tile"><i data-i="shield"></i><b>Privacy and security</b><small>App lock on · Nothing sent this month</small></div>
+              <div class="tile wide"><div class="tx"><b>Look and about</b><small>Quiet glass · follows the system</small></div><div class="sw4"><span class="q"></span><span class="l"></span><span class="k"></span><span class="n"></span></div></div>
+            </div>
+            <div class="t-meta">OpenScanner 1.0.0 · Nothing leaves this phone unless you share it.</div>
+          </div>
+          <div class="dockwrap"><div class="dock gl"><div class="slot"><i data-i="library"></i>Library</div><div class="slot on"><i data-i="settings" class="on"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <i class="mk" style="left:168px;top:300px">1</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>Privacy and security, opened</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="topbar"><button class="ib"><i data-i="back"></i></button><span class="t-h2"></span><button class="ib"><i data-i="search"></i></button></div>
+          <div class="body-s">
+            <div class="t-h1">Privacy and security</div>
+            <p class="lead" style="margin:0">Nothing has left this phone since 1 October. Two language packs were downloaded in September.</p>
+            <div class="t-grp">What may use the network</div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Language pack downloads</b><small>Asks before each one · Wi-Fi only</small></div><span class="sw on"></span></div>
+              <div class="row"><div class="tx"><b>Cloud sends</b><small>Wi-Fi only, while charging</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Network activity</b><small>2 downloads, 0 sends this year</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-grp">Who can open it</div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>App lock</b><small>PIN or fingerprint, after 5 minutes</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Block screenshots</b><small>Recent apps shows a blank page</small></div><span class="sw"></span></div>
+            </div>
+            <div class="t-grp">If the app closes unexpectedly</div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>Keep crash reports</b><small>On this phone, never sent</small></div><span class="sw"></span></div>
+            </div>
+          </div>
+          <i class="mk" style="left:262px;top:124px">2</i><i class="mk" style="left:252px;top:178px">3</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>Search with results</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="topbar"><button class="ib"><i data-i="back"></i></button><div class="search" style="flex:1"><span class="qfield">password<em></em></span><i data-i="close"></i></div></div>
+          <div class="body-s" style="padding-top:8px">
+            <div class="t-meta">OpenScanner calls these a PIN or a passphrase.</div>
+            <div class="rows">
+              <div class="row"><i data-i="lock"></i><div class="tx"><b>Change <mark>PIN</mark></b><span class="path">Privacy and security › App lock</span></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><i data-i="cloud"></i><div class="tx"><b>Backup <mark>passphrase</mark></b><span class="path">Sending and backup › Backup · Set</span></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><i data-i="key"></i><div class="tx"><b><mark>Password</mark> for the PDF</b><span class="path">Sending and backup › Profiles › Locked</span></div><i data-i="chev" class="chev"></i></div>
+            </div>
+            <div class="t-meta">Also try "dark", "languages" or "sound".</div>
+          </div>
+          <i class="mk" style="left:270px;top:90px">4</i><i class="mk" style="left:270px;top:178px">5</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">S2</span><span class="pill bold">Bold</span><span class="meta">Effort: M to L</span></div>
+        <h3>Five rooms, each with a status line</h3>
+        <p class="pitch">Settings fits on one screen. Five tiles say what is true right now in plain words, and each opens its own page. The Privacy page opens with a sentence about what has left the phone, which is the product's promise made visible. On a wide window the five tiles become the list pane the app already has.</p>
+        <ol class="mklist">
+          <li>Each tile's second line is live state, not a description. The Look tile previews the four looks.</li>
+          <li>The Privacy page opens with a plain sentence from the activity log.</li>
+          <li>One "What may use the network" block holds all four network choices, which today sit in four sections.</li>
+          <li>Synonyms map the person's word ("password") to the app's words (PIN, passphrase).</li>
+          <li>The path names the group and page; a tap opens the page scrolled to the row, with a brief highlight.</li>
+        </ol>
+        <ul class="delta">
+          <li>The root shows 5 tiles instead of 130 controls.</li>
+          <li><span>Reuses the existing list and detail panes (<code>SettingsSectionRoute</code>) with a group route on top.</span></li>
+          <li>Status lines give each feature a summary slot, so the root never needs editing when a feature arrives.</li>
+          <li class="cost">One more tap to any switch. Search and status lines carry the weight.</li>
+          <li class="cost">Each group needs a summary provider that reads live state.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- ================= S3 ================= -->
+    <article class="opt" data-id="S3" data-tier="wild">
+      <div class="stage">
+
+        <div class="phonecol"><span>Root</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="body-s">
+            <h1 class="t-hero">Settings</h1>
+            <div class="search"><i data-i="search"></i>Ask, like "stop using mobile data"</div>
+            <div class="card facts">
+              <div class="t-grp">This phone</div>
+              <div class="f"><span>In the library</span><b>43 documents, 612 MB</b></div>
+              <div class="f"><span>Sent this month</span><b>Nothing</b></div>
+              <div class="f"><span>Opens with</span><b>Your PIN, after 5 min</b></div>
+            </div>
+            <div class="rows">
+              <div class="row"><div class="tx"><b>What happens when I scan?</b><small>Taken on its own, read in 2 languages</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>What are documents called?</b><small>Date and issuer: 2026-10-14 Vodafone</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>Where do documents go?</b><small>They stay in the library</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>What can leave this phone?</b><small>Language packs, when you say yes</small></div><i data-i="chev" class="chev"></i></div>
+              <div class="row"><div class="tx"><b>What if I lose this phone?</b><small>A weekly backup to a folder</small></div><i data-i="chev" class="chev"></i></div>
+            </div>
+          </div>
+          <div class="dockwrap"><div class="dock gl"><div class="slot"><i data-i="library"></i>Library</div><div class="slot on"><i data-i="settings" class="on"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+          <i class="mk" style="left:262px;top:160px">1</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>One answer, a choice open</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="topbar"><button class="ib"><i data-i="back"></i></button><span class="t-h2"></span><button class="ib"><i data-i="list"></i></button></div>
+          <div class="body-s">
+            <div class="t-h1">What happens when I scan?</div>
+            <p class="say">When the page is steady and sharp, take it <span class="tok on">on its own</span>. Play <span class="tok">no sound</span>.</p>
+            <p class="say">Read the text on every page in <span class="tok">English and Hindi</span>, on this phone.</p>
+            <p class="say">When a <span class="tok">separator sheet</span> is in the stack, start a new document.</p>
+          </div>
+          <div class="scrim"></div>
+          <div class="bsheet">
+            <span class="t-h2">Take the page</span>
+            <div>
+              <div class="opt-r"><span class="radio on"></span><div class="tx"><b>On its own</b><small>When it is steady and sharp (Auto-capture)</small></div></div>
+              <div class="opt-r"><span class="radio"></span><div class="tx"><b>When I press the shutter</b><small>Nothing is taken until you tap</small></div></div>
+              <div class="opt-r"><span class="radio"></span><div class="tx"><b>Every page as I turn it</b><small>For books (Continuous mode)</small></div></div>
+            </div>
+            <span class="btn pri block">Done</span>
+          </div>
+          <i class="mk" style="left:8px;top:178px">2</i><i class="mk" style="left:236px;top:56px">3</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+        <div class="phonecol"><span>Search as a question</span>
+        <div class="phone"><div class="scr">
+          <div class="sb"><span>9:41</span><i></i></div>
+          <div class="topbar"><button class="ib"><i data-i="back"></i></button><div class="search" style="flex:1"><span class="qfield">stop using mobile data<em></em></span></div></div>
+          <div class="body-s" style="padding-top:8px">
+            <div class="card ans">
+              <span class="path">What can leave this phone?</span>
+              <p class="say sm">Send to cloud accounts <span class="tok">only on Wi-Fi</span>, and <span class="tok">at any time</span>.</p>
+            </div>
+            <div class="card ans">
+              <span class="path">What happens when I scan?</span>
+              <p class="say sm">Download language packs <span class="tok">only on Wi-Fi</span>.</p>
+            </div>
+            <div class="card ans">
+              <span class="path">What if I lose this phone?</span>
+              <p class="say sm">Back up <span class="tok">to a folder on this phone</span>, so nothing uses data.</p>
+            </div>
+            <span class="btn txt" style="align-self:flex-start">Show as a list of settings</span>
+          </div>
+          <i class="mk" style="left:262px;top:52px">4</i><i class="mk" style="left:270px;top:100px">5</i>
+          <div class="navh"></div>
+        </div></div></div>
+
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">S3</span><span class="pill wild">Wild</span><span class="meta">Effort: L</span></div>
+        <h3>Settings that answer questions</h3>
+        <p class="pitch">The root is a "This phone" card and seven plain questions. Each answer is written as sentences whose underlined words are the controls, so a choice reads as a promise: "take it on its own", "only on Wi-Fi". Search accepts the way people ask, and answers with the sentence you can change right there. A list view of every control stays one tap away.</p>
+        <ol class="mklist">
+          <li>"This phone" turns the privacy promise into three live facts.</li>
+          <li>Underlined words are the controls; tapping one opens a short sheet that keeps the old setting's name in small type.</li>
+          <li>The list icon shows the same page as ordinary rows, for experts and screen readers.</li>
+          <li>Search takes a plain request and finds answers across three questions.</li>
+          <li>The answer is editable right in the results.</li>
+        </ol>
+        <ul class="delta">
+          <li>Most distinctive; it speaks the app's best voice everywhere.</li>
+          <li>Sentences explain the three timers without a help page.</li>
+          <li class="cost">Every control needs a sentence template, translated with grammar intact. Plurals and word order make this the hardest to localise.</li>
+          <li class="cost">Talkback needs each token announced as a button with its sentence; the list view is required, not optional.</li>
+        </ul>
+      </div>
+    </article>
+
+  </div>
+</section>

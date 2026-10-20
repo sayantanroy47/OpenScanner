@@ -1,0 +1,460 @@
+<section class="sec" id="s-library" data-area="Library">
+  <style>
+    #s-library .opts.wide{grid-template-columns:minmax(0,1fr)}
+    #s-library .fade{position:absolute;left:0;right:0;bottom:0;height:120px;z-index:5;pointer-events:none;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--app) 92%,transparent) 62%)}
+    #s-library .eyeq{white-space:nowrap}
+    #s-library .hrow{display:flex;align-items:center;gap:2px;min-height:44px;margin-top:4px}
+    #s-library .hrow .t-hero{flex:1;margin:0}
+    #s-library .chip.sel{background:var(--apprise2);border-color:var(--ink4);color:var(--ink)}
+    #s-library .chip .n{color:var(--ink3);font-weight:600;font-variant-numeric:tabular-nums}
+    #s-library .srow{display:flex;gap:8px;align-items:center}
+    #s-library .srow .search{flex:1}
+    #s-library .strip{display:flex;align-items:center;gap:12px;padding:9px 8px 9px 14px;min-height:62px}
+    #s-library .strip .stack{--w:34px}
+    #s-library .strip .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+    #s-library .strip .tx b{font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #s-library .eyeq{font-size:10.5px;font-weight:700;color:var(--ink2)}
+    #s-library .doccell small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #s-library .doccell small+small{margin-top:-6px}
+    #s-library .dup b{color:var(--ink3);font-weight:600}
+    #s-library .dup small.key{color:var(--ink);font-weight:600}
+    #s-library .la{rotate:-2.4deg}#s-library .lb{rotate:1.8deg}#s-library .lc{rotate:-.9deg}#s-library .ld{rotate:2.6deg}#s-library .le{rotate:-1.6deg}
+    #s-library .cbar .tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+    #s-library .cbar .tt .t-h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #s-library .under{margin-top:-58px}
+    /* skeleton stacks */
+    #s-library .skst{position:relative;width:100%;aspect-ratio:100/130}
+    #s-library .skst .skel{position:absolute;inset:0;border-radius:3px}
+    #s-library .skst .skel:first-child{rotate:-4deg;translate:-3% 2%;opacity:.55}
+    #s-library .skcell{display:flex;flex-direction:column;gap:7px}
+    /* L2 desk */
+    #s-library .desk{display:grid;grid-template-columns:1fr 1fr;gap:18px 18px}
+    #s-library .desk .doccell{gap:8px}
+    #s-library .desk .doccell b{font-size:12.5px}
+    #s-library .desk .doccell small{font-size:11px}
+    #s-library .wrapst{position:relative;padding:4px 6px 0}
+    #s-library .wrapst .btn{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;height:40px}
+    #s-library .rail{position:absolute;right:3px;top:110px;z-index:8;display:flex;flex-direction:column;align-items:center;gap:0;padding:6px 0;border-radius:16px;width:38px}
+    #s-library .rail span{height:40px;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:var(--ink3)}
+    #s-library .rail span.cur{color:var(--ink)}
+    #s-library .sheetgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    #s-library .sheetgrid .tile{flex-direction:row;align-items:center;gap:10px;padding:10px 12px;min-height:56px}
+    #s-library .sheetgrid .tile>span{display:flex;flex-direction:column;min-width:0}
+    /* L3 piles */
+    #s-library .pile{position:relative}
+    #s-library .pile>.sh,#s-library .pile>.skel{position:absolute}
+    #s-library .pilehead{display:flex;align-items:baseline;justify-content:space-between}
+    #s-library .bignum{font-stretch:125%;font-weight:800;font-size:28px;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+    #s-library .today3{display:grid;grid-template-columns:118px minmax(0,1fr);gap:14px;align-items:center}
+    #s-library .today3 .tx{display:flex;flex-direction:column;gap:6px;min-width:0}
+    #s-library .spines{display:flex;gap:8px}
+    #s-library .spine{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:64px;padding:8px 10px;border-radius:14px;background:var(--appraise);border:1px solid var(--appline);position:relative;overflow:hidden}
+    #s-library .spine b{font-size:12.5px;font-weight:700}
+    #s-library .spine small{font-size:11px;color:var(--ink3)}
+    #s-library .spine i.ed{position:absolute;left:10px;right:10px;top:8px;height:14px;background:repeating-linear-gradient(90deg,var(--sline2) 0 3px,transparent 3px 6px);opacity:.55;border-radius:2px}
+    #s-library .tl{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px}
+    #s-library .tl::before{content:"";position:absolute;left:21px;top:6px;bottom:0;width:1px;background:var(--appline)}
+    #s-library .tl .day{position:relative;font-size:10.5px;font-weight:700;color:var(--ink2);text-align:center;padding-top:2px;line-height:1.2;background:var(--app);align-self:start;border-radius:8px;padding-block:4px}
+    #s-library .tl .day small{display:block;font-weight:600;color:var(--ink3)}
+    #s-library .tl .items{display:flex;flex-direction:column;gap:2px;padding-bottom:10px}
+    #s-library .tl .row{padding:6px 0;min-height:60px}
+    #s-library .tl .row .stack{--w:44px}
+    #s-library .tl .row .tx small.key{color:var(--ink);font-weight:600}
+    #s-library .tl .row.dup .tx b{color:var(--ink3);font-weight:600}
+    #s-library .dupnote{font-size:11px;color:var(--ink3);display:flex;gap:6px;align-items:center;padding:2px 0 4px}
+    #s-library .dupnote .ic{width:14px;height:14px}
+  </style>
+
+  <header class="sechead">
+    <h2>Library home</h2>
+    <p>The home buries the library. Pills, a count, a toolbar, a half-screen card and a list of raw file paths all come before the first of 43 documents, and the documents themselves are small white squares.</p>
+  </header>
+
+  <div class="today">
+    <div class="shots">
+      <img src="today/library.jpg" alt="Library today: Trash, Import and Tools pills, a toolbar and the Just scanned card fill the first screen">
+      <img src="today/library-scrolled.jpg" alt="Library scrolled: raw file paths from other apps and full-width grey folder slabs">
+      <img src="today/library-list.jpg" alt="Library list: rental-form four times with tiny white thumbnails and Library reading through the bar">
+    </div>
+    <div>
+      <h4>Today</h4>
+      <ul>
+        <li>On a 720 x 1600 phone, no document is visible on first open: Trash 1, Import and Tools pills, "43 documents · 18 MB on this phone", search, a gap, a four-control toolbar, then the "Just scanned" card.</li>
+        <li>"Date modified" wraps onto two lines; the "+" for New folder has no label; selected sort chips are heavy black slabs.</li>
+        <li>"Opened from other apps" shows "primary:Download/bad.pdf" with "Open it again from the app that sent".</li>
+        <li>Folders are full-width grey slabs that push the documents another screen down.</li>
+        <li>Scrolled, the collapsed glass bar is so clear that rows read through "Library".</li>
+        <li>"rental-form" appears six times, two with the same 14 pages, and nothing tells them apart.</li>
+        <li>Loading is a blank screen. The orb sits over the last row with no scrim.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="prose">
+    <h4>Rules every option keeps</h4>
+    <p><b>Same name, told apart.</b> When two or more titles match, the repeated title dims and the line under it shows what differs, in this order: the first line of recognised text, then the app it came from, then the day and time. A small "6 with this name" link offers to rename them from their first lines.</p>
+    <p><b>Loading.</b> Skeleton stacks in the real layout, leaning like the real ones, so nothing jumps when the documents land. Search works at once. A screen reader hears "Loading your library".</p>
+    <p><b>The bar.</b> The collapsed bar uses the solid paper glass (86% paper under the blur), so text below never reads through it. It carries the month you are in and its count.</p>
+  </div>
+
+  <div class="opts wide">
+
+    <!-- ===================== L1 ===================== -->
+    <article class="opt" data-id="L1" data-tier="refine">
+      <div class="stage">
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib" aria-label="More"><i data-i="more"></i></button></div>
+              <div class="srow"><div class="search"><i data-i="search"></i>Search titles and page text</div><button class="ib fill" aria-label="Sort and filter"><i data-i="sort"></i></button></div>
+              <div class="chips">
+                <span class="chip"><i data-i="folder"></i>Tax 2026 <span class="n">12</span></span>
+                <span class="chip"><i data-i="id"></i>IDs and cards <span class="n">4</span></span>
+                <span class="chip"><i data-i="folder"></i>Adobe Scan import <span class="n">3</span></span>
+                <span class="chip"><i data-i="import"></i>From other apps <span class="n">3</span></span>
+              </div>
+              <div class="card strip">
+                <div class="stack la" data-k="invoice" data-n="3"></div>
+                <div class="tx"><span class="eyeq">Just scanned · 9:12</span><b>Invoice March</b><span class="t-meta">3 pages</span></div>
+                <span class="btn sm">Continue</span>
+              </div>
+              <div class="t-grp">Today <span>3</span></div>
+              <div class="docgrid">
+                <div class="doccell"><div class="stack la" data-k="invoice" data-n="3" data-count="3"></div><b>Invoice March</b><small>3 pages · 9:12</small></div>
+                <div class="doccell"><div class="stack lb" data-k="receipt" data-n="1"></div><b>Lidl receipt</b><small>1 page · 8:40</small></div>
+                <div class="doccell"><div class="stack lc" data-k="id" data-n="2" data-count="2"></div><b>Passport</b><small>2 pages · 8:02</small></div>
+                <div class="doccell"><div class="stack ld" data-k="letter" data-n="2" data-count="2"></div><b>Tenancy letter</b><small>2 pages · Mon</small></div>
+                <div class="doccell"><div class="stack le" data-k="form" data-n="3" data-count="14"></div><b>rental-form</b><small>14 pages · Sun</small></div>
+                <div class="doccell"><div class="stack lb" data-k="book" data-n="3" data-count="5"></div><b>Payslip Sept</b><small>5 pages · Sun</small></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:236px;top:44px">1</i>
+            <i class="mk" style="left:2px;top:146px">2</i>
+            <i class="mk" style="left:2px;top:196px">3</i>
+            <i class="mk" style="left:44px;top:372px">4</i>
+          </div></div>
+          <span>Top of the home</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="cbar"><div class="tt"><span class="t-h2">Library</span><span class="t-meta">This week · 35</span></div><button class="ib" aria-label="Search"><i data-i="search"></i></button><button class="ib" aria-label="More"><i data-i="more"></i></button></div>
+            <div class="body-s">
+              <div class="docgrid under">
+                <div class="doccell"><div class="stack lc" data-k="letter" data-n="2"></div><b>Tenancy letter</b><small>2 pages · Mon</small></div>
+                <div class="doccell"><div class="stack la" data-k="invoice" data-n="2"></div><b>Water bill</b><small>2 pages · Mon</small></div>
+                <div class="doccell"><div class="stack ld" data-k="receipt" data-n="1"></div><b>Rewe receipt</b><small>1 page · Mon</small></div>
+              </div>
+              <div class="docgrid">
+                <div class="doccell dup"><div class="stack lb" data-k="form" data-n="3" data-count="14"></div><b>rental-form</b><small class="key">“Priya Nair”</small><small>14 pages · Sun</small></div>
+                <div class="doccell dup"><div class="stack le" data-k="form" data-n="3" data-count="14"></div><b>rental-form</b><small class="key">“Tom Becker”</small><small>14 pages · Sun</small></div>
+                <div class="doccell dup"><div class="stack la" data-k="blank" data-n="2" data-count="4"></div><b>rental-form</b><small class="key">From Genius Scan</small><small>4 pages · Sun</small></div>
+              </div>
+              <div class="t-grp">September 2026 <span>3</span></div>
+              <div class="docgrid">
+                <div class="doccell"><div class="stack lc" data-k="invoice" data-n="3" data-count="4"></div><b>Invoice August</b><small>4 pages · 28 Sep</small></div>
+                <div class="doccell"><div class="stack lb" data-k="letter" data-n="1"></div><b>Council tax</b><small>1 page · 22 Sep</small></div>
+                <div class="doccell"><div class="stack ld" data-k="photo" data-n="2"></div><b>Bike frame no.</b><small>2 pages · 19 Sep</small></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:130px;top:42px">5</i>
+            <i class="mk" style="left:2px;top:200px">6</i>
+          </div></div>
+          <span>Scrolled: solid bar, month and count</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib" aria-label="More"><i data-i="more"></i></button></div>
+              <div class="srow"><div class="search"><i data-i="search"></i>Search titles and page text</div><button class="ib fill" aria-label="Sort and filter"><i data-i="sort"></i></button></div>
+              <div class="chips"><span class="skel" style="width:96px;height:32px;border-radius:16px"></span><span class="skel" style="width:110px;height:32px;border-radius:16px"></span><span class="skel" style="width:70px;height:32px;border-radius:16px"></span></div>
+              <div class="skel" style="height:62px;border-radius:20px"></div>
+              <div class="skel" style="height:13px;width:64px"></div>
+              <div class="docgrid">
+                <div class="skcell la"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:80%"></div><div class="skel" style="height:9px;width:55%"></div></div>
+                <div class="skcell lb"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:70%"></div><div class="skel" style="height:9px;width:50%"></div></div>
+                <div class="skcell lc"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:85%"></div><div class="skel" style="height:9px;width:45%"></div></div>
+                <div class="skcell ld"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:75%"></div><div class="skel" style="height:9px;width:50%"></div></div>
+                <div class="skcell le"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:65%"></div><div class="skel" style="height:9px;width:55%"></div></div>
+                <div class="skcell lb"><div class="skst"><div class="skel"></div><div class="skel"></div></div><div class="skel" style="height:10px;width:80%"></div><div class="skel" style="height:9px;width:40%"></div></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:2px;top:96px">7</i>
+            <i class="mk" style="left:2px;top:300px">8</i>
+          </div></div>
+          <span>Loading</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">L1</span><span class="pill refine">Refine</span><span class="meta">Effort: M</span></div>
+        <h3>Same home, ruthless order</h3>
+        <p class="pitch">Title and search, one row of places, a slim Continue strip, then documents. Six real page stacks show on the first screen instead of none. Nothing is cut: Trash, Import, Select and New folder sit in one menu, and outside files become one chip.</p>
+        <ol class="mklist">
+          <li>One "More" menu holds Trash (with its count), Import, Select, New folder and Show as a list. The pills go.</li>
+          <li>Folders, Home tiles and "From other apps" share one sideways row of chips with counts. Raw paths become display names inside it.</li>
+          <li>The Continue strip is 62px, not half a screen: newest scan of the day and Continue, which opens it at the review tray where Add pages lives. It leaves at midnight.</li>
+          <li>Three-across stacks at 81px wide, each leaning its own way and wearing its page count. A paper fade under the dock stops the orb sitting on a row.</li>
+          <li>The collapsed bar is solid paper glass and names the group you are in with its count.</li>
+          <li>Same-named documents dim the title and show what differs: first line of text, then source app.</li>
+          <li>Loading keeps title and search live; only the content is skeleton.</li>
+          <li>Skeleton stacks lean like real ones, so the grid does not jump when it fills.</li>
+        </ol>
+        <ul class="delta">
+          <li>Documents start at 290px instead of below the fold.</li>
+          <li>Sort and filter becomes one labelled icon button; "Date modified" never wraps. Selected chips turn a quiet raised grey.</li>
+          <li class="cost">Folders lose their big targets; a person with many folders scrolls the chip row sideways.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- ===================== L2 ===================== -->
+    <article class="opt" data-id="L2" data-tier="bold">
+      <div class="stage">
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib" aria-label="Search"><i data-i="search"></i></button><button class="ib" aria-label="Library menu"><i data-i="more"></i></button></div>
+              <div class="chips">
+                <span class="chip ghost"><i data-i="sort"></i>Newest</span>
+                <span class="chip sel">All <span class="n">43</span></span>
+                <span class="chip">Receipts <span class="n">9</span></span>
+                <span class="chip">IDs <span class="n">4</span></span>
+                <span class="chip">Letters <span class="n">12</span></span>
+              </div>
+              <div class="t-grp">October 2026 <span>38</span></div>
+              <div class="desk">
+                <div class="doccell"><div class="wrapst"><div class="stack la" data-k="invoice" data-n="3" data-count="3"></div><span class="btn sm gl">Continue</span></div><b>Invoice March</b><small>Just scanned · 9:12</small></div>
+                <div class="doccell"><div class="wrapst"><div class="stack lb" data-k="receipt" data-n="1"></div></div><b>Lidl receipt</b><small>“Lidl, Oranienstraße 12”</small></div>
+                <div class="doccell"><div class="wrapst"><div class="stack ld" data-k="id" data-n="2" data-count="2"></div></div><b>Passport</b><small>2 pages · 8:02</small></div>
+                <div class="doccell"><div class="wrapst"><div class="stack lc" data-k="letter" data-n="2" data-count="2"></div></div><b>Tenancy letter</b><small>“Dear Ms Nair, your lease”</small></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:236px;top:44px">1</i>
+            <i class="mk" style="left:2px;top:96px">2</i>
+            <i class="mk" style="left:60px;top:236px">3</i>
+          </div></div>
+          <span>Top of the home</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="cbar"><div class="tt"><span class="t-h2">October 2026</span><span class="t-meta">Library · 38 of 43</span></div><button class="ib" aria-label="Search"><i data-i="search"></i></button><button class="ib" aria-label="Library menu"><i data-i="more"></i></button></div>
+            <div class="rail gl"><span class="cur">Oct</span><span>Sep</span><span>Aug</span><span>Jul</span><span>Jun</span></div>
+            <div class="body-s" style="padding-right:48px">
+              <div class="desk under" style="gap:16px 14px">
+                <div class="doccell"><div class="wrapst"><div class="stack la" data-k="invoice" data-n="2"></div></div><b>Water bill</b><small>2 pages · Mon</small></div>
+                <div class="doccell"><div class="wrapst"><div class="stack lb" data-k="receipt" data-n="1"></div></div><b>Rewe receipt</b><small>1 page · Mon</small></div>
+              </div>
+              <div class="desk" style="gap:16px 14px">
+                <div class="doccell dup"><div class="wrapst"><div class="stack lc" data-k="form" data-n="3" data-count="14"></div></div><b>rental-form</b><small class="key">“Priya Nair”</small><small>Genius Scan · Sun</small></div>
+                <div class="doccell dup"><div class="wrapst"><div class="stack le" data-k="form" data-n="3" data-count="14"></div></div><b>rental-form</b><small class="key">“Tom Becker”</small><small>Genius Scan · Sun</small></div>
+              </div>
+              <div class="t-grp">September 2026 <span>3</span></div>
+              <div class="desk" style="gap:16px 14px">
+                <div class="doccell"><div class="wrapst"><div class="stack ld" data-k="invoice" data-n="3" data-count="4"></div></div><b>Invoice August</b><small>4 pages · 28 Sep</small></div>
+                <div class="doccell"><div class="wrapst"><div class="stack la" data-k="letter" data-n="1"></div></div><b>Council tax</b><small>1 page · 22 Sep</small></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:150px;top:42px">4</i>
+            <i class="mk" style="left:258px;top:96px">5</i>
+            <i class="mk" style="left:2px;top:230px">6</i>
+          </div></div>
+          <span>Scrolled: the bar is the month</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib"><i data-i="search"></i></button><button class="ib"><i data-i="more"></i></button></div>
+              <div class="chips"><span class="chip ghost"><i data-i="sort"></i>Newest</span><span class="chip sel">All <span class="n">43</span></span><span class="chip">Receipts <span class="n">9</span></span></div>
+              <div class="t-grp">October 2026 <span>38</span></div>
+              <div class="desk">
+                <div class="doccell"><div class="wrapst"><div class="stack la" data-k="invoice" data-n="3"></div></div><b>Invoice March</b></div>
+                <div class="doccell"><div class="wrapst"><div class="stack lb" data-k="receipt" data-n="1"></div></div><b>Lidl receipt</b></div>
+              </div>
+            </div>
+            <div class="scrim"></div>
+            <div class="bsheet">
+              <div><span class="t-h2">Library</span><div class="t-meta">43 documents · 18 MB on this phone</div></div>
+              <div class="sheetgrid">
+                <div class="tile"><i data-i="import"></i><span><b>Import</b><small>Photos or files</small></span></div>
+                <div class="tile"><i data-i="tools"></i><span><b>Tools</b><small>Merge, convert</small></span></div>
+                <div class="tile"><i data-i="trash"></i><span><b>Trash</b><small>1 document</small></span></div>
+                <div class="tile"><i data-i="inbox"></i><span><b>From other apps</b><small>3 files</small></span></div>
+              </div>
+              <div class="t-grp">Folders <span>3</span></div>
+              <div class="rows">
+                <div class="row"><i data-i="folder"></i><div class="tx"><b>Tax 2026</b><small>12 documents</small></div><i data-i="chev" class="chev"></i></div>
+                <div class="row"><i data-i="folder"></i><div class="tx"><b>Adobe Scan import</b><small>3 documents</small></div><i data-i="chev" class="chev"></i></div>
+                <div class="row"><i data-i="plus"></i><div class="tx"><b>New folder</b></div></div>
+              </div>
+              <div class="chips"><span class="chip"><i data-i="check"></i>Select</span><span class="chip"><i data-i="list"></i>Show as a list</span></div>
+            </div>
+            <i class="mk" style="left:270px;top:250px">7</i>
+            <i class="mk" style="left:270px;top:420px">8</i>
+          </div></div>
+          <span>The library menu</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">L2</span><span class="pill bold">Bold</span><span class="meta">Effort: M</span></div>
+        <h3>The desk: a contact sheet of real pages</h3>
+        <p class="pitch">Two stacks across, 126px wide, so a page reads as a page: you can tell an invoice from a letter before you read its name. Months are the only structure. Everything that is not a document lives in one bottom sheet, reachable with the thumb.</p>
+        <ol class="mklist">
+          <li>Title, search and one menu. Nothing else above the documents.</li>
+          <li>Filters and sort are one row of chips with counts; the selected chip is a quiet raised grey.</li>
+          <li>The newest scan of the day wears a glass Continue button on its own stack. No separate card.</li>
+          <li>Scrolled, the bar becomes the month and how much of the library it holds.</li>
+          <li>A glass month rail jumps through the year, the way a contact sheet is filed.</li>
+          <li>Each stack shows its first line of text under the title, so duplicates are told apart without a rule.</li>
+          <li>Import, Tools, Trash and outside files are four tiles in the library menu.</li>
+          <li>Folders, New folder, Select and list view sit below them, with the storage line on top.</li>
+        </ol>
+        <ul class="delta">
+          <li>Four documents fully visible on the first screen, each large enough to recognise.</li>
+          <li>The first line of text becomes the standard second line on every card, not only for duplicates.</li>
+          <li class="cost">Half as many documents per screen as L1; people with hundreds of documents lean on the rail and search.</li>
+          <li class="cost">Folders are one tap further away. Pinned folders can return as filter chips.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- ===================== L3 ===================== -->
+    <article class="opt" data-id="L3" data-tier="wild">
+      <div class="stage">
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s" style="gap:10px">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib" aria-label="Search"><i data-i="search"></i></button><button class="ib" aria-label="Library menu"><i data-i="more"></i></button></div>
+              <div class="pilehead"><span class="t-grp">Today</span><span class="t-meta">3 documents</span></div>
+              <div class="today3">
+                <div class="pile" style="height:134px">
+                  <div class="sh" data-k="id" style="width:82px;left:30px;top:8px;rotate:9deg"></div>
+                  <div class="sh" data-k="receipt" style="width:86px;left:16px;top:6px;rotate:3deg"></div>
+                  <div class="sh" data-k="invoice" style="width:100px;left:2px;top:12px;rotate:-3deg"></div>
+                </div>
+                <div class="tx"><span class="eyeq">Just scanned</span><span class="t-h2">Invoice March</span><span class="t-meta">3 pages · 9:12</span><div style="display:flex;gap:4px"><span class="btn sm">Continue</span><button class="ib" aria-label="Add pages"><i data-i="plus"></i></button></div></div>
+              </div>
+              <div class="pilehead"><span class="t-grp">This week</span><span class="bignum">35</span></div>
+              <div class="pile" style="height:118px">
+                <div class="sh" data-k="letter" style="width:74px;left:8px;top:14px;rotate:-12deg"></div>
+                <div class="sh" data-k="form" style="width:74px;left:54px;top:4px;rotate:-5deg"></div>
+                <div class="sh" data-k="form" style="width:74px;left:100px;top:0;rotate:1deg"></div>
+                <div class="sh" data-k="invoice" style="width:74px;left:146px;top:4px;rotate:6deg"></div>
+                <div class="sh" data-k="receipt" style="width:74px;left:190px;top:14px;rotate:12deg"></div>
+              </div>
+              <div class="pilehead"><span class="t-grp">Earlier</span><span class="t-meta">5 documents</span></div>
+              <div class="spines">
+                <div class="spine"><i class="ed"></i><b>September</b><small>3</small></div>
+                <div class="spine"><i class="ed"></i><b>August</b><small>1</small></div>
+                <div class="spine"><i class="ed"></i><b>2025</b><small>1</small></div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:2px;top:120px">1</i>
+            <i class="mk" style="left:140px;top:356px">2</i>
+            <i class="mk" style="left:150px;top:470px">3</i>
+          </div></div>
+          <span>Top of the home: three piles</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="cbar"><button class="ib" aria-label="Back to the piles" style="margin-left:-8px"><i data-i="back"></i></button><div class="tt"><span class="t-h2">This week</span><span class="t-meta">35 documents · 13 to 19 Oct</span></div><button class="ib" aria-label="Search"><i data-i="search"></i></button></div>
+            <div class="body-s" style="padding-top:56px">
+              <div class="tl">
+                <div class="day">Mon<small>19</small></div>
+                <div class="items">
+                  <div class="row"><div class="stack la" data-k="letter" data-n="2" data-count="2"></div><div class="tx"><b>Tenancy letter</b><small class="key">“Dear Ms Nair, your lease”</small><small>2 pages · 17:05</small></div></div>
+                  <div class="row"><div class="stack lb" data-k="invoice" data-n="2" data-count="2"></div><div class="tx"><b>Water bill</b><small class="key">“Berliner Wasserbetriebe”</small><small>2 pages · 11:40</small></div></div>
+                </div>
+                <div class="day">Sun<small>18</small></div>
+                <div class="items">
+                  <div class="dupnote"><i data-i="copy"></i>3 share this name · <span style="color:var(--ink);font-weight:650">Rename</span></div>
+                  <div class="row dup"><div class="stack lc" data-k="form" data-n="3" data-count="14"></div><div class="tx"><b>rental-form</b><small class="key">“Applicant: Priya Nair”</small><small>Genius Scan · 18:30</small></div></div>
+                  <div class="row dup"><div class="stack ld" data-k="form" data-n="3" data-count="14"></div><div class="tx"><b>rental-form</b><small class="key">“Applicant: Tom Becker”</small><small>Genius Scan · 18:31</small></div></div>
+                  <div class="row dup"><div class="stack le" data-k="blank" data-n="2" data-count="4"></div><div class="tx"><b>rental-form</b><small class="key">No text yet · from Files</small><small>4 pages · 09:12</small></div></div>
+                </div>
+              </div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:180px;top:44px">4</i>
+            <i class="mk" style="left:2px;top:96px">5</i>
+            <i class="mk" style="left:272px;top:246px">6</i>
+          </div></div>
+          <span>A pile fanned open, scrolled</span>
+        </div>
+
+        <div class="phonecol">
+          <div class="phone"><div class="scr">
+            <div class="sb"><span>9:41</span><i></i></div>
+            <div class="body-s" style="gap:10px">
+              <div class="hrow"><h1 class="t-hero">Library</h1><button class="ib" aria-label="Search"><i data-i="search"></i></button><button class="ib" aria-label="Library menu"><i data-i="more"></i></button></div>
+              <div class="pilehead"><span class="t-grp">Today</span><span class="skel" style="width:70px;height:11px"></span></div>
+              <div class="today3">
+                <div class="pile" style="height:134px">
+                  <div class="skel" style="width:86px;height:112px;left:16px;top:6px;rotate:3deg;opacity:.6;border-radius:3px"></div>
+                  <div class="skel" style="width:100px;height:130px;left:2px;top:12px;rotate:-3deg;border-radius:3px"></div>
+                </div>
+                <div class="tx"><span class="skel" style="height:10px;width:60%"></span><span class="skel" style="height:16px;width:90%"></span><span class="skel" style="height:10px;width:50%"></span><span class="skel" style="height:36px;width:84px;border-radius:18px"></span></div>
+              </div>
+              <div class="pilehead"><span class="t-grp">This week</span><span class="skel" style="width:34px;height:24px"></span></div>
+              <div class="pile" style="height:118px">
+                <div class="skel" style="width:74px;height:96px;left:8px;top:14px;rotate:-12deg;border-radius:3px;opacity:.6"></div>
+                <div class="skel" style="width:74px;height:96px;left:77px;top:2px;rotate:-3deg;border-radius:3px;opacity:.8"></div>
+                <div class="skel" style="width:74px;height:96px;left:146px;top:4px;rotate:6deg;border-radius:3px"></div>
+              </div>
+              <div class="pilehead"><span class="t-grp">Earlier</span></div>
+              <div class="spines"><div class="spine skel" style="border:0"></div><div class="spine skel" style="border:0"></div><div class="spine skel" style="border:0"></div></div>
+            </div>
+            <div class="fade"></div><div class="dockwrap"><div class="dock gl"><div class="slot on"><i data-i="library" class="on"></i>Library</div><div class="slot"><i data-i="settings"></i>Settings</div></div><div class="orb"><i data-i="scan"></i></div></div>
+            <div class="navh"></div>
+            <i class="mk" style="left:140px;top:356px">7</i>
+          </div></div>
+          <span>Loading: ghost piles</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="row1"><span class="num">L3</span><span class="pill wild">Wild</span><span class="meta">Effort: L</span></div>
+        <h3>Three piles on a desk</h3>
+        <p class="pitch">The home is not a list. It is the desk: today's pile on top, this week's fanned like a hand of cards, older months filed as spines. Tap a pile and it fans open into a day-by-day timeline. Most visits are about today's scan, and that is now the biggest thing on screen.</p>
+        <ol class="mklist">
+          <li>Today's pile is the Continue card: the newest scan sits on top, with Continue and Add pages beside it.</li>
+          <li>This week fans out its five newest pages under a big count. Tapping it opens the cover-opens transition into the timeline.</li>
+          <li>Earlier months become spines with counts; a month opens the same way. Folders and the rest live in the library menu, as in L2.</li>
+          <li>Inside a pile, the solid bar names it, with the count and the date range, and Back returns to the desk.</li>
+          <li>A timeline spine down the left marks each day; rows carry 44px stacks, three lines each.</li>
+          <li>Duplicates gather under one note that offers to rename them from their first lines.</li>
+          <li>Loading shows ghost piles in the same places, so the desk does not rearrange when it fills.</li>
+        </ol>
+        <ul class="delta">
+          <li>The first screen answers "where is what I just scanned" and "what came in this week" without a scroll.</li>
+          <li>Month spines replace the endless scroll for older documents.</li>
+          <li class="cost">Two taps to reach an older document from home; search and the month spines carry that load.</li>
+          <li class="cost">New gestures and a custom layout; largest build and the most screenshot tests.</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+</section>

@@ -852,7 +852,7 @@ in the portal.
 - The first wave after launch is **Essentials** (v1.1): the features moved out of v1.0. **Capture pro**
   follows as v1.2 (decided 2026-10-06).
 
-Priorities map to releases: **P0 = v1.0**, **P1 = v1.1–v1.6**, **P2 = v2+**.
+Priorities map to releases: **P0 = v1.0**, **P1 = v1.1–v1.9** (v1.7 is the One app redesign, which adds no requirements), **P2 = v2+**.
 
 **The release column below follows the ROADMAP's milestone map, which moved the numbering when Capture pro
 was folded into v1.0** ([ROADMAP §3](ROADMAP.md#3-milestone-map)). Old v1.2 is now part of v1.0, so every
@@ -870,8 +870,9 @@ v2 line. The ROADMAP's map is the authority; this table is its release-numbered 
 | **v1.4: PDF toolkit and conversions** | M5 | Page workbench, layout OCR, DOCX/PPTX/EPUB, recipes | PDF pro tools, CNV, OCR layout | Conversion eval targets met on the corpus |
 | **v1.5: Smart organization** | M6 | Review inbox, extraction, semantic search, rules, shelves | AI 002, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014, 015, 016, 017, 018 · WFL 001, 002 · OCR 009, 010, 016, 017, 018 · LIB 010, 011, 013, 014, 015, 016, 017 · SND 018 · UX 013 · CNV 015 | AI eval targets; suggestion acceptance ≥ 80 % |
 | **v1.6: Connected** | M7 | Every destination, self-hosting, backup, migration, automation, enterprise | SND 008, 009, 010, 011, 012, 013, 014, 015, 016, 017 · WFL 004 · CAP 031, 032 · LIB 018, 019 · INT 003, 004, 005, 006 · SEC 014 | Each destination passes contract tests; MDM tested |
-| **v1.7: Trust** | M8 | PAdES signing and validation, redaction, archival, vault | SIG 006, 007, 008, 009, 010, 011, 012 · PDF 018, 019, 021, 023 · CNV 012 · SEC 010, 011 · REG-EU 002 | Signing corpus valid in Acrobat + EU DSS; redaction corpus leaks nothing; veraPDF passes |
-| **v1.8: Assistant** | M9 | Hybrid generative AI with a privacy firewall | GEN 001, 002, 003, 004, 005, 006, 007, 008, 009 · CAP 029 · CNV 014 | Injection corpus passes; grounding checks |
+| **v1.7: One app** | R | The whole-app redesign from the 2026-10-20 critique: four dock stops, tools on the document, one delete rule, every screen in Quiet glass | No new requirements (quality pass over every FR-UX screen) | A fresh design critique scores at least 30/40 with no P1 |
+| **v1.8: Trust** | M8 | PAdES signing and validation, redaction, archival, vault | SIG 006, 007, 008, 009, 010, 011, 012 · PDF 018, 019, 021, 023 · CNV 012 · SEC 010, 011 · REG-EU 002 | Signing corpus valid in Acrobat + EU DSS; redaction corpus leaks nothing; veraPDF passes |
+| **v1.9: Assistant** | M9 | Hybrid generative AI with a privacy firewall | GEN 001, 002, 003, 004, 005, 006, 007, 008, 009 · CAP 029 · CNV 014 | Injection corpus passes; grounding checks |
 | **Regional packs** | M10 | Optional, community-driven, any time after v1.5 | REG-IN 001, 002, 003, 004, 005 · REG-EU 001 | Pack-specific acceptance criteria |
 | **v2** | M11–M15 | **P2** items, prioritized by community demand | All P2 | — |
 | **Pro unlock** | M16 | One-time purchase (§14) | — | Only after the product is feature-complete |

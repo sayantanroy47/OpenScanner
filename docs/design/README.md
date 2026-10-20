@@ -23,6 +23,7 @@
 | `2026-10-ui-directions.html` | https://claude.ai/artifact/RcRNsepJ9FdFbYZdzffFdn | Four directions (Quiet glass, Darkroom, Archive, Liquid lens), signature moments, navigation options |
 | `2026-10-quiet-glass-studio.html` | https://claude.ai/artifact/Cnqf3bbvPm6dBTaLseM5ut | Live palette, typeface and theme mixer for Quiet glass |
 | `2026-10-ui-idea-board.html` | https://claude.ai/artifact/8aDeyWhPKeyk5FmsmugPy8 | 30 live UI ideas with Yes/Maybe picks; the 20 picked are listed below |
+| `2026-10-redesign-board.html` | https://claude.ai/artifact/Ae2ewGvd6ShjK3F9z5kyrU | Whole-app redesign after the 2026-10-20 critique: 36 options in 8 areas, picks saved in `redesign/picks`. Plan: [2026-10-redesign-plan.md](2026-10-redesign-plan.md); sources in `explorations/2026-10-redesign/` |
 
 ## Signature details (idea board, picked 2026-10-15)
 
