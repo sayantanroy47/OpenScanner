@@ -261,7 +261,7 @@ class MuPdfDocumentTest {
     }
 
     @Test
-    fun an_open_whose_caller_gave_up_during_the_native_open_closes_the_document() = runBlocking {
+    fun an_open_whose_caller_gave_up_during_the_native_open_closes_the_document(): Unit = runBlocking {
         val native = FakeNative()
         val gate = CountDownLatch(1)
         native.openGate = gate
